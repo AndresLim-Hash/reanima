@@ -14,10 +14,24 @@ constexpr int currentStateVersion = 5;      // 2: "Inicio" is a fraction of the 
                                             // 5: the attack of a swelling note ends where it settles
 }
 
+KeyboardCalibration::Settings ReanimaProcessor::savedKeyboardCalibration()
+{
+    // the editor's settings file (PresetBar::settingsFile), read here without the editor
+    juce::PropertiesFile::Options o;
+    o.applicationName = "Reanima";
+    o.folderName = "Blackpanda/Reanima";
+    o.filenameSuffix = ".settings";
+    o.osxLibrarySubFolder = "Application Support";
+    juce::PropertiesFile file (o);
+    return KeyboardCalibration::Settings::fromString (file.getValue ("keyboardCalibration"));
+}
+
 ReanimaProcessor::ReanimaProcessor()
     : AudioProcessor (buses()),
       apvts (*this, nullptr, "REANIMA", P::createLayout())
 {
+    if (loadKeyboardCalibration)
+        setKeyboardCalibration (savedKeyboardCalibration());
     for (int i = 0; i < P::Count; ++i)
     {
         paramPtrs[(size_t) i] = apvts.getRawParameterValue (P::defs()[(size_t) i].id);
@@ -79,6 +93,7 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     arp.prepare (sampleRate);
     arpMidi.ensureSize (8192);
     snapMidi.ensureSize (8192);
+    calibratedMidi.ensureSize (8192);
     for (auto& row : snapTo)
         row.fill (-1);
     for (auto& row : snapCount)
@@ -804,6 +819,42 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     lastBpm.store (bpm);
 
     snapshot (audioParams);
+    // The keyboard as calibrated: its velocities and pressure brought to what Reanima plays (before anything reads them).
+    {
+        const bool neutral = calibrationMaps.neutral.load (std::memory_order_acquire);
+        if (! neutral)
+            calibratedMidi.clear();
+        for (const auto meta : midi)
+        {
+            auto msg = meta.getMessage();
+            if (msg.isNoteOn())
+            {
+                rawVelocity.store (msg.getVelocity(), std::memory_order_relaxed);
+                rawNotes.fetch_add (1, std::memory_order_relaxed);
+                if (! neutral)
+                    msg = juce::MidiMessage::noteOn (msg.getChannel(), msg.getNoteNumber(),
+                                                     calibrationMaps.velocity[(size_t) msg.getVelocity()].load (std::memory_order_relaxed));
+            }
+            else if (msg.isChannelPressure())
+            {
+                rawPressure.store (msg.getChannelPressureValue(), std::memory_order_relaxed);
+                if (! neutral)
+                    msg = juce::MidiMessage::channelPressureChange (msg.getChannel(),
+                                                                    calibrationMaps.pressure[(size_t) msg.getChannelPressureValue()].load (std::memory_order_relaxed));
+            }
+            else if (msg.isAftertouch())
+            {
+                rawPressure.store (msg.getAfterTouchValue(), std::memory_order_relaxed);
+                if (! neutral)
+                    msg = juce::MidiMessage::aftertouchChange (msg.getChannel(), msg.getNoteNumber(),
+                                                               calibrationMaps.pressure[(size_t) msg.getAfterTouchValue()].load (std::memory_order_relaxed));
+            }
+            if (! neutral)
+                calibratedMidi.addEvent (msg, meta.samplePosition);
+        }
+        if (! neutral)
+            midi.swapWith (calibratedMidi);
+    }
     std::array<float, Drone::curvePoints> curve;
     for (size_t i = 0; i < curve.size(); ++i)
         curve[i] = droneCurve[i].load (std::memory_order_relaxed);
@@ -2441,7 +2492,9 @@ void ReanimaProcessor::applySetup (const std::vector<Factory::Setting>& values, 
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
                              P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv,
                              // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
-                             P::ExprCC, P::KeySnap };
+                             P::ExprCC, P::KeySnap,
+                             // the key of the song: a preset or the dice play in it (one that names a key still sets it)
+                             P::KeySource, P::KeyRoot, P::KeyScale };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
     const auto kept = [&] (int i)
     {

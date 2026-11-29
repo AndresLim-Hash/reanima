@@ -162,6 +162,7 @@ void report (const char* what, long long a, long long f, long long by)
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     if (argc < 2)
     {
         std::printf ("usage: ReanimaRtCheck <sample.wav> [...]\n");

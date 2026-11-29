@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "SampleBrowser.h"
+#include "CalibrationPanel.h"
 #include "FactoryPresets.h"
 #include "Mechanism.h"
 
@@ -49,13 +50,18 @@ void HeaderBar::paint (juce::Graphics& g)
         glyphs.addFittedText (logoFont, "REANIMA", 13.0f, 6.0f, 180.0f, 30.0f, juce::Justification::centredLeft, 1);
         if (glyphs.getNumGlyphs() > 2)
         {
-            const auto a = glyphs.getBoundingBox (2, 1, true);
-            const auto halo = juce::Rectangle<float> (a.getWidth() * 0.95f, 4.5f).withCentre ({ a.getCentreX(), a.getY() - 3.5f });
+            // the A as it is inked (its outline, not its advance with the letter spacing, which pulled the halo right):
+            // centred over its apex, just above it, half the A wide. In the header's own units: it scales with the window.
+            juce::Path letter;
+            glyphs.getGlyph (2).createPath (letter);
+            const auto a = letter.getBounds();
+            const float width = a.getWidth() * 0.48f, height = std::max (2.0f, width * 0.26f);
+            const auto halo = juce::Rectangle<float> (width, height).withCentre ({ a.getCentreX(), a.getY() - height * 0.5f - 1.6f });
             const juce::Colour gold (0xffe9c25c);
             g.setColour (gold.withAlpha (0.22f));
-            g.drawEllipse (halo.expanded (1.5f, 1.0f), 3.0f);
+            g.drawEllipse (halo.expanded (1.0f, 0.7f), 2.0f);
             g.setColour (gold);
-            g.drawEllipse (halo, 1.4f);
+            g.drawEllipse (halo, 1.1f);
         }
     }
 
@@ -450,6 +456,10 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
                                     "de su pestaña Splice y la carpeta de la app de Splice) y las que añadas. Clic escucha, doble clic carga. "
                                     "Ableton no deja arrastrar desde su pestaña Splice a un plug-in de otra marca: desde aquí sí llegas a esos samples."));
     browseButton.onClick = [this] { showBrowser (browseButton.getToggleState()); };
+    keyboardButton.setTooltip (P::u8 ("Calibrar teclado MIDI: adapta la velocidad y la presión (aftertouch) de tu teclado a Reanima, "
+                                      "con una calibración guiada, curvas y perfiles por teclado. Vale para todos los proyectos."));
+    keyboardButton.onClick = [this] { showCalibration (keyboardButton.getToggleState()); };
+    content.addAndMakeVisible (keyboardButton);
     content.addAndMakeVisible (browseButton);
 
     sampleLabel.setFont (Theme::font (15.0f, true));
@@ -544,6 +554,7 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
         b->setColour (juce::TextButton::textColourOffId, Theme::text);
         content.addAndMakeVisible (b);
     }
+    keyboardButton.toFront (false);     // over the tab bar, as the buttons beside it
 
     // A/B: two settings of the sound, heard at the same loudness when "= nivel" is on.
     slotA.setTooltip (P::u8 ("Ajuste A. Pulsa B para guardar aquí lo que suena y probar otra cosa en B; vuelve a A cuando quieras comparar. No toca el sample."));
@@ -789,7 +800,7 @@ void ReanimaEditor::startWelcome()
     std::vector<Step> steps {
         { "Bienvenido a Reanima", P::u8 ("Reanima convierte un solo sample en un instrumento. En un minuto: dónde está cada cosa y cómo empezar. "
                                          "Puedes cerrar este tour cuando quieras."), {}, 0 },
-        { "Presets y dado", P::u8 ("206 presets por categorías, que se aplican a tu sample. El dado crea un sonido al azar con un clic; "
+        { "Presets y dado", P::u8 ("250 presets por categorías, que se aplican a tu sample. El dado crea un sonido al azar con un clic; "
                                    "Deshacer lo recupera."), fixed (presetCard), 0 },
         { "Tu sample", P::u8 ("Ya hay un sample de demostración. Carga el tuyo con Cargar o arrastrándolo. Snap a C lo afina al Do y se "
                               "queda activado aunque cambies de preset."), fixed (sampleCard), 0 },
@@ -2222,6 +2233,9 @@ void ReanimaEditor::resized()
     matchButton.setBounds (undoButton.getX() - 14 - 104, headerHeight + 2, 104, tabDepth - 6);
     slotB.setBounds (matchButton.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
     slotA.setBounds (slotB.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
+    keyboardButton.setBounds (slotA.getX() - 14 - 34, headerHeight + 2, 34, tabDepth - 6);
+    if (calibration != nullptr)
+        calibration->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
 }
 
 void ReanimaEditor::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -2639,8 +2653,51 @@ void ReanimaEditor::FolderButton::paintButton (juce::Graphics& g, bool over, boo
     g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
+void ReanimaEditor::KeyboardButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const bool on = getToggleState();
+    g.setColour (on ? Theme::accent.withAlpha (0.35f) : (over ? Theme::panelEdge.brighter (0.2f) : Theme::panelEdge));
+    g.fillRoundedRectangle (r, 4.0f);
+    // a small keyboard: five white keys and the black ones between
+    const auto k = r.reduced (r.getWidth() * 0.16f, r.getHeight() * 0.26f).translated (0.0f, down ? 1.0f : 0.0f);
+    const auto colour = on ? Theme::accent : Theme::text;
+    g.setColour (colour);
+    g.drawRoundedRectangle (k, 1.5f, 1.2f);
+    const float w = k.getWidth() / 5.0f;
+    for (int i = 1; i < 5; ++i)
+        g.drawLine (k.getX() + w * (float) i, k.getY() + k.getHeight() * 0.55f, k.getX() + w * (float) i, k.getBottom(), 1.0f);
+    for (const int i : { 1, 2, 4 })
+        g.fillRect (juce::Rectangle<float> (w * 0.6f, k.getHeight() * 0.55f).withCentre ({ k.getX() + w * (float) i, k.getY() + k.getHeight() * 0.275f }));
+}
+
+void ReanimaEditor::showCalibration (bool show)
+{
+    if (show)
+        showBrowser (false);
+    if (show && calibration == nullptr)
+    {
+        calibration = std::make_unique<CalibrationPanel> (proc);
+        calibration->onClose = [this] { showCalibration (false); };
+        content.addChildComponent (*calibration);
+        calibration->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
+    }
+    keyboardButton.setToggleState (show, juce::dontSendNotification);
+    if (calibration != nullptr)
+    {
+        calibration->setVisible (show);
+        if (show)
+        {
+            calibration->toFront (true);
+            calibration->grabKeyboardFocus();
+        }
+    }
+}
+
 void ReanimaEditor::showBrowser (bool show)
 {
+    if (show && calibration != nullptr && calibration->isVisible())
+        showCalibration (false);
     if (show && browser == nullptr)
     {
         browser = std::make_unique<SampleBrowser> (proc);

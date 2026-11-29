@@ -1680,6 +1680,7 @@ void checkLoading (const juce::File& sampleFile)
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     const juce::File out (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
@@ -1931,6 +1932,37 @@ int main (int argc, char* argv[])
         tabs->setCurrentTabIndex (t);
         wait (100);
         shot (names[t]);
+    }
+    // 29-11-2026: the keyboard calibration, opened by its icon
+    {
+        juce::Button* icon = nullptr;
+        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getName() == "teclado")
+                    icon = b;
+                find (*ch);
+            }
+        };
+        find (*editor);
+        check (icon != nullptr, "el icono de calibrar teclado existe");
+        if (icon != nullptr)
+        {
+            icon->triggerClick();
+            wait (200);
+            shot ("9_calibrar_teclado");
+            icon->triggerClick();
+            wait (100);
+        }
+    }
+    // 29-11-2026: the logo with its halo, three times larger (as a window scaled up draws it)
+    {
+        const auto img = editor->createComponentSnapshot ({ 0, 0, 200, 56 }, true, 3.0f);
+        auto file = out.getChildFile ("0_logo_x3.png");
+        file.deleteFile();
+        juce::FileOutputStream os (file);
+        juce::PNGImageFormat().writeImageToStream (img, os);
     }
     // 29-11-2026: a source of the matrix being dragged: the knobs it can move outlined (each ring on its knob)
     ModDrag::dragging = P::SrcLfo1;

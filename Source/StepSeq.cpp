@@ -68,6 +68,8 @@ Pattern Pattern::fromString (const juce::String& text)
     return p;
 }
 
+// 29-11-2026: each lane draws a style of its own first, then its values in that style; Generar now and then gives a
+// lane another length (lanes that drift against each other). The notes stay degrees of the key, as always.
 void generate (Pattern& p, int lane, float density, juce::Random& rng)
 {
     const auto pick = [&rng] (std::initializer_list<std::pair<float, float>> choices)     // (value, weight)
@@ -81,34 +83,145 @@ void generate (Pattern& p, int lane, float density, juce::Random& rng)
                 return c.first;
         return choices.begin()->first;
     };
+    const float d = juce::jlimit (0.0f, 1.0f, density);
     for (int l = 0; l < numLanes; ++l)
     {
         if (lane >= 0 && l != lane)
             continue;
         auto& v = p.value[(size_t) l];
-        int degree = 0;
-        for (int k = 0; k < maxSteps; ++k)
+        // now and then (Generar only) a lane of its own length: polyrhythm
+        if (lane < 0)
+            p.length[(size_t) l] = l != On && rng.nextFloat() < 0.18f ? (int) pick ({ { 12.0f, 1 }, { 6.0f, 1 }, { 7.0f, 0.7f }, { 5.0f, 0.5f }, { 3.0f, 0.4f } })
+                                                                         : maxSteps;
+        switch (l)
         {
-            const bool downbeat = k % 4 == 0;
-            switch (l)
+            case On:
             {
-                case On:
+                const int style = (int) pick ({ { 0, 3 }, { 1, 2 }, { 2, 1.5f }, { 3, 1.5f }, { 4, 1 }, { 5, 1 } });
+                if (style == 1)
+                {
+                    // Euclidean: n hits spread as evenly as can be over the 16 steps
+                    const int hits = juce::jlimit (3, 13, (int) std::round (d * 16.0f * (0.7f + 0.5f * rng.nextFloat())));
+                    const int shift = rng.nextInt (4);
+                    for (int k = 0; k < maxSteps; ++k)
+                        v[(size_t) ((k + shift) % maxSteps)] = (k * hits) % maxSteps < hits ? 1.0f : 0.0f;
+                    v[0] = 1.0f;
+                }
+                else if (style == 2)
+                {
+                    // four on the floor, filled between by density
+                    for (int k = 0; k < maxSteps; ++k)
+                        v[(size_t) k] = k % 4 == 0 || rng.nextFloat() < d * 0.5f ? 1.0f : 0.0f;
+                }
+                else if (style == 3)
+                {
+                    // off-beats and syncopations, a few anticipations
+                    for (int k = 0; k < maxSteps; ++k)
+                        v[(size_t) k] = k == 0 || k % 4 == 2 || (k % 4 == 3 && rng.nextFloat() < d * 0.6f) || rng.nextFloat() < d * 0.25f ? 1.0f : 0.0f;
+                }
+                else if (style == 4)
+                {
+                    // a phrase of two halves: the first, and its answer a little different
+                    for (int k = 0; k < 8; ++k)
+                        v[(size_t) k] = k == 0 || rng.nextFloat() < d * (k % 2 == 0 ? 1.2f : 0.8f) ? 1.0f : 0.0f;
+                    for (int k = 8; k < maxSteps; ++k)
+                        v[(size_t) k] = rng.nextFloat() < 0.8f ? v[(size_t) (k - 8)] : 1.0f - v[(size_t) (k - 8)];
+                }
+                else if (style == 5)
+                {
+                    // dotted: every third step
+                    for (int k = 0; k < maxSteps; ++k)
+                        v[(size_t) k] = k % 3 == 0 || rng.nextFloat() < d * 0.2f ? 1.0f : 0.0f;
+                }
+                else
+                {
                     // the beats more often than the steps between them; the first always
-                    v[(size_t) k] = k == 0 || rng.nextFloat() < juce::jlimit (0.0f, 1.0f, density * (downbeat ? 1.4f : 0.9f)) ? 1.0f : 0.0f;
-                    break;
-                case Note:
-                    // a walk over the chord's degrees (0, 2, 4, 7), now and then a step between
-                    degree = k == 0 ? 0 : (int) pick ({ { 0.0f, 3.0f }, { 2.0f, 2.5f }, { 4.0f, 2.5f }, { 7.0f, 1.5f }, { (float) degree + 1.0f, 1.0f },
-                                                       { (float) degree - 1.0f, 1.0f }, { 5.0f, 0.7f }, { -3.0f, 0.7f } });
-                    v[(size_t) k] = (float) juce::jlimit (-7, 14, degree);
-                    break;
-                case Octave:   v[(size_t) k] = pick ({ { 0.0f, 8.0f }, { 1.0f, 1.2f }, { -1.0f, 0.8f } }); break;
-                case Velocity: v[(size_t) k] = (float) juce::jlimit (1, 127, (downbeat ? 105 : 70) + rng.nextInt (26)); break;
-                case Gate:     v[(size_t) k] = pick ({ { 0.25f, 2.0f }, { 0.5f, 3.0f }, { 0.8f, 2.0f }, { 1.0f, 1.0f } }); break;
-                case Chance:   v[(size_t) k] = pick ({ { 1.0f, 7.0f }, { 0.75f, 1.5f }, { 0.5f, 1.0f } }); break;
-                case Ratchet:  v[(size_t) k] = pick ({ { 1.0f, 10.0f }, { 2.0f, 1.2f }, { 3.0f, 0.5f } }); break;
-                default: break;
+                    for (int k = 0; k < maxSteps; ++k)
+                        v[(size_t) k] = k == 0 || rng.nextFloat() < juce::jlimit (0.0f, 1.0f, d * (k % 4 == 0 ? 1.4f : 0.9f)) ? 1.0f : 0.0f;
+                }
+                break;
             }
+            case Note:
+            {
+                const int style = (int) pick ({ { 0, 3 }, { 1, 1.5f }, { 2, 1.5f }, { 3, 1.2f }, { 4, 1 }, { 5, 1 }, { 6, 1 } });
+                int degree = 0;
+                const int motif[4] = { 0, rng.nextInt (5), rng.nextInt (5) - 1, rng.nextInt (8) };
+                const int stride = (int) pick ({ { 1, 2 }, { 2, 2 }, { 3, 1 } });
+                for (int k = 0; k < maxSteps; ++k)
+                {
+                    switch (style)
+                    {
+                        case 1: degree = (k * stride) % 8; break;                                                      // runs up the scale
+                        case 2: degree = 7 - (k % 8); break;                                                           // and down
+                        case 3: { const int m = k % 8; degree = m < 4 ? m * 2 : (8 - m) * 2; break; }                  // a pendulum over the chord
+                        case 4: degree = k % 2 == 0 ? 0 : (int) pick ({ { 2, 1 }, { 4, 1 }, { 7, 1 }, { 5, 0.5f } }); break;   // a pedal note
+                        case 5: degree = motif[k % 4] + (k >= 8 ? (int) pick ({ { 0, 2 }, { 2, 1 }, { -1, 1 } }) : 0); break;  // a motif and its answer
+                        case 6: degree = juce::jlimit (-5, 12, degree + (int) pick ({ { -2, 1 }, { -1, 2 }, { 1, 2 }, { 2, 1 }, { 0, 1 } })); break; // a random walk
+                        default:
+                            // a walk over the chord's degrees (0, 2, 4, 7), now and then a step between
+                            degree = k == 0 ? 0 : (int) pick ({ { 0.0f, 3.0f }, { 2.0f, 2.5f }, { 4.0f, 2.5f }, { 7.0f, 1.5f }, { (float) degree + 1.0f, 1.0f },
+                                                               { (float) degree - 1.0f, 1.0f }, { 5.0f, 0.7f }, { -3.0f, 0.7f } });
+                            break;
+                    }
+                    v[(size_t) k] = (float) juce::jlimit (-7, 14, degree);
+                }
+                break;
+            }
+            case Octave:
+            {
+                const int style = (int) pick ({ { 0, 4 }, { 1, 1 }, { 2, 1 }, { 3, 1 } });
+                for (int k = 0; k < maxSteps; ++k)
+                    v[(size_t) k] = style == 1 ? (k % 2 == 1 ? 1.0f : 0.0f)                          // up on the off-steps
+                                  : style == 2 ? (k >= 8 ? 1.0f : 0.0f)                              // the answer an octave up
+                                  : style == 3 ? (k % 4 == 0 ? -1.0f : 0.0f)                         // a low note on each beat
+                                               : pick ({ { 0.0f, 8.0f }, { 1.0f, 1.2f }, { -1.0f, 0.8f } });
+                break;
+            }
+            case Velocity:
+            {
+                const int style = (int) pick ({ { 0, 3 }, { 1, 1 }, { 2, 1 }, { 3, 1 }, { 4, 1 } });
+                for (int k = 0; k < maxSteps; ++k)
+                {
+                    int vel;
+                    switch (style)
+                    {
+                        case 1:  vel = (k % 4 == 2 ? 115 : 70) + rng.nextInt (16); break;               // off-beat accents
+                        case 2:  vel = 55 + k * 4 + rng.nextInt (10); break;                            // a crescendo
+                        case 3:  vel = 60 + rng.nextInt (60); break;                                    // human, loose
+                        case 4:  vel = (k % 3 == 0 ? 112 : 68) + rng.nextInt (14); break;               // accents in threes
+                        default: vel = (k % 4 == 0 ? 105 : 70) + rng.nextInt (26); break;               // the beats louder
+                    }
+                    v[(size_t) k] = (float) juce::jlimit (1, 127, vel);
+                }
+                break;
+            }
+            case Gate:
+            {
+                const int style = (int) pick ({ { 0, 3 }, { 1, 1 }, { 2, 1 }, { 3, 1 } });
+                for (int k = 0; k < maxSteps; ++k)
+                    v[(size_t) k] = style == 1 ? pick ({ { 0.15f, 2 }, { 0.25f, 2 }, { 0.35f, 1 } })         // staccato
+                                  : style == 2 ? pick ({ { 1.0f, 2 }, { 1.4f, 1 }, { 1.8f, 1 } })             // legato, tied
+                                  : style == 3 ? (k % 2 == 0 ? 0.8f : 0.25f)                                  // long-short
+                                               : pick ({ { 0.25f, 2.0f }, { 0.5f, 3.0f }, { 0.8f, 2.0f }, { 1.0f, 1.0f } });
+                break;
+            }
+            case Chance:
+            {
+                const bool sure = rng.nextFloat() < 0.4f;
+                for (int k = 0; k < maxSteps; ++k)
+                    v[(size_t) k] = sure || k % 4 == 0 ? 1.0f : pick ({ { 1.0f, 7.0f }, { 0.75f, 1.5f }, { 0.5f, 1.0f }, { 0.25f, 0.5f } });
+                break;
+            }
+            case Ratchet:
+            {
+                const int style = (int) pick ({ { 0, 3 }, { 1, 1 }, { 2, 1 } });
+                for (int k = 0; k < maxSteps; ++k)
+                    v[(size_t) k] = style == 1 ? (k >= 14 ? pick ({ { 2, 1 }, { 3, 1 }, { 4, 1 } }) : 1.0f)    // a roll at the end of the bar
+                                  : style == 2 ? (k % 8 == 7 ? 2.0f : 1.0f)                                   // a flam before each half
+                                               : pick ({ { 1.0f, 10.0f }, { 2.0f, 1.2f }, { 3.0f, 0.5f } });
+                break;
+            }
+            default: break;
         }
     }
 }

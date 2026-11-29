@@ -192,6 +192,7 @@ int info (int argc, char* argv[])
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::String mode = argc > 1 ? juce::String (argv[1]) : juce::String();
     if (mode == "render" && argc >= 7)

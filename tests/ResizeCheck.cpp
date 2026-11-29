@@ -399,6 +399,7 @@ void prepare (ReanimaProcessor& p, const juce::File& sample)
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     const juce::File out (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());

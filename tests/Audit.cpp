@@ -7996,6 +7996,50 @@ void auditAudit18()
         tmp.deleteFile();
     }
 
+    // 8. The keyboard calibration: velocities and pressure as its curve says; off or untouched, the MIDI as it came.
+    {
+        KeyboardCalibration::Settings c;
+        c.inMin = 20;
+        c.inMax = 100;
+        c.curve = -0.5f;
+        c.atStart = 10;
+        c.atFull = 90;
+        const bool range = c.velocity (20) == 1 && c.velocity (100) == 127 && c.velocity (110) == 127 && c.velocity (10) == 1;
+        const bool softer = c.velocity (60) > 64;          // a soft curve: the middle louder than straight
+        const bool pressure = c.pressure (5) == 0 && c.pressure (90) == 127 && c.pressure (50) > 0 && c.pressure (50) < 127;
+        auto round = KeyboardCalibration::Settings::fromString (c.toString());
+        const bool saved = round.inMin == 20 && round.inMax == 100 && std::abs (round.curve + 0.5f) < 0.01f && round.atFull == 90;
+        check (range && softer && pressure && saved, "Calibrado de teclado: rango, curva y presión como se ajustan; se guarda y se recupera", "");
+
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 256);
+        proc.prepareToPlay (rate, 256);
+        const auto through = [&proc] (const juce::MidiMessage& m)
+        {
+            juce::AudioBuffer<float> b (2, 256);
+            juce::MidiBuffer midi;
+            midi.addEvent (m, 0);
+            proc.processBlock (b, midi);
+            juce::MidiMessage out;
+            for (const auto meta : midi)
+                out = meta.getMessage();
+            return out;
+        };
+        proc.setKeyboardCalibration (c);
+        const auto v = through (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 60));
+        const auto at = through (juce::MidiMessage::channelPressureChange (1, 50));
+        proc.setKeyboardCalibration (KeyboardCalibration::Settings());
+        const auto plain = through (juce::MidiMessage::noteOn (1, 62, (juce::uint8) 60));
+        auto off = c;
+        off.on = false;
+        proc.setKeyboardCalibration (off);
+        const auto offNote = through (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 60));
+        check (v.getVelocity() == c.velocity (60) && at.getChannelPressureValue() == c.pressure (50) && plain.getVelocity() == 60
+                   && offNote.getVelocity() == 60 && proc.rawVelocity.load() == 60,
+               "Calibrado de teclado en el plugin: la nota y la presión llegan calibradas; sin calibrar o apagado, tal cual",
+               juce::String (v.getVelocity()) + " / " + juce::String (at.getChannelPressureValue()));
+    }
+
     // 7. The valve: Intenso adds clearly more (harmonics), at the same level, keeping the attacks; the switch is smooth.
     {
         MasterStage::Settings soft;
@@ -8059,6 +8103,7 @@ void auditAudit18()
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
 
     if (argc > 3 && juce::String (argv[1]) == "estres")

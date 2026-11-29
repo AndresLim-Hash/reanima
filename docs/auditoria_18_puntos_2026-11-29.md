@@ -518,3 +518,40 @@ Por tipo:
 | Drones | 7 |
 | Pulsados | 7 |
 | Ambient | 7 |
+
+## Tercera ronda (29-11-2026): aureola, dados y calibrado de teclado
+
+1. **Aureola:** mide la mitad, va centrada sobre el trazo real de la A (antes se centraba con su avance y el
+   espaciado, lo que la empujaba a la derecha) y queda a 1,6 px de su vértice. Se dibuja en las unidades de la
+   cabecera, así que escala con la ventana (captura `0_logo_x3`).
+2. **Dados:**
+   - **El dado de sonido** (`Randomizer.cpp`) elige primero uno de 10 tipos (pad, pluck, teclado, bajo, lead, drone,
+     percusión, textura, rítmico, lo-fi) y orienta hacia él el motor, la envolvente, la voz, el filtro, la modulación
+     y los efectos.
+   - Usa ahora el filtro Armónico y el seguidor, la válvula Suave e Intensa, Movimiento, Vel → Ataque, granos
+     coherentes y a tempo, Seguir y Congelar, ancho del drone, Mecanismo con Adaptar, LFO Drift, Retrig y Suavidad,
+     las fuentes Expresión y Macro, los destinos Drive, Fino, Velocidad de LFO, Transitorio, Respiración y Spray,
+     cuatro rutas, EQ, filtro de efectos, Utility, cuatro efectos en Main y el arpegiador.
+   - **Generar y los dados de carril** (`StepSeq::generate`) eligen un estilo por carril:
+     - **Paso:** 6 ritmos, entre ellos euclídeo, four-on-the-floor, síncopa, pregunta-respuesta y puntillo.
+     - **Nota:** 7 formas de melodía (escalas arriba y abajo, péndulo, nota pedal, motivo y respuesta, paseo).
+     - **Octava:** 4 variantes. **Velocidad:** 5 acentos. **Gate:** 4. **Repetir:** 3.
+     - Con Generar, a veces un carril toma otra longitud (polirritmia).
+   - Los presets y el dado conservan la tonalidad de la canción (KeySource, KeyRoot y KeyScale), salvo un preset que
+     fije la suya.
+3. **Calibrar teclado MIDI**, con el icono de teclado junto a A/B:
+   - **Lo que se tomó de cada referencia:**
+     - de Arturia Piano V3, la calibración guiada que crea tu curva de velocidad;
+     - de Omnisphere, las curvas predefinidas y la edición con Pendiente, Desplazamiento y Punto de control.
+   - **Velocidad:** la nota más suave y la más fuerte de tu teclado (la calibración guiada las encuentra con 5 notas
+     de cada), la curva entre −1 (suave) y +1 (dura), y la salida mínima y máxima. Hay curvas predefinidas: Lineal,
+     Suave, Dura y Fija.
+   - **Presión** (de canal y polifónica): dónde empieza, dónde está llena y su curva, con su propia calibración (4 s
+     apretando a fondo).
+   - Gráficas en vivo con la última nota y la presión que llegan («entrada → salida»), perfiles con nombre y un
+     interruptor para comparar.
+   - **Dónde se aplica:** en el procesador, antes de todo lo demás. El audio lee dos tablas de 128 valores ya
+     calculadas, sin calcular nada ni reservar memoria. Se guarda en el ordenador para todas las instancias y
+     proyectos. Las herramientas de prueba lo ignoran (`loadKeyboardCalibration = false`).
+   - **Pruebas:** rango, curva, presión, guardado; y en el plugin, notas y presión calibradas, mientras que sin
+     calibrar o apagado llegan tal cual.

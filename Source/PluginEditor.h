@@ -341,6 +341,14 @@ private:
     } browseButton;
     std::unique_ptr<class SampleBrowser> browser;
     void showBrowser (bool show);
+    // The calibration of the MIDI keyboard (29-11-2026), over the tabs while it is open.
+    struct KeyboardButton : juce::Button
+    {
+        KeyboardButton() : juce::Button ("teclado") { setClickingTogglesState (true); }
+        void paintButton (juce::Graphics& g, bool over, bool down) override;
+    } keyboardButton;
+    std::unique_ptr<class CalibrationPanel> calibration;
+    void showCalibration (bool show);
     std::unique_ptr<Toggle> snapToggle;
     juce::TextButton originalButton { "Original" };      // CP9: the notes that start sound as the sample is
     std::unique_ptr<Choice> engineChoice;

@@ -8,6 +8,7 @@
 #include "HitEdits.h"
 #include "KeyDetect.h"
 #include "StepSeq.h"
+#include "KeyboardCalibration.h"
 #include "DspUtil.h"
 #include "FactoryPresets.h"
 
@@ -103,6 +104,15 @@ public:
 
     // What the output did since the last call, for the meter.
     struct MeterReading { std::array<float, 2> peak {}, meanSquare {}; };
+
+    // The calibration of the MIDI keyboard (KeyboardCalibration.h): this computer's, read when the instance is made,
+    // set from its panel. The last velocity and pressure the keyboard sent, as it sent them, for the panel (and the
+    // number of notes received, to tell a new one).
+    void setKeyboardCalibration (const KeyboardCalibration::Settings& s) { keyboardCalibration = s; calibrationMaps.set (s); }
+    const KeyboardCalibration::Settings& getKeyboardCalibration() const noexcept { return keyboardCalibration; }
+    static KeyboardCalibration::Settings savedKeyboardCalibration();
+    static inline bool loadKeyboardCalibration = true;      // tools that measure the plugin turn it off
+    std::atomic<int> rawVelocity { -1 }, rawPressure { -1 }, rawNotes { 0 };
 
     // The matrix from a drop or a menu (29-11-2026), always through its own parameters (saved, automatable, the same
     // row the MATRIZ page shows). Connect: the row that already joins the two (Existed), else the first free row,
@@ -391,7 +401,9 @@ private:
     std::atomic<bool> keySnapNow { false };
     std::array<std::array<std::int8_t, 128>, 16> snapTo {};      // -1: not moved
     std::array<std::array<std::uint8_t, 128>, 16> snapCount {};
-    juce::MidiBuffer snapMidi;
+    juce::MidiBuffer snapMidi, calibratedMidi;
+    KeyboardCalibration::Settings keyboardCalibration;
+    KeyboardCalibration::Maps calibrationMaps;
     void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept;
     StepSeq::Settings seqSettings (const ParamSnapshot& p) const noexcept;
     // the sidechain: mono, from the audio thread through a ring (some 2.7 s at 48 kHz) to the key's stream

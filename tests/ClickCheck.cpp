@@ -132,6 +132,7 @@ std::vector<double> clicks (const juce::AudioBuffer<float>& a, double rate)
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     if (argc < 2)
     {
         std::printf ("usage: ReanimaClickCheck <sample.wav> [...]\n");

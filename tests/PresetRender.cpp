@@ -34,6 +34,7 @@ std::vector<Event> phrase()
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     if (argc < 3)
     {
         std::printf ("usage: ReanimaPresetRender <out folder> <sample.wav> [...]\n");
