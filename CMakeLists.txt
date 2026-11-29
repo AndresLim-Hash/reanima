@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(REANIMA VERSION 0.9.5)
+project(REANIMA VERSION 2.0.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -529,6 +529,49 @@ target_compile_options(ReanimaMasterLab PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8
 target_compile_definitions(ReanimaMasterLab PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
 
 target_link_libraries(ReanimaMasterLab
+    PRIVATE
+        ReanimaMechanism
+        signalsmith_stretch
+        juce::juce_audio_utils
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# The engine A lab: renders notes with their own start and end, and the beds of a sample (28-11-2026).
+juce_add_console_app(ReanimaEngineALab PRODUCT_NAME "ReanimaEngineALab")
+
+target_sources(ReanimaEngineALab
+    PRIVATE
+        tests/EngineALab.cpp
+        Source/Params.cpp
+        Source/PluginProcessor.cpp
+        Source/FactoryPresets.cpp
+        Source/Randomizer.cpp
+        Source/PluginEditor.cpp
+        Source/SampleBrowser.cpp
+        Source/Displays.cpp
+        Source/EditPage.cpp
+        Source/Guide.cpp
+        Source/TabGuides.cpp
+        Source/FxPage.cpp
+        Source/FxRack.cpp
+        Source/HelpText.cpp
+        Source/Reconstruct.cpp
+        Source/SampleAnalysis.cpp
+        Source/KeyDetect.cpp
+        Source/StepSeq.cpp
+        Source/SynthEngine.cpp
+        Source/Mechanism.cpp
+        Source/DroneStretch.cpp
+        Source/WaveformView.cpp)
+
+target_include_directories(ReanimaEngineALab PRIVATE Source)
+target_compile_options(ReanimaEngineALab PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(ReanimaEngineALab PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
+
+target_link_libraries(ReanimaEngineALab
     PRIVATE
         ReanimaMechanism
         signalsmith_stretch

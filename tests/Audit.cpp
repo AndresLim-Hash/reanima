@@ -531,13 +531,17 @@ void auditRelease()
             constexpr double held = 0.5;
             const int off = (int) (held * rate);
             const auto y = render (s, p, SynthEngine::rootKey, rate, held, 2.0);
-            const double burst = edges (y, off - ms, off + 3 * ms) - edges (y, off - 24 * ms, off - 4 * ms);
+            // Windows of whole cycles of the 110 Hz tone (28-11-2026): a window shorter than a cycle measures where
+            // the wave is in its cycle, not the note-off. Since engine A's bed keeps the sample's own wave shape
+            // (docs/motor_a_reconstruccion_2026-11-28.md), 4-5 ms windows read up to 7 dB with nothing released.
+            const int cycle = (int) std::lround (rate / 110.0);
+            const double burst = edges (y, off - ms, off - ms + cycle) - edges (y, off - 4 * ms - 2 * cycle, off - 4 * ms);
             check (burst < 2.0, tag + ", R " + juce::String (release, 0) + " ms: soltar la tecla no golpea", db (burst));
 
             double fastest = 0.0;
-            for (int i = off; i + 10 * ms < off + 60 * ms; i += ms)
-                fastest = std::max (fastest, toDb (rmsOf (y.getReadPointer (0) + i, 5 * ms) / (rmsOf (y.getReadPointer (0) + i + 5 * ms, 5 * ms) + 1.0e-9)));
-            check (fastest < 12.0, tag + ", R " + juce::String (release, 0) + " ms: la caída no es un corte", db (fastest) + " en 5 ms");
+            for (int i = off; i + 2 * cycle < off + 60 * ms; i += ms)
+                fastest = std::max (fastest, toDb (rmsOf (y.getReadPointer (0) + i, cycle) / (rmsOf (y.getReadPointer (0) + i + cycle, cycle) + 1.0e-9)));
+            check (fastest < 12.0, tag + ", R " + juce::String (release, 0) + " ms: la caída no es un corte", db (fastest) + " en un ciclo");
         }
 
         // Released long before the sample ends, with a release that outlasts it.
@@ -588,44 +592,55 @@ void auditVariation()
     const auto shape = shapeOf (plain);
     const int start = firstSound (plain);
 
-    p[P::Variation] = 1.0f;
-    SynthEngine e;
-    e.prepare (rate);
-    e.setSample (s);
-    e.prepareFx (p);
-
-    double worstShape = 0.0, spread = -1.0e9, lowest = 1.0e9;
+    // Since 29-11-2026 (BETA 2.0) the bed of engine A moves every note on its own, as a real sound does: twelve
+    // notes differ a little without Variación too. What is checked is what Variación adds to that.
+    double worstShape = 0.0;
     int worstStart = 0;
-    Audio buf (2, 512);
-    for (int note = 0; note < 12; ++note)
+    const auto spreadWith = [&] (float variation)
     {
-        Audio out (2, (int) (1.0 * rate));
-        out.clear();
-        for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+        p[P::Variation] = variation;
+        SynthEngine e;
+        e.prepare (rate);
+        e.setSample (s);
+        e.prepareFx (p);
+        double spread = -1.0e9, lowest = 1.0e9;
+        Audio buf (2, 512);
+        for (int note = 0; note < 12; ++note)
         {
-            const int n = std::min (512, out.getNumSamples() - pos), off = (int) (0.55 * rate);
-            juce::MidiBuffer midi;
-            if (pos == 0)
-                midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 1.0f), 0);
-            if (off >= pos && off < pos + n)
-                midi.addEvent (juce::MidiMessage::noteOff (1, SynthEngine::rootKey), off - pos);
-            Audio view (buf.getArrayOfWritePointers(), 2, n);
-            e.process (view, midi, p, 120.0);
-            out.copyFrom (0, pos, buf, 0, 0, n);
-        }
+            Audio out (2, (int) (1.0 * rate));
+            out.clear();
+            for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+            {
+                const int n = std::min (512, out.getNumSamples() - pos), off = (int) (0.55 * rate);
+                juce::MidiBuffer midi;
+                if (pos == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 1.0f), 0);
+                if (off >= pos && off < pos + n)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, SynthEngine::rootKey), off - pos);
+                Audio view (buf.getArrayOfWritePointers(), 2, n);
+                e.process (view, midi, p, 120.0);
+                out.copyFrom (0, pos, buf, 0, 0, n);
+            }
 
-        const auto varied = shapeOf (out);
-        for (size_t i = 0; i < shape.size(); ++i)
-            worstShape = std::max (worstShape, std::abs (varied[i] - shape[i]));
-        worstStart = std::max (worstStart, std::abs (firstSound (out) - start));
-        const double level = toDb (rmsOf (out.getReadPointer (0) + (int) (0.5 * rate), (int) (0.05 * rate)));
-        spread = std::max (spread, level);
-        lowest = std::min (lowest, level);
-    }
+            if (variation > 0.0f)
+            {
+                const auto varied = shapeOf (out);
+                for (size_t i = 0; i < shape.size(); ++i)
+                    worstShape = std::max (worstShape, std::abs (varied[i] - shape[i]));
+                worstStart = std::max (worstStart, std::abs (firstSound (out) - start));
+            }
+            const double level = toDb (rmsOf (out.getReadPointer (0) + (int) (0.5 * rate), (int) (0.05 * rate)));
+            spread = std::max (spread, level);
+            lowest = std::min (lowest, level);
+        }
+        return spread - lowest;
+    };
+    const double own = spreadWith (0.0f), varied = spreadWith (1.0f);
 
     check (worstShape < 1.0, "Variación no cambia la forma de la nota", db (worstShape));
     check (worstStart <= 2, "Variación no mueve el inicio", juce::String (worstStart) + " muestras");
-    check (spread - lowest > 0.3 && spread - lowest < 3.2, "Variación hace distintas las notas", db (spread - lowest));
+    check (varied - own > 0.3 && varied - own < 3.2, "Variación hace distintas las notas",
+           db (varied - own) + " más que sin ella (" + db (own) + " de la propia cama)");
 }
 
 // Synthesizer mode: the ADSR decides the level by itself; Golpe gives a soft sample a hit.

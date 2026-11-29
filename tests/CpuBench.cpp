@@ -10,6 +10,7 @@
 #include "FactoryPresets.h"
 #include "FxRack.h"
 #include "DroneStretch.h"
+#include "Reconstruct.h"
 #include <cstdio>
 #include <chrono>
 #include <functional>
@@ -574,6 +575,8 @@ int main (int argc, char* argv[])
     juce::ScopedJuceInitialiser_GUI juce;
     if (const char* anti = std::getenv ("SUSTAIN_ANTIPHASE"))  // SUSTAIN_ANTIPHASE=0: sustain sources as before (A/B)
         SampleAnalysis::setSustainNoAntiphase (std::atoi (anti) != 0);
+    if (const char* bed = std::getenv ("CPUBENCH_BED"))      // CPUBENCH_BED=0: engine A's beds as before 28-11-2026 (A/B)
+        Reconstruct::bedMethod = std::atoi (bed);
     if (const char* rel = std::getenv ("LOOP_RELEASE"))
         SampleAnalysis::setLoopReleaseFromHits (std::atoi (rel) != 0);
     if (const char* start = std::getenv ("DRONE_START"))   // DRONE_START=0: engine F comes in as before (A/B)

@@ -559,3 +559,17 @@ repiten iguales salen a la altura original, una octava abajo o con sus notas fun
   cada grabación normalizada por el nivel de ese tramo; el nivel medio es el de antes. `roce.py` y `mechmix.py`.
 - **Presets:** categorías, descripción y uso; 20 en total (8 nuevos); niveles igualados a unos -24,5 LUFS con
   `SampleGain`, sin pasar de -1,5 dBTP (`research/presets/auditar_presets.py`, `tests/PresetRender.cpp`).
+
+## 2.0.0 BETA 2.0 (29-11-2026): motor A, la parte prolongada
+
+- **Cama nueva por defecto** (`Reconstruct::bedMethod = 14`, elegida de oído): Híbrido con carácter medio.
+  - Cuerpo (fundamental y primeros armónicos) quieto.
+  - Por encima, el movimiento real del sample, en trozos que no se repiten.
+  - La mitad del temblor de afinación y del titileo del propio sample, medidos en su parte mantenida.
+  - Ruido del sonido asentado.
+  - Cada nota de un acorde se mueve a su aire.
+- Corrige la inestabilidad de timbre y volumen, el ruido ajeno y el bucle de la nota mantenida de antes, sin la sensación de «limpio en exceso».
+- **Las camas anteriores siguen en el código** (0 la de antes del 28-11, 1 B, 7 Híbrido...).
+- **Informe:** `docs/motor_a_reconstruccion_2026-11-28.md` (rondas 1 a 3).
+- **Laboratorio:** `ReanimaEngineALab` y `research/motorA_2026-11-28`.
+- **Coste:** ~67 MB de memoria por sample cargado y 1–2 s más de carga. Los motores B–F no cambian (idénticos bit a bit).

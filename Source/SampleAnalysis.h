@@ -191,6 +191,10 @@ struct SampleData
     // The two beds side by side, frame by frame (bright L, bright R, dark L, dark R), for Warp: its grains
     // read all four at one position, and this way every read touches one place in memory instead of four.
     std::vector<float> bedQuad;
+    // Beds that move (round 2 of 28-11-2026): shifts into the bed (whole cycles of the fundamental) at which its
+    // partials are back in phase. Each note starts at one of them, picked by key and note, so that the notes of
+    // a chord do not move together and still meet the sample in phase. Empty: every note starts at the same point.
+    std::vector<double> bedOffsets;
     double bedStart = 0, bedEnd = 0;
     double period = 0.0;                    // samples per cycle when pitched, else 0
 

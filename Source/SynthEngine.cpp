@@ -5,6 +5,7 @@
 #include "FxRack.h"
 #include "NoiseSynth.h"
 #include "Stretch.h"
+#include "Reconstruct.h"
 #include <bungee/Bungee.h>
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
@@ -1583,6 +1584,16 @@ public:
         return engine.timbreSeen[(size_t) channel] ? (engine.chanTimbre[(size_t) channel] - 0.5f) * 3.0f : 0.0f;
     }
 
+    // Where a note starts in a bed that moves (SampleData::bedOffsets): a point where the bed's partials are in
+    // phase, fixed by the key and by which note this is, so that each note of a chord moves on its own.
+    static double noteBedOffset (const SampleData& s, int key, juce::uint32 order) noexcept
+    {
+        if (s.bedOffsets.empty() || s.bedBright.length <= 0)
+            return 0.0;
+        const juce::uint32 h = ((juce::uint32) key * 2654435761u) ^ (order * 40503u + 0x9e3779b9u);
+        return s.bedOffsets[(size_t) ((h ^ (h >> 15)) % (juce::uint32) s.bedOffsets.size())];
+    }
+
     void start (const SampleData& s, const ParamSnapshot& p, int newNote, float vel, float fromPitch, juce::uint32 newOrder)
     {
         // The engine this note keeps to its end, release included: a change of Motor is for the notes that come
@@ -1708,7 +1719,7 @@ public:
             ln.warpSrc.reset();
             ln.warpTrans.reset();
             ln.bedPos = i > 0 && laneSpread > 0.0 ? std::floor (rng.nextDouble() * bedLength)
-                                                  : std::fmod (s.bedBright.origin + startPos, bedLength);
+                                                  : std::fmod (s.bedBright.origin + startPos + noteBedOffset (s, newNote, newOrder), bedLength);
             ln.synced = false;
             ln.punchLow = {};
             ln.cloud.reset();
@@ -2824,9 +2835,9 @@ private:
             {
                 const float w = (float) (i + 1) / (float) count;
                 const float rel = relArr[(size_t) (start + i)];
-                gOriginal[(size_t) (start + i)] = (prevO + w * (o - prevO)) * rel;
-                gBright[(size_t) (start + i)] = (prevB + w * (b - prevB)) * rel;
-                gDark[(size_t) (start + i)] = (prevD + w * (d - prevD)) * rel;
+                gOriginal[(size_t) (start + i)] = Reconstruct::labStem == 2 ? 0.0f : (prevO + w * (o - prevO)) * rel;
+                gBright[(size_t) (start + i)] = Reconstruct::labStem == 1 ? 0.0f : (prevB + w * (b - prevB)) * rel;
+                gDark[(size_t) (start + i)] = Reconstruct::labStem == 1 ? 0.0f : (prevD + w * (d - prevD)) * rel;
             }
             prevO = o;
             prevB = b;
