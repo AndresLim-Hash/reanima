@@ -38,13 +38,30 @@ juce::PropertiesFile& settings()
 //==============================================================================
 void HeaderBar::paint (juce::Graphics& g)
 {
+    const auto logoFont = Theme::font (24.0f, true).withExtraKerningFactor (0.14f);
     g.setColour (Theme::text);
-    g.setFont (Theme::font (24.0f, true).withExtraKerningFactor (0.14f));
+    g.setFont (logoFont);
     g.drawText ("REANIMA", 13, 6, 180, 30, juce::Justification::centredLeft);
+
+    // A golden halo over the A where ANIMA (the soul) begins, as over an angel (29-11-2026).
+    {
+        juce::GlyphArrangement glyphs;
+        glyphs.addFittedText (logoFont, "REANIMA", 13.0f, 6.0f, 180.0f, 30.0f, juce::Justification::centredLeft, 1);
+        if (glyphs.getNumGlyphs() > 2)
+        {
+            const auto a = glyphs.getBoundingBox (2, 1, true);
+            const auto halo = juce::Rectangle<float> (a.getWidth() * 0.95f, 4.5f).withCentre ({ a.getCentreX(), a.getY() - 3.5f });
+            const juce::Colour gold (0xffe9c25c);
+            g.setColour (gold.withAlpha (0.22f));
+            g.drawEllipse (halo.expanded (1.5f, 1.0f), 3.0f);
+            g.setColour (gold);
+            g.drawEllipse (halo, 1.4f);
+        }
+    }
 
     g.setColour (Theme::accent);
     g.setFont (Theme::font (10.0f, true).withExtraKerningFactor (0.1f));
-    g.drawFittedText (P::u8 ("BLACKPANDA  ·  " JucePlugin_VersionString), 14, 35, 180, 14, juce::Justification::centredLeft, 1, 0.7f);
+    g.drawFittedText (P::u8 ("BLACKPANDA  ·  v" JucePlugin_VersionString), 14, 35, 180, 14, juce::Justification::centredLeft, 1, 0.7f);
 
     for (const auto card : { presetCard, sampleCard, engineCard })
     {
@@ -410,6 +427,17 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
 {
     setLookAndFeel (&look);
     auto& state = proc.apvts;
+    ModDrag::canModulate = [] (int param) { return param >= 0 && param < P::Count && SynthEngine::destOf (param) != P::DstNone; };
+    ModDrag::connect = [] (juce::Component& knob, int source, int param)
+    {
+        if (auto* ed = knob.findParentComponentOfClass<ReanimaEditor>())
+            ed->connectModulation (knob, source, param);
+    };
+    ModDrag::showMenu = [] (juce::Component& knob, int param)
+    {
+        if (auto* ed = knob.findParentComponentOfClass<ReanimaEditor>())
+            ed->showModulationMenu (knob, param);
+    };
 
     content.addAndMakeVisible (header);
 
@@ -459,11 +487,12 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     tabs.addTab (P::u8 ("EDICIÓN"), Theme::bg, &editPage, false);
     tabs.addTab (P::u8 ("FILTRO · MOD"), Theme::bg, &filterPage, false);
     tabs.addTab ("MATRIZ", Theme::bg, &matrixPage, false);
-    tabs.addTab ("FX", Theme::bg, &fxPage, false);
     tabs.addTab (P::u8 ("ARP · SEQ"), Theme::bg, &arpPage, false);
+    tabs.addTab ("FX", Theme::bg, &fxPage, false);
+    jassert (tabs.getNumTabs() == TabGuides::numTabs);
     const char* tabHelp[] = { "Sample, motor, timbre, envolvente y voz.", "Recorte, fundidos, bucle, ganancia y envolvente de pitch.", "Filtro, segunda envolvente, macros y LFO.",
-                              "Conecta fuentes de modulación con destinos.", "Efectos: cadena Main y dos buses en paralelo.",
-                              "Tonalidad, arpegiador y secuenciador." };
+                              "Conecta fuentes de modulación con destinos.", "Tonalidad, arpegiador y secuenciador.",
+                              "Efectos: cadena Main y dos buses en paralelo." };
     for (int i = 0; i < tabs.getNumTabs(); ++i)
     {
         auto* tab = tabs.getTabbedButtonBar().getTabButton (i);
@@ -648,8 +677,8 @@ void ReanimaEditor::buildGuide()
         { P::u8 ("8 · Edita el sample"), P::u8 ("Arrastra sobre la onda para seleccionar y después recorta, borra, copia o pega sin salir del "
                                                 "plugin. El archivo original no se toca."), [this] { return content.getLocalArea (&editPage, editToolbar->getBounds().getUnion (editView->getBounds())); }, 1 },
         { P::u8 ("9 · Filtro y movimiento"), P::u8 ("Filtro con su envolvente, tres LFO, cuatro macros y la expresión de tu teclado (aftertouch, "
-                                                    "rueda, CC11). En MATRIZ conectas cualquier fuente con cualquier destino."), pageArea, 2 },
-        { P::u8 ("10 · Efectos"), P::u8 ("Una cadena Main y dos buses en paralelo, como en Serum. Arrastra las ranuras para cambiar el orden."), pageArea, 4 },
+                                                    "rueda, CC11). En MATRIZ conectas cualquier fuente con cualquier destino."), pageArea, TabGuides::TabFilter },
+        { P::u8 ("10 · Efectos"), P::u8 ("Una cadena Main y dos buses en paralelo, como en Serum. Arrastra las ranuras para cambiar el orden."), pageArea, TabGuides::TabFx },
         { P::u8 ("11 · Prueba sin miedo"), P::u8 ("A y B guardan dos ajustes para compararlos; con = nivel suenan igual de fuerte, "
                                                   "así eliges por cómo suenan y no por el volumen. Deshacer y Rehacer recuperan cualquier "
                                                   "cambio. El botón ? abre esta guía cuando quieras."),
@@ -754,8 +783,8 @@ void ReanimaEditor::startWelcome()
         "EDICIÓN: recorta, corta, pega, funde y haz bucles en el sample sin tocar el archivo original.",
         "FILTRO · MOD: el filtro con su envolvente, tres LFO, cuatro macros y la expresión de tu teclado.",
         "MATRIZ: conecta cualquier fuente de movimiento (LFO, velocidad, rueda, azar...) con lo que quieras mover.",
-        "FX: una cadena MAIN y dos buses en paralelo, con reverbs, delays, distorsiones y más.",
-        "ARP · SEQ: la tonalidad (a mano, del sample o de lo que tocas) y, pronto, el arpegiador y el secuenciador." };
+        "ARP · SEQ: la tonalidad (a mano, del sample o de lo que tocas), el arpegiador y el secuenciador.",
+        "FX: una cadena MAIN y dos buses en paralelo, con reverbs, delays, distorsiones y más." };
     static_assert (std::size (tabText) == (size_t) TabGuides::numTabs, "a text for each tab");
     std::vector<Step> steps {
         { "Bienvenido a Reanima", P::u8 ("Reanima convierte un solo sample en un instrumento. En un minuto: dónde está cada cosa y cómo empezar. "
@@ -832,7 +861,9 @@ void ReanimaEditor::buildSamplePage()
     dimUnless (onlyFor (*warpChoice, { A, B, C, D, E }),
                [this] { return (int) proc.paramValue (P::Engine) != P::EngineGranular || proc.paramValue (P::GranSpeed) != 0.0f; });
     onlyFor (motor.add (make<Choice> (st, P::SustainType)), { A, B, C, D });
-    onlyFor (motor.add (make<Choice> (st, P::SustainMode)), { B, D });
+    // Loop / Granular / Freeze: what the note holds on with once the sample is over. With Sustain Natural the note falls
+    // as the sample does and never reaches it (measured 29-11-2026: the three sounded the same, 0.00 dB apart): dimmed.
+    dimUnless (onlyFor (motor.add (make<Choice> (st, P::SustainMode)), { B, D }), sustained);
     motor.row (28);
     motor.add (make<Toggle> (st, P::Reverse));
     onlyFor (motor.add (make<Toggle> (st, P::Stretch)), { B, D });
@@ -994,8 +1025,9 @@ void ReanimaEditor::buildSamplePage()
     const auto rebuildEngine = [this] { return (int) proc.paramValue (P::Engine) == P::EngineRebuild; };
     amp.row (28);
     const auto oneShot = [this] { return (int) proc.paramValue (P::PlayMode) != P::PlayLoop; };
-    dimUnless (amp.add (make<Choice> (st, P::EnvMode, false), 1.7f),
-               [this, oneShot] { return oneShot() && (int) proc.paramValue (P::Engine) <= P::EngineHybrid; });
+    // Remodelar / Sintetizador: engines A to D only (E and F play their own way: there it is not shown), and dimmed in
+    // LOOP, where the envelope is a gate.
+    dimUnless (onlyFor (amp.add (make<Choice> (st, P::EnvMode, false), 1.7f), { A, B, C, D }), oneShot);
     auto reset = make<juce::TextButton> ("Detectado");
     reset->setTooltip (P::u8 ("Vuelve a poner los mandos ADSR en los valores detectados en el sample. Con ellos y en modo Remodelar, el motor A toca el archivo tal cual."));
     reset->onClick = [this] { proc.resetEnvelopeToDetected(); };
@@ -1355,6 +1387,7 @@ void ReanimaEditor::buildFilterPage()
         dimUnless (flt.add (make<Knob> (st, id)), [this] { return proc.paramValue (P::FltFollow) != 0.0f; });
 
     auto& env2 = addSection (filterPage, "ENV 2", { margin + filterWidth + gap, top, env2Width, topHeight }, Theme::accent2);
+    env2.addToTitle (make<ModSourceChip> (P::SrcEnv2, "Env 2"), 70);
     env2.row();
     auto& env2Shape = env2.add (make<EnvelopeShape> (proc));
     views.push_back (&env2Shape);
@@ -1370,6 +1403,7 @@ void ReanimaEditor::buildFilterPage()
         auto& lfo = addSection (filterPage, "LFO " + juce::String (l + 1),
                                 { margin + l * (lfoWidth + gap), bottomY, lfoWidth, bottomHeight },
                                 l == 0 ? Theme::violet : l == 1 ? Theme::teal : Theme::warning);
+        lfo.addToTitle (make<ModSourceChip> (P::SrcLfo1 + l, "LFO " + juce::String (l + 1)), 70);
         lfo.row();
         auto& shape = lfo.add (make<LfoShape> (proc, l));
         views.push_back (&shape);
@@ -1389,6 +1423,8 @@ void ReanimaEditor::buildFilterPage()
 
     const int sideX = margin + 3 * (lfoWidth + gap);
     auto& macros = addSection (filterPage, "MACROS", { sideX, bottomY, sideWidth, bottomHeight }, Theme::good);
+    for (int m = 3; m >= 0; --m)
+        macros.addToTitle (make<ModSourceChip> (P::SrcMacro1 + m, juce::String (m + 1)), 22);
     for (const int first : { P::Macro1, P::Macro3 })
     {
         macros.row();
@@ -1439,7 +1475,7 @@ public:
         const auto k = lastInUse;
         g.setColour (Theme::text);
         g.setFont (Theme::font (22.0f, true));
-        g.drawText (juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + (k.minor ? " menor" : " mayor"), r.removeFromTop (30), juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + " " + juce::String::fromUTF8 (StepSeq::scaleName (k.scale)), r.removeFromTop (30), juce::Justification::centredLeft);
         g.setFont (Theme::font (12.0f));
         g.setColour (k.doubtful ? Theme::warning : Theme::dim);
         const int source = (int) proc.paramValue (P::KeySource);
@@ -1479,7 +1515,7 @@ public:
         // The chord: the one played (exact), else the one the sidechain's sound suggests; its degree in the key in
         // use; the last ones played or heard.
         r.removeFromTop (10);
-        const auto keyName = juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + (k.minor ? " menor" : " mayor");
+        const auto keyName = juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + " " + juce::String::fromUTF8 (StepSeq::scaleName (k.scale));
         {
             auto row = r.removeFromTop (44);
             g.setColour (Theme::dim);
@@ -1925,6 +1961,9 @@ void ReanimaEditor::buildArpPage()
     const auto byHand = [this] { return (int) proc.paramValue (P::KeySource) == 0; };
     dimUnless (key.add (make<Choice> (st, P::KeyRoot)), byHand);
     dimUnless (key.add (make<Choice> (st, P::KeyScale)), byHand);
+    // Ajustar a la escala: dimmed (and idle) with a key taken from the very notes it would move
+    key.row (30);
+    dimUnless (key.add (make<Toggle> (st, P::KeySnap)), [this] { return (int) proc.paramValue (P::KeySource) != 2; });
     key.row (0, 1.0f);
     key.add (std::make_unique<KeyView> (proc));
 
@@ -1953,6 +1992,16 @@ void ReanimaEditor::buildMatrixPage()
 {
     constexpr int sideWidth = 250;
     auto& matrix = addSection (matrixPage, P::u8 ("MATRIZ DE MODULACIÓN"), { margin, gap, pageWidth - sideWidth - gap, pageHeight }, Theme::good);
+    // every source, to drag onto a knob (29-11-2026)
+    for (const int first : { 1, 9 })
+    {
+        matrix.row (26);
+        for (int src = first; src < first + 8 && src < P::NumSources; ++src)
+            matrix.add (make<ModSourceChip> (src));
+        if (first + 8 > P::NumSources)
+            for (int k = P::NumSources; k < first + 8; ++k)
+                matrix.add (make<juce::Component>());
+    }
     matrix.row (16);
     matrix.add (make<MatrixTitles>());
 
@@ -2299,9 +2348,122 @@ void ReanimaEditor::liveFrame (bool evenOffScreen)
         waveform.playheads.live (f);
 }
 
+void ReanimaEditor::dragOperationStarted (const juce::DragAndDropTarget::SourceDetails& d)
+{
+    ModDrag::dragging = ModDrag::sourceOf (d.description);
+    dragTab = -1;
+    if (ModDrag::dragging > 0)
+        repaintKnobs();
+}
+
+void ReanimaEditor::dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&)
+{
+    const bool was = ModDrag::dragging > 0;
+    ModDrag::dragging = -1;
+    if (was)
+        repaintKnobs();
+}
+
+void ReanimaEditor::repaintKnobs()
+{
+    std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (auto* k = dynamic_cast<Knob*> (child))
+                k->repaint();
+            else if (dynamic_cast<ModSourceChip*> (child) != nullptr)
+                child->repaint();
+            else
+                visit (*child);
+        }
+    };
+    visit (*this);
+}
+
+void ReanimaEditor::say (juce::Component& near, const juce::String& text)
+{
+    if (bubble == nullptr)
+    {
+        bubble = std::make_unique<juce::BubbleMessageComponent> (300);
+        content.addChildComponent (*bubble);
+    }
+    juce::AttributedString message;
+    message.append (text, Theme::font (13.0f), Theme::text);
+    bubble->setColour (juce::BubbleComponent::backgroundColourId, Theme::panelTop);
+    bubble->setColour (juce::BubbleComponent::outlineColourId, Theme::good);
+    bubble->showAt (content.getLocalArea (&near, near.getLocalBounds()), message, 2600, true, false);
+}
+
+void ReanimaEditor::connectModulation (juce::Component& knob, int source, int param)
+{
+    const int dst = SynthEngine::destOf (param);
+    int slot = -1;
+    const auto result = proc.connectModulation (source, dst, slot);
+    const auto names = P::choicesOf (P::M1Src)[source] + P::u8 (" → ") + P::choicesOf (P::M1Dst)[dst];
+    if (result == ReanimaProcessor::Connect::Created)
+    {
+        MatrixRow::flash (slot);
+        say (knob, names + P::u8 (": conectado en la fila ") + juce::String (slot + 1) + P::u8 (" al 25 %. Clic derecho en el mando para ajustarlo."));
+    }
+    else if (result == ReanimaProcessor::Connect::Existed)
+    {
+        MatrixRow::flash (slot);
+        say (knob, names + P::u8 (": ya estaba conectado (fila ") + juce::String (slot + 1) + ").");
+    }
+    else if (result == ReanimaProcessor::Connect::Full)
+        say (knob, P::u8 ("Matriz llena: las 8 filas están ocupadas. Quita una (clic derecho en su fila) para conectar ") + names + ".");
+}
+
+void ReanimaEditor::showModulationMenu (juce::Component& knob, int param)
+{
+    const int dst = SynthEngine::destOf (param);
+    juce::PopupMenu menu;
+    const auto slots = proc.modulationSlotsFor (dst);
+    menu.addSectionHeader (P::u8 ("Modulación de ") + P::choicesOf (P::M1Dst)[dst]);
+    for (const int slot : slots)
+    {
+        const int base = P::M1Src + slot * P::slotStride;
+        juce::PopupMenu sub;
+        addModulationSlotItems (sub, proc, slot);
+        const float amount = proc.paramValue (base + 2);
+        menu.addSubMenu (P::choicesOf (P::M1Src)[(int) proc.paramValue (base)] + " (" + (amount >= 0.0f ? "+" : "")
+                         + juce::String (juce::roundToInt (amount * 100.0f)) + " %, fila " + juce::String (slot + 1) + ")", sub);
+    }
+    if (slots.empty())
+        menu.addItem (P::u8 ("Sin conexiones: arrastra una fuente aquí"), false, false, [] {});
+    juce::PopupMenu add;
+    for (int src = 1; src < P::NumSources; ++src)
+        add.addItem (P::choicesOf (P::M1Src)[src], [this, src, param, safe = juce::Component::SafePointer<juce::Component> (&knob)]
+        {
+            if (safe != nullptr)
+                connectModulation (*safe, src, param);
+        });
+    menu.addSeparator();
+    menu.addSubMenu (P::u8 ("Conectar una fuente"), add);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&knob));
+}
+
 void ReanimaEditor::timerCallback()
 {
     meter->update (proc.takeMeterReading());
+    // a source held over a tab opens it (0.35 s), so it can be dropped on a knob of another page
+    if (ModDrag::dragging > 0)
+    {
+        const auto& bar = tabs.getTabbedButtonBar();
+        const auto at = bar.getLocalPoint (nullptr, juce::Desktop::getInstance().getMainMouseSource().getScreenPosition()).roundToInt();
+        int over = -1;
+        for (int t = 0; t < bar.getNumTabs(); ++t)
+            if (auto* b = bar.getTabButton (t); b != nullptr && b->getBounds().contains (at))
+                over = t;
+        if (over != dragTab)
+        {
+            dragTab = over;
+            dragTabSince = juce::Time::getMillisecondCounterHiRes();
+        }
+        else if (over >= 0 && over != tabs.getCurrentTabIndex() && juce::Time::getMillisecondCounterHiRes() - dragTabSince > 350.0)
+            tabs.setCurrentTabIndex (over);
+    }
     updateModulationRings();
     presetBar.tick();
     if (juce::Time::getMillisecondCounterHiRes() - lastLiveFrame > 40.0)
@@ -2501,12 +2663,13 @@ void ReanimaEditor::showBrowser (bool show)
 void ReanimaEditor::openFileChooser()
 {
     chooser = std::make_unique<juce::FileChooser> ("Cargar sample", juce::File(), SampleAnalysis::audioWildcard());
+    // The processor outlives the editor: the window may be closed while the dialog is open.
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                          [this] (const juce::FileChooser& fc)
+                          [p = &proc] (const juce::FileChooser& fc)
                           {
                               const auto file = fc.getResult();
                               if (file.existsAsFile())
-                                  proc.loadSample (file);
+                                  p->loadSample (file);
                           });
 }
 

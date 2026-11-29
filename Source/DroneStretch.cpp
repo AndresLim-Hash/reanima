@@ -52,6 +52,8 @@ inline float hermite (const float* d, int i, float f) noexcept
 
 static bool trueFrequency = true;
 void setTrueFrequency (bool on) noexcept { trueFrequency = on; }
+static bool followTable = true;
+void setFollowTable (bool on) noexcept { followTable = on; }
 
 int orderFor (int sizeChoice, double hostRate) noexcept
 {
@@ -97,6 +99,7 @@ Shared::Shared()
     harmonicKeep.resize (spectrum.size());
     curveGain.resize (spectrum.size());
     colourGain.resize (spectrum.size());
+    colourAt.resize (spectrum.size());
 }
 
 //==============================================================================
@@ -561,12 +564,40 @@ void Stream::shape (int ch, const Settings& d, Shared& shared) noexcept
     // not a level).
     if (d.colour != nullptr)
     {
+        constexpr int steps = Shared::colourSteps, last = (curvePoints - 1) * steps;
+        float* at = shared.colourAt.data();
+        if (binHz != shared.colourBinHz || bins != shared.colourBins)
+        {
+            // the same place on the curve curveGainDb() works out, in table steps
+            for (int k = 0; k < bins; ++k)
+                at[k] = (float) steps * juce::jlimit (0.0f, (float) (curvePoints - 1),
+                                                      std::log2 (std::max ((float) k * binHz, 1.0f) / 20.0f) / std::log2 (1000.0f) * (float) (curvePoints - 1));
+            shared.colourBinHz = binHz;
+            shared.colourBins = bins;
+        }
+        float* table = shared.colourTable.data();
+        for (int j = 0; j <= last; ++j)
+        {
+            const int i = std::min (j / steps, curvePoints - 2);
+            const float f = (float) (j - i * steps) / (float) steps;
+            table[j] = Dsp::dbToGain (d.colour[i] + f * (d.colour[i + 1] - d.colour[i]));
+        }
+        table[last + 1] = table[last];
         float* cg = shared.colourGain.data();
         double before = 0.0, after = 0.0;
         for (int k = 0; k < bins; ++k)
         {
             before += (double) m[k] * m[k];
-            cg[k] = Dsp::dbToGain (curveGainDb (d.colour, (float) k * binHz));
+            if (! followTable)      // as before 29-11-2026 (A/B)
+            {
+                cg[k] = Dsp::dbToGain (curveGainDb (d.colour, (float) k * binHz));
+                m[k] *= cg[k];
+                after += (double) m[k] * m[k];
+                continue;
+            }
+            const int j = (int) at[k];
+            const float f = at[k] - (float) j;
+            cg[k] = table[j] + f * (table[j + 1] - table[j]);
             m[k] *= cg[k];
             after += (double) m[k] * m[k];
         }

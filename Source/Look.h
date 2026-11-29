@@ -375,7 +375,24 @@ inline double parse (int index, const juce::String& text)
 }
 
 //==============================================================================
-class Knob : public juce::Component, public juce::SettableTooltipClient
+// Dragging a source of the matrix onto a knob (29-11-2026). The knobs only know their parameter: what a drop means
+// (a row of the matrix, really connected), which knobs the matrix can move and the knob's menu of its connections
+// are the editor's, set here when it opens.
+namespace ModDrag
+{
+inline int dragging = -1;                                          // the source being dragged now, -1: none
+inline std::function<bool (int param)> canModulate;                 // a destination of the matrix moves it
+inline std::function<void (juce::Component& knob, int source, int param)> connect;
+inline std::function<void (juce::Component& knob, int param)> showMenu;      // its connections: amount, remove
+inline juce::String description (int source) { return "modsrc:" + juce::String (source); }
+inline int sourceOf (const juce::var& description)
+{
+    const auto text = description.toString();
+    return text.startsWith ("modsrc:") ? text.fromFirstOccurrenceOf ("modsrc:", false, false).getIntValue() : -1;
+}
+}
+
+class Knob : public juce::Component, public juce::SettableTooltipClient, public juce::DragAndDropTarget
 {
 public:
     Knob (juce::AudioProcessorValueTreeState& state, int index, juce::String labelText = {},
@@ -411,6 +428,38 @@ public:
         addAndMakeVisible (label);
         showLabel = style != juce::Slider::LinearHorizontal;
         label.setVisible (showLabel);
+        slider.onPopup = [this] { if (ModDrag::showMenu && modulatable()) ModDrag::showMenu (*this, parameterIndex()); };
+    }
+
+    // The matrix: a source dropped here connects it to this knob's destination.
+    bool modulatable() const { return ModDrag::canModulate && ModDrag::canModulate (parameterIndex()); }
+    bool isInterestedInDragSource (const SourceDetails& d) override { return ModDrag::sourceOf (d.description) > 0 && modulatable(); }
+    void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override { dropHover = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        dropHover = false;
+        repaint();
+        if (ModDrag::connect)
+            ModDrag::connect (*this, ModDrag::sourceOf (d.description), parameterIndex());
+    }
+    // While a source is dragged, the knobs it can reach are outlined, the one under it more.
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (ModDrag::dragging <= 0 || ! modulatable())
+            return;
+        // the same circle drawRotarySlider draws: the slider's own knob area (its text box left out), 2 px in
+        const auto area = slider.getLookAndFeel().getSliderLayout (slider).sliderBounds.toFloat().reduced (2.0f)
+                        + slider.getPosition().toFloat();
+        const float size = std::min (area.getWidth(), area.getHeight());
+        const auto ring = juce::Rectangle<float> (size, size).withCentre (area.getCentre());
+        g.setColour (Theme::good.withAlpha (dropHover ? 0.95f : 0.55f));
+        g.drawEllipse (ring.expanded (dropHover ? 3.0f : 1.5f), dropHover ? 3.0f : 1.6f);
+        if (dropHover)
+        {
+            g.setColour (Theme::good.withAlpha (0.14f));
+            g.fillEllipse (ring.expanded (3.0f));
+        }
     }
 
     void setAccent (juce::Colour c) { slider.setColour (juce::Slider::trackColourId, c); }
@@ -436,9 +485,26 @@ public:
         slider.setBounds (r);
     }
 
-    juce::Slider slider;
+    // A slider whose right click opens the knob's menu of modulations instead of moving it.
+    struct ModSlider : juce::Slider
+    {
+        std::function<void()> onPopup;
+        bool popped = false;
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            popped = e.mods.isPopupMenu() && onPopup != nullptr;
+            if (popped)
+                onPopup();
+            else
+                juce::Slider::mouseDown (e);
+        }
+        void mouseDrag (const juce::MouseEvent& e) override { if (! popped) juce::Slider::mouseDrag (e); }
+        void mouseUp (const juce::MouseEvent& e) override { if (! popped) juce::Slider::mouseUp (e); popped = false; }
+    } slider;
 
 private:
+    bool dropHover = false;
+
     static bool followsSample (int index)
     {
         return index == P::StartPos || index == P::AmpA || index == P::AmpCurve || index == P::AmpD
@@ -448,6 +514,55 @@ private:
     juce::Label label;
     bool showLabel = true;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+// A source of the matrix, to drag onto a knob (the matrix page lists them all; the LFOs, Env 2 and the macros carry
+// their own in their titles).
+class ModSourceChip : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit ModSourceChip (int sourceIndex, juce::String shortName = {}) : source (sourceIndex)
+    {
+        name = shortName.isNotEmpty() ? shortName : P::choicesOf (P::M1Src)[sourceIndex];
+        setTooltip (P::u8 ("Arrastra «") + P::choicesOf (P::M1Src)[sourceIndex]
+                    + P::u8 ("» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece "
+                             "en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla."));
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (1.0f);
+        const bool hot = isMouseOverOrDragging() || ModDrag::dragging == source;
+        g.setColour (Theme::good.withAlpha (hot ? 0.30f : 0.14f));
+        g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+        g.setColour (Theme::good.withAlpha (hot ? 0.95f : 0.6f));
+        g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
+        // a grip of three dots, then the name (a narrow chip, the name alone)
+        const bool narrow = r.getWidth() < 30.0f;
+        if (! narrow)
+            for (int k = 0; k < 3; ++k)
+                g.fillEllipse (r.getX() + 7.0f, r.getCentreY() - 5.0f + 4.0f * (float) k, 2.2f, 2.2f);
+        g.setColour (Theme::text);
+        g.setFont (Theme::font (11.5f, true));
+        g.drawFittedText (name, r.withTrimmedLeft (narrow ? 0.0f : 14.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (e.getDistanceFromDragStart() < 4)
+            return;
+        if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
+            if (! container->isDragAndDropActive())
+                container->startDragging (ModDrag::description (source), this, juce::ScaledImage (createComponentSnapshot (getLocalBounds())));
+    }
+
+    const int source;
+
+private:
+    juce::String name;
 };
 
 class Toggle : public juce::Component

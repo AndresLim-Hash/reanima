@@ -24,6 +24,7 @@ constexpr int maxCopies = 1 + numIntervals + 16;
 
 // The partials of a note at their true frequency (approved for A/B 23-11): on by default; off for A/B renders.
 void setTrueFrequency (bool on) noexcept;
+void setFollowTable (bool on) noexcept;      // false: Seguir as before 29-11-2026 (an exponential per bin), for A/B
 
 // FFT order for a "Tamaño" choice: the same length in seconds at any sample rate, up to 2^16.
 int orderFor (int sizeChoice, double hostRate) noexcept;
@@ -73,6 +74,16 @@ public:
     float keepF0 = -1.0f, keepWidth = -1.0f, keepBinHz = -1.0f, curveBinHz = -1.0f;
     int keepBins = 0, curveBins = 0;
     std::array<float, curvePoints> curveKey {};
+
+    // Seguir (29-11-2026): its curve changes every block, so its gains cannot be kept. Where each bin falls on the
+    // curve (a logarithm per bin) depends only on the size: kept here. The curve's gain is then read from a fine table
+    // of its own (colourSteps points per segment, one exponential each) instead of an exponential per bin: up to
+    // 65,536 logarithms and exponentials less per frame (both channels), in a single stage of a single block.
+    static constexpr int colourSteps = 64;
+    std::vector<float> colourAt;            // per bin: its place in colourTable (0 .. (curvePoints-1) * colourSteps)
+    std::array<float, (curvePoints - 1) * colourSteps + 2> colourTable {};
+    float colourBinHz = -1.0f;
+    int colourBins = 0;
 
 private:
     std::array<std::unique_ptr<juce::dsp::FFT>, maxOrder - minOrder + 1> ffts;

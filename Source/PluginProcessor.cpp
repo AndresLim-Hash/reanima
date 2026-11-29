@@ -78,6 +78,11 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     sideCopy.setSize (2, std::max (65536, samplesPerBlock));
     arp.prepare (sampleRate);
     arpMidi.ensureSize (8192);
+    snapMidi.ensureSize (8192);
+    for (auto& row : snapTo)
+        row.fill (-1);
+    for (auto& row : snapCount)
+        row.fill (0);
     engine.prepare (sampleRate);
     masterStage.prepare (sampleRate, std::max (64, samplesPerBlock));
     setLatencySamples (masterStage.latency());          // the output stage's linear-phase oversampling
@@ -822,13 +827,19 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             for (auto& k : keysDown)
                 k.store (0, std::memory_order_relaxed);
     }
-    // ARP · SEQ: the keys pressed become the steps' notes (off: the MIDI as it came, untouched)
+    // ARP · SEQ: the keys pressed become the steps' notes, always in the key (off: the MIDI as it came, or with Ajustar
+    // a la escala each note moved to the key's nearest)
     juce::MidiBuffer* engineMidi = &midi;
     if (audioParams[(size_t) P::ArpOn] > 0.5f || arp.active())
     {
         arpPattern.read (arpPatternAudio);
         arp.process (midi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams), arpPatternAudio, playing, ppq, bpm);
         engineMidi = &arpMidi;
+    }
+    else
+    {
+        snapToKey (midi, snapMidi);
+        engineMidi = &snapMidi;
     }
     // the sidechain (before the engine writes over the buffer), in mono, into a ring the message thread analyses
     bool sideGiven = false;
@@ -906,6 +917,9 @@ void ReanimaProcessor::serviceKey()
         const auto k = keyInUse();
         keyRootNow.store (k.root);
         keyMinorNow.store (k.minor);
+        keyScaleNow.store (k.scale);
+        // the notes played adjusted: when asked, and not with a key that comes from those same notes
+        keySnapNow.store (paramValue (P::KeySnap) > 0.5f && (int) paramValue (P::KeySource) != 2);
         const auto text = apvts.state.getProperty ("seqPattern").toString();
         if (text != arpPatternText)
         {
@@ -1005,7 +1019,8 @@ ReanimaProcessor::KeyInUse ReanimaProcessor::keyInUse()
     if (source == 0)
     {
         k.root = (int) paramValue (P::KeyRoot);
-        k.minor = (int) paramValue (P::KeyScale) == 1;
+        k.scale = (int) paramValue (P::KeyScale);
+        k.minor = k.scale == StepSeq::ScaleMinor;
         return k;
     }
     k.estimate = source == 1 ? sampleKey() : source == 2 ? midiKey() : externalKey();
@@ -1022,6 +1037,7 @@ ReanimaProcessor::KeyInUse ReanimaProcessor::keyInUse()
         k.doubtful = true;
     k.root = lastSureRoot;
     k.minor = lastSureMinor;
+    k.scale = k.minor ? StepSeq::ScaleMinor : StepSeq::ScaleMajor;
     return k;
 }
 
@@ -1049,8 +1065,61 @@ StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p) const n
     s.sync = p[(size_t) P::ArpSync] < 0.5f;
     s.freeBpm = p[(size_t) P::ArpBpm];
     s.keyRoot = keyRootNow.load (std::memory_order_relaxed);
-    s.keyMinor = keyMinorNow.load (std::memory_order_relaxed);
+    s.keyScale = keyScaleNow.load (std::memory_order_relaxed);
     return s;
+}
+
+void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept
+{
+    out.clear();
+    const bool on = keySnapNow.load (std::memory_order_relaxed);
+    const int root = keyRootNow.load (std::memory_order_relaxed), scale = keyScaleNow.load (std::memory_order_relaxed);
+    for (const auto meta : in)
+    {
+        const auto msg = meta.getMessage();
+        const int ch = juce::jlimit (1, 16, msg.getChannel()) - 1;
+        if (msg.isNoteOn())
+        {
+            const int note = msg.getNoteNumber();
+            if (! on)
+            {
+                out.addEvent (msg, meta.samplePosition);       // off: as it came (its note-off finds nothing to move)
+                continue;
+            }
+            const int to = juce::jlimit (0, 127, StepSeq::snapToKey (note, root, scale));
+            auto& count = snapCount[(size_t) ch][(size_t) to];
+            if (snapTo[(size_t) ch][(size_t) note] >= 0)
+                continue;                   // the key is already down (a repeated note-on): as it is
+            snapTo[(size_t) ch][(size_t) note] = (std::int8_t) to;
+            if (count++ > 0)
+                continue;                   // the note already sounds, from another key
+            out.addEvent (juce::MidiMessage::noteOn (ch + 1, to, msg.getVelocity()), meta.samplePosition);
+        }
+        else if (msg.isNoteOff())
+        {
+            const int note = msg.getNoteNumber();
+            const int to = snapTo[(size_t) ch][(size_t) note];
+            if (to < 0)
+            {
+                out.addEvent (msg, meta.samplePosition);
+                continue;
+            }
+            snapTo[(size_t) ch][(size_t) note] = -1;
+            auto& count = snapCount[(size_t) ch][(size_t) to];
+            if (count > 0 && --count > 0)
+                continue;                   // another key still holds it
+            out.addEvent (juce::MidiMessage::noteOff (ch + 1, to, msg.getVelocity()), meta.samplePosition);
+        }
+        else
+        {
+            if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            {
+                snapTo[(size_t) ch].fill (-1);
+                snapCount[(size_t) ch].fill (0);
+            }
+            out.addEvent (msg, meta.samplePosition);
+        }
+    }
 }
 
 void ReanimaProcessor::setSeqPattern (const StepSeq::Pattern& p)
@@ -1245,6 +1314,7 @@ MasterStage::Settings MasterStage::settingsFrom (const float* p) noexcept
     s.valveOn = p[P::MstValveOn] > 0.5f;
     s.amount = p[P::MstAmount] * 0.01f;
     s.character = p[P::MstCharacter] * 0.01f;
+    s.intense = p[P::MstCircuit] > 0.5f;
     s.outputDb = p[P::MstOutput];
     s.limiterOn = p[P::MstLimiterOn] > 0.5f;
     s.ceilingDb = p[P::MstCeiling];
@@ -1626,6 +1696,64 @@ void ReanimaProcessor::install (std::shared_ptr<SampleData> data, bool applyDete
     sendChangeMessage();
 }
 
+ReanimaProcessor::Connect ReanimaProcessor::connectModulation (int source, int destination, int& slot)
+{
+    slot = -1;
+    if (source <= P::SrcNone || source >= P::NumSources || destination <= P::DstNone || destination >= P::NumDests)
+        return Connect::Invalid;
+    for (int s = 0; s < P::numSlots; ++s)
+    {
+        const int base = P::M1Src + s * P::slotStride;
+        if ((int) paramValue (base) == source && (int) paramValue (base + 1) == destination)
+        {
+            slot = s;
+            return Connect::Existed;
+        }
+    }
+    for (int s = 0; s < P::numSlots; ++s)
+    {
+        const int base = P::M1Src + s * P::slotStride;
+        // a free row: no source, or no destination (half made by hand: it moved nothing)
+        if ((int) paramValue (base) == P::SrcNone || (int) paramValue (base + 1) == P::DstNone)
+        {
+            setParam (base, (float) source);
+            setParam (base + 1, (float) destination);
+            setParam (base + 2, 0.25f);
+            slot = s;
+            return Connect::Created;
+        }
+    }
+    return Connect::Full;
+}
+
+void ReanimaProcessor::setModulationAmount (int slot, float amount)
+{
+    if (slot >= 0 && slot < P::numSlots)
+        setParam (P::M1Src + slot * P::slotStride + 2, juce::jlimit (-1.0f, 1.0f, amount));
+}
+
+void ReanimaProcessor::removeModulation (int slot)
+{
+    if (slot < 0 || slot >= P::numSlots)
+        return;
+    const int base = P::M1Src + slot * P::slotStride;
+    setParam (base, (float) P::SrcNone);
+    setParam (base + 1, (float) P::DstNone);
+    setParam (base + 2, 0.0f);
+}
+
+std::vector<int> ReanimaProcessor::modulationSlotsFor (int destination) const
+{
+    std::vector<int> slots;
+    for (int s = 0; s < P::numSlots; ++s)
+    {
+        const int base = P::M1Src + s * P::slotStride;
+        if ((int) paramValue (base) != P::SrcNone && (int) paramValue (base + 1) == destination)
+            slots.push_back (s);
+    }
+    return slots;
+}
+
 void ReanimaProcessor::setParam (int index, float value)
 {
     if (auto* param = apvts.getParameter (P::defs()[(size_t) index].id))
@@ -1685,17 +1813,6 @@ void ReanimaProcessor::applyLoopGate()
 {
     setParam (P::AmpA, 1.0f);
     setParam (P::AmpR, 30.0f);
-}
-
-// What a synthesizer patch starts from: a quick attack, a decay to a held level, a short release.
-void ReanimaProcessor::applySynthEnvelope()
-{
-    setParam (P::AmpA, 5.0f);
-    setParam (P::AmpCurve, 1.0f);
-    setParam (P::AmpD, 600.0f);
-    setParam (P::AmpS, 0.6f);
-    setParam (P::AmpFade, 0.0f);
-    setParam (P::AmpR, 350.0f);
 }
 
 void ReanimaProcessor::setDroneCurve (int point, float db) noexcept
@@ -2174,19 +2291,11 @@ void ReanimaProcessor::handleAsyncUpdate()
         }
     }
 
-    // Switching the ADSR mode by hand moves the knobs to where each mode starts from.
-    const int envMode = (int) paramPtrs[P::EnvMode]->load();
-    if (envMode != knownEnvMode)
-    {
-        knownEnvMode = envMode;
-        if (paramValue (P::EnvLock) < 0.5f)
-        {
-            if (envMode == P::EnvSynth)
-                applySynthEnvelope();
-            else if (uiSample != nullptr)
-                applyDetected (*uiSample);
-        }
-    }
+    // Switching the ADSR mode changes only how the envelope is played (29-11-2026): every knob stays where it is, in
+    // both directions, as many times as it is switched. Before, each mode moved the knobs to where it starts from
+    // (Sintetizador to its ADSR, Remodelar to the detected one): the knobs jumped, and in engine E, where the mode itself
+    // does nothing, that jump was all that was heard. "Detectado" still brings the detected envelope back by hand.
+    knownEnvMode = (int) paramPtrs[P::EnvMode]->load();
 
     if (loading.load() || uiSample == nullptr || rawAudio == nullptr)
         return;
@@ -2330,7 +2439,9 @@ void ReanimaProcessor::applySetup (const std::vector<Factory::Setting>& values, 
                              P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR, P::TransientMs, P::MonoBass,
                              P::PlayMode, P::LoopWarp, P::LoopSync, P::LoopBeats, P::LoopAlgo,
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
-                             P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv };
+                             P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv,
+                             // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
+                             P::ExprCC, P::KeySnap };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
     const auto kept = [&] (int i)
     {

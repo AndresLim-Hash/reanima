@@ -62,6 +62,11 @@ private:
     } sourceModel { *this };
 
     juce::TextButton upButton { juce::String::fromUTF8 ("\xe2\x86\x91") }, closeButton { "Cerrar" }, listenButton;
+    // 29-11-2026: whatever Live hands over when a sample of its Splice tab is dragged onto a plug-in, what it downloads
+    // lands in a folder of Splice that this browser reads: the newest of them loads with one click.
+    juce::TextButton latestButton;
+    void loadLatestSplice();
+    std::vector<juce::File> spliceRoots() const;
     juce::TextEditor search;
     juce::Label pathLabel, status;
 

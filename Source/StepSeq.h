@@ -58,13 +58,31 @@ struct Settings
     double stepBeats = 0.25, freeBpm = 120.0;
     float swing = 0.0f, gate = 1.0f;
     int keyRoot = 0;
-    bool keyMinor = false;
+    int keyScale = 0;               // a ScaleId
 };
 
 double rateBeats (int choice) noexcept;     // the Ritmo choice in beats (1/16: 0.25)
 
-// The scale degree `degrees` away from `note` (snapped to the key first; 0: the note itself, unchanged).
-int moveInKey (int note, int degrees, int keyRoot, bool minor) noexcept;
+// The scales of the key (the order of the Escala choice). 29-11-2026: the modes, harmonic and melodic minor and the
+// pentatonics joined major and (natural) minor.
+enum ScaleId { ScaleMajor, ScaleMinor, ScaleDorian, ScalePhrygian, ScaleLydian, ScaleMixolydian, ScaleLocrian,
+               ScaleHarmonicMinor, ScaleMelodicMinor, ScalePentaMajor, ScalePentaMinor,
+               // 29-11-2026, after the first eleven (their numbers stay: saved projects keep their scale)
+               ScaleBluesMinor, ScaleBluesMajor, ScaleHarmonicMajor, ScalePhrygianDominant, ScaleLydianDominant, ScaleAltered, ScaleLydianAugmented, ScaleDorianSharp4, ScaleLocrianNatural2, ScaleMixolydianFlat6, ScaleDoubleHarmonic, ScaleHungarianMinor, ScaleHungarianMajor, ScaleNeapolitanMinor, ScaleNeapolitanMajor, ScaleEnigmatic, ScalePersian, ScaleArabian, ScaleWholeTone, ScaleDiminishedWH, ScaleDiminishedHW, ScaleAugmented, ScaleBebopDominant, ScaleBebopMajor, ScaleHirajoshi, ScaleInSen, ScaleIwato, ScaleKumoi, ScalePelog, ScaleEgyptian, ScalePrometheus, ScaleChromatic, numScales };
+struct Scale { int steps[12]; int count; };
+const Scale& scaleOf (int scale) noexcept;
+const char* scaleName (int scale) noexcept;          // "mayor", "dórica"... (UTF-8)
+bool inScale (int note, int keyRoot, int scale) noexcept;
+
+// The note of the key nearest to `note`, in its own register. A note out of the scale halfway between two of it goes
+// to the one that belongs to the tonic chord (the root, the scale's third, its fifth); if both or neither do, to the
+// one below. Always the same answer for the same note and key.
+int snapToKey (int note, int keyRoot, int scale) noexcept;
+
+// The scale degree `degrees` away from `note`, snapped to the key first (29-11-2026: before, a note out of the key on a
+// step of degree 0 played as it was, out of the key).
+int moveInKey (int note, int degrees, int keyRoot, int scale) noexcept;
+inline int moveInKey (int note, int degrees, int keyRoot, bool minor) noexcept { return moveInKey (note, degrees, keyRoot, minor ? (int) ScaleMinor : (int) ScaleMajor); }
 
 class Player
 {

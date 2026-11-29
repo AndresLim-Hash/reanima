@@ -135,6 +135,12 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
     closeButton.onClick = [this] { proc.stopPreview(); if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
 
+    latestButton.setButtonText (u8 ("Cargar el último de Splice"));
+    latestButton.setTooltip (u8 ("Carga el sample más reciente de tus carpetas de Splice (lo último que has descargado desde la pestaña "
+                                 "Splice de Live o desde la app de Splice), sin buscarlo."));
+    latestButton.onClick = [this] { loadLatestSplice(); };
+    addAndMakeVisible (latestButton);
+
     for (auto* l : { &pathLabel, &status })
     {
         l->setFont (Theme::font (12.0f));
@@ -168,8 +174,61 @@ void SampleBrowser::rebuildSources()
             sources.push_back ({ juce::File (f).getFileName(), juce::File (f), true });
     sourceList.updateContent();
     sourceList.repaint();
+    latestButton.setEnabled (! spliceRoots().empty());
+    // it opens on the newest of Splice when there is a Splice folder (what it is mostly for), else on the first source
     if (currentSource < 0 && ! sources.empty())
-        openSource (0);
+    {
+        int first = 0;
+        for (int i = 0; i < (int) sources.size(); ++i)
+            if (sources[(size_t) i].recent)
+                first = i;
+        openSource (first);
+    }
+}
+
+std::vector<juce::File> SampleBrowser::spliceRoots() const
+{
+    std::vector<juce::File> roots;
+    for (const auto& s : sources)
+        if (! s.recent && (s.name.containsIgnoreCase ("splice") || s.folder.getFullPathName().containsIgnoreCase ("splice")))
+            roots.push_back (s.folder);
+    return roots;
+}
+
+void SampleBrowser::loadLatestSplice()
+{
+    const auto roots = spliceRoots();
+    if (roots.empty())
+        return;
+    status.setText (u8 ("Buscando el último de Splice..."), juce::dontSendNotification);
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    pool.addJob ([self, roots]
+    {
+        juce::File newest;
+        juce::Time when;
+        for (const auto& r : roots)
+            for (const auto& entry : juce::RangedDirectoryIterator (r, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+                if (SampleAnalysis::isAudioFile (entry.getFile()) && entry.getModificationTime() > when)
+                {
+                    when = entry.getModificationTime();
+                    newest = entry.getFile();
+                }
+        juce::MessageManager::callAsync ([self, newest]
+        {
+            if (self == nullptr)
+                return;
+            if (newest == juce::File())
+            {
+                self->status.setText (u8 ("No hay samples en tus carpetas de Splice."), juce::dontSendNotification);
+                return;
+            }
+            self->proc.stopPreview();
+            self->proc.loadSample (newest);
+            self->loadedPath = newest.getFullPathName();
+            self->status.setText (u8 ("Cargado: ") + newest.getFileName(), juce::dontSendNotification);
+            self->fileList.repaint();
+        });
+    });
 }
 
 void SampleBrowser::visibilityChanged()
@@ -359,8 +418,13 @@ void SampleBrowser::showSourceMenu()
     });
 }
 
+// The ListBox also paints the empty rows under the last one (rows past getNumRows): they have nothing to draw. Before
+// 29-11-2026 they read a source past the end of the list, whose name was whatever lay in memory there: the editor
+// hung (or crashed) on opening the browser, in Ableton nearly every time.
 void SampleBrowser::SourceModel::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
 {
+    if (row < 0 || row > (int) owner.sources.size())
+        return;
     const bool add = row == (int) owner.sources.size();
     if (selected && ! add)
     {
@@ -381,6 +445,8 @@ void SampleBrowser::SourceModel::paintListBoxItem (int row, juce::Graphics& g, i
 
 void SampleBrowser::SourceModel::listBoxItemClicked (int row, const juce::MouseEvent& e)
 {
+    if (row < 0 || row > (int) owner.sources.size())
+        return;
     if (row == (int) owner.sources.size())
     {
         owner.addFavourite();
@@ -497,6 +563,9 @@ void SampleBrowser::resized()
     closeButton.setBounds (bottom.removeFromRight (90));
     bottom.removeFromRight (8);
     listenButton.setBounds (bottom.removeFromRight (100));
+    bottom.removeFromRight (8);
+    latestButton.setBounds (bottom.removeFromRight (190));
+    bottom.removeFromRight (8);
     status.setBounds (bottom);
     r.removeFromBottom (6);
     sourceList.setBounds (r.removeFromLeft (220));

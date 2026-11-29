@@ -304,6 +304,137 @@ juce::Array<juce::File> filesIn (const juce::File& where)
     return files;
 }
 
+// perillas <samples folder | list.txt> <engine 0-5> <out.csv> (29-11-2026): how much each knob of an engine changes the
+// sound. Every file is played with the defaults (the knob at its default), then with each knob at its lowest and its
+// highest, a note held 3 s and let go; each against the default: the level (dB), the spectrum early (the first 0.3 s) and
+// late (from 1 to 3 s), and the level over time (50 ms frames). All in mean absolute dB: 0 = no change.
+struct Influence { double level, early, late, envelope; };
+
+std::vector<float> bandsOf (const juce::AudioBuffer<float>& y, double from, double to, double sr)
+{
+    constexpr int order = 12, n = 1 << order, numBands = 24;
+    juce::dsp::FFT fft (order);
+    std::vector<float> bands (numBands, 0.0f), data (2 * n);
+    int frames = 0;
+    for (int start = (int) (from * sr); start + n <= std::min (y.getNumSamples(), (int) (to * sr)); start += n / 2)
+    {
+        std::fill (data.begin(), data.end(), 0.0f);
+        for (int i = 0; i < n; ++i)
+            data[(size_t) i] = 0.5f * (y.getSample (0, start + i) + y.getSample (1, start + i)) * (0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) n));
+        fft.performFrequencyOnlyForwardTransform (data.data());
+        for (int k = 1; k < n / 2; ++k)
+        {
+            const double hz = k * sr / n;
+            if (hz < 40.0 || hz > 16000.0)
+                continue;
+            const int b = juce::jlimit (0, numBands - 1, (int) (numBands * std::log2 (hz / 40.0) / std::log2 (16000.0 / 40.0)));
+            bands[(size_t) b] += data[(size_t) k] * data[(size_t) k];
+        }
+        ++frames;
+    }
+    for (auto& b : bands)
+        b = (float) (10.0 * std::log10 (std::max (1.0e-12, (double) b / std::max (1, frames))));
+    return bands;
+}
+
+std::vector<float> envelopeOf (const juce::AudioBuffer<float>& y, double sr)
+{
+    const int hop = (int) (0.05 * sr);
+    std::vector<float> e;
+    for (int start = 0; start + hop <= y.getNumSamples(); start += hop)
+    {
+        double sum = 0.0;
+        for (int i = start; i < start + hop; ++i)
+            sum += 0.5 * ((double) y.getSample (0, i) * y.getSample (0, i) + (double) y.getSample (1, i) * y.getSample (1, i));
+        e.push_back ((float) std::max (-80.0, 10.0 * std::log10 (sum / hop + 1.0e-12)));
+    }
+    return e;
+}
+
+Influence influence (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, double sr)
+{
+    const auto meanAbs = [] (const std::vector<float>& x, const std::vector<float>& y)
+    {
+        double s = 0.0;
+        const size_t n = std::min (x.size(), y.size());
+        for (size_t i = 0; i < n; ++i)
+            s += std::abs (std::max (x[i], -80.0f) - std::max (y[i], -80.0f));
+        return n > 0 ? s / (double) n : 0.0;
+    };
+    const auto rms = [] (const juce::AudioBuffer<float>& y)
+    {
+        double s = 0.0;
+        for (int i = 0; i < y.getNumSamples(); ++i)
+            s += 0.5 * ((double) y.getSample (0, i) * y.getSample (0, i) + (double) y.getSample (1, i) * y.getSample (1, i));
+        return 10.0 * std::log10 (s / std::max (1, y.getNumSamples()) + 1.0e-12);
+    };
+    Influence r;
+    r.level = rms (b) - rms (a);
+    r.early = meanAbs (bandsOf (a, 0.0, 0.35, sr), bandsOf (b, 0.0, 0.35, sr));
+    r.late = meanAbs (bandsOf (a, 1.0, 3.0, sr), bandsOf (b, 1.0, 3.0, sr));
+    r.envelope = meanAbs (envelopeOf (a, sr), envelopeOf (b, sr));
+    return r;
+}
+
+int knobs (const juce::Array<juce::File>& files, int engine, const char* out, const juce::StringArray& settings = {})
+{
+    std::FILE* csv = nullptr;
+    if (fopen_s (&csv, out, "w") != 0)
+        return 1;
+    std::fprintf (csv, "file,seconds,pitched,knob,value,level,early,late,envelope\n");
+    std::vector<int> ids;
+    if (engine == P::EngineHybrid)
+        ids = { P::Breath, P::Variation, P::StartPos, P::TransientMs, P::TransientGain, P::GrainMix, P::GrainMs, P::Spray, P::GranSpeed,
+                P::Flatten, P::GrainFade, P::GrainBlend, P::SustainMotion, P::SustainType, P::SustainMode, P::Stretch, P::WarpMode };
+    else
+        for (int i = 0; i < P::FxSlotBase; ++i)
+            ids.push_back (i);
+    for (const auto& file : files)
+    {
+        juce::AudioBuffer<float> raw;
+        double rate = 0.0;
+        if (! SampleAnalysis::loadFile (file, raw, rate))
+            continue;
+        std::fprintf (stderr, "FILE %s\n", file.getFileName().toRawUTF8());
+        const auto s = SampleAnalysis::analyse (raw, rate, file.getFileNameWithoutExtension(), false, true);
+        auto base = defaultsFor (*s);
+        base[P::Engine] = (float) engine;
+        for (const auto& setting : settings)       // id=value: a base other than the defaults (Sostenido, say)
+            for (int i = 0; i < P::Count; ++i)
+                if (setting.upToFirstOccurrenceOf ("=", false, false) == P::defs()[(size_t) i].id)
+                    base[(size_t) i] = setting.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+        const int note = SynthEngine::rootKey;
+        const auto reference = play (s, base, note, 3.0, 4.0, rate);
+        for (const int id : ids)
+        {
+            const auto& d = P::defs()[(size_t) id];
+            std::vector<float> values { d.min, d.max };
+            if (d.kind == P::Def::Choice)
+            {
+                values.clear();
+                const int count = juce::StringArray::fromTokens (d.choices, "|", "").size();
+                for (int c = 0; c < count; ++c)
+                    if ((float) c != base[(size_t) id])
+                        values.push_back ((float) c);
+            }
+            for (const float v : values)
+            {
+                if (v == base[(size_t) id])
+                    continue;
+                auto q = base;
+                q[(size_t) id] = v;
+                const auto y = play (s, q, note, 3.0, 4.0, rate);
+                const auto r = influence (reference, y, rate);
+                std::fprintf (csv, "%s,%.2f,%d,%s,%.3f,%.2f,%.2f,%.2f,%.2f\n", file.getFileName().replaceCharacter (',', '_').toRawUTF8(),
+                              s->length / rate, s->pitched ? 1 : 0, d.id, v, r.level, r.early, r.late, r.envelope);
+            }
+        }
+        std::fflush (csv);
+    }
+    std::fclose (csv);
+    return 0;
+}
+
 // What the analysis finds in each file, and how the file itself is made.
 int info (const juce::Array<juce::File>& files, const char* out)
 {
@@ -2223,6 +2354,60 @@ int main (int argc, char* argv[])
                              bins[(size_t) c][(size_t) b].all > 0 ? 100.0 * bins[(size_t) c][(size_t) b].right / bins[(size_t) c][(size_t) b].all : 0.0);
         }
         return 0;
+    }
+    if (juce::String (argv[1]) == "warpab" && argc > 4)
+    {
+        // warpab <list.txt> <out folder> <engine> [id=value ...] (29-11-2026): each file played -12, -7, +7 and +12 semitones from
+        // its note, held 2.5 s, with Warp Re-Pitch, Tonos and Textura: the A/B of Warp Tonos. One WAV per render, named
+        // <file>_<engine>_<mode>_<semitones>.wav; a line per render with the note's frequency (for soplido.py).
+        const juce::File folder (juce::String::fromUTF8 (argv[3]));
+        folder.createDirectory();
+        const int engine = juce::String (argv[4]).getIntValue();
+        const char* modes[] = { "repitch", "tonos", "textura" };
+        if (const char* a = std::getenv ("TONOS_A"))       // TONOS_A=1: engine A's Tonos with the improvements of B-F
+            SynthEngine::setTonesEngineA (std::atoi (a) != 0);
+        for (const auto& file : filesIn (juce::File (juce::String::fromUTF8 (argv[2]))))
+        {
+            juce::AudioBuffer<float> raw;
+            double rate = 0.0;
+            if (! SampleAnalysis::loadFile (file, raw, rate))
+                continue;
+            const auto s = SampleAnalysis::analyse (raw, rate, file.getFileNameWithoutExtension(), false, true);
+            auto q = defaultsFor (*s);
+            q[P::Engine] = (float) engine;
+            for (int a = 5; a < argc; ++a)
+            {
+                const juce::String setting (argv[a]);
+                for (int i = 0; i < P::Count; ++i)
+                    if (setting.upToFirstOccurrenceOf ("=", false, false) == P::defs()[(size_t) i].id)
+                        q[(size_t) i] = setting.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+            }
+            for (int mode = 0; mode < 3; ++mode)
+                for (const int semis : { -12, -7, 7, 12 })
+                {
+                    auto r = q;
+                    r[P::WarpMode] = (float) mode;
+                    const auto y = play (s, r, SynthEngine::rootKey + semis, 2.5, 3.2, rate);
+                    const auto name = file.getFileNameWithoutExtension().replaceCharacters (" ,", "__") + "_" + juce::String::charToString ("ABCDEF"[engine]) + "_"
+                                    + modes[mode] + "_" + (semis > 0 ? "+" : "") + juce::String (semis) + ".wav";
+                    auto out = folder.getChildFile (name);
+                    out.deleteFile();
+                    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (out);
+                    juce::WavAudioFormat wav;
+                    if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                        writer->writeFromAudioSampleBuffer (y, 0, y.getNumSamples());
+                    const double hz = 440.0 * std::exp2 ((s->rootMidi + semis - 69.0) / 12.0);
+                    std::printf ("%.3f %d %s\n", hz, s->pitched ? 1 : 0, out.getFullPathName().toRawUTF8());
+                }
+        }
+        return 0;
+    }
+    if (juce::String (argv[1]) == "perillas" && argc > 4)
+    {
+        juce::StringArray settings;
+        for (int a = 5; a < argc; ++a)
+            settings.add (argv[a]);
+        return knobs (filesIn (juce::File (juce::String::fromUTF8 (argv[2]))), juce::String (argv[3]).getIntValue(), argv[4], settings);
     }
     if (juce::String (argv[1]) == "motores")
         return argc > 3 ? engines (filesIn (juce::File (juce::String::fromUTF8 (argv[2]))), argv[3], argc > 4 ? juce::String (argv[4]).getIntValue() : 1) : 1;

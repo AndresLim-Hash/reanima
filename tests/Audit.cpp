@@ -1695,6 +1695,10 @@ void auditParameters()
         // The key: for the arpeggiator and sequencer, it does not sound by itself (auditKey).
         if (id == P::KeySource || id == P::KeyRoot || id == P::KeyScale)
             return true;
+        // 29-11-2026: Ajustar a la escala moves notes out of the key, CC de expresión answers the pedal and Circuito is
+        // MASTER's (auditAudit18).
+        if (id == P::KeySnap || id == P::ExprCC || id == P::MstCircuit)
+            return true;
         // ARP · SEQ: it acts on the notes played, not on a held note (auditArp).
         if (id >= P::ArpOn && id <= P::ArpDensity)
             return true;
@@ -7655,6 +7659,404 @@ void auditFactoryPresets()
            silent.isEmpty() ? "nivel medio entre " + juce::String (quietest, 1) + " y " + juce::String (loudest, 1) + " dBFS" : silent.substring (0, 300));
 }
 
+//==============================================================================
+// The audit of 29-11-2026 (docs/auditoria_18_puntos_2026-11-29.md): the pedals, the expression, the switch of the
+// envelope mode, the key (scales, Ajustar a la escala, ARP · SEQ in the key) and the valve's Intenso circuit.
+void auditAudit18()
+{
+    title (P::u8 ("Auditoría 29-11: pedales, expresión, modo de envolvente, tonalidad y válvula Intensa").toRawUTF8());
+    constexpr double rate = 48000.0;
+    Sample s = SampleAnalysis::analyse (pluck (220.0, 3.0, rate), rate, "pluck", false);
+    auto p = paramsFor (*s);
+
+    // Plays a list of (seconds, message) and returns the output and the most voices sounding at once.
+    struct Played { Audio out; int mostVoices = 0; int voicesAtEnd = 0; };
+    const auto play = [&] (const ParamSnapshot& q, std::vector<std::pair<double, juce::MidiMessage>> events, double seconds)
+    {
+        SynthEngine e;
+        e.prepare (rate);
+        e.setSample (s);
+        e.prepareFx (q);
+        Played r;
+        r.out.setSize (2, (int) (seconds * rate));
+        Audio buf (2, 256);
+        size_t next = 0;
+        for (int pos = 0; pos < r.out.getNumSamples(); pos += 256)
+        {
+            const int n = std::min (256, r.out.getNumSamples() - pos);
+            juce::MidiBuffer midi;
+            while (next < events.size() && events[next].first * rate < pos + n)
+            {
+                midi.addEvent (events[next].second, juce::jlimit (0, n - 1, (int) (events[next].first * rate) - pos));
+                ++next;
+            }
+            Audio view (buf.getArrayOfWritePointers(), 2, n);
+            e.process (view, midi, q, 120.0);
+            r.out.copyFrom (0, pos, buf, 0, 0, n);
+            r.out.copyFrom (1, pos, buf, 1, 0, n);
+            int v = 0;
+            for (auto& ph : e.playheads)
+                v += ph.load() >= 0.0f ? 1 : 0;
+            r.mostVoices = std::max (r.mostVoices, v);
+            r.voicesAtEnd = v;
+        }
+        return r;
+    };
+    const auto on = [] (int note) { return juce::MidiMessage::noteOn (1, note, 0.8f); };
+    const auto off = [] (int note) { return juce::MidiMessage::noteOff (1, note); };
+    const auto cc = [] (int number, int value) { return juce::MidiMessage::controllerEvent (1, number, value); };
+    const auto rmsAt = [&] (const Audio& y, double from, double length)
+    {
+        return toDb (rmsOf (y.getReadPointer (0) + (int) (from * rate), (int) (length * rate)));
+    };
+    const auto worstJump = [] (const Audio& y, int from, int to)
+    {
+        float worst = 0.0f;
+        for (int i = std::max (1, from); i < std::min (to, y.getNumSamples()); ++i)
+            worst = std::max (worst, std::abs (y.getSample (0, i) - y.getSample (0, i - 1)));
+        return worst;
+    };
+
+    // 1. Sustain (CC64): notes let go under it keep sounding and end when it is released.
+    {
+        auto q = p;
+        q[P::AmpS] = 1.0f;
+        q[P::SustainType] = (float) P::SustainHold;
+        q[P::AmpR] = 80.0f;
+        const auto held = play (q, { { 0.0, cc (64, 127) }, { 0.05, on (57) }, { 0.3, off (57) }, { 1.2, cc (64, 0) } }, 2.0);
+        const double during = rmsAt (held.out, 0.9, 0.2), after = rmsAt (held.out, 1.6, 0.2);
+        check (during > -40.0 && after < during - 40.0, "Sustain: la nota soltada sigue sonando con el pedal y se apaga al levantarlo",
+               db (during) + " / " + db (after));
+        // the same key again and again under the pedal: the held note gives way (40 ms) instead of piling up
+        std::vector<std::pair<double, juce::MidiMessage>> repeats { { 0.0, cc (64, 127) } };
+        for (int k = 0; k < 12; ++k)
+        {
+            repeats.push_back ({ 0.05 + 0.15 * k, on (57) });
+            repeats.push_back ({ 0.12 + 0.15 * k, off (57) });
+        }
+        const auto rep = play (q, repeats, 2.5);
+        check (rep.mostVoices <= 2, "Sustain: la misma tecla repetida con el pedal no acumula voces (la anterior se funde en 40 ms)",
+               juce::String (rep.mostVoices) + " voces como mucho");
+        check (worstJump (rep.out, (int) (0.04 * rate), (int) (2.0 * rate)) < 0.12f, "Sustain: la nota repetida entra sin clic",
+               juce::String (worstJump (rep.out, (int) (0.04 * rate), (int) (2.0 * rate)), 3));
+    }
+
+    // 2. Sostenuto (CC66): what is held down when it is pressed keeps sounding; what is played after it does not.
+    {
+        auto q = p;
+        q[P::AmpS] = 1.0f;
+        q[P::SustainType] = (float) P::SustainHold;
+        q[P::AmpR] = 80.0f;
+        const auto kept = play (q, { { 0.0, on (57) }, { 0.1, cc (66, 127) }, { 0.3, off (57) }, { 0.4, on (64) }, { 0.6, off (64) },
+                                     { 1.4, cc (66, 0) } }, 2.0);
+        const auto alone = play (q, { { 0.0, on (57) }, { 0.3, off (57) } }, 2.0);
+        const double keptLevel = rmsAt (kept.out, 1.0, 0.2), aloneLevel = rmsAt (alone.out, 1.0, 0.2), after = rmsAt (kept.out, 1.7, 0.2);
+        check (keptLevel > -40.0 && aloneLevel < keptLevel - 30.0 && after < keptLevel - 40.0 && kept.voicesAtEnd == 0,
+               "Sostenuto (CC66): retiene la nota pulsada al pisarlo, no la tocada después, y la suelta al levantarlo",
+               db (keptLevel) + " / sin pedal " + db (aloneLevel) + " / después " + db (after));
+    }
+
+    // 3. Expression: before the effects, quieter and darker as it goes down, smooth, the CC chosen.
+    {
+        auto q = p;
+        q[P::AmpS] = 1.0f;
+        q[P::SustainType] = (float) P::SustainHold;
+        const auto full = play (q, { { 0.0, on (57) } }, 1.5);
+        const auto top = play (q, { { 0.0, cc (11, 127) }, { 0.0, on (57) } }, 1.5);
+        float diff = 0.0f;
+        for (int i = 0; i < full.out.getNumSamples(); ++i)
+            diff = std::max (diff, std::abs (full.out.getSample (0, i) - top.out.getSample (0, i)));
+        check (diff == 0.0f, "Expresión al máximo (o sin pedal): el sonido no cambia en nada", juce::String (diff, 9));
+        const auto low = play (q, { { 0.0, cc (11, 32) }, { 0.0, on (57) } }, 1.5);
+        // brightness: the share of the energy above 800 Hz (the 4th harmonic up), from a spectrum of 0.34 s
+        const auto brightness = [&] (const Audio& y)
+        {
+            juce::dsp::FFT fft (14);
+            std::vector<float> data (2 << 14, 0.0f);
+            const int start = (int) (0.8 * rate);
+            for (int i = 0; i < (1 << 14); ++i)
+                data[(size_t) i] = y.getSample (0, start + i) * (0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) (1 << 14)));
+            fft.performFrequencyOnlyForwardTransform (data.data());
+            double hi = 0.0, all = 0.0;
+            for (int k = 1; k < (1 << 13); ++k)
+            {
+                const double power = (double) data[(size_t) k] * data[(size_t) k];
+                all += power;
+                if (k * rate / (1 << 14) > 800.0)
+                    hi += power;
+            }
+            return toDb (std::sqrt (hi / std::max (1.0e-20, all)));
+        };
+        const double drop = rmsAt (low.out, 0.8, 0.4) - rmsAt (full.out, 0.8, 0.4);
+        const double darker = brightness (low.out) - brightness (full.out);
+        check (drop < -18.0 && darker < -1.5, "Expresión baja: más suave y más oscuro (volumen y brillo)",
+               "nivel " + db (drop) + ", brillo " + db (darker));
+        // a sweep of the pedal while the note sounds: no step bigger than the note itself makes
+        std::vector<std::pair<double, juce::MidiMessage>> sweep { { 0.0, on (57) } };
+        for (int k = 0; k <= 127; k += 4)
+            sweep.push_back ({ 0.4 + 0.01 * (127 - k) / 4.0, cc (11, k) });
+        const auto swept = play (q, sweep, 1.5);
+        check (worstJump (swept.out, (int) (0.35 * rate), (int) (1.4 * rate)) <= worstJump (full.out, (int) (0.35 * rate), (int) (1.4 * rate)) * 1.05f,
+               "Expresión movida durante la nota: sin saltos ni clics", juce::String (worstJump (swept.out, (int) (0.35 * rate), (int) (1.4 * rate)), 4));
+        auto viaCc4 = q;
+        viaCc4[P::ExprCC] = 1.0f;       // CC4
+        const auto cc4 = play (viaCc4, { { 0.0, cc (4, 32) }, { 0.0, on (57) } }, 1.5);
+        const auto cc11Ignored = play (viaCc4, { { 0.0, cc (11, 32) }, { 0.0, on (57) } }, 1.5);
+        check (std::abs (rmsAt (cc4.out, 0.8, 0.4) - rmsAt (low.out, 0.8, 0.4)) < 0.2 && std::abs (rmsAt (cc11Ignored.out, 0.8, 0.4) - rmsAt (full.out, 0.8, 0.4)) < 0.05,
+               "CC de expresión = CC4: el pedal en CC4 actúa y CC11 deja de hacerlo", "");
+    }
+
+    // 4. Remodelar / Sintetizador: switching moves no control, as many times as it is switched (the processor).
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 256);
+        proc.prepareToPlay (rate, 256);
+        const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ReanimaAudit18.wav");
+        {
+            auto audio = pluck (220.0, 2.0, rate);
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (tmp);
+            tmp.deleteFile();
+            stream = std::make_unique<juce::FileOutputStream> (tmp);
+            juce::WavAudioFormat wav;
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                w->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+        }
+        proc.loadSampleNow (tmp);
+        proc.serviceMessageThread();
+        const auto setReal = [&proc] (int id, float v)
+        {
+            auto* param = proc.apvts.getParameter (P::defs()[(size_t) id].id);
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+        };
+        setReal (P::AmpA, 37.0f);
+        setReal (P::AmpD, 777.0f);
+        setReal (P::AmpS, 0.42f);
+        setReal (P::AmpR, 1234.0f);
+        setReal (P::AmpCurve, 0.3f);
+        setReal (P::Punch, 0.6f);
+        proc.serviceMessageThread();
+        std::vector<float> before;
+        for (int i = 0; i < P::Count; ++i)
+            before.push_back (proc.paramValue (i));
+        int moved = 0;
+        juce::String which;
+        for (int k = 0; k < 10; ++k)
+        {
+            setReal (P::EnvMode, (float) (k % 2 == 0 ? P::EnvSynth : P::EnvReshape));
+            proc.serviceMessageThread();
+            juce::AudioBuffer<float> b (2, 256);
+            juce::MidiBuffer m;
+            proc.processBlock (b, m);
+            for (int i = 0; i < P::Count; ++i)
+                if (i != P::EnvMode && proc.paramValue (i) != before[(size_t) i])
+                {
+                    ++moved;
+                    which << P::defs()[(size_t) i].id << " ";
+                }
+        }
+        check (moved == 0, "Remodelar <-> Sintetizador, 10 veces: ningún otro control cambia de valor", which);
+        tmp.deleteFile();
+    }
+
+    // 5. The key: the scales, the nearest note of the key, its ties, ARP · SEQ in the key whatever is pressed.
+    {
+        using namespace StepSeq;
+        // C major: C# -> C (the root), D# -> E (the third), F# -> G (the fifth), G# -> G, A# -> A (neither: below)
+        const bool ties = snapToKey (61, 0, ScaleMajor) == 60 && snapToKey (63, 0, ScaleMajor) == 64 && snapToKey (66, 0, ScaleMajor) == 67
+                       && snapToKey (68, 0, ScaleMajor) == 67 && snapToKey (70, 0, ScaleMajor) == 69;
+        check (ties, "Escala: una nota a medio camino va a la del acorde de la tónica; si ninguna, a la de abajo (Do mayor)", "");
+        bool everyKey = true;
+        for (int scale = 0; scale < numScales; ++scale)
+            for (int root = 0; root < 12; ++root)
+                for (int note = 24; note < 108; ++note)
+                {
+                    const int to = snapToKey (note, root, scale);
+                    everyKey = everyKey && inScale (to, root, scale) && std::abs (to - note) <= 2 && (inScale (note, root, scale) == (to == note));
+                    for (int d = -7; d <= 14 && everyKey; ++d)
+                        everyKey = inScale (moveInKey (note, d, root, scale), root, scale);
+                }
+        check (everyKey, "Las " + juce::String ((int) numScales) + " escalas, las 12 tónicas: toda nota ajustada y todo grado quedan en la escala, a 2 semitonos como mucho", "");
+        check (snapToKey (66, 0, ScalePentaMajor) == 67 && snapToKey (65, 0, ScalePentaMajor) == 64 && moveInKey (60, 5, 0, ScalePentaMajor) == 72,
+               "Pentatónica: la nota más cercana sin empate; 5 grados son una octava", "");
+
+        // ARP: a chord with keys out of C major (C#, F#) on a pattern of degree 0: every note it plays is in the key
+        Player player;
+        player.prepare (rate);
+        Settings st;
+        st.on = true;
+        st.sync = false;
+        st.stepBeats = 0.25;
+        st.keyRoot = 0;
+        st.keyScale = ScaleMajor;
+        Pattern pat;
+        juce::MidiBuffer in, out;
+        in.addEvent (juce::MidiMessage::noteOn (1, 61, 0.8f), 0);
+        in.addEvent (juce::MidiMessage::noteOn (1, 66, 0.8f), 0);
+        in.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        bool allIn = true;
+        int notes = 0;
+        for (int b = 0; b < 400; ++b)
+        {
+            player.process (in, out, 256, st, pat, false, -1.0, 0.0);
+            in.clear();
+            for (const auto meta : out)
+                if (meta.getMessage().isNoteOn())
+                {
+                    ++notes;
+                    allIn = allIn && inScale (meta.getMessage().getNoteNumber(), 0, ScaleMajor);
+                }
+        }
+        check (allIn && notes > 10, "ARP con Do# y Fa# pulsados (Do mayor): todas las notas que toca están en la tonalidad",
+               juce::String (notes) + " notas");
+        // and a generated pattern, in D dorian, with the same keys
+        juce::Random rng (5);
+        generate (pat, -1, 0.8f, rng);
+        st.seq = true;
+        st.keyRoot = 2;
+        st.keyScale = ScaleDorian;
+        Player seq;
+        seq.prepare (rate);
+        in.addEvent (juce::MidiMessage::noteOn (1, 61, 0.8f), 0);
+        allIn = true;
+        notes = 0;
+        for (int b = 0; b < 400; ++b)
+        {
+            seq.process (in, out, 256, st, pat, false, -1.0, 0.0);
+            in.clear();
+            for (const auto meta : out)
+                if (meta.getMessage().isNoteOn())
+                {
+                    ++notes;
+                    allIn = allIn && inScale (meta.getMessage().getNoteNumber(), 2, ScaleDorian);
+                }
+        }
+        check (allIn && notes > 10, "SEQ con GENERAR en Re dórica y una tecla fuera (Do#): todo lo que suena está en la escala",
+               juce::String (notes) + " notas");
+    }
+
+    // 6. Ajustar a la escala: a note out of the key sounds as the key's nearest; two keys on one note sound it once.
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 256);
+        proc.prepareToPlay (rate, 256);
+        const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ReanimaAudit18b.wav");
+        {
+            auto audio = pluck (220.0, 2.0, rate);
+            tmp.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (tmp);
+            juce::WavAudioFormat wav;
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                w->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+        }
+        proc.loadSampleNow (tmp);
+        const auto setReal = [&proc] (int id, float v)
+        {
+            auto* param = proc.apvts.getParameter (P::defs()[(size_t) id].id);
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+        };
+        setReal (P::KeySource, 0.0f);
+        setReal (P::KeyRoot, 0.0f);
+        setReal (P::KeyScale, (float) StepSeq::ScaleMajor);
+        const auto render = [&] (std::vector<int> keys, bool snap)
+        {
+            setReal (P::KeySnap, snap ? 1.0f : 0.0f);
+            proc.serviceMessageThread();
+            proc.prepareToPlay (rate, 256);
+            proc.engine.keySeeds.store (true);
+            Audio out (2, (int) (0.8 * rate)), b (2, 256);
+            for (int pos = 0; pos < out.getNumSamples(); pos += 256)
+            {
+                juce::MidiBuffer m;
+                if (pos == 0)
+                    for (const int k : keys)
+                        m.addEvent (juce::MidiMessage::noteOn (1, k, 0.8f), 0);
+                if (pos == 256 * 100)
+                    for (const int k : keys)
+                        m.addEvent (juce::MidiMessage::noteOff (1, k), 0);
+                b.clear();
+                proc.processBlock (b, m);
+                out.copyFrom (0, pos, b, 0, 0, std::min (256, out.getNumSamples() - pos));
+            }
+            return out;
+        };
+        const auto c = render ({ 60 }, false), sharpSnapped = render ({ 61 }, true), both = render ({ 60, 61 }, true), sharpRaw = render ({ 61 }, false);
+        const auto same = [] (const Audio& a, const Audio& b)
+        {
+            float d = 0.0f;
+            for (int i = 0; i < a.getNumSamples(); ++i)
+                d = std::max (d, std::abs (a.getSample (0, i) - b.getSample (0, i)));
+            return d;
+        };
+        check (same (c, sharpSnapped) < 1.0e-6f && same (c, both) < 1.0e-6f && same (c, sharpRaw) > 1.0e-3f,
+               "Ajustar a la escala (Do mayor): Do# suena como Do; Do + Do# suenan un solo Do; apagado, Do# suena Do#",
+               juce::String (same (c, sharpSnapped), 7) + " / " + juce::String (same (c, both), 7));
+        setReal (P::KeySource, 2.0f);       // MIDI: it does not act
+        const auto fromMidi = render ({ 61 }, true);
+        check (same (fromMidi, sharpRaw) < 1.0e-6f, "Ajustar a la escala con «Tonalidad de: MIDI»: no actúa", "");
+        tmp.deleteFile();
+    }
+
+    // 7. The valve: Intenso adds clearly more (harmonics), at the same level, keeping the attacks; the switch is smooth.
+    {
+        MasterStage::Settings soft;
+        soft.valveOn = true;
+        soft.amount = 0.6f;
+        soft.character = 0.5f;
+        soft.limiterOn = false;
+        auto hard = soft;
+        hard.intense = true;
+        const auto in = pluck (110.0, 2.0, rate);
+        const auto a = runMasterStage (in, rate, soft), b = runMasterStage (in, rate, hard);
+        auto dryS = soft;
+        dryS.valveOn = false;
+        const auto dry = runMasterStage (in, rate, dryS);
+        const auto added = [&] (const Audio& y)
+        {
+            double r = 0.0;
+            for (int i = 0; i < y.getNumSamples(); ++i)
+                r += std::pow ((double) y.getSample (0, i) - dry.getSample (0, i), 2.0);
+            return toDb (std::sqrt (r / y.getNumSamples()));
+        };
+        const double levelA = toDb (rmsOf (a.getReadPointer (0), a.getNumSamples())), levelB = toDb (rmsOf (b.getReadPointer (0), b.getNumSamples()));
+        const auto crest = [&] (const Audio& y) { return toDb (y.getMagnitude (0, 0, (int) (0.05 * rate)) / std::max (1.0e-9, rmsOf (y.getReadPointer (0) + (int) (0.3 * rate), (int) (0.5 * rate)))); };
+        check (added (b) > added (a) + 6.0, "Válvula Intensa: añade claramente más que la Suave (mismo Amount)",
+               "Suave " + db (added (a)) + ", Intensa " + db (added (b)));
+        {
+            // and a held tone and a chord of saws, the other ends of what goes through it
+            const auto held = tone (220.0, 2.0, rate, 0.5f);
+            Audio saws (2, (int) (2.0 * rate));
+            for (int i = 0; i < saws.getNumSamples(); ++i)
+            {
+                float v = 0.0f;
+                for (const double f : { 130.8, 164.8, 196.0 })
+                    v += 0.18f * (float) (2.0 * std::fmod (f * i / rate, 1.0) - 1.0);
+                saws.setSample (0, i, v);
+                saws.setSample (1, i, v);
+            }
+            const auto levelOf = [&] (const Audio& in, const MasterStage::Settings& st)
+            {
+                const auto y = runMasterStage (in, rate, st);
+                return toDb (rmsOf (y.getReadPointer (0) + (int) (0.5 * rate), (int) (1.0 * rate)));
+            };
+            const double toneDiff = levelOf (held, hard) - levelOf (held, soft), sawDiff = levelOf (saws, hard) - levelOf (saws, soft);
+            check (std::abs (levelB - levelA) < 1.5 && std::abs (toneDiff) < 1.5 && std::abs (sawDiff) < 1.5,
+                   "Válvula Intensa: el mismo nivel que la Suave (no es sólo volumen): pulsado, tono y acorde",
+                   db (levelB - levelA) + " / " + db (toneDiff) + " / " + db (sawDiff));
+        }
+        check (crest (b) > crest (dry) - 3.0, "Válvula Intensa: conserva el ataque (pico del golpe frente al cuerpo)",
+               "seco " + db (crest (dry)) + ", Intensa " + db (crest (b)));
+        // switching circuits while it plays: 30 ms, no step
+        const auto switched = runMasterStage (in, rate, soft, 0.0f, [&] (MasterStage::Settings& st, int pos) { st.intense = pos >= (int) (0.5 * rate); });
+        float worst = 0.0f, worstRef = 0.0f;
+        for (int i = (int) (0.45 * rate); i < (int) (0.6 * rate); ++i)
+        {
+            worst = std::max (worst, std::abs (switched.getSample (0, i) - switched.getSample (0, i - 1)));
+            worstRef = std::max (worstRef, std::abs (b.getSample (0, i) - b.getSample (0, i - 1)));
+        }
+        check (worst < worstRef * 1.2f + 1.0e-3f, "Válvula: cambiar de Suave a Intensa sonando no hace clic", juce::String (worst, 4) + " / " + juce::String (worstRef, 4));
+    }
+}
+
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -8169,6 +8571,13 @@ int main (int argc, char* argv[])
     }
 
     const bool fast = argc > 1 && juce::String (argv[1]) == "fast";
+    if (argc > 1 && juce::String (argv[1]) == "a18")      // only the checks of 29-11-2026
+    {
+        auditAudit18();
+        auditBrowser();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
 
     auditHelp();
     auditRealTime();
@@ -8207,6 +8616,7 @@ int main (int argc, char* argv[])
     auditArp();
     auditRubber();
     auditMaster();
+    auditAudit18();
     auditParameters();
     auditFuzz (fast ? 10.0 : 120.0);
     if (! fast)

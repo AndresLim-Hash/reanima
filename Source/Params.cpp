@@ -8,7 +8,7 @@ namespace
 {
 constexpr const char* lfoDivs = "1/32|1/16T|1/16|1/8T|1/8|1/4T|1/4|1/2|1 comp|2 comp|4 comp";
 constexpr const char* lfoShapes = "Seno|Triángulo|Sierra ↑|Sierra ↓|Cuadrada|S&H|Deriva";
-constexpr const char* sources = "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain";
+constexpr const char* sources = "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión";
 constexpr const char* dests = "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino";
 
 using K = Def::Kind;
@@ -199,7 +199,7 @@ std::array<Def, Count> buildDefs()
     f (LoopWinPos, "loopWinPos", "Posición", 0, 64, 0, 0, "tiempos");
     c (KeySource, "keySource", "Tonalidad de", "A mano|Sample|MIDI|Audio externo");
     c (KeyRoot, "keyRoot", "Tónica", "Do|Do#|Re|Re#|Mi|Fa|Fa#|Sol|Sol#|La|La#|Si");
-    c (KeyScale, "keyScale", "Escala", "Mayor|Menor");
+    c (KeyScale, "keyScale", "Escala", "Mayor|Menor|Dórica|Frigia|Lidia|Mixolidia|Locria|Menor armónica|Menor melódica|Pentatónica mayor|Pentatónica menor|Blues menor|Blues mayor|Mayor armónica|Frigia dominante|Lidia dominante|Alterada|Lidia aumentada|Dórica #4|Locria natural 2|Mixolidia b6|Doble armónica|Húngara menor|Húngara mayor|Napolitana menor|Napolitana mayor|Enigmática|Persa|Árabe|Tonos enteros|Disminuida (tono-semitono)|Disminuida (semitono-tono)|Aumentada|Bebop dominante|Bebop mayor|Hirajoshi|In-sen|Iwato|Kumoi|Pelog|Egipcia|Prometeo|Cromática");
     b (ArpOn, "arpOn", "Arp/Seq", false);
     c (ArpMode, "arpMode", "Modo", "Arp|Seq");
     c (ArpStyle, "arpStyle", "Estilo", "Arriba|Abajo|Arriba y abajo|Abajo y arriba|Como tocas|Aleatorio|Acorde");
@@ -229,6 +229,9 @@ std::array<Def, Count> buildDefs()
     f (MstOutput, "mstOutput", "Output", -24, 12, 0, 0, "dB");
     b (MstLimiterOn, "mstLimiterOn", "Limitador", true);
     f (MstCeiling, "mstCeiling", "Techo", -12, -0.1f, -1, 0, "dBTP");
+    b (KeySnap, "keySnap", "Ajustar a la escala", false);
+    c (ExprCC, "exprCC", "CC de expresión", "CC11|CC4|CC7|CC1|CC2");
+    c (MstCircuit, "mstCircuit", "Circuito", "Suave|Intenso");
 
     // Slot ids and names must outlive the defs, so they live in static storage.
     static std::vector<std::string> strings;

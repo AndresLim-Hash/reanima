@@ -59,7 +59,7 @@ struct Bench
         const double blockMs = 1000.0 * block / rate;
         const int blocks = (int) (seconds * rate / block);
         size_t next = 0;
-        double sum = 0, worst = 0, lastNote = std::get<0> (events.back());
+        double sum = 0, worst = 0, worstAt = 0, lastNote = std::get<0> (events.back());
         int over = 0, maxVoices = 0, counted = 0;
         double restAt = -1.0;
         float peak = 0.0f;
@@ -90,14 +90,16 @@ struct Bench
             {
                 sum += load;
                 ++counted;
+                if (load > worst)
+                    worstAt = t0s;
                 worst = std::max (worst, load);
                 over += load > 100.0 ? 1 : 0;
             }
             else if (restAt < 0.0 && v == 0)
                 restAt = t0s - lastNote;
         }
-        std::printf ("%-34s mean %6.1f %%  worst %7.1f %%  over %4d  voices max %2d  rest after %s  peak %.2f\n", name,
-                     sum / std::max (1, counted), worst, over, maxVoices,
+        std::printf ("%-34s mean %6.1f %%  worst %7.1f %% at %5.2f s  over %4d  voices max %2d  rest after %s  peak %.2f\n", name,
+                     sum / std::max (1, counted), worst, worstAt, over, maxVoices,
                      restAt < 0 ? "never" : juce::String (restAt, 1).toRawUTF8(), peak);
         std::fflush (stdout);
         // silence until everything stops, so the next scenario starts clean
@@ -583,6 +585,10 @@ int main (int argc, char* argv[])
         SynthEngine::setDroneGrainStart (std::atoi (start) != 0);
     if (const char* lock = std::getenv ("DRONE_TRUE"))     // DRONE_TRUE=0: engine F as PaulStretch, a random phase per bin (A/B)
         Drone::setTrueFrequency (std::atoi (lock) != 0);
+    if (const char* even = std::getenv ("DRONE_EVEN"))      // DRONE_EVEN=0: engine F's stages as before 29-11-2026 (A/B)
+        SynthEngine::setEvenDroneStages (std::atoi (even) != 0);
+    if (const char* table = std::getenv ("SEGUIR_TABLA"))  // SEGUIR_TABLA=0: Seguir as before 29-11-2026 (A/B)
+        Drone::setFollowTable (std::atoi (table) != 0);
     if (const char* half = std::getenv ("HALF_RATE"))     // HALF_RATE=0: engine F at the full rate (A/B)
         SynthEngine::setHalfRateDrone (std::atoi (half) != 0);
     if (juce::String (argv[1]) == "suite" && argc > 6)
@@ -708,6 +714,21 @@ int main (int argc, char* argv[])
         std::printf ("file %d, beds %d / %d samples, pitched %d, tonesHold %d, cycle %.1f, partials %d x %d, colour %d\n", smp->length, smp->bedBright.length, smp->bedDark.length, (int) smp->pitched, (int) smp->tonesHold, smp->cycle, smp->partials.numFrames, smp->partials.numPartials, (int) smp->colourBands.size());
     if (const char* path = std::getenv ("CPUBENCH_DUMP"))
         b.dump = std::fopen (path, "wb");
+    if (std::getenv ("CPUBENCH_CHORDS") != nullptr)
+    {
+        // CPUBENCH_CHORDS=1 (29-11-2026): the chords of the engine F audit, held 8 s, and fast repeated notes.
+        const int chords[][8] = { { 60 }, { 60, 64, 67 }, { 55, 60, 64, 67 }, { 48, 55, 60, 64, 67, 72 }, { 43, 48, 55, 60, 64, 67, 72, 76 } };
+        const int sizes[] = { 1, 3, 4, 6, 8 };
+        for (int c = 0; c < 5; ++c)
+        {
+            std::vector<int> notes (chords[c], chords[c] + sizes[c]);
+            b.run ((juce::String (sizes[c]) + " notes held 8 s").toRawUTF8(), held (notes, 0.1, 8.1), 20);
+        }
+        b.run ("fast repeated notes", improvise (2, 0.05, 0.12, 0.08, 15, 3), 35);
+        if (b.dump != nullptr)
+            std::fclose (b.dump);
+        return 0;
+    }
     b.run ("1 voice, short", held ({ 60 }, 0.1, 0.4), 12);
     b.run ("1 voice, held 6 s", held ({ 60 }, 0.1, 6.1), 18);
     b.run ("2 voices held 6 s", held ({ 60, 67 }, 0.1, 6.1), 18);

@@ -10,6 +10,18 @@
 #include "MasterStage.h"
 #include "FxRack.h"
 #include "FactoryPresets.h"
+#include "SampleBrowser.h"
+#include <thread>
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+ #include <dbghelp.h>
+ #pragma comment (lib, "dbghelp.lib")
+ #undef near
+ #undef far
+#endif
 #include <cstdio>
 #include <functional>
 #include <set>
@@ -50,6 +62,37 @@ T* findChild (juce::Component& root)
             return t;
     return nullptr;
 }
+
+
+#if JUCE_WINDOWS
+// The stack of a crash, with the symbols of the .pdb (the explorador probe of 29-11-2026).
+LONG WINAPI printCrash (EXCEPTION_POINTERS* info)
+{
+    SymSetOptions (SYMOPT_UNDNAME | SYMOPT_LOAD_LINES);
+    SymInitialize (GetCurrentProcess(), nullptr, TRUE);
+    CONTEXT ctx = *info->ContextRecord;
+    STACKFRAME64 frame {};
+    frame.AddrPC.Offset = ctx.Rip; frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Offset = ctx.Rbp; frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Offset = ctx.Rsp; frame.AddrStack.Mode = AddrModeFlat;
+    std::fprintf (stderr, "%c=== EXCEPCION 0x%08lx ===%c", 10, info->ExceptionRecord->ExceptionCode, 10);
+    for (int k = 0; k < 60 && StackWalk64 (IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), GetCurrentThread(), &frame, &ctx, nullptr,
+                                           SymFunctionTableAccess64, SymGetModuleBase64, nullptr); ++k)
+    {
+        alignas (SYMBOL_INFO) char buf[sizeof (SYMBOL_INFO) + 512] {};
+        auto* sym = reinterpret_cast<SYMBOL_INFO*> (buf);
+        sym->SizeOfStruct = sizeof (SYMBOL_INFO);
+        sym->MaxNameLen = 511;
+        DWORD64 disp = 0;
+        IMAGEHLP_LINE64 line {}; line.SizeOfStruct = sizeof (line); DWORD ld = 0;
+        const bool named = SymFromAddr (GetCurrentProcess(), frame.AddrPC.Offset, &disp, sym);
+        const bool lined = SymGetLineFromAddr64 (GetCurrentProcess(), frame.AddrPC.Offset, &ld, &line);
+        std::fprintf (stderr, "  %s  %s:%lu%c", named ? sym->Name : "?", lined ? line.FileName : "", lined ? line.LineNumber : 0ul, 10);
+    }
+    std::fflush (stderr);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
 
 int failures = 0;
 
@@ -229,7 +272,7 @@ void checkTooltips (ReanimaProcessor& proc, juce::AudioProcessorEditor& editor, 
     engine->setValueNotifyingHost (1.0f);
 
     // Every effect shows different controls (the FX page is there while its tab is open).
-    tabs.setCurrentTabIndex (4);
+    tabs.setCurrentTabIndex (TabGuides::TabFx);
     wait (100);
     auto* page = findChild<FxPage> (editor);
     if (page == nullptr)
@@ -1649,6 +1692,190 @@ int main (int argc, char* argv[])
     const auto sampleFile = writePluck (out);
     std::printf ("load: %s\n", proc.loadSampleNow (sampleFile) ? "ok" : "FAILED");
 
+    if (argc > 2 && juce::String (argv[2]) == "glifo")
+    {
+        for (const char* text : { "^", "\xe2\x86\x91", "\xe2\x96\xb8 a", "\xe2\x98\x85 a", "\xc2\xb7", "\xe2\x86\x92" })
+            for (const bool bold : { false, true })
+                for (const float w : { 200.0f, 20.0f })
+                {
+                    std::printf ("[%s] bold %d ancho %.0f... ", juce::String::fromUTF8 (text).toRawUTF8(), (int) bold, w);
+                    const double t0 = juce::Time::getMillisecondCounterHiRes();
+                    juce::GlyphArrangement ga;
+                    ga.addFittedText (Theme::font (13.0f, bold), juce::String::fromUTF8 (text), 0, 0, w, 20, juce::Justification::centred, 2);
+                    std::printf ("%d glifos, %.1f ms\n", ga.getNumGlyphs(), juce::Time::getMillisecondCounterHiRes() - t0);
+                }
+        return 0;
+    }
+
+    // explorador: the folder icon opens the sample browser in a real window (this computer's Live folders), many
+    // times, with clicks on its rows (the preview) while notes play: how long the message thread is held at most.
+    if (argc > 2 && juce::String (argv[2]) == "explorador")
+    {
+       #if JUCE_WINDOWS
+        SetUnhandledExceptionFilter (printCrash);
+        AddVectoredExceptionHandler (1, [] (EXCEPTION_POINTERS* i) -> LONG
+        {
+            if (i->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || i->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+                printCrash (i);
+            return EXCEPTION_CONTINUE_SEARCH;
+        });
+       #endif
+        ReanimaEditor::offerWelcome = false;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
+        ed->setVisible (true);
+        wait (500);
+        juce::Button* folder = nullptr;
+        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getName() == "explorar")
+                    folder = b;
+                find (*ch);
+            }
+        };
+        find (*ed);
+        check (folder != nullptr, "explorador: el icono de carpeta existe");
+        if (folder == nullptr)
+            return 1;
+        // The audio thread runs as in a host, all along.
+        std::atomic<bool> running { true };
+        std::thread audio ([&]
+        {
+            juce::AudioBuffer<float> b (2, 128);
+            for (int k = 0; running.load(); ++k)
+            {
+                juce::MidiBuffer m;
+                if (k % 200 == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48 + (k / 200) % 24, 0.8f), 0);
+                if (k % 200 == 150) m.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+                b.clear();
+                proc.processBlock (b, m);
+                std::this_thread::sleep_for (std::chrono::microseconds (2600));
+            }
+        });
+        // How long the message thread goes without running a 5 ms timer.
+        struct Gap : juce::Timer
+        {
+            double last = juce::Time::getMillisecondCounterHiRes(), worst = 0.0;
+            void timerCallback() override { const double now = juce::Time::getMillisecondCounterHiRes(); worst = std::max (worst, now - last); last = now; }
+        } gap;
+        gap.startTimer (5);
+       #if JUCE_WINDOWS
+        // A watchdog: if the message thread stops for 4 s, its stack (symbols from the .pdb, when there is one).
+        HANDLE mainThread = nullptr;
+        DuplicateHandle (GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &mainThread, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        std::thread watchdog ([&]
+        {
+            int dumps = 0;
+            if (std::getenv ("SIN_PERRO") != nullptr) return;
+            SymSetOptions (SYMOPT_UNDNAME | SYMOPT_LOAD_LINES);
+            SymInitialize (GetCurrentProcess(), nullptr, TRUE);
+            std::fprintf (stderr, "watchdog listo%c", 10);
+            while (running.load() && dumps < 3)
+            {
+                std::this_thread::sleep_for (std::chrono::milliseconds (500));
+                if (juce::Time::getMillisecondCounterHiRes() - gap.last < 4000.0)
+                    continue;
+                ++dumps;
+                std::fprintf (stderr, "parado: suspendiendo%c", 10);
+                SuspendThread (mainThread);
+                CONTEXT ctx {};
+                ctx.ContextFlags = CONTEXT_FULL;
+                GetThreadContext (mainThread, &ctx);
+                STACKFRAME64 frame {};
+                frame.AddrPC.Offset = ctx.Rip; frame.AddrPC.Mode = AddrModeFlat;
+                frame.AddrFrame.Offset = ctx.Rbp; frame.AddrFrame.Mode = AddrModeFlat;
+                frame.AddrStack.Offset = ctx.Rsp; frame.AddrStack.Mode = AddrModeFlat;
+                std::printf ("\n=== HILO DE MENSAJES PARADO (%d) ===\n", dumps);
+                for (int k = 0; k < 60 && StackWalk64 (IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), mainThread, &frame, &ctx, nullptr,
+                                                       SymFunctionTableAccess64, SymGetModuleBase64, nullptr); ++k)
+                {
+                    alignas (SYMBOL_INFO) char buf[sizeof (SYMBOL_INFO) + 512] {};
+                    auto* sym = reinterpret_cast<SYMBOL_INFO*> (buf);
+                    sym->SizeOfStruct = sizeof (SYMBOL_INFO);
+                    sym->MaxNameLen = 511;
+                    DWORD64 disp = 0;
+                    IMAGEHLP_LINE64 line {}; line.SizeOfStruct = sizeof (line); DWORD ld = 0;
+                    const bool named = SymFromAddr (GetCurrentProcess(), frame.AddrPC.Offset, &disp, sym);
+                    const bool lined = SymGetLineFromAddr64 (GetCurrentProcess(), frame.AddrPC.Offset, &ld, &line);
+                    std::printf ("  %s  %s:%lu\n", named ? sym->Name : "?", lined ? line.FileName : "", lined ? line.LineNumber : 0ul);
+                }
+                ResumeThread (mainThread);
+                std::fflush (stdout);
+            }
+        });
+       #endif
+        double worstOpen = 0.0, worstRows = 0.0;
+        for (int round = 0; round < 30; ++round)
+        {
+            std::printf ("ronda %d: abrir\n", round);
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            folder->triggerClick();
+            wait (1);
+            worstOpen = std::max (worstOpen, juce::Time::getMillisecondCounterHiRes() - t0);
+            wait (300);
+            if (auto* sb = findChild<SampleBrowser> (*ed))
+                for (int s = 0; s < (int) sb->sources.size() && s < 4; ++s)
+                {
+                    std::printf ("  fuente %d %s\n", s, sb->sources[(size_t) s].name.toRawUTF8());
+                    sb->openSource (s);
+                    wait (400);
+                    juce::ListBox* list = nullptr;
+                    for (auto* ch : sb->getChildren())
+                        if (auto* l = dynamic_cast<juce::ListBox*> (ch); l != nullptr && l->getName() == "archivos")
+                            list = l;
+                    if (list != nullptr)
+                        for (int r = 0; r < std::min (6, list->getListBoxModel()->getNumRows()); ++r)
+                        {
+                            const double t1 = juce::Time::getMillisecondCounterHiRes();
+                            std::printf ("    fila %d\n", r);
+                            list->selectRow (r);
+                            worstRows = std::max (worstRows, juce::Time::getMillisecondCounterHiRes() - t1);
+                            wait (60);
+                        }
+                }
+            folder->triggerClick();
+            wait (100);
+        }
+        // Big files (the largest audio under the folder given as the 4th argument): heard and loaded while notes play.
+        double worstPreview = 0.0, worstLoadGap = 0.0;
+        if (argc > 3)
+        {
+            std::vector<juce::File> big;
+            for (const auto& entry : juce::RangedDirectoryIterator (juce::File (juce::String::fromUTF8 (argv[3])), true, "*.wav;*.aif;*.aiff;*.flac;*.mp3"))
+                if (entry.getFileSize() > 20 * 1024 * 1024 && big.size() < 4)
+                    big.push_back (entry.getFile());
+            for (const auto& f : big)
+            {
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+                proc.previewFile (f);
+                const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                worstPreview = std::max (worstPreview, ms);
+                std::printf ("escucha %s (%.0f MB): %.1f ms\n", f.getFileName().toRawUTF8(), f.getSize() / 1048576.0, ms);
+                wait (300);
+                proc.stopPreview();
+                gap.worst = 0.0;
+                proc.loadSample (f);
+                for (int k = 0; k < 600 && proc.isLoading(); ++k)
+                    wait (20);
+                wait (200);
+                worstLoadGap = std::max (worstLoadGap, gap.worst);
+                std::printf ("carga %s: hilo de mensajes parado como mucho %.1f ms\n", f.getFileName().toRawUTF8(), gap.worst);
+            }
+        }
+        running = false;
+        audio.join();
+       #if JUCE_WINDOWS
+        watchdog.join();
+       #endif
+        std::printf ("abrir: peor %.1f ms; escuchar una fila: peor %.1f ms; hilo de mensajes parado como mucho %.1f ms\n", worstOpen, worstRows, gap.worst);
+        check (gap.worst < 250.0, "explorador: el hilo de mensajes nunca se para un cuarto de segundo", juce::String (gap.worst, 1) + " ms");
+        ed->removeFromDesktop();
+        return failures == 0 ? 0 : 1;
+    }
+
     // vivo: only the checks of 29-11 (FAVS and the live drawings).
     if (argc > 2 && juce::String (argv[2]) == "vivo")
     {
@@ -1688,7 +1915,7 @@ int main (int argc, char* argv[])
     editor->setVisible (true);
 
     auto* tabs = findChild<juce::TabbedComponent> (*editor);
-    const char* names[] = { "1_sample", "2_edicion", "3_filtro_mod", "4_matriz", "5_fx", "6_arp_seq" };
+    const char* names[] = { "1_sample", "2_edicion", "3_filtro_mod", "4_matriz", "5_arp_seq", "6_fx" };
     auto shot = [&] (const juce::String& name)
     {
         const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
@@ -1705,6 +1932,14 @@ int main (int argc, char* argv[])
         wait (100);
         shot (names[t]);
     }
+    // 29-11-2026: a source of the matrix being dragged: the knobs it can move outlined (each ring on its knob)
+    ModDrag::dragging = P::SrcLfo1;
+    tabs->setCurrentTabIndex (TabGuides::TabFilter);
+    editor->repaint();
+    wait (100);
+    shot ("3_filtro_mod_arrastrando");
+    ModDrag::dragging = -1;
+    editor->repaint();
 
     // iman <loop.wav>: a loop in LOOP with a hit turned off and one added (SAMPLE), and EDICIÓN with the magnet on, at
     // 100 % and 75 %.
@@ -1816,11 +2051,11 @@ int main (int argc, char* argv[])
     }
 
     // FX: the effect chosen in each chain, in that chain's colour (its page is there while its tab is open).
-    tabs->setCurrentTabIndex (4);
+    tabs->setCurrentTabIndex (TabGuides::TabFx);
     wait (100);
     if (auto* fx = findChild<FxPage> (*editor))
     {
-        tabs->setCurrentTabIndex (4);
+        tabs->setCurrentTabIndex (TabGuides::TabFx);
         for (const int slot : { P::fxMainSlots, P::fxMainSlots + P::fxBusSlots, 0 })
         {
             fx->select (slot);
@@ -1864,10 +2099,13 @@ int main (int argc, char* argv[])
             wait (300);
         }
 
+        // 29-11-2026: switching to Sintetizador moves no knob (before, it set a synth's ADSR)
+        const float sustainBefore = proc.paramValue (P::AmpS), attackBefore = proc.paramValue (P::AmpA);
         proc.apvts.getParameter ("envMode")->setValueNotifyingHost (1.0f);
         wait (300);
         shot ("8_sintetizador");
-        check (std::abs (proc.paramValue (P::AmpS) - 0.6f) < 0.01f, "pasar a Sintetizador pone valores de sinte", juce::String (proc.paramValue (P::AmpS), 2));
+        check (proc.paramValue (P::AmpS) == sustainBefore && proc.paramValue (P::AmpA) == attackBefore,
+               "pasar a Sintetizador no mueve los mandos de la envolvente", juce::String (proc.paramValue (P::AmpS), 2));
         proc.apvts.getParameter ("envMode")->setValueNotifyingHost (0.0f);
         wait (300);
         check (std::abs (proc.paramValue (P::AmpD) - proc.getSample()->detected.decay * 1000.0f) < 1.0f, "volver a Remodelar recupera lo detectado");
@@ -2201,7 +2439,7 @@ int main (int argc, char* argv[])
 
     // MASTER: the filament follows what the valve adds (cold when off or silent), the meters what the limiter does.
     // (last, with the editor still open: its loud chord would weigh on "= nivel"'s 3 s of loudness above)
-    tabs->setCurrentTabIndex (4);
+    tabs->setCurrentTabIndex (TabGuides::TabFx);
     wait (100);
     if (auto* fxPage = findChild<FxPage> (*editor))
         if (auto* master = findChild<MasterPanel> (*fxPage))
@@ -2239,11 +2477,25 @@ int main (int argc, char* argv[])
             play (60, true);
             const float hot = master->filamentGlow(), reduction = master->reductionShown(), outShown = master->outputShown();
             shot ("5_fx_master_activo");
+            // 29-11-2026: the filament is the intensity chosen, the halo the activity: in silence, Amount 100 % makes the
+            // filament hot with no halo; Amount 20 % a dull one; off, cold.
             set ("volume", -6.0f);
+            set ("mstAmount", 100.0f);
+            play (40, false);
+            wait (900);
+            const float fullHeat = master->filamentHeat(), quietHalo = master->filamentGlow();
+            shot ("5_fx_master_100_silencio");
+            set ("mstAmount", 20.0f);
+            wait (900);
+            const float lowHeat = master->filamentHeat();
+            check (fullHeat > 0.95f && lowHeat > 0.15f && lowHeat < 0.25f && quietHalo < 0.1f,
+                   "MASTER: el filamento muestra Amount (100 % al rojo, 20 % tibio) y el halo sólo la actividad (en silencio, ninguno)",
+                   juce::String (fullHeat, 2) + " / " + juce::String (lowHeat, 2) + " / halo " + juce::String (quietHalo, 2));
             set ("mstAmount", 35.0f);
             set ("mstValveOn", 0.0f);
             play (40, false);
             wait (600);
+            check (master->filamentHeat() < 0.02f, "MASTER: apagada, el filamento queda frío", juce::String (master->filamentHeat(), 2));
             check (coldOff == 0.0f && hot > 0.3f, "MASTER: el filamento está frío con la válvula apagada y brilla con lo que añade al tocar",
                    juce::String (coldOff, 2) + " / " + juce::String (hot, 2));
             check (reduction > 0.5f && outShown <= -0.9f, "MASTER: los medidores muestran la reducción del limitador y la salida bajo el techo",
@@ -2273,6 +2525,54 @@ int main (int argc, char* argv[])
     live_checks::checkClock();
     live_checks::checkDrawings (sampleFile, out);
     live_checks::checkNoInterference (sampleFile);
+    {
+        // 29-11-2026: CLIP of the SALIDA meter: lit by a peak at 0 dB on its own channel, still lit 6 s later, lit again
+        // for 10 s by a new peak, out by itself 10 s after the last one; a click puts it out at once.
+        OutputMeter m;
+        m.setSize (60, 300);
+        const auto feed = [&m] (float left, float right, double seconds)
+        {
+            const double end = juce::Time::getMillisecondCounterHiRes() + seconds * 1000.0;
+            do
+            {
+                ReanimaProcessor::MeterReading r;
+                r.peak = { left, right };
+                r.meanSquare = { left * left * 0.5f, right * right * 0.5f };
+                m.update (r);
+                left = right = 0.1f;            // only the first reading carries the peak
+                juce::Thread::sleep (30);
+            } while (juce::Time::getMillisecondCounterHiRes() < end);
+        };
+        feed (1.0f, 0.5f, 0.1);
+        const bool litLeftOnly = m.clipLit (0) && ! m.clipLit (1);
+        feed (0.1f, 0.1f, 6.0);
+        const bool stillLit = m.clipLit (0);
+        feed (1.2f, 0.1f, 6.0);            // a new peak at 6 s: lit until 16 s
+        const bool renewed = m.clipLit (0);
+        feed (0.1f, 0.1f, 4.5);
+        const bool outAfter = ! m.clipLit (0);
+        feed (0.99f, 0.1f, 0.1);
+        const bool underIgnored = ! m.clipLit (0);
+        feed (1.0f, 1.0f, 0.1);
+        m.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &m, &m,
+                                       juce::Time::getCurrentTime(), {}, juce::Time::getCurrentTime(), 1, false));
+        const bool clicked = ! m.clipLit (0) && ! m.clipLit (1);
+        check (litLeftOnly && stillLit && renewed && outAfter && underIgnored && clicked,
+               "Vúmetro SALIDA: CLIP por canal, 10 s desde el último pico (un pico nuevo los reinicia), se apaga solo; clic lo apaga",
+               juce::String ((int) litLeftOnly) + juce::String ((int) stillLit) + juce::String ((int) renewed) + juce::String ((int) outAfter)
+                   + juce::String ((int) underIgnored) + juce::String ((int) clicked));
+    }
+    {
+        // 29-11-2026: the browser's list of sources painted its empty rows from past the end of the list (Ableton hung
+        // on opening it). A tall browser, painted twenty times: every row past the end is painted, and nothing is read.
+        SampleBrowser sb (proc);
+        sb.setSize (900, 1400);
+        bool painted = true;
+        for (int k = 0; k < 20; ++k)
+            painted = painted && sb.createComponentSnapshot (sb.getLocalBounds()).isValid();
+        check (painted, "Explorador: la lista de fuentes pinta sus filas vacías sin leer fuera de la lista",
+               juce::String ((int) sb.sources.size()) + " fuentes");
+    }
     {
         const PresetUsage usage (PresetBar::settingsFile());
         check (live_checks::librarySignature (userPresetFolder) == librarySigBefore && (int) usage.entries().size() <= 40,

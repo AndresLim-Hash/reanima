@@ -157,8 +157,8 @@ void WaveformView::Playheads::paint (juce::Graphics& gfx)
     }
     if (ampOn)
     {
-        ampTrail.draw (gfx, Theme::accent2.brighter (0.3f), 0.8f, area.getWidth() * 0.5f);
-        drawLiveDot (gfx, ampDot, Theme::accent2, false);
+        ampTrail.draw (gfx, dotColour, 0.7f, area.getWidth() * 0.5f);
+        drawLiveDot (gfx, ampDot, dotColour, false);
     }
 }
 
@@ -168,6 +168,16 @@ void WaveformView::Playheads::live (const LiveFrame& f)
 {
     const bool was = ampOn;
     const auto before = ampDot;
+    // Where the trail was drawn: a trail let go must be painted over, or its pixels stay on screen. Before 29-11-2026
+    // a note cut by the next one left its trail in the release zone until nothing played for a few seconds.
+    juce::Rectangle<float> oldTrail (before, before);
+    for (int i = 0; i < ampTrail.count; ++i)
+        oldTrail = oldTrail.getUnion (juce::Rectangle<float> (ampTrail.at (i), ampTrail.at (i)));
+    // A newer note (its time starts again) or a key down again: the dot jumps; the trail starts anew.
+    const bool released = f.t.released != 0;
+    const bool newNote = f.sounding && (f.noteSeconds + 0.002f < lastNoteSeconds || (lastReleased && ! released));
+    lastNoteSeconds = f.sounding ? f.noteSeconds : 0.0f;
+    lastReleased = f.sounding && released;
     const bool looping = (int) owner.param (P::PlayMode) == P::PlayLoop;
     ampOn = f.sounding && owner.sample != nullptr && ! looping;
     if (ampOn)
@@ -177,7 +187,7 @@ void WaveformView::Playheads::live (const LiveFrame& f)
         const double t = f.t.released != 0 ? holdEnd + std::min ((double) f.releaseSeconds, (double) g.r) : std::min ((double) f.noteSeconds, holdEnd);
         ampDot = { g.xFor (g.startSeconds + t), g.yFor (f.t.ampLevel) };
         ampOn = g.visible (ampDot.x);
-        if (! was)
+        if (! was || newNote)
             ampTrail.clear();
         ampTrail.add (ampDot);
     }
@@ -185,10 +195,12 @@ void WaveformView::Playheads::live (const LiveFrame& f)
         ampTrail.clear();
     if (ampOn != was)
         repaint();
+    else if (newNote)
+        repaint (oldTrail.getUnion (juce::Rectangle<float> (ampDot, ampDot)).expanded (12.0f).getSmallestIntegerContainer());
     else if (ampOn && ampDot.getDistanceFrom (before) > 0.25f)
     {
         // the dot and its trail, where they were and where they are
-        juce::Rectangle<float> dirty (before, before);
+        juce::Rectangle<float> dirty = oldTrail;
         for (int i = 0; i < ampTrail.count; ++i)
             dirty = dirty.getUnion (juce::Rectangle<float> (ampTrail.at (i), ampTrail.at (i)));
         dirty = dirty.getUnion (juce::Rectangle<float> (ampDot, ampDot)).expanded (12.0f);

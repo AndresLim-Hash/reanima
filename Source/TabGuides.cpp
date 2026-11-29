@@ -561,7 +561,8 @@ Area Targets::area (const juce::String& name) const
 
 juce::String tabName (int tab)
 {
-    const char* names[] { "SAMPLE", "EDICIÓN", "FILTRO · MOD", "MATRIZ", "FX", "ARP · SEQ" };
+    const char* names[] { "SAMPLE", "EDICIÓN", "FILTRO · MOD", "MATRIZ", "ARP · SEQ", "FX" };
+    static_assert (std::size (names) == (size_t) numTabs, "a name for each tab");
     return P::u8 (names[juce::jlimit (0, numTabs - 1, tab)]);
 }
 
@@ -649,12 +650,12 @@ std::vector<GuideOverlay::Step> forTab (int tab, const Targets& targets)
     Writer w { targets, tab };
     switch (tab)
     {
-        case 0: samplePage (w); break;
-        case 1: editPage (w); break;
-        case 2: filterPage (w); break;
-        case 3: matrixPage (w); break;
-        case 4: fxPage (w); break;
-        case 5: arpPage (w); break;
+        case TabSample: samplePage (w); break;
+        case TabEdit:   editPage (w); break;
+        case TabFilter: filterPage (w); break;
+        case TabMatrix: matrixPage (w); break;
+        case TabArp:    arpPage (w); break;
+        case TabFx:     fxPage (w); break;
         default: break;
     }
     return std::move (w.steps);

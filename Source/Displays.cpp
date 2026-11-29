@@ -55,7 +55,8 @@ OutputMeter::OutputMeter()
 {
     setTooltip (P::u8 ("Nivel que entra en la etapa MASTER (válvula, Output y limitador, en la pestaña FX). Su 0 dB sale a -4 dBFS si "
                        "nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio "
-                       "(VU), la clara el pico y la línea el último pico. Abajo, el pico más alto: clic para ponerlo a cero."));
+                       "(VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo "
+                       "10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."));
     setOpaque (false);
 }
 
@@ -102,7 +103,11 @@ void OutputMeter::update (const ReanimaProcessor::MeterReading& reading)
             c.hold = std::max (minDb, c.hold - fallDbPerSecond * seconds);
         }
 
-        c.clipped = c.clipped || reading.peak[ch] >= 1.0f;
+        // CLIP: lit by a peak at 0 dBFS, kept 10 s after the last one (each new one starts the 10 s again), then out
+        // by itself; a click still puts it out at once. Only what is drawn: the sound is not touched.
+        if (reading.peak[ch] >= 1.0f)
+            c.clipAt = now;
+        c.clipped = now - c.clipAt < clipHoldMs;
         highest = std::max (highest, peak);
 
         state << juce::roundToInt (yFor (c.vu)) << " " << juce::roundToInt (yFor (c.peak)) << " "
@@ -121,7 +126,10 @@ void OutputMeter::mouseDown (const juce::MouseEvent&)
 {
     highest = minDb;
     for (auto& c : levels)
+    {
         c.clipped = false;
+        c.clipAt = -1.0e12;
+    }
     drawnState.clear();
     repaint();
 }
@@ -685,6 +693,30 @@ MatrixRow::MatrixRow (ReanimaProcessor& p, int slotIndex)
     addAndMakeVisible (amount);
 }
 
+void addModulationSlotItems (juce::PopupMenu& menu, ReanimaProcessor& proc, int slot)
+{
+    const int base = P::M1Src + slot * P::slotStride;
+    const float now = proc.paramValue (base + 2);
+    for (const int percent : { 100, 50, 25, 10, -10, -25, -50, -100 })
+        menu.addItem (P::u8 ("Cantidad ") + (percent > 0 ? "+" : "") + juce::String (percent) + " %", true,
+                      std::abs (now * 100.0f - (float) percent) < 0.5f,
+                      [&proc, slot, percent] { proc.setModulationAmount (slot, (float) percent / 100.0f); });
+    menu.addSeparator();
+    menu.addItem (P::u8 ("Quitar esta conexión"), [&proc, slot] { proc.removeModulation (slot); });
+}
+
+void MatrixRow::mouseDown (const juce::MouseEvent& e)
+{
+    const bool connected = value (base) > 0.5f && value (base + 1) > 0.5f;
+    if (! e.mods.isPopupMenu() || ! connected)
+        return;
+    juce::PopupMenu menu;
+    menu.addSectionHeader (P::u8 ("Fila ") + juce::String (slot + 1) + ": " + P::choicesOf (P::M1Src)[(int) value (base)] + P::u8 (" → ")
+                           + P::choicesOf (P::M1Dst)[(int) value (base + 1)]);
+    addModulationSlotItems (menu, proc, slot);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+}
+
 void MatrixRow::resized()
 {
     auto r = getLocalBounds().reduced (margin, 0);
@@ -701,10 +733,10 @@ void MatrixRow::paint (juce::Graphics& g)
     const bool connected = value (base) > 0.5f && value (base + 1) > 0.5f;
     const auto r = getLocalBounds().toFloat();
 
-    g.setColour (connected ? Theme::good.withAlpha (0.07f) : Theme::well.withAlpha (0.35f));
+    g.setColour (connected ? Theme::good.withAlpha (flashing ? 0.22f : 0.07f) : Theme::well.withAlpha (0.35f));
     g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (connected ? Theme::good.withAlpha (0.35f) : Theme::panelEdge.withAlpha (0.6f));
-    g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
+    g.setColour (connected ? Theme::good.withAlpha (flashing ? 0.95f : 0.35f) : Theme::panelEdge.withAlpha (0.6f));
+    g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, flashing ? 2.0f : 1.0f);
 
     g.setColour (connected ? Theme::good : Theme::dim);
     g.setFont (Theme::font (14.0f, true));
@@ -739,6 +771,12 @@ juce::Rectangle<float> MatrixRow::liveBar() const
 
 void MatrixRow::live (const LiveFrame& f)
 {
+    const bool flashNow = flashSlot == slot && juce::Time::getMillisecondCounterHiRes() - flashAt < 2000.0;
+    if (flashNow != flashing)
+    {
+        flashing = flashNow;
+        repaint();
+    }
     const bool connected = value (base) > 0.5f && value (base + 1) > 0.5f;
     const float v = connected ? juce::jlimit (-1.0f, 1.0f, f.t.slot[(size_t) slot]) : 0.0f;
     const bool on = connected && f.running && std::abs (v) > 1.0e-4f;
@@ -969,17 +1007,22 @@ public:
     explicit Valve (ReanimaProcessor& p) : proc (p)
     {
         setComponentID ("master-valve");
-        setTooltip (P::u8 ("La válvula: clic para encenderla o apagarla. Su filamento brilla con lo que la válvula añade de verdad "
-                           "al sonido (sus armónicos): apagada, o sin nada que la atraviese, queda fría."));
+        setTooltip (P::u8 ("La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): "
+                           "más caliente y más naranja cuanto más alta, al rojo vivo al 100 %. El halo de alrededor muestra lo que "
+                           "la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay "
+                           "halo. Apagada, todo queda frío."));
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
 
-    void setGlow (float target, bool on)
+    // Two things, never mixed (29-11-2026): the filament's own heat is the intensity chosen (Amount, 0-1), steady while
+    // it does not change; the halo is the circuit's activity now (what it adds to the sound, 0-1).
+    void setGlow (float activity, float amount, bool on)
     {
-        // a filament warms in about 60 ms and cools in about 400 ms
-        const float k = target > glow ? 0.45f : 0.08f;
-        glow += (target - glow) * k;
-        const int shown = juce::roundToInt (glow * 60.0f) + (on ? 1000 : 0);
+        // the halo comes up in about 60 ms and dies away in about 400 ms; the filament follows Amount in about 150 ms
+        const float k = activity > glow ? 0.45f : 0.08f;
+        glow += (activity - glow) * k;
+        core += ((on ? amount : 0.0f) - core) * 0.2f;
+        const int shown = juce::roundToInt (glow * 60.0f) + 100 * juce::roundToInt (core * 60.0f) + (on ? 100000 : 0);
         if (shown != drawn)
         {
             drawn = shown;
@@ -989,6 +1032,7 @@ public:
     }
 
     float glowNow() const noexcept { return lit ? glow : 0.0f; }
+    float coreNow() const noexcept { return lit ? core : 0.0f; }
 
     void mouseDown (const juce::MouseEvent&) override
     {
@@ -1008,15 +1052,16 @@ public:
         const float baseH = h * 0.16f;
         const auto glass = tube.withTrimmedBottom (baseH - 2.0f);
         const auto base = tube.withTop (tube.getBottom() - baseH).reduced (w * 0.06f, 0.0f);
-        const float heat = lit ? juce::jlimit (0.0f, 1.0f, glow) : 0.0f;
+        const float heat = lit ? juce::jlimit (0.0f, 1.0f, glow) : 0.0f;         // the activity: the halo
+        const float hotness = lit ? juce::jlimit (0.0f, 1.0f, core) : 0.0f;      // the intensity chosen: the filament
 
-        // the glow behind the glass
+        // the halo behind the glass: what the circuit is doing now
         if (heat > 0.01f)
         {
             const auto c = glass.getCentre().translated (0.0f, glass.getHeight() * 0.08f);
-            juce::ColourGradient halo (amber.withAlpha (0.42f * heat), c.x, c.y, amber.withAlpha (0.0f), c.x + w * 1.1f, c.y, true);
+            juce::ColourGradient halo (amber.withAlpha (0.55f * heat), c.x, c.y, amber.withAlpha (0.0f), c.x + w * 1.2f, c.y, true);
             g.setGradientFill (halo);
-            g.fillEllipse (juce::Rectangle<float> (w * 2.2f, glass.getHeight() * 1.1f).withCentre (c));
+            g.fillEllipse (juce::Rectangle<float> (w * 2.4f, glass.getHeight() * 1.15f).withCentre (c));
         }
 
         // the glass: a dome on a tall body
@@ -1042,16 +1087,27 @@ public:
             const float y = grid.getY() + grid.getHeight() * (float) i / 8.0f;
             g.drawLine (grid.getX(), y, grid.getRight(), y, 0.8f);
         }
+        // the filament: dull at a low Amount, amber in the middle, orange going white at its core at 100 %
         const float fx = inner.getCentreX();
         const auto cold = juce::Colour (0xff5a4a3c);
-        const auto hot = cold.interpolatedWith (amber, std::min (1.0f, 0.25f + heat * 0.9f)).brighter (heat * 0.4f);
-        if (heat > 0.01f)
+        const auto orange = juce::Colour (0xffff8a1e), whiteHot = juce::Colour (0xffffe7b8);
+        const auto hot = hotness < 0.6f ? cold.interpolatedWith (amber, 0.3f + hotness / 0.6f * 0.7f)
+                                        : amber.interpolatedWith (orange, (hotness - 0.6f) / 0.4f);
+        if (lit && hotness > 0.01f)
         {
-            g.setColour (amber.withAlpha (0.35f * heat));
-            g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 3.0f + 5.0f * heat);
+            // its own glow, around the wire: steady, as hot as Amount says
+            g.setColour (orange.withAlpha (0.18f + 0.42f * hotness));
+            g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 2.5f + 6.5f * hotness);
+            g.setColour (amber.withAlpha (0.35f + 0.45f * hotness));
+            g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 1.8f + 2.6f * hotness);
         }
         g.setColour (lit ? hot : cold);
-        g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 1.6f);
+        g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 1.4f + 0.8f * hotness);
+        if (lit && hotness > 0.75f)
+        {
+            g.setColour (whiteHot.withAlpha ((hotness - 0.75f) / 0.25f * 0.9f));
+            g.drawLine (fx, inner.getY() + 1.0f, fx, inner.getBottom() - 1.0f, 0.9f);
+        }
 
         // the outline of the glass and the base with its pins
         g.setColour (lit ? Theme::silver.withAlpha (0.55f) : Theme::panelEdge.brighter (0.3f));
@@ -1070,7 +1126,7 @@ public:
 
 private:
     ReanimaProcessor& proc;
-    float glow = 0.0f;
+    float glow = 0.0f, core = 0.0f;
     int drawn = -1;
     bool lit = false;
 };
@@ -1084,7 +1140,7 @@ public:
         setTooltip (P::u8 ("Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\n"
                            "Salida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\n"
                            "Reducción: cuánto baja el limitador ahora.\n"
-                           "CLIP se enciende si la salida pasa de 0 dBTP. Clic para apagarlo."));
+                           "CLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."));
     }
 
     void update (float inPeak, float outPeak, float reduction, float ceilingDb, bool limiterOn)
@@ -1096,7 +1152,11 @@ public:
         grDb = gr >= grDb ? gr : std::max (gr, grDb - 0.8f);
         ceiling = ceilingDb;
         limiting = limiterOn;
-        clip = clip || outPeak > 1.0f;
+        // CLIP: 10 s after the last true peak over 0 dBTP (each new one starts them again), then out by itself.
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (outPeak > 1.0f)
+            clipAt = now;
+        clip = now - clipAt < OutputMeter::clipHoldMs;
         const auto state = juce::String (juce::roundToInt (inDb * 4)) + " " + juce::String (juce::roundToInt (outDb * 4)) + " "
                            + juce::String (juce::roundToInt (grDb * 4)) + " " + juce::String ((int) clip) + " " + juce::String (ceiling, 1)
                            + juce::String ((int) limiting);
@@ -1113,6 +1173,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override
     {
         clip = false;
+        clipAt = -1.0e12;
         drawn.clear();
         repaint();
     }
@@ -1167,6 +1228,7 @@ public:
 
 private:
     float inDb = -100.0f, outDb = -100.0f, grDb = 0.0f, ceiling = -1.0f;
+    double clipAt = -1.0e12;
     bool clip = false, limiting = true;
     juce::String drawn;
 };
@@ -1182,7 +1244,8 @@ MasterPanel::MasterPanel (ReanimaProcessor& p) : Section ("MASTER", Theme::silve
     add (std::make_unique<Knob> (st, P::MstOutput));
     row (26);
     add (std::make_unique<Toggle> (st, P::MstValveOn), 0.8f);
-    add (std::make_unique<juce::Component>(), 2.0f);
+    add (std::make_unique<Choice> (st, P::MstCircuit, false), 1.2f);     // Suave / Intenso (29-11-2026)
+    add (std::make_unique<juce::Component>(), 0.8f);
     add (std::make_unique<Toggle> (st, P::MstLimiterOn), 1.0f);
     row();
     meters = &add (std::make_unique<Meters>(), 2.8f);
@@ -1196,6 +1259,7 @@ MasterPanel::~MasterPanel()
 }
 
 float MasterPanel::filamentGlow() const noexcept { return valve->glowNow(); }
+float MasterPanel::filamentHeat() const noexcept { return valve->coreNow(); }
 float MasterPanel::reductionShown() const noexcept { return meters->reductionDb(); }
 float MasterPanel::outputShown() const noexcept { return meters->outputDb(); }
 
@@ -1215,6 +1279,6 @@ void MasterPanel::timerCallback()
         const float addedDb = juce::Decibels::gainToDecibels (std::sqrt (residual / (float) samples), -120.0f);
         heat = juce::jlimit (0.0f, 1.0f, (addedDb + 66.0f) / 48.0f);
     }
-    valve->setGlow (on ? 0.12f + 0.88f * heat : 0.0f, on);
+    valve->setGlow (on ? heat : 0.0f, proc.paramValue (P::MstAmount) / 100.0f, on);
     meters->update (in, out, reduction, proc.paramValue (P::MstCeiling), proc.paramValue (P::MstLimiterOn) > 0.5f);
 }

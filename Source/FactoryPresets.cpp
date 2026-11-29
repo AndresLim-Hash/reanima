@@ -1,5 +1,6 @@
 #include "FactoryPresets.h"
 #include "FxRack.h"
+#include <cstring>
 
 namespace Factory
 {
@@ -15,10 +16,39 @@ const std::vector<const char*>& categories()
 
 // Ganancia (SampleGain) trims each preset to the common loudness; where a preset of 0.9.5 already used it,
 // the new value includes the old one.
+namespace
+{
+// 29-11-2026: every preset brought to the common loudness again after the engines changed (engine A's bed, the valve,
+// the expression...): its trim in dB, added to its Ganancia (research/presets/nivelar250.py writes FactoryLevels.inc).
+struct Level { const char* name; float db; };
+const Level levels[] = {
+#include "FactoryLevels.inc"
+    { nullptr, 0.0f }
+};
+
+void applyLevels (std::vector<Preset>& list)
+{
+    for (auto& preset : list)
+        for (const auto& l : levels)
+            if (l.name != nullptr && std::strcmp (l.name, preset.name) == 0)
+            {
+                bool found = false;
+                for (auto& v : preset.values)
+                    if (v.param == P::SampleGain)
+                    {
+                        v.value = juce::jlimit (P::defs()[P::SampleGain].min, P::defs()[P::SampleGain].max, v.value + l.db);
+                        found = true;
+                    }
+                if (! found)
+                    preset.values.push_back ({ P::SampleGain, juce::jlimit (P::defs()[P::SampleGain].min, P::defs()[P::SampleGain].max, l.db) });
+            }
+}
+}
+
 const std::vector<Preset>& presets()
 {
     using namespace P;
-    static const std::vector<Preset> list = {
+    static const std::vector<Preset> list = [] { std::vector<Preset> l = {
         // Natural ---------------------------------------------------------------------------------
         { "Fiel al sample", "Natural", "El punto de partida: el motor A toca el sample tal cual, con la envolvente detectada.",
           "Comparar, y empezar cualquier sonido desde el original.",
@@ -413,7 +443,10 @@ const std::vector<Preset>& presets()
           {}, { { main1, Fx::Bode, 0.6f, { { 0, 40 }, { 1, 0.6f }, { 2, 0.7f } } },
                 { main1 + 1, Fx::Reverb, 0.25f, { { 0, 0 }, { 2, 2.5f } } } } },
 #include "FactoryBank.inc"     // the 150 of the expansion (research/presets/banco150.py)
+#include "FactoryBank2.inc"    // the 44 of 29-11-2026, to 250 (research/presets/banco250.py)
     };
+    applyLevels (l);
+    return l; }();
     return list;
 }
 } // namespace Factory

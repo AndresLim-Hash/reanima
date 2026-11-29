@@ -146,21 +146,158 @@ double rateBeats (int choice) noexcept
     return beats[juce::jlimit (0, (int) std::size (beats) - 1, choice)];
 }
 
-int moveInKey (int note, int degrees, int keyRoot, bool minor) noexcept
+const Scale& scaleOf (int scale) noexcept
 {
-    if (degrees == 0)
+    static const Scale scales[numScales] = {
+        { { 0, 2, 4, 5, 7, 9, 11 }, 7 },     // mayor (jónica)
+        { { 0, 2, 3, 5, 7, 8, 10 }, 7 },     // menor natural (eólica)
+        { { 0, 2, 3, 5, 7, 9, 10 }, 7 },     // dórica
+        { { 0, 1, 3, 5, 7, 8, 10 }, 7 },     // frigia
+        { { 0, 2, 4, 6, 7, 9, 11 }, 7 },     // lidia
+        { { 0, 2, 4, 5, 7, 9, 10 }, 7 },     // mixolidia
+        { { 0, 1, 3, 5, 6, 8, 10 }, 7 },     // locria
+        { { 0, 2, 3, 5, 7, 8, 11 }, 7 },     // menor armónica
+        { { 0, 2, 3, 5, 7, 9, 11 }, 7 },     // menor melódica (ascendente)
+        { { 0, 2, 4, 7, 9 }, 5 },            // pentatónica mayor
+        { { 0, 3, 5, 7, 10 }, 5 },           // pentatónica menor
+        { { 0, 3, 5, 6, 7, 10 }, 6 },
+        { { 0, 2, 3, 4, 7, 9 }, 6 },
+        { { 0, 2, 4, 5, 7, 8, 11 }, 7 },
+        { { 0, 1, 4, 5, 7, 8, 10 }, 7 },
+        { { 0, 2, 4, 6, 7, 9, 10 }, 7 },
+        { { 0, 1, 3, 4, 6, 8, 10 }, 7 },
+        { { 0, 2, 4, 6, 8, 9, 11 }, 7 },
+        { { 0, 2, 3, 6, 7, 9, 10 }, 7 },
+        { { 0, 2, 3, 5, 6, 8, 10 }, 7 },
+        { { 0, 2, 4, 5, 7, 8, 10 }, 7 },
+        { { 0, 1, 4, 5, 7, 8, 11 }, 7 },
+        { { 0, 2, 3, 6, 7, 8, 11 }, 7 },
+        { { 0, 3, 4, 6, 7, 9, 10 }, 7 },
+        { { 0, 1, 3, 5, 7, 8, 11 }, 7 },
+        { { 0, 1, 3, 5, 7, 9, 11 }, 7 },
+        { { 0, 1, 4, 6, 8, 10, 11 }, 7 },
+        { { 0, 1, 4, 5, 6, 8, 11 }, 7 },
+        { { 0, 2, 4, 5, 6, 8, 10 }, 7 },
+        { { 0, 2, 4, 6, 8, 10 }, 6 },
+        { { 0, 2, 3, 5, 6, 8, 9, 11 }, 8 },
+        { { 0, 1, 3, 4, 6, 7, 9, 10 }, 8 },
+        { { 0, 3, 4, 7, 8, 11 }, 6 },
+        { { 0, 2, 4, 5, 7, 9, 10, 11 }, 8 },
+        { { 0, 2, 4, 5, 7, 8, 9, 11 }, 8 },
+        { { 0, 2, 3, 7, 8 }, 5 },
+        { { 0, 1, 5, 7, 10 }, 5 },
+        { { 0, 1, 5, 6, 10 }, 5 },
+        { { 0, 2, 3, 7, 9 }, 5 },
+        { { 0, 1, 3, 7, 8 }, 5 },
+        { { 0, 2, 5, 7, 10 }, 5 },
+        { { 0, 2, 4, 6, 9, 10 }, 6 },
+        { { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }, 12 },
+    };
+    return scales[juce::jlimit (0, (int) numScales - 1, scale)];
+}
+
+const char* scaleName (int scale) noexcept
+{
+    static const char* names[numScales] = { "mayor", "menor", "d\xc3\xb3rica", "frigia", "lidia", "mixolidia", "locria",
+                                            "menor arm\xc3\xb3nica", "menor mel\xc3\xb3" "dica", "pentat\xc3\xb3nica mayor",
+                                            "pentat\xc3\xb3nica menor",
+                                            "blues menor",
+                                            "blues mayor",
+                                            "mayor arm\xc3\xb3nica",
+                                            "frigia dominante",
+                                            "lidia dominante",
+                                            "alterada",
+                                            "lidia aumentada",
+                                            "d\xc3\xb3rica #4",
+                                            "locria natural 2",
+                                            "mixolidia b6",
+                                            "doble arm\xc3\xb3nica",
+                                            "h\xc3\xbangara menor",
+                                            "h\xc3\xbangara mayor",
+                                            "napolitana menor",
+                                            "napolitana mayor",
+                                            "enigm\xc3\xa1tica",
+                                            "persa",
+                                            "\xc3\xa1rabe",
+                                            "tonos enteros",
+                                            "disminuida tono-semitono",
+                                            "disminuida semitono-tono",
+                                            "aumentada",
+                                            "bebop dominante",
+                                            "bebop mayor",
+                                            "hirajoshi",
+                                            "in-sen",
+                                            "iwato",
+                                            "kumoi",
+                                            "pelog",
+                                            "egipcia",
+                                            "prometeo",
+                                            "crom\xc3\xa1tica" };
+    return names[juce::jlimit (0, (int) numScales - 1, scale)];
+}
+
+namespace
+{
+int rel12 (int x) noexcept { return ((x % 12) + 12) % 12; }
+
+bool relInScale (int rel, const Scale& sc) noexcept
+{
+    for (int i = 0; i < sc.count; ++i)
+        if (sc.steps[i] == rel)
+            return true;
+    return false;
+}
+
+// The tonic chord of the scale: its root, its third (minor or major, whichever it has) and its fifth (perfect, or
+// diminished where it has no perfect one: locrian).
+bool tonicChord (int rel, const Scale& sc) noexcept
+{
+    if (rel == 0)
+        return true;
+    if ((rel == 3 || rel == 4) && relInScale (rel, sc))
+        return true;
+    if (rel == 7 && relInScale (7, sc))
+        return true;
+    return rel == 6 && relInScale (6, sc) && ! relInScale (7, sc);
+}
+}
+
+bool inScale (int note, int keyRoot, int scale) noexcept
+{
+    return relInScale (rel12 (note - keyRoot), scaleOf (scale));
+}
+
+int snapToKey (int note, int keyRoot, int scale) noexcept
+{
+    const auto& sc = scaleOf (scale);
+    if (relInScale (rel12 (note - keyRoot), sc))
         return note;
-    static constexpr int major[7] = { 0, 2, 4, 5, 7, 9, 11 }, minorScale[7] = { 0, 2, 3, 5, 7, 8, 10 };
-    const int* scale = minor ? minorScale : major;
-    const int rel = ((note - keyRoot) % 12 + 12) % 12;
+    int below = note - 1, above = note + 1;
+    while (! relInScale (rel12 (below - keyRoot), sc))
+        --below;
+    while (! relInScale (rel12 (above - keyRoot), sc))
+        ++above;
+    if (note - below != above - note)
+        return note - below < above - note ? below : above;
+    const bool chordBelow = tonicChord (rel12 (below - keyRoot), sc), chordAbove = tonicChord (rel12 (above - keyRoot), sc);
+    return chordAbove && ! chordBelow ? above : below;
+}
+
+int moveInKey (int note, int degrees, int keyRoot, int scale) noexcept
+{
+    const auto& sc = scaleOf (scale);
+    const int snapped = snapToKey (note, keyRoot, scale);
+    if (degrees == 0)
+        return snapped;
+    const int rel = rel12 (snapped - keyRoot);
     int index = 0;
-    for (int i = 0; i < 7; ++i)
-        if (scale[i] <= rel)
+    for (int i = 0; i < sc.count; ++i)
+        if (sc.steps[i] == rel)
             index = i;
-    const int base = note - rel;                    // the key's root at or below the note
+    const int base = snapped - rel;                 // the key's root at or below the note
     const int d = index + degrees;
-    const int octave = d >= 0 ? d / 7 : -((-d + 6) / 7);
-    return base + 12 * octave + scale[d - 7 * octave];
+    const int octave = d >= 0 ? d / sc.count : -((-d + sc.count - 1) / sc.count);
+    return base + 12 * octave + sc.steps[d - sc.count * octave];
 }
 
 //==============================================================================
@@ -238,9 +375,26 @@ void Player::allOff (juce::MidiBuffer& out, int at) noexcept
 
 int Player::arpNote (const Settings& s) noexcept
 {
-    // the chord, by pitch (or in the order played), over the octaves asked
-    std::array<Held, 16> chord = held;
-    const int n = heldCount;
+    // the chord, by pitch (or in the order played), over the octaves asked. Its notes in the key (29-11-2026): two keys
+    // that land on the same note of the key are one note of the chord, not the same note twice in a row.
+    std::array<Held, 16> chord {};
+    int n = 0;
+    for (int i = 0; i < heldCount; ++i)
+    {
+        Held h = held[(size_t) i];
+        h.note = snapToKey (h.note, s.keyRoot, s.keyScale);
+        bool known = false;
+        for (int j = 0; j < n; ++j)
+            if (chord[(size_t) j].note == h.note)
+            {
+                known = true;
+                chord[(size_t) j].order = std::min (chord[(size_t) j].order, h.order);
+            }
+        if (! known)
+            chord[(size_t) n++] = h;
+    }
+    if (n <= 0)
+        return 0;
     if (s.style == 4)
         std::sort (chord.begin(), chord.begin() + n, [] (const Held& a, const Held& b) { return a.order < b.order; });
     else
@@ -317,17 +471,24 @@ void Player::playStep (juce::int64 step, juce::int64 atSample, double stepSample
     const int repeats = juce::jlimit (1, 4, (int) p.at (Ratchet, at[Ratchet]));
     const double sub = stepSamples / repeats;
     const double length = std::max (0.005 * rate, (double) p.at (Gate, at[Gate]) * s.gate * sub);
+    // The notes of the step, in the key whatever the keys pressed (29-11-2026), each once.
+    int notes[16];
+    int numNotes = 0;
+    for (int b = 0; b < count; ++b)
+    {
+        const int note = moveInKey (bases[b], degrees, s.keyRoot, s.keyScale) + 12 * octave;
+        if (note < 0 || note > 127 || std::find (notes, notes + numNotes, note) != notes + numNotes)
+            continue;
+        notes[numNotes++] = note;
+    }
     for (int r = 0; r < repeats; ++r)
     {
         const auto on = atSample + (juce::int64) std::llround (r * sub);
         const auto off = on + std::max ((juce::int64) 1, (juce::int64) std::llround (length));
-        for (int b = 0; b < count; ++b)
+        for (int b = 0; b < numNotes; ++b)
         {
-            const int note = moveInKey (bases[b], degrees, s.keyRoot, s.keyMinor) + 12 * octave;
-            if (note < 0 || note > 127)
-                continue;
-            addPending (on, note, true, velocity);
-            addPending (off, note, false, 0);
+            addPending (on, notes[b], true, velocity);
+            addPending (off, notes[b], false, 0);
         }
     }
 }

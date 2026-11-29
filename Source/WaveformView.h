@@ -27,6 +27,10 @@ public:
         juce::Point<float> ampDot;
         bool ampOn = false;
         LiveTrail ampTrail;
+        float lastNoteSeconds = 0.0f;
+        bool lastReleased = false;
+        // The live dot of the envelope: white (29-11-2026), apart from the orange of the curve it runs on.
+        static inline const juce::Colour dotColour { 0xfff4f7fb };
         WaveformView& owner;
         std::array<float, SynthEngine::physicalVoices> drawn {};
         std::array<int, SynthEngine::physicalVoices> drawnSlice {};

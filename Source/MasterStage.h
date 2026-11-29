@@ -284,6 +284,7 @@ public:
         bool valveOn = false;
         float amount = 0.35f;           // 0..1
         float character = 0.5f;         // 0 TRANSPARENT, 0.5 WARM, 1 BODY
+        bool intense = false;           // the circuit: Suave (the valve of 24-11) or Intenso (29-11-2026)
         float outputDb = 0.0f;
         bool limiterOn = true;
         float ceilingDb = -1.0f;        // dBTP
@@ -347,6 +348,7 @@ public:
         {
             current = target;
             mix = target.valveOn ? 1.0f : 0.0f;
+            intenseMix = target.intense ? 1.0f : 0.0f;
             outGain = juce::Decibels::decibelsToGain (target.outputDb);
             updateValve (true);
             primed = true;
@@ -377,11 +379,51 @@ public:
                 const int m = (int) up.getNumSamples();
                 const float step = 1.0f / (0.03f * (float) osRate);
                 float mixEnd = mix;
+                const float intenseTarget = target.intense ? 1.0f : 0.0f;
+                float intenseEnd = intenseMix;
                 for (size_t ch = 0; ch < 2; ++ch)
                 {
                     float* x = up.getChannelPointer (ch);
                     auto& v = valve[ch];
                     float mx = mix;
+                    if (intenseMix > 0.0f || intenseTarget > 0.0f)
+                    {
+                        // Intenso, or the 30 ms between the two circuits
+                        float im = intenseMix;
+                        for (int i = 0; i < m; ++i)
+                        {
+                            mx = mixTarget > mx ? std::min (mixTarget, mx + step) : std::max (mixTarget, mx - step);
+                            im = intenseTarget > im ? std::min (intenseTarget, im + step) : std::max (intenseTarget, im - step);
+                            const float dry = x[i];
+                            const float s = dry * (1.0f / g);
+                            const double e = v.pre.process (s, preShelf);
+                            // Suave, as below
+                            const float t = std::tanh (drive * (float) e);
+                            const float shaped = t / (drive * (1.0f + bias * t));
+                            double res = (double) shaped - e;
+                            const double hp = res - v.dcIn + dcCoef * v.dcOut;
+                            v.dcIn = res;
+                            v.dcOut = hp;
+                            v.lp += (hp - v.lp) * lpCoef;
+                            // Intenso: its own path from the same input
+                            const double resI = intenseResidual (v, (float) e);
+                            const double blended = (1.0 - im) * v.lp + im * resI;
+                            // Intenso's level follows what comes in (its power over some 300 ms, within 6 dB): the curve
+                            // alone matched a tone at -6 dB but left quieter sounds up to 2 dB louder than Suave
+                            const double shapedOut = e + blended;
+                            v.powIn += ((double) e * e - v.powIn) * levelCoef;
+                            v.powOut += (shapedOut * shapedOut - v.powOut) * levelCoef;
+                            const float levelTarget = juce::jlimit (0.5f, 2.0f, (float) std::sqrt ((v.powIn + 1.0e-12) / (v.powOut + 1.0e-12)));
+                            v.levelGain += (levelTarget - v.levelGain) * levelCoef;
+                            const double y = v.post.process (shapedOut, postShelf) * ((1.0f - im) * makeup + im * v.levelGain);
+                            residualSum += blended * blended;
+                            levelSum += (double) s * s;
+                            x[i] = dry + mx * ((float) y * g - dry);
+                        }
+                        mixEnd = mx;
+                        intenseEnd = im;
+                        continue;
+                    }
                     for (int i = 0; i < m; ++i)
                     {
                         mx = mixTarget > mx ? std::min (mixTarget, mx + step) : std::max (mixTarget, mx - step);
@@ -406,6 +448,7 @@ public:
                     mixEnd = mx;
                 }
                 mix = mixEnd;
+                intenseMix = intenseEnd;
                 oversampling->processSamplesDown (io);
             }
             else
@@ -483,6 +526,57 @@ public:
 
     static inline float maxDrive = 1.0f;       // AMOUNT 100 %: at the edge of distortion (0.6 until 24-11-2026, too polite)
 
+    // INTENSO (29-11-2026): the same AMOUNT and CHARACTER, a denser circuit. Two stages, as a preamp into a power valve:
+    // a triode driven harder and more lopsided (more even harmonics: weight), then a soft clip of the pentode kind (odd
+    // harmonics: presence, density). The supply sags with what lasts (a follower of 30 ms up, 150 ms down): the drive
+    // falls on the body, pressed together. A hit is told by a fast follower (0.5 ms up) running ahead of the slow one:
+    // for as long as it does, the drive steps back (to a third at most), so the attack goes through clean and keeps its
+    // edge (measured: a pluck kept its crest within 1 dB of the dry one; with the drive alone it lost 4.3 dB). The residual
+    // is softened higher up than Suave's (its highs are its presence). Its level follows what comes in over some 300 ms, so
+    // that Suave and Intenso compare at the same loudness (within 0.3 dB on a pluck, a tone and a chord).
+    struct CurveI
+    {
+        float drive, bias, sag, residualHz, makeup;
+    };
+
+    static CurveI curveForIntense (float amount, float character) noexcept
+    {
+        const float a = juce::jlimit (0.0f, 1.0f, amount), c = juce::jlimit (0.0f, 1.0f, character);
+        const float w = std::min (1.0f, c * 2.0f), b = std::max (0.0f, c * 2.0f - 1.0f);
+        CurveI k;
+        k.drive = std::max (1.0e-5f, maxDriveIntense * std::pow (a, 1.2f) * (0.8f + 0.2f * w));
+        k.bias = 0.30f + 0.25f * w - 0.05f * b;
+        k.sag = 0.9f * a;
+        k.residualHz = 16000.0f * std::pow (10000.0f / 16000.0f, w) * std::pow (7000.0f / 10000.0f, b);
+        // its level, not only its fundamental: Intenso adds enough harmonics for them to count (measured: matched on the
+        // fundamental alone it came out 1 to 2.4 dB louder than Suave). The offset of its lopsided curve does not count.
+        constexpr int points = 256;
+        constexpr float amp = 0.5011872f;
+        double sum = 0.0, squares = 0.0;
+        for (int i = 0; i < points; ++i)
+        {
+            const double s = std::sin ((i + 0.5) * juce::MathConstants<double>::twoPi / points);
+            const double y = intenseCurve ((float) (amp * s), k.drive / (1.0f + k.sag * amp * 0.6366f), k.bias);
+            sum += y;
+            squares += y * y;
+        }
+        const double mean = sum / points, rms = std::sqrt (std::max (1.0e-12, squares / points - mean * mean));
+        k.makeup = (float) ((amp / std::sqrt (2.0)) / std::max (0.01, rms));
+        return k;
+    }
+
+    // The two stages, unity gain for a small signal.
+    static float intenseCurve (float x, float d, float bias) noexcept
+    {
+        const float t1 = std::tanh (d * x);
+        const float s1 = t1 / (1.0f + bias * t1);
+        const float t2 = juce::jlimit (-1.0f, 1.0f, 1.2f * s1);
+        const float s2 = t2 - t2 * t2 * t2 * (1.0f / 3.0f);
+        return s2 / (1.2f * d);
+    }
+
+    static inline float maxDriveIntense = 3.2f;
+
     static Settings settingsFrom (const float* p) noexcept;     // defined where the parameters are known
 
 private:
@@ -507,7 +601,24 @@ private:
     {
         Biquad pre, post;
         double dcIn = 0, dcOut = 0, lp = 0;
+        double dcInI = 0, dcOutI = 0, lpI = 0;      // Intenso's residual
+        float sagEnv = 0.0f, fastEnv = 0.0f, levelGain = 1.0f;
+        double powIn = 0.0, powOut = 0.0;
     };
+
+    double intenseResidual (ValveState& v, float e) noexcept
+    {
+        const float level = std::abs (e);
+        v.sagEnv += (level - v.sagEnv) * (level > v.sagEnv ? sagUp : sagDown);
+        v.fastEnv += (level - v.fastEnv) * (level > v.fastEnv ? fastUp : fastDown);
+        const float clean = juce::jlimit (0.33f, 1.0f, (v.sagEnv + 1.0e-4f) / (0.7f * v.fastEnv + 1.0e-4f));
+        double res = (double) intenseCurve (e, driveI * clean / (1.0f + sagI * v.sagEnv), biasI) - e;
+        const double hp = res - v.dcInI + dcCoef * v.dcOutI;
+        v.dcInI = res;
+        v.dcOutI = hp;
+        v.lpI += (hp - v.lpI) * lpCoefI;
+        return v.lpI;
+    }
 
     static Shelf lowShelf (double fs, double hz, double gainDb)
     {
@@ -553,6 +664,16 @@ private:
         postShelf = inverse (preShelf);
         lpCoef = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * k.residualHz / osRate);
         dcCoef = std::exp (-juce::MathConstants<double>::twoPi * 5.0 / osRate);
+        const auto ki = curveForIntense (current.amount, current.character);
+        driveI = ki.drive;
+        biasI = ki.bias;
+        sagI = ki.sag;
+        lpCoefI = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * ki.residualHz / osRate);
+        sagUp = 1.0f - std::exp (-1.0f / (0.03f * (float) osRate));
+        sagDown = 1.0f - std::exp (-1.0f / (0.15f * (float) osRate));
+        fastUp = 1.0f - std::exp (-1.0f / (0.0005f * (float) osRate));
+        levelCoef = 1.0 - std::exp (-1.0 / (0.3 * osRate));
+        fastDown = 1.0f - std::exp (-1.0f / (0.02f * (float) osRate));
     }
 
     static constexpr int chunk = 32;
@@ -566,6 +687,7 @@ private:
     bool primed = false;
     float mix = 0.0f, outGain = 1.0f, shownAmount = -1.0f, shownCharacter = -1.0f;
     float drive = 0.1f, bias = 0.0f, makeup = 1.0f;
+    float intenseMix = 0.0f, driveI = 0.1f, biasI = 0.3f, sagI = 0.0f, sagUp = 1.0f, sagDown = 1.0f, fastUp = 1.0f, fastDown = 1.0f;
     Shelf preShelf, postShelf;
-    double lpCoef = 1.0, dcCoef = 0.9999;
+    double lpCoef = 1.0, dcCoef = 0.9999, lpCoefI = 1.0, levelCoef = 1.0e-5;
 };

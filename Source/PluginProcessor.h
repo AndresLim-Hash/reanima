@@ -103,6 +103,16 @@ public:
 
     // What the output did since the last call, for the meter.
     struct MeterReading { std::array<float, 2> peak {}, meanSquare {}; };
+
+    // The matrix from a drop or a menu (29-11-2026), always through its own parameters (saved, automatable, the same
+    // row the MATRIZ page shows). Connect: the row that already joins the two (Existed), else the first free row,
+    // at +25 % (Created), or none free (Full). slot: the row.
+    enum class Connect { Created, Existed, Full, Invalid };
+    Connect connectModulation (int source, int destination, int& slot);
+    void setModulationAmount (int slot, float amount);
+    void removeModulation (int slot);
+    // The rows that move a destination (in order), for the knob's menu.
+    std::vector<int> modulationSlotsFor (int destination) const;
     MeterReading takeMeterReading();
     // The MASTER stage's meters (the valve's activity, the true peak out, the limiter's reduction): the editor reads them.
     MasterStage::Telemetry& masterTelemetry() noexcept { return masterStage.telemetry(); }
@@ -170,7 +180,8 @@ public:
     double externalSeconds() const { return sideStream.secondsHeard(); }       // pitched seconds heard (fading)
     bool hasSidechain() const { return getBusCount (true) > 0; }
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &vst3Extensions; }
-    struct KeyInUse { int root = 0; bool minor = false; bool doubtful = false; KeyDetect::Estimate estimate; };
+    // scale: a StepSeq::ScaleId (by hand any of them; estimated, major or minor)
+    struct KeyInUse { int root = 0; bool minor = false; int scale = 0; bool doubtful = false; KeyDetect::Estimate estimate; };
     KeyInUse keyInUse();
     void fixKey (const KeyDetect::Estimate& e);       // the estimate set by hand (Tonalidad de: A mano)
     static constexpr float keySure = 0.6f;
@@ -255,7 +266,6 @@ private:
     void install (std::shared_ptr<SampleData> data, bool applyDetected, bool sameSound = false);
     void keepLingering();
     void applyDetected (const SampleData& data);
-    void applySynthEnvelope();
     void startFresh();
     void applyLoopGate();
     void setParam (int index, float value);
@@ -374,6 +384,15 @@ private:
     int chordTicks = 0;
     std::vector<KeyDetect::Chord> progression;
     std::atomic<bool> keyMinorNow { false };
+    std::atomic<int> keyScaleNow { 0 };
+    // Ajustar a la escala (29-11-2026): the notes played straight to the engine (ARP · SEQ off) moved to the nearest
+    // note of the key. Each key remembers where it went (its note-off goes there even if the key changed meanwhile),
+    // and two keys that land on the same note are that note once: it ends when the last of them is let go.
+    std::atomic<bool> keySnapNow { false };
+    std::array<std::array<std::int8_t, 128>, 16> snapTo {};      // -1: not moved
+    std::array<std::array<std::uint8_t, 128>, 16> snapCount {};
+    juce::MidiBuffer snapMidi;
+    void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept;
     StepSeq::Settings seqSettings (const ParamSnapshot& p) const noexcept;
     // the sidechain: mono, from the audio thread through a ring (some 2.7 s at 48 kHz) to the key's stream
     // The sidechain of the block, copied before the engine writes its output over the same channels (the input and

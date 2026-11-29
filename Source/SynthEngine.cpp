@@ -846,8 +846,9 @@ struct LoopGrains : GrainCloud
 // Nothing is computed ahead: no latency, and the cost of reading the source a few times over.
 struct WarpReader
 {
-    struct Grain { double src = 0, step = 1; int age = 0, len = 1; bool active = false; };
-    std::array<Grain, 24> grains {};
+    // lead: how far (a fraction of an output sample) the grain had already run when it started; see Source::fractional.
+    struct Grain { double src = 0, step = 1; int age = 0, len = 1; bool active = false; float lead = 0.0f, gain = 1.0f; };
+    std::array<Grain, 40> grains {};       // Tonos lays two per period (29-11-2026): up to four times the pitch
     double untilNext = 0.0;
     static constexpr int maxGroups = 3;
     std::array<float, maxGroups> powerOut {}, powerRef {}, match { 1.0f, 1.0f, 1.0f };
@@ -876,6 +877,12 @@ struct WarpReader
         // `1 / fadeStep` samples. 0: no attack of its own (a loop, a frozen cycle).
         double attackEnd = 0.0;
         float fadeStep = 1.0f;
+        // 29-11-2026: a grain starts where it is due, between two output samples: its reading and its window are moved
+        // by that fraction. Before, every grain began on the next whole sample: in Tonos, where a grain is laid each new
+        // period, the period wavered by up to a sample, a jitter that is noise in the highs (the "blow" heard going up:
+        // a cello an octave up had 17 dB more noise between its harmonics than Textura). Off: as before (engine A's own
+        // reading keeps it until its A/B is approved).
+        bool fractional = false;
         // Optionally, channels quadFirst..quadFirst+3 also side by side, frame by frame (the same
         // values): read from here when all four are wanted.
         const float* quad = nullptr;
@@ -1032,7 +1039,58 @@ struct WarpReader
                double period, int textureLen, float powerCoef, float* out) noexcept
     {
         const bool cycles = tonal && period > 1.0 && (marks == nullptr || marks->size() > 2);
-        if (untilNext <= 0.0)
+        if (untilNext <= 0.0 && cycles && src.fractional)
+        {
+            // Tonos (29-11-2026): the time line usually falls between two cycles of the source; the grain is both, each
+            // as much as the time line is near it, instead of the nearest alone. Going up a cycle is laid several
+            // times and then the next one comes in all at once: two cycles not quite alike, switched abruptly, made
+            // their difference a noise at the rate of the switches. Each grain starts between two output samples.
+            double centre[2], local[2], weight[2];
+            if (marks != nullptr)
+            {
+                const auto& m = *marks;
+                size_t i = (size_t) std::distance (m.begin(), std::upper_bound (m.begin(), m.end(), time));
+                i = i == 0 ? 0 : i - 1;
+                const size_t j = std::min (i + 1, m.size() - 1);
+                const auto spanAt = [&m] (size_t k) { return k + 1 < m.size() ? m[k + 1] - m[k] : m[k] - m[k - 1]; };
+                centre[0] = m[i];
+                centre[1] = m[j];
+                local[0] = spanAt (i);
+                local[1] = spanAt (j);
+                weight[1] = j > i ? juce::jlimit (0.0, 1.0, (time - m[i]) / (m[j] - m[i])) : 0.0;
+            }
+            else
+            {
+                const double k = std::floor (time / period);
+                centre[0] = k * period;
+                centre[1] = (k + 1.0) * period;
+                local[0] = local[1] = period;
+                weight[1] = time / period - k;
+            }
+            weight[0] = 1.0 - weight[1];
+            const float lead = (float) juce::jlimit (0.0, 1.0, -untilNext);
+            for (int c = 0; c < 2; ++c)
+            {
+                if (weight[c] < 1.0e-3)
+                    continue;
+                Grain g;
+                g.step = timeStep;
+                g.len = std::max (4, (int) std::lround (2.0 * local[c] / timeStep));
+                g.src = centre[c] - local[c] + lead * timeStep;
+                g.lead = lead;
+                g.gain = (float) weight[c];
+                g.active = true;
+                for (size_t slot = 0; slot < grains.size(); ++slot)
+                    if (! grains[slot].active)
+                    {
+                        grains[slot] = g;
+                        newest = (int) slot;
+                        break;
+                    }
+            }
+            untilNext += (weight[0] * local[0] + weight[1] * local[1]) / timeStep / std::max (0.05, ratio);
+        }
+        else if (untilNext <= 0.0)
         {
             Grain g;
             double hop;
@@ -1132,11 +1190,11 @@ struct WarpReader
             {
                 if (! g.active)
                     continue;
-                const __m128 wv = _mm_set1_ps (win.at ((float) g.age / (float) g.len));
+                const __m128 wv = _mm_set1_ps (g.gain * win.at (((float) g.age + g.lead) / (float) g.len));
                 for (int s = 0; s < sets; ++s)
                     sumV[s] = _mm_add_ps (sumV[s], _mm_mul_ps (wv, readSet4 (src, setFirst[s], setEnd[s], g.src)));
                 g.src += g.step;
-                if (++g.age >= g.len)
+                if (++g.age + g.lead >= (float) g.len)
                     g.active = false;
             }
             for (int s = 0; s < sets; ++s)
@@ -1153,7 +1211,7 @@ struct WarpReader
         {
             if (! g.active)
                 continue;
-            const float w = win.at ((float) g.age / (float) g.len);
+            const float w = g.gain * win.at (((float) g.age + g.lead) / (float) g.len);
             float mono = 0.0f;
             for (int s = 0; s < sets; ++s)
             {
@@ -1168,7 +1226,7 @@ struct WarpReader
             absSum += w * std::abs (mono);
             wSum += w;
             g.src += g.step;
-            if (++g.age >= g.len)
+            if (++g.age + g.lead >= (float) g.len)
                 g.active = false;
         }
 
@@ -1403,6 +1461,8 @@ struct HalfBandUp
 };
 
 inline bool halfRateDroneOn = true;      // SynthEngine::setHalfRateDrone
+inline bool evenDroneStages = true;      // SynthEngine::setEvenDroneStages
+inline bool tonesEngineA = false;        // SynthEngine::setTonesEngineA
 inline bool droneGrainStartOn = true;    // SynthEngine::setDroneGrainStart
 inline bool droneHitAsIs = true;         // SynthEngine::setDroneHitAsIs: engine F plays a low hit as A does (A/B)
 
@@ -1599,6 +1659,7 @@ public:
     bool transport = false;         // the voice Play con el host plays
 
     bool pedalHeld = false;
+    bool sostenutoHeld = false, sostenutoKeyUp = false;     // held by the sostenuto (CC66); its key let go meanwhile
     float pressure = 0.0f;      // polyphonic aftertouch of this voice's key
     bool onPrevious = false;    // started before the sample's analysis was extended: plays that one to its end
     int channel = 1;            // the MIDI channel it was played on (MPE: its own)
@@ -1650,6 +1711,7 @@ public:
         active = true;
         onPrevious = false;
         released = pedalHeld = fading = false;
+        sostenutoHeld = sostenutoKeyUp = false;
         pressure = 0.0f;
         vibPhase = 0.0;
         fadeGain = 1.0f;
@@ -1874,6 +1936,7 @@ public:
             return;
         released = true;
         pedalHeld = false;
+        sostenutoHeld = sostenutoKeyUp = false;
         relLevel = ampLevel;
         relGain = 1.0f;
         keyUpPending = true;
@@ -1886,10 +1949,10 @@ public:
         e2Stage = 3;
     }
 
-    void fadeOut()
+    void fadeOut (float seconds = 0.004f)
     {
         fading = true;
-        fadeStep = 1.0f / (0.004f * (float) hostRate);
+        fadeStep = 1.0f / (seconds * (float) hostRate);
     }
 
     void render (float* outL, float* outR, int num, const SampleData& s, const ParamSnapshot& p)
@@ -2577,12 +2640,13 @@ private:
     double warpAttackEnd (const SampleData& s) const noexcept { return warpAttackEndOf (s); }
 
     static WarpReader::Source warpSourceOf (const juce::AudioBuffer<float>& buffer, int length, bool wrap,
-                                            double attackEnd = 0.0, float fadeStep = 1.0f) noexcept
+                                            double attackEnd = 0.0, float fadeStep = 1.0f, bool fractional = true) noexcept
     {
         WarpReader::Source src;
         src.channels = 2;
         src.attackEnd = attackEnd;
         src.fadeStep = fadeStep;
+        src.fractional = fractional;    // engines B to F (engine A builds its own Source; LOOP passes false)
         for (int c = 0; c < 2; ++c)
         {
             src.ch[c] = buffer.getReadPointer (std::min (c, buffer.getNumChannels() - 1));
@@ -2931,6 +2995,7 @@ private:
         }
         warpSource.attackEnd = warpAttackEnd (s);
         warpSource.fadeStep = 1.0f / (0.01f * (float) hostRate);
+        warpSource.fractional = tonesEngineA;       // off: engine A's Tonos as approved (on only for its A/B, 29-11-2026)
 
         for (int k = 0; k < numLanes; ++k)
         {
@@ -4210,7 +4275,7 @@ private:
 
             // Until the stretch has output, the Textura reader; then 10 ms of crossfade.
             const int ready = ss.outputLatency(), cross = std::max (1, (int) (0.01 * hostRate));
-            const auto src = warpSourceOf (buf, length, true);
+            const auto src = warpSourceOf (buf, length, true, 0.0, 1.0f, false);     // LOOP: as it was
             const int textureLen = std::max (16, (int) (0.06 * hostRate));
             const float power = 1.0f - std::exp (-1.0f / (0.02f * (float) hostRate));
             for (int i = 0; i < num; ++i)
@@ -4239,7 +4304,7 @@ private:
         }
         if (algo != P::LoopBeatsAlgo)       // Complex before its stretchers exist (the moment LOOP is chosen): grains
         {
-            const auto src = warpSourceOf (buf, length, true);
+            const auto src = warpSourceOf (buf, length, true, 0.0, 1.0f, false);     // LOOP: as it was
             float warped[WarpReader::Source::maxChannels] {};
             // Grains of 60 ms; moved down, at least four cycles of a low note: a bass read in grains of two
             // cycles beat against itself (measured: 36 clicks in 12 s at -3 st, 0 with this). Moved up, the
@@ -4595,7 +4660,7 @@ private:
         const float sources[P::NumSources] = {
             0.0f, lfoOut[0], lfoOut[1], lfoOut[2], e2Level, ampLevel, velocity, ((float) note - 60.0f) / 60.0f,
             engine.modWheel, std::max ({ engine.aftertouch, pressure, mpePressure() }), p[P::Macro1], p[P::Macro2], p[P::Macro3], p[P::Macro4], randomValue,
-            engine.sideValue };
+            engine.sideValue, engine.exprNow };
         std::copy (std::begin (sources), std::end (sources), sourcesNow.begin());
 
         mod.fill (0.0f);
@@ -4910,6 +4975,9 @@ void SynthEngine::reset()
     fx->reset();
     heldNotes.clear();
     pedalDown = false;
+    sostenutoDown = false;
+    exprNow = 1.0f;
+    exprLow = {};
     sideEnv = sideHighEnv = sideValue = 0.0f;
     sideResponse = -1;          // its filters set again, at the current rate
     pedalNoise->reset();
@@ -5215,7 +5283,10 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
     lastBlock = n;
     if (sample != nullptr && dronesReady.load (std::memory_order_acquire))
     {
-        int budget = std::max (1, n / 64);     // a stage is a fraction of a millisecond
+        // 29-11-2026: no more stages than the notes need to be in time, spread evenly (one at least). Before, one per 64
+        // samples at the least: at buffers of 256 four stages of every note ran ahead in the same block, and with 8 notes
+        // the worst block took 92 % of its time (14 % at 64).
+        int budget = evenDroneStages ? 1 : std::max (1, n / 64);     // a stage is a fraction of a millisecond
         // With many notes the work is spread over the blocks before it is due, as much in each: left to
         // the last blocks, several notes came due in the same one and it ran over its time (64 samples).
         double demand = 0.0;
@@ -5262,14 +5333,14 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         const int at = juce::jlimit (0, n, meta.samplePosition);
         if (at > pos)
         {
-            renderVoices (buffer, pos, at - pos, p);
+            renderAndExpress (buffer, pos, at - pos, p);
             pos = at;
         }
         handleMidi (meta.getMessage(), p);
     }
 
     if (pos < n)
-        renderVoices (buffer, pos, n - pos, p);
+        renderAndExpress (buffer, pos, n - pos, p);
     fx->process (buffer, p, bpm);
     if (originalVoices)
     {
@@ -5335,7 +5406,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         bassAll.reset();
     }
 
-    const float gain = dbToGain (p[P::Volume]) * expression * expression;     // CC11 acts as a fader
+    const float gain = dbToGain (p[P::Volume]);     // (the expression acts before the effects: applyExpression)
     float gainL, gainR;
     Dsp::panGains (p[P::Pan], gainL, gainR);
     gainL *= gain;
@@ -5424,6 +5495,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             for (int m = 0; m < 4; ++m)
                 engineSources[P::SrcMacro1 + m] = p[(size_t) (P::Macro1 + m)];
             engineSources[P::SrcSidechain] = sideValue;
+            engineSources[P::SrcExpression] = exprNow;
             for (int slot = 0; slot < P::numSlots; ++slot)
             {
                 const int base = P::M1Src + slot * P::slotStride;
@@ -5447,6 +5519,9 @@ void SynthEngine::setDroneGrainStart (bool on) noexcept
 {
     droneGrainStartOn = on;
 }
+
+void SynthEngine::setEvenDroneStages (bool on) noexcept { evenDroneStages = on; }
+void SynthEngine::setTonesEngineA (bool on) noexcept { tonesEngineA = on; }
 
 void SynthEngine::setHalfRateDrone (bool on) noexcept
 {
@@ -5654,15 +5729,37 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p
             pedalNoise->pedal (false, mechanismAmount (p), *sample, dbToGain (p[P::MechUp]));
         pedalDown = false;
         for (auto& v : voices)
-            if (v->isActive() && v->pedalHeld)
+            if (v->isActive() && v->pedalHeld && ! v->sostenutoHeld)
                 v->release();
     }
     else if (m.isController() && m.getControllerNumber() == 1)
         modWheel = (float) m.getControllerValue() / 127.0f;
     else if (m.isController() && m.getControllerNumber() == 2)
         breath = (float) m.getControllerValue() / 127.0f;
-    else if (m.isController() && m.getControllerNumber() == 11)
+    else if (m.isController() && m.getControllerNumber() == expressionController (p))
         expression = (float) m.getControllerValue() / 127.0f;
+    else if (m.isController() && m.getControllerNumber() == 66)
+    {
+        // Sostenuto: what is held down now (or already held by it) is kept; on release, what is no longer held by a key
+        // or by the sustain pedal ends.
+        const bool down = m.getControllerValue() >= 64;
+        if (down && ! sostenutoDown)
+            for (auto& v : voices)
+                if (v->isActive() && ! v->isReleased() && ! v->isFading())
+                    v->sostenutoHeld = true;
+        if (! down && sostenutoDown)
+            for (auto& v : voices)
+                if (v->isActive() && v->sostenutoHeld)
+                {
+                    v->sostenutoHeld = false;
+                    if (v->sostenutoKeyUp && ! pedalDown)
+                        v->release();
+                    else if (v->sostenutoKeyUp)
+                        v->pedalHeld = true;
+                    v->sostenutoKeyUp = false;
+                }
+        sostenutoDown = down;
+    }
     else if (m.isAftertouch())
     {
         // Polyphonic aftertouch: only the voices of that key.
@@ -5806,6 +5903,13 @@ void SynthEngine::noteOn (int note, float velocity, const ParamSnapshot& p, int 
             if (v->isActive() && ! v->isFading() && v->getNote() == note)
                 v->fadeOut();
 
+    // The same key again while the sustain pedal holds it (29-11-2026): as on a piano, whose string is struck again, the
+    // note held gives way to the new one over 40 ms instead of the two piling up (and taking voices from others).
+    if (! slicing)
+        for (auto& v : voices)
+            if (v->isActive() && ! v->isFading() && v->getNote() == note && (v->pedalHeld || v->sostenutoKeyUp) && (! mpe || v->channel == channel))
+                v->fadeOut (0.04f);
+
     if (auto* v = allocateVoice (p))
     {
         v->channel = channel;
@@ -5833,9 +5937,52 @@ void SynthEngine::noteOff (int note, const ParamSnapshot& p, int channel)
             v->glideTo (heldNotes.back(), p);
             lastNotePitch = (float) heldNotes.back();
         }
+        else if (v->sostenutoHeld)
+            v->sostenutoKeyUp = true;       // the sostenuto keeps it; its release decides
         else if (pedalDown)
             v->pedalHeld = true;
         else
             v->release();
+    }
+}
+
+int SynthEngine::expressionController (const ParamSnapshot& p) noexcept
+{
+    static constexpr int numbers[] = { 11, 4, 7, 1, 2 };
+    return numbers[juce::jlimit (0, (int) std::size (numbers) - 1, (int) p[P::ExprCC])];
+}
+
+void SynthEngine::applyExpression (juce::AudioBuffer<float>& buffer, int start, int num) noexcept
+{
+    const float target = juce::jlimit (0.0f, 1.0f, expression);
+    if (exprNow >= 0.9999f && target >= 0.9999f)
+    {
+        // no pedal, or all the way up: the voices as they are; the low pass keeps up with them for when it closes
+        exprNow = 1.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            if (num > 0)
+                exprLow[(size_t) ch] = buffer.getReadPointer (ch)[start + num - 1];
+        return;
+    }
+    const float follow = 1.0f - std::exp (-1.0f / (0.008f * (float) sampleRate));
+    float* L = buffer.getWritePointer (0) + start;
+    float* R = buffer.getWritePointer (1) + start;
+    for (int i = 0; i < num;)
+    {
+        // the brightness worked out every 16 samples: from 400 Hz at the bottom to past hearing at the top
+        const int chunk = std::min (16, num - i);
+        const float e = exprNow + (target - exprNow) * (1.0f - std::pow (1.0f - follow, (float) chunk * 0.5f));
+        const float cutoff = std::min (0.45f * (float) sampleRate, 400.0f * std::exp2 (5.6f * e));
+        const float a = 1.0f - std::exp (-Dsp::twoPi * cutoff / (float) sampleRate);
+        const float wet = 1.0f - e;          // the low pass blends in as the pedal goes down
+        for (int k = 0; k < chunk; ++k, ++i)
+        {
+            exprNow += (target - exprNow) * follow;
+            const float g = exprNow * exprNow;
+            exprLow[0] += a * (L[i] - exprLow[0]);
+            exprLow[1] += a * (R[i] - exprLow[1]);
+            L[i] = g * (L[i] + wet * (exprLow[0] - L[i]));
+            R[i] = g * (R[i] + wet * (exprLow[1] - R[i]));
+        }
     }
 }

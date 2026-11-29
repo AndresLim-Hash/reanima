@@ -39,12 +39,15 @@ public:
 
     float vuDb (int channel) const { return levels[(size_t) channel].vu; }
     float peakDb (int channel) const { return levels[(size_t) channel].peak; }
+    bool clipLit (int channel) const { return levels[(size_t) channel].clipped; }
+    static constexpr double clipHoldMs = 10000.0;     // CLIP stays lit this long after the last peak (29-11-2026)
 
 private:
     struct Level
     {
         float rms = 0.0f, vu = minDb, peak = minDb, hold = minDb, holdSeconds = 0.0f;
         bool clipped = false;
+        double clipAt = -1.0e12;        // when it last reached 0 dBFS (ms): CLIP stays lit 10 s after the last one
     };
 
     static constexpr float minDb = -60.0f, maxDb = 6.0f;
@@ -71,7 +74,8 @@ public:
     class Meters;
 
     // what is drawn now (for the tests)
-    float filamentGlow() const noexcept;
+    float filamentGlow() const noexcept;        // the halo: the valve's activity now (0-1)
+    float filamentHeat() const noexcept;        // the filament: the intensity chosen, Amount (0-1)
     float reductionShown() const noexcept;
     float outputShown() const noexcept;
 
@@ -222,12 +226,18 @@ private:
     juce::Point<float> last;
 };
 
+// The menu of one row of the matrix (its amount, or remove it), from the row itself or from a knob it moves.
+void addModulationSlotItems (juce::PopupMenu& menu, ReanimaProcessor& proc, int slot);
+
 // One line of the modulation matrix. It lights up when it connects something.
 class MatrixRow : public ParamView, public LiveView
 {
 public:
     MatrixRow (ReanimaProcessor& p, int slot);
+    // A row just connected (or found already connected) by a drop: outlined for two seconds.
+    static void flash (int slot) noexcept { flashSlot = slot; flashAt = juce::Time::getMillisecondCounterHiRes(); }
     void paint (juce::Graphics& g) override;
+    void mouseDown (const juce::MouseEvent& e) override;
     void resized() override;
     // Under the amount: what the row adds now (its source times its amount), on the slider's own scale.
     void live (const LiveFrame& f) override;
@@ -243,7 +253,9 @@ private:
     Choice source, destination;
     Knob amount;
     float liveValue = 0.0f;
-    bool liveOn = false;
+    bool liveOn = false, flashing = false;
+    static inline int flashSlot = -1;
+    static inline double flashAt = 0.0;
 };
 
 // Under TIMBRE: how well each gesture of Mecanismo suits the sample and the attack it is

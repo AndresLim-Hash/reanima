@@ -98,6 +98,9 @@ enum Id : int
     // the very end (on, its ceiling). Off by default, the limiter on at -1 dBTP: older projects sound as before
     // wherever the old stage was clean.
     MstValveOn, MstAmount, MstCharacter, MstOutput, MstLimiterOn, MstCeiling,
+    // 29-11-2026: the notes played straight to the engine moved to the key (off: as played); the controller the
+    // expression pedal sends; the valve's circuit (Suave: the one of 24-11, Intenso: a denser one).
+    KeySnap, ExprCC, MstCircuit,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase
@@ -146,6 +149,7 @@ enum ModSource
 {
     SrcNone, SrcLfo1, SrcLfo2, SrcLfo3, SrcEnv2, SrcAmpEnv, SrcVelocity, SrcNote,
     SrcModWheel, SrcAftertouch, SrcMacro1, SrcMacro2, SrcMacro3, SrcMacro4, SrcRandom, SrcSidechain,
+    SrcExpression,      // 29-11-2026: the expression pedal (its CC, ExprCC)
     NumSources
 };
 

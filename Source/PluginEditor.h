@@ -254,6 +254,13 @@ public:
     void textDragExit (const juce::String&) override { waveform.setDropHighlight (false); }
     void textDropped (const juce::String& text, int, int) override;
 
+    // The matrix by dragging (29-11-2026): while a source is dragged the knobs it can move are outlined, and holding it
+    // over a tab opens that tab.
+    void dragOperationStarted (const juce::DragAndDropTarget::SourceDetails& d) override;
+    void dragOperationEnded (const juce::DragAndDropTarget::SourceDetails& d) override;
+    void connectModulation (juce::Component& knob, int source, int param);
+    void showModulationMenu (juce::Component& knob, int param);
+
     static constexpr int designW = 1180, designH = 760;
 
     // The guides: the quick one (header "?") and the one of each tab (the "?" beside its name).
@@ -272,6 +279,11 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void updateModulationRings();
+    void repaintKnobs();
+    int dragTab = -1;
+    double dragTabSince = 0.0;
+    std::unique_ptr<juce::BubbleMessageComponent> bubble;
+    void say (juce::Component& near, const juce::String& text);
     void updateSampleInfo();
     void buildPages();
     void buildSamplePage();

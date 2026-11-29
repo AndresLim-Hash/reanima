@@ -39,6 +39,9 @@ public:
     static void setGranularSustainInTune (bool on, bool varied = false) noexcept;
     // Engine F at half the rate at 88.2/96 kHz (on by default since 23-11); off for A/B renders.
     static void setHalfRateDrone (bool on) noexcept;
+    static void setEvenDroneStages (bool on) noexcept;
+    // true: engine A's Warp Tonos with the improvements of 29-11-2026 (B to F have them). For its A/B only, until approved.
+    static void setTonesEngineA (bool on) noexcept;      // false: engine F's stages as before 29-11-2026 (A/B)
     // Engine F sounding from the first moment, grains filling in while its frames arrive (on since 23-11); off for A/B.
     static void setDroneGrainStart (bool on) noexcept;
     // Engine F with a low hit (a kick): played as engine A does (on), or made a drone of (off; with the partials at
@@ -170,6 +173,11 @@ private:
     void noteOn (int note, float velocity, const ParamSnapshot& p, int channel = 1);
     void noteOff (int note, const ParamSnapshot& p, int channel = 1);
     void renderVoices (juce::AudioBuffer<float>& buffer, int start, int num, const ParamSnapshot& p);
+    void renderAndExpress (juce::AudioBuffer<float>& buffer, int start, int num, const ParamSnapshot& p)
+    {
+        renderVoices (buffer, start, num, p);
+        applyExpression (buffer, start, num);
+    }
     // The matrix's Sidechain source over samples [start, start + num) of the block.
     void followSidechain (int start, int num, const ParamSnapshot& p) noexcept;
     Voice* allocateVoice (const ParamSnapshot& p);
@@ -236,7 +244,17 @@ private:
     void manageTransport (const ParamSnapshot& p);
     std::vector<int> heldNotes;
     bool pedalDown = false;
+    // Sostenuto (CC66, 29-11-2026): the notes held down when it is pressed keep sounding after their keys are let go,
+    // until it is released; the notes played after it are not held by it.
+    bool sostenutoDown = false;
     float modWheel = 0, aftertouch = 0, breath = 0, expression = 1, pitchBend = 0;     // pitch bend from -1 to 1
+    // Expression (29-11-2026): the pedal's value followed sample by sample (about 8 ms), as a level (its square, as a
+    // fader) and a brightness (a gentle low pass that closes as it goes down: playing softer), on the voices before
+    // the effects, so that their tails go on. At 1 (no pedal) nothing is touched.
+    float exprNow = 1.0f;
+    std::array<float, 2> exprLow {};
+    void applyExpression (juce::AudioBuffer<float>& buffer, int start, int num) noexcept;
+    static int expressionController (const ParamSnapshot& p) noexcept;
 
     // MPE: each note on a channel of its own, with its own bend (in semitones of that channel's range), its
     // pressure and its timbre (CC74). Found from the notes (several channels at once) or from an MPE
