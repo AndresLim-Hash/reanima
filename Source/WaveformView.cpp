@@ -155,6 +155,45 @@ void WaveformView::Playheads::paint (juce::Graphics& gfx)
         gfx.setColour (colourFor (drawnSlice[(size_t) i]).withAlpha (drawnSlice[(size_t) i] >= 0 ? 0.95f : 0.75f));
         gfx.fillRect ((float) (int) drawn[(size_t) i], area.getY(), drawnSlice[(size_t) i] >= 0 ? 2.0f : 1.0f, area.getHeight());
     }
+    if (ampOn)
+    {
+        ampTrail.draw (gfx, Theme::accent2.brighter (0.3f), 0.8f, area.getWidth() * 0.5f);
+        drawLiveDot (gfx, ampDot, Theme::accent2, false);
+    }
+}
+
+// On the orange curve: the time since the note started (held, up to the end of the part drawn as held), then the
+// time since its key went up from the start of the drawn release; the height is the envelope's real level.
+void WaveformView::Playheads::live (const LiveFrame& f)
+{
+    const bool was = ampOn;
+    const auto before = ampDot;
+    const bool looping = (int) owner.param (P::PlayMode) == P::PlayLoop;
+    ampOn = f.sounding && owner.sample != nullptr && ! looping;
+    if (ampOn)
+    {
+        const auto g = owner.geometry (owner.dragging >= 0);
+        const double holdEnd = g.a + g.d + g.holdSeconds;
+        const double t = f.t.released != 0 ? holdEnd + std::min ((double) f.releaseSeconds, (double) g.r) : std::min ((double) f.noteSeconds, holdEnd);
+        ampDot = { g.xFor (g.startSeconds + t), g.yFor (f.t.ampLevel) };
+        ampOn = g.visible (ampDot.x);
+        if (! was)
+            ampTrail.clear();
+        ampTrail.add (ampDot);
+    }
+    else
+        ampTrail.clear();
+    if (ampOn != was)
+        repaint();
+    else if (ampOn && ampDot.getDistanceFrom (before) > 0.25f)
+    {
+        // the dot and its trail, where they were and where they are
+        juce::Rectangle<float> dirty (before, before);
+        for (int i = 0; i < ampTrail.count; ++i)
+            dirty = dirty.getUnion (juce::Rectangle<float> (ampTrail.at (i), ampTrail.at (i)));
+        dirty = dirty.getUnion (juce::Rectangle<float> (ampDot, ampDot)).expanded (12.0f);
+        repaint (dirty.getSmallestIntegerContainer());
+    }
 }
 
 void WaveformView::sampleChanged()

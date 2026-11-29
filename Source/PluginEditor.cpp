@@ -134,8 +134,15 @@ void PresetBar::refresh()
     const auto current = proc.getPresetName();
     if (current != shown || name.getButtonText().isEmpty())
     {
+        // A preset chosen (not the one an instance opens with) waits to be used (tick).
+        pending = {};
         if (! shown.isEmpty() || name.getButtonText().isNotEmpty())
-            countUse (current);         // a preset chosen (not the one an instance opens with)
+        {
+            pending.name = current;
+            pending.since = juce::Time::getMillisecondCounterHiRes();
+            LiveTelemetry::Frame f;     // a note already sounding (a tail of the one before) does not count as playing it
+            pending.noteBefore = proc.engine.live.read (f) && f.voice != 0 ? f.noteOrder : 0u;
+        }
         shown = current;
         name.setButtonText (current.isNotEmpty() ? current : P::u8 ("Sin preset"));
 
@@ -152,51 +159,82 @@ void PresetBar::refresh()
     }
 }
 
-juce::StringArray PresetBar::favourites()
+// A use counts once the preset chosen has stayed loaded for useSeconds and notes were played with it: browsing
+// with the arrows does not count (with only 20 candidates, browsing pushed out the presets really used before
+// they reached 5 uses). Called by the editor's timer.
+void PresetBar::tick()
 {
-    return juce::StringArray::fromLines (settings().getValue ("favourites"));
+    if (pending.name.isEmpty() || pending.counted)
+        return;
+    if (! pending.played)
+    {
+        LiveTelemetry::Frame f;
+        pending.played = proc.engine.live.read (f) && f.voice != 0 && f.noteOrder != pending.noteBefore;
+    }
+    if (pending.played && juce::Time::getMillisecondCounterHiRes() - pending.since >= useSeconds * 1000.0)
+    {
+        pending.counted = true;
+        if (pending.name != proc.getPresetName())
+            return;
+        juce::String print;     // a user preset with the print of its file
+        for (const auto& f : proc.getPresets())
+            if (f.getFileNameWithoutExtension() == pending.name)
+                print = PresetUsage::printOfFile (f);
+        countUse (pending.name, print);
+    }
 }
 
-void PresetBar::setFavourite (const juce::String& presetName, bool on)
+// ♥ FAVS: at most 20, and at most 20 more presets counted on their way there (PresetUsage).
+juce::StringArray PresetBar::favourites()
 {
-    auto list = favourites();
-    list.removeEmptyStrings();
-    if (on)
-        list.addIfNotAlreadyThere (presetName);
-    else
-    {
-        list.removeString (presetName);
-        // Taken out by hand: the automatic marking must not put it back.
-        auto dismissed = juce::StringArray::fromLines (settings().getValue ("favouritesDismissed"));
-        dismissed.addIfNotAlreadyThere (presetName);
-        dismissed.removeEmptyStrings();
-        settings().setValue ("favouritesDismissed", dismissed.joinIntoString ("\n"));
-    }
-    settings().setValue ("favourites", list.joinIntoString ("\n"));
-    settings().saveIfNeeded();
+    return PresetUsage (settings()).favourites();
+}
+
+bool PresetBar::setFavourite (const juce::String& presetName, bool on)
+{
+    return PresetUsage (settings()).setFavourite (presetName, on);
 }
 
 juce::PropertiesFile& PresetBar::settingsFile() { return settings(); }
 
 bool PresetBar::autoFavourites() { return settings().getBoolValue ("autoFavourites", true); }
 
-// Every preset chosen or saved counts once here (only on this computer, nothing is sent anywhere); with
+// A preset used (tick) counts once here (only on this computer, nothing is sent anywhere); with
 // automatic marking on, one used five times becomes a favourite, unless it was taken out by hand.
-void PresetBar::countUse (const juce::String& presetName)
+void PresetBar::countUse (const juce::String& presetName, const juce::String& print)
 {
     if (presetName.isEmpty() || presetName == P::u8 ("Dado"))
         return;
-    const auto key = "uses_" + juce::String::toHexString (presetName.hashCode64());
-    const int uses = settings().getIntValue (key, 0) + 1;
-    settings().setValue (key, uses);
-    if (autoFavourites() && uses >= 5 && ! juce::StringArray::fromLines (settings().getValue ("favouritesDismissed")).contains (presetName))
+    PresetUsage (settings()).countUse (presetName, print, autoFavourites());
+}
+
+// The records of presets that are gone are forgotten, and a user preset renamed in the Explorer keeps its own.
+void PresetBar::tidyUsage (const juce::Array<juce::File>& presets)
+{
+    juce::StringArray names;
+    for (int k = 0; k < (int) Factory::presets().size(); ++k)
+        names.add (ReanimaProcessor::factoryPresetName (k));
+    juce::StringArray userNames;
+    for (const auto& f : presets)
+        userNames.add (f.getFileNameWithoutExtension());
+    PresetUsage usage (settings());
+    juce::StringArray unclaimed;
+    for (const auto& n : userNames)
     {
-        auto list = favourites();
-        list.removeEmptyStrings();
-        list.addIfNotAlreadyThere (presetName);
-        settings().setValue ("favourites", list.joinIntoString ("\n"));
+        bool recorded = false;
+        for (const auto& r : usage.entries())
+            recorded = recorded || r.name == n;
+        if (! recorded)
+            unclaimed.add (n);
     }
-    settings().saveIfNeeded();
+    usage.tidy ([&] (const juce::String& n) { return names.contains (n) || userNames.contains (n); }, unclaimed,
+                [&] (const juce::String& n)
+                {
+                    for (const auto& f : presets)
+                        if (f.getFileNameWithoutExtension() == n)
+                            return PresetUsage::printOfFile (f);
+                    return juce::String();
+                });
 }
 
 void PresetBar::apply (const juce::String& presetName)
@@ -236,19 +274,9 @@ void PresetBar::step (int direction)
 void PresetBar::showMenu()
 {
     const auto presets = proc.getPresets();
-    auto favs = favourites();
-    favs.removeEmptyStrings();
-    // A favourite whose preset is gone (deleted, or its file moved) is not offered.
-    for (int i = favs.size(); --i >= 0;)
-    {
-        bool exists = false;
-        for (int k = 0; k < (int) Factory::presets().size() && ! exists; ++k)
-            exists = ReanimaProcessor::factoryPresetName (k) == favs[i];
-        for (const auto& f : presets)
-            exists = exists || f.getFileNameWithoutExtension() == favs[i];
-        if (! exists)
-            favs.remove (i);
-    }
+    // A favourite whose preset is gone (deleted, or its file moved) is forgotten; one renamed keeps its place.
+    tidyUsage (presets);
+    const auto favs = favourites();
     auto menu = buildMenu (favs, presets);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name), [this, presets, favs] (int result)
     {
@@ -293,6 +321,8 @@ juce::PopupMenu PresetBar::buildMenu (const juce::StringArray& favs, const juce:
         }
         if (favs.isEmpty())
             sub.addItem (-1, P::u8 ("Pulsa el corazón de un preset para guardarlo aquí"), false);
+        else if (favs.size() >= PresetUsage::maxFavourites)
+            sub.addItem (-1, P::u8 ("FAVS lleno: 20 como máximo, por usos"), false);
         sub.addSeparator();
         sub.addItem (4999, P::u8 ("Marcar automáticamente los más usados"), true, autoFavourites());
         menu.addSubMenu (P::u8 ("♥ FAVS"), sub, true, nullptr, current);
@@ -355,16 +385,7 @@ bool PresetBar::removePreset (ReanimaProcessor& p, const juce::File& file)
     const auto name = file.getFileNameWithoutExtension();
     if (! p.deletePreset (file))
         return false;
-    auto list = favourites();
-    list.removeString (name);
-    list.removeEmptyStrings();
-    settings().setValue ("favourites", list.joinIntoString ("\n"));
-    auto dismissed = juce::StringArray::fromLines (settings().getValue ("favouritesDismissed"));
-    dismissed.removeString (name);
-    dismissed.removeEmptyStrings();
-    settings().setValue ("favouritesDismissed", dismissed.joinIntoString ("\n"));
-    settings().removeValue ("uses_" + juce::String::toHexString (name.hashCode64()));
-    settings().saveIfNeeded();
+    PresetUsage (settings()).forget (name);
     return true;
 }
 
@@ -532,6 +553,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     updateSampleInfo();
     timerCallback();
     startTimerHz (30);
+    // The live drawings move with the screen's frames (at most about 60 a second).
+    frames = std::make_unique<juce::VBlankAttachment> (this, [this] { liveFrame(); });
 
     // The first openings: the welcome tour, once the window is up.
     if (offerWelcome && ! proc.welcomeShown() && ! welcomeNever())
@@ -544,6 +567,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
 
 ReanimaEditor::~ReanimaEditor()
 {
+    frames.reset();         // no live frame while the drawings go
+    stopTimer();
     proc.removeChangeListener (this);
     setLookAndFeel (nullptr);
 }
@@ -1281,7 +1306,9 @@ void ReanimaEditor::buildEditPage()
     const int pitchX = margin + trimWidth + loopWidth + 2 * gap;
     auto& pitch = addSection (editPage, "ENVOLVENTE DE PITCH", { pitchX, panelsY, margin + pageWidth - pitchX, panelsHeight }, Theme::accent2);
     pitch.row();
-    views.push_back (&pitch.add (make<PitchEnvelopeShape> (proc), 1.6f));
+    auto& pitchShape = pitch.add (make<PitchEnvelopeShape> (proc), 1.6f);
+    views.push_back (&pitchShape);
+    liveViews.push_back ({ &pitchShape, &pitchShape });
     pitch.add (make<Knob> (st, P::PitchEnvAmt), 1.0f, 110);
     dimUnless (pitch.add (make<Knob> (st, P::PitchEnvTime), 1.0f, 110), [this] { return proc.paramValue (P::PitchEnvAmt) != 0.0f; });
 }
@@ -1329,7 +1356,9 @@ void ReanimaEditor::buildFilterPage()
 
     auto& env2 = addSection (filterPage, "ENV 2", { margin + filterWidth + gap, top, env2Width, topHeight }, Theme::accent2);
     env2.row();
-    views.push_back (&env2.add (make<EnvelopeShape> (proc)));
+    auto& env2Shape = env2.add (make<EnvelopeShape> (proc));
+    views.push_back (&env2Shape);
+    liveViews.push_back ({ &env2Shape, &env2Shape });
     env2.row (84);
     for (const int id : { P::E2A, P::E2D, P::E2S, P::E2R })
         env2.add (make<Knob> (st, id));
@@ -1342,7 +1371,9 @@ void ReanimaEditor::buildFilterPage()
                                 { margin + l * (lfoWidth + gap), bottomY, lfoWidth, bottomHeight },
                                 l == 0 ? Theme::violet : l == 1 ? Theme::teal : Theme::warning);
         lfo.row();
-        views.push_back (&lfo.add (make<LfoShape> (proc, base + 3, base + 5)));
+        auto& shape = lfo.add (make<LfoShape> (proc, l));
+        views.push_back (&shape);
+        liveViews.push_back ({ &shape, &shape });
         lfo.row (46);
         lfo.add (make<Choice> (st, base + 3));
         auto& division = lfo.add (make<Choice> (st, base + 2));
@@ -1373,6 +1404,10 @@ void ReanimaEditor::buildFilterPage()
     expression.row();
     expression.add (make<Knob> (st, P::VibDepth), 1.0f, 116);
     expression.add (make<Knob> (st, P::VibRate), 1.0f, 116);
+    // what the keyboard sends now, live
+    expression.row (46);
+    auto& meters = expression.add (make<ExpressionMeters> (proc));
+    liveViews.push_back ({ &meters, &meters });
 }
 
 namespace
@@ -1924,7 +1959,9 @@ void ReanimaEditor::buildMatrixPage()
     for (int slot = 0; slot < P::numSlots; ++slot)
     {
         matrix.row();
-        views.push_back (&matrix.add (make<MatrixRow> (proc, slot)));
+        auto& row = matrix.add (make<MatrixRow> (proc, slot));
+        views.push_back (&row);
+        liveViews.push_back ({ &row, &row });
     }
 
     auto help = make<juce::Label>();
@@ -2238,10 +2275,37 @@ void ReanimaEditor::updateModulationRings()
     visit (*this);
 }
 
+// One frame of the live drawings: the engine's telemetry read once, handed to those on screen. Without a screen's
+// frame (some hosts give none to a window behind) the 30 Hz timer stands in.
+void ReanimaEditor::liveFrame (bool evenOffScreen)
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (now - lastLiveFrame < 15.0 || (! evenOffScreen && ! isShowing()))
+        return;
+    lastLiveFrame = now;
+    const auto& f = liveClock.next (now);
+    // only the drawings of the page in front (the others are hidden with their tab)
+    const auto onPage = [this] (juce::Component* c)
+    {
+        for (; c != nullptr && c != this; c = c->getParentComponent())
+            if (! c->isVisible())
+                return false;
+        return c == this;
+    };
+    for (auto& [component, view] : liveViews)
+        if (onPage (component))
+            view->live (f);
+    if (onPage (&waveform.playheads))
+        waveform.playheads.live (f);
+}
+
 void ReanimaEditor::timerCallback()
 {
     meter->update (proc.takeMeterReading());
     updateModulationRings();
+    presetBar.tick();
+    if (juce::Time::getMillisecondCounterHiRes() - lastLiveFrame > 40.0)
+        liveFrame();
 
     // Each engine has its own controls; LOOP has its own instead of the engine's.
     const bool looping = (int) proc.paramValue (P::PlayMode) == P::PlayLoop;

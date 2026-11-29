@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "Filters.h"
 #include "Look.h"
+#include "LiveView.h"
 
 // A view of some parameters that redraws only when one of them changes.
 class ParamView : public juce::Component, public juce::SettableTooltipClient
@@ -103,21 +104,90 @@ private:
     bool stale = true;      // measured when painted, so a hidden page costs nothing
 };
 
-class EnvelopeShape : public ParamView
+// ENV 2: its shape as the voices make it (a straight rise, exponential fall to Sustain and release), and the dot of
+// the newest note on it: its stage and its real level.
+class EnvelopeShape : public ParamView, public LiveView
 {
 public:
     explicit EnvelopeShape (ReanimaProcessor& p);
     void paint (juce::Graphics& g) override;
-};
+    void live (const LiveFrame& f) override;
 
-class LfoShape : public ParamView
-{
-public:
-    LfoShape (ReanimaProcessor& p, int shapeParam, int smoothParam);
-    void paint (juce::Graphics& g) override;
+    bool dotShown() const noexcept { return dotOn; }
+    juce::Point<float> dotAt() const noexcept { return dot; }
+    void resized() override { still.invalidate(); }
 
 private:
-    const int shape, smooth;
+    struct Layout { juce::Rectangle<float> area; float xPeak, xSustain, xRelease, ySustain; };
+    Layout layout() const;
+    void refresh() override { still.invalidate(); }
+    void paintStill (juce::Graphics& g);
+    StillLayer still;
+    juce::Point<float> dot;
+    bool dotOn = false;
+    LiveTrail trail;
+};
+
+// An LFO: two cycles of its wave as the voices make it, and the LFO itself moving over it: its real phase and value
+// in the newest note (dimmed with no note: the free phase a note without Retrig joins). A short trail shows its
+// speed; when it turns faster than the eye can follow, the trail lights the whole wave. Deriva and S&H, random,
+// draw the values they really took.
+class LfoShape : public ParamView, public LiveView
+{
+public:
+    LfoShape (ReanimaProcessor& p, int lfoIndex);
+    void paint (juce::Graphics& g) override;
+    void resized() override { curveStale = true; still.invalidate(); }
+    void live (const LiveFrame& f) override;
+
+    // what is drawn now (for the tests)
+    bool dotShown() const noexcept { return dotOn; }
+    bool dotDimmed() const noexcept { return dim; }
+    double cyclesShown() const noexcept { return cycles; }
+    float valueShown() const noexcept { return value01; }
+    int stillRenders() const noexcept { return still.renders; }
+
+private:
+    void refresh() override { curveStale = true; still.invalidate(); }
+    void buildCurve();
+    juce::Rectangle<float> plot() const { return getLocalBounds().toFloat().reduced (10.0f, 12.0f); }
+    float yFor (float v) const { const auto a = plot(); return a.getCentreY() - v * a.getHeight() * 0.5f; }
+    float xFor (double c) const { const auto a = plot(); return a.getX() + (float) (c * 0.5 - std::floor (c * 0.5)) * a.getWidth(); }
+    bool follows() const;       // the wave is a fixed shape the dot runs on (not random, no Suavidad)
+
+    const int lfo, shape, smooth;
+    juce::Path curve;
+    bool curveStale = true, stillFaint = false;
+    StillLayer still;
+    bool dotOn = false, dim = false;
+    double cycles = 0.0;
+    float rate = 0.0f, value01 = 0.0f;
+    juce::Point<float> dot;
+    LiveTrail trail;
+};
+
+// EXPRESIÓN MIDI, live: what the keyboard sends now and what it does to the note. Bend (semitones it moves), the mod
+// wheel, pressing (aftertouch, breath, MPE pressure through Aftertouch) and the vibrato (where it is now inside its
+// depth).
+class ExpressionMeters : public juce::Component, public LiveView, public juce::SettableTooltipClient
+{
+public:
+    explicit ExpressionMeters (ReanimaProcessor& p);
+    void paint (juce::Graphics& g) override;
+    void live (const LiveFrame& f) override;
+
+    std::array<float, 4> shown() const noexcept { return values; }
+    int stillRenders() const noexcept { return still.renders; }
+
+private:
+    ReanimaProcessor& proc;
+    std::array<float, 4> values {}, depth {};       // bend, wheel, pressing, vibrato: -1..1 or 0..1
+    bool sounding = false;
+    StillLayer still;
+    std::array<StillLayer, 4> textLayer;
+    std::array<juce::String, 4> textShown;
+public:
+    void resized() override { still.invalidate(); }
 };
 
 // The matrix's Sidechain source now: a bar from 0 to 1, and whether anything comes in.
@@ -153,20 +223,27 @@ private:
 };
 
 // One line of the modulation matrix. It lights up when it connects something.
-class MatrixRow : public ParamView
+class MatrixRow : public ParamView, public LiveView
 {
 public:
     MatrixRow (ReanimaProcessor& p, int slot);
     void paint (juce::Graphics& g) override;
     void resized() override;
+    // Under the amount: what the row adds now (its source times its amount), on the slider's own scale.
+    void live (const LiveFrame& f) override;
+    float liveShown() const noexcept { return liveValue; }
 
     // Shared with the titles above the columns.
     static constexpr int numberWidth = 42, boxWidth = 300, arrowWidth = 40, margin = 10;
 
 private:
+    juce::Rectangle<float> liveBar() const;
+
     const int slot, base;
     Choice source, destination;
     Knob amount;
+    float liveValue = 0.0f;
+    bool liveOn = false;
 };
 
 // Under TIMBRE: how well each gesture of Mecanismo suits the sample and the attack it is

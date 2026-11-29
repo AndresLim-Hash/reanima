@@ -1534,6 +1534,37 @@ public:
     bool isActive() const noexcept { return active; }
     // The modulation of this note's last block, and when it started (the newest note's is shown on the knobs).
     float modulationOf (int dst) const noexcept { return mod[(size_t) dst]; }
+    // What the live drawings show of this note (LiveTelemetry): its LFOs, envelopes, expression and matrix rows.
+    void fillLive (LiveTelemetry::Frame& f, const ParamSnapshot& p) const noexcept
+    {
+        f.voice = 1;
+        f.noteOrder = order;
+        f.released = released ? 1 : 0;
+        f.noteSeconds = (float) t;
+        f.releaseSeconds = (float) tRel;
+        for (int l = 0; l < P::numLfos; ++l)
+        {
+            f.lfoPhase[(size_t) l] = (float) lfoPhase[(size_t) l];
+            f.lfoValue[(size_t) l] = lfoOut[(size_t) l];
+            f.lfoRate[(size_t) l] = lfoRateNow[(size_t) l];
+        }
+        f.e2Stage = e2Stage;
+        f.e2Level = e2Level;
+        f.ampLevel = ampLevel;
+        f.pitchEnv = pitchEnv;
+        f.bend = engine.pitchBend * p[P::BendRange] + mpeBend();
+        f.modWheel = engine.modWheel;
+        f.pressing = pressing;
+        f.vibrato = vibrato;
+        f.vibratoDepth = vibratoDepthNow;
+        f.vibratoPhase = (float) (vibPhase / Dsp::twoPi);
+        for (int slot = 0; slot < P::numSlots; ++slot)
+        {
+            const int base = P::M1Src + slot * P::slotStride;
+            const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
+            f.slot[(size_t) slot] = src > 0 && src < P::NumSources && dst > 0 && dst < P::NumDests ? sourcesNow[(size_t) src] * p[(size_t) base + 2] : 0.0f;
+        }
+    }
     juce::uint32 startOrder() const noexcept { return order; }
     bool isReleased() const noexcept { return released; }
     bool isFading() const noexcept { return fading; }
@@ -1884,6 +1915,7 @@ public:
         pressing = std::max ({ engine.aftertouch, engine.breath, pressure, mpePressure() }) * p[P::AtAmount];
         const float vibratoDepth = 0.5f * p[P::VibDepth] * std::min (1.0f, engine.modWheel + 0.6f * pressing);
         vibrato = vibratoDepth > 0.0f ? vibratoDepth * (float) std::sin (vibPhase) : 0.0f;
+        vibratoDepthNow = vibratoDepth;
         vibPhase = std::fmod (vibPhase + Dsp::twoPi * p[P::VibRate] * num * dt, (double) Dsp::twoPi);
 
         // Pitch envelope: starts Pitch env. semitones away and comes back over Tiempo pitch.
@@ -4532,6 +4564,7 @@ private:
 
             const float rateMod = l == 0 ? mod[P::DstLfo1Rate] : (l == 1 ? mod[P::DstLfo2Rate] : 0.0f);
             const double rate = lfoRateHz (p, l, engine.bpm) * std::exp2 (4.0f * rateMod);
+            lfoRateNow[(size_t) l] = (float) rate;
             const float smooth = p[(size_t) base + 5];
             auto& dr = drift[(size_t) l];
             const float raw = shape == P::Drift ? dr.value (lfoPhase[(size_t) l], smooth)
@@ -4563,6 +4596,7 @@ private:
             0.0f, lfoOut[0], lfoOut[1], lfoOut[2], e2Level, ampLevel, velocity, ((float) note - 60.0f) / 60.0f,
             engine.modWheel, std::max ({ engine.aftertouch, pressure, mpePressure() }), p[P::Macro1], p[P::Macro2], p[P::Macro3], p[P::Macro4], randomValue,
             engine.sideValue };
+        std::copy (std::begin (sources), std::end (sources), sourcesNow.begin());
 
         mod.fill (0.0f);
         for (int slot = 0; slot < P::numSlots; ++slot)
@@ -4594,7 +4628,8 @@ private:
     int e2Stage = 0;
     float e2Level = 0;
     std::array<double, P::numLfos> lfoPhase {};
-    std::array<float, P::numLfos> lfoHold {}, lfoOut {};
+    std::array<float, P::numLfos> lfoHold {}, lfoOut {}, lfoRateNow {};
+    std::array<float, P::NumSources> sourcesNow {};       // the matrix's sources in the last block (the live drawings)
     std::array<DriftLfo, P::numLfos> drift {};
     std::array<bool, P::numLfos> lfoFresh {};
     float randomValue = 0, variationCents = 0, variationGain = 1, variationDark = 0;
@@ -4669,6 +4704,7 @@ private:
     Drone::Stream* drone = nullptr;
     float pressing = 0.0f, vibrato = 0.0f, pitchEnv = 0.0f;     // expression now; vibrato and pitch envelope in semitones
     double vibPhase = 0.0;
+    float vibratoDepthNow = 0.0f;
     float synthetic = 0.0f;                     // share of the sound that Reanima makes up, 0 to 1
     float follower = 0;
     float holdL = 0, holdR = 0, holdCount = 0;
@@ -5362,8 +5398,45 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             }
         for (int d = 0; d < P::NumDests; ++d)
             modShown[(size_t) d].store (shown[(size_t) d], std::memory_order_relaxed);
+
+        // The live drawings: the same note. With none, the LFOs' free phases (where a note without Retrig joins
+        // them) and what the keyboard sends; the matrix rows of the sources that need no note.
+        LiveTelemetry::Frame f;
+        f.stampMs = juce::Time::getMillisecondCounterHiRes();
+        if (newest != nullptr)
+            newest->fillLive (f, p);
+        else
+        {
+            for (int l = 0; l < P::numLfos; ++l)
+            {
+                const int shape = (int) p[(size_t) (P::Lfo1Rate + l * P::lfoStride + 3)];
+                f.lfoPhase[(size_t) l] = (float) globalLfoPhase[(size_t) l];
+                f.lfoValue[(size_t) l] = shape == P::Drift ? 0.0f : lfoValue (shape, globalLfoPhase[(size_t) l], globalSampleHold[(size_t) l]);
+                f.lfoRate[(size_t) l] = (float) lfoRateHz (p, l, bpm);
+            }
+            f.bend = pitchBend * p[P::BendRange];
+            f.modWheel = modWheel;
+            f.pressing = std::max (aftertouch, breath) * p[P::AtAmount];
+            f.vibratoDepth = 0.5f * p[P::VibDepth] * std::min (1.0f, modWheel + 0.6f * f.pressing);
+            float engineSources[P::NumSources] {};
+            engineSources[P::SrcModWheel] = modWheel;
+            engineSources[P::SrcAftertouch] = aftertouch;
+            for (int m = 0; m < 4; ++m)
+                engineSources[P::SrcMacro1 + m] = p[(size_t) (P::Macro1 + m)];
+            engineSources[P::SrcSidechain] = sideValue;
+            for (int slot = 0; slot < P::numSlots; ++slot)
+            {
+                const int base = P::M1Src + slot * P::slotStride;
+                const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
+                f.slot[(size_t) slot] = src > 0 && src < P::NumSources && dst > 0 && dst < P::NumDests ? engineSources[src] * p[(size_t) base + 2] : 0.0f;
+            }
+        }
+        live.write (f);
     }
 }
+
+float SynthEngine::lfoShapeValue (int shape, double phase, float sampleHold) noexcept { return lfoValue (shape, phase, sampleHold); }
+double SynthEngine::lfoRate (const ParamSnapshot& p, int lfo, double bpm) noexcept { return lfoRateHz (p, lfo, bpm); }
 
 void SynthEngine::setDroneHitAsIs (bool on) noexcept
 {

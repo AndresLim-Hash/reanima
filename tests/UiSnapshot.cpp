@@ -1496,9 +1496,8 @@ void checkAudit (const juce::File& sampleFile)
         // Favourites on this computer's settings; what was there is put back.
         auto& s = PresetBar::settingsFile();
         const juce::String name = "Prueba favorito " + juce::String (juce::Random::getSystemRandom().nextInt (100000)), other = name + " b";
-        const auto useKey = [] (const juce::String& n) { return "uses_" + juce::String::toHexString (n.hashCode64()); };
         std::vector<std::pair<juce::String, juce::String>> saved;
-        for (const char* key : { "favourites", "favouritesDismissed", "autoFavourites" })
+        for (const char* key : { PresetUsage::key, "autoFavourites" })
             saved.push_back ({ key, s.getValue (key) });
         // The heart beside each preset in the list: a click on it marks it and a second one unmarks it; a click
         // on the name loads the preset and leaves the favourites alone.
@@ -1552,7 +1551,7 @@ void checkAudit (const juce::File& sampleFile)
                juce::String (favsFirst ? "primera " : "NO ES LA PRIMERA ") + (onlyFavs ? "sólo favoritos " : "CONTENIDO MAL ")
                    + (sameLevel ? "mismo nivel" : "OTRO NIVEL"));
 
-        s.setValue ("favouritesDismissed", saved[1].second);
+        PresetUsage (s).forget (name);
         PresetBar::setFavourite (name, true);
         const bool added = PresetBar::favourites().contains (name);
         PresetBar::setFavourite (name, false);
@@ -1560,8 +1559,7 @@ void checkAudit (const juce::File& sampleFile)
         for (int k = 0; k < 6; ++k)
             PresetBar::countUse (name);
         const bool dismissedStays = ! PresetBar::favourites().contains (name);
-        s.setValue ("favouritesDismissed", saved[1].second);
-        s.removeValue (useKey (name));
+        PresetUsage (s).forget (name);
         for (int k = 0; k < 4; ++k)
             PresetBar::countUse (name);
         const bool fourNo = ! PresetBar::favourites().contains (name);
@@ -1571,8 +1569,6 @@ void checkAudit (const juce::File& sampleFile)
         for (int k = 0; k < 6; ++k)
             PresetBar::countUse (other);
         const bool offNo = ! PresetBar::favourites().contains (other);
-        s.removeValue (useKey (name));
-        s.removeValue (useKey (other));
         for (const auto& [key, value] : saved)
             if (value.isEmpty())
                 s.removeValue (key);
@@ -1637,6 +1633,8 @@ void checkLoading (const juce::File& sampleFile)
 }
 }
 
+#include "UiLiveChecks.h"
+
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -1646,8 +1644,23 @@ int main (int argc, char* argv[])
 
     ReanimaProcessor proc;
     proc.prepareToPlay (48000.0, 512);
+    const auto userPresetFolder = proc.getPresetFolder();
+    const auto librarySigBefore = live_checks::librarySignature (userPresetFolder);
     const auto sampleFile = writePluck (out);
     std::printf ("load: %s\n", proc.loadSampleNow (sampleFile) ? "ok" : "FAILED");
+
+    // vivo: only the checks of 29-11 (FAVS and the live drawings).
+    if (argc > 2 && juce::String (argv[2]) == "vivo")
+    {
+        live_checks::checkPresetUsage (out);
+        live_checks::checkPresetBarUse (sampleFile);
+        live_checks::checkTelemetry (sampleFile);
+        live_checks::checkClock();
+        live_checks::checkDrawings (sampleFile, out);
+        live_checks::checkNoInterference (sampleFile);
+        std::printf ("\n%s\n", failures == 0 ? "UI OK" : "UI CON FALLOS");
+        return failures == 0 ? 0 : 1;
+    }
 
     // Play a note so the playhead shows, with the filter on and a few rack effects.
     if (auto* f = proc.apvts.getParameter ("fltOn"))
@@ -1957,6 +1970,9 @@ int main (int argc, char* argv[])
         // stays inside the window and off the control, the control takes its own clicks, the three levels
         // are there, and nothing in the sound changes.
         auto& guide = reanima->getGuide();
+        // The analysis for engines B, C and D finishes in the background and replaces the sample by its fuller
+        // self: waited for here, so that only what the guides do is measured (29-11: it now ended during them).
+        waitFor ([&] { const auto s = proc.getSample(); return s != nullptr && s->forAllEngines && ! proc.isLoading(); }, 30000);
         const auto sampleBefore = proc.getSample();
         std::vector<float> before;
         for (auto* p : proc.getParameters())
@@ -2092,7 +2108,13 @@ int main (int argc, char* argv[])
         for (auto* p : proc.getParameters())
             same = same && std::abs (p->getValue() - before[(size_t) k++]) < 1.0e-6f;
         check (same, "las guías no cambian ningún ajuste", juce::String (stepsChecked) + " pasos recorridos");
-        check (proc.getSample() == sampleBefore && ! proc.isLoading(), "abrir y cerrar las guías no carga ni cambia el sample");
+        check (proc.getSample() == sampleBefore && ! proc.isLoading(), "abrir y cerrar las guías no carga ni cambia el sample",
+               juce::String (proc.getSample() == sampleBefore ? "mismo sample" : "OTRO SAMPLE (")
+                   + (proc.getSample() != sampleBefore && proc.getSample() != nullptr && sampleBefore != nullptr
+                          ? proc.getSample()->name + " / " + sampleBefore->name + ", todos los motores " + juce::String ((int) proc.getSample()->forAllEngines)
+                                + "/" + juce::String ((int) sampleBefore->forAllEngines) + ")"
+                          : juce::String())
+                   + (proc.isLoading() ? ", CARGANDO" : ""));
         tabs->setCurrentTabIndex (0);
     }
 
@@ -2245,6 +2267,18 @@ int main (int argc, char* argv[])
     checkDeletePreset (sampleFile, out.getChildFile ("presets_borrar"));
     checkDrop (sampleFile, out.getChildFile ("arrastre"));
     checkLoopMode (out.getChildFile ("loop"));
+    live_checks::checkPresetUsage (out);
+    live_checks::checkPresetBarUse (sampleFile);
+    live_checks::checkTelemetry (sampleFile);
+    live_checks::checkClock();
+    live_checks::checkDrawings (sampleFile, out);
+    live_checks::checkNoInterference (sampleFile);
+    {
+        const PresetUsage usage (PresetBar::settingsFile());
+        check (live_checks::librarySignature (userPresetFolder) == librarySigBefore && (int) usage.entries().size() <= 40,
+               "La biblioteca de presets no cambia (fábrica y carpeta de presets del usuario); los registros de uso de este ordenador <= 40",
+               juce::String ((int) usage.entries().size()) + " registros");
+    }
 
     std::printf ("\n%s\n", failures == 0 ? "UI OK" : "UI CON FALLOS");
     return failures == 0 ? 0 : 1;

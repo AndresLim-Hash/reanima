@@ -104,10 +104,22 @@ private:
                      *seamless = nullptr, *zero = nullptr, *magnet = nullptr, *gridMenu = nullptr;
 };
 
-// Pitch envelope as a curve: where the note starts and how it comes back.
-class PitchEnvelopeShape : public ParamView
+// Pitch envelope as a curve: where the note starts and how it comes back; the dot is the newest note's, live.
+class PitchEnvelopeShape : public ParamView, public LiveView
 {
 public:
     explicit PitchEnvelopeShape (ReanimaProcessor& p);
     void paint (juce::Graphics& g) override;
+    void live (const LiveFrame& f) override;
+    bool dotShown() const noexcept { return dotOn; }
+    void resized() override { still.invalidate(); }
+
+private:
+    void refresh() override { still.invalidate(); }
+    void paintStill (juce::Graphics& g);
+    StillLayer still;
+    juce::Rectangle<float> plot() const { return getLocalBounds().toFloat().reduced (10.0f, 10.0f); }
+    juce::Point<float> dot;
+    bool dotOn = false;
+    LiveTrail trail;
 };

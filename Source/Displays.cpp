@@ -282,37 +282,101 @@ void FilterCurve::paint (juce::Graphics& g)
 //==============================================================================
 EnvelopeShape::EnvelopeShape (ReanimaProcessor& p) : ParamView (p, { P::E2A, P::E2D, P::E2S, P::E2R })
 {
-    setTooltip (P::u8 ("Forma de la envolvente 2. La escala de tiempo es comprimida para que se vean a la vez tiempos cortos y largos."));
+    setTooltip (P::u8 ("Forma de la envolvente 2, tal como la hacen las voces. La escala de tiempo es comprimida para que se vean a la vez "
+                       "tiempos cortos y largos. El punto es la envolvente de verdad en la última nota que suena: su etapa y su nivel."));
+}
+
+// Each stage takes room by the logarithm of its time; the held part is fixed.
+EnvelopeShape::Layout EnvelopeShape::layout() const
+{
+    Layout l;
+    l.area = getLocalBounds().toFloat().reduced (10.0f, 12.0f);
+    const auto room = [] (float ms) { return std::log1p (ms); };
+    const float attack = room (value (P::E2A)), decay = room (value (P::E2D)), release = room (value (P::E2R));
+    const float hold = (attack + decay + release) * 0.25f;
+    const float scale = l.area.getWidth() / std::max (1.0e-3f, attack + decay + hold + release);
+    l.xPeak = l.area.getX() + attack * scale;
+    l.xSustain = l.xPeak + decay * scale;
+    l.xRelease = l.xSustain + hold * scale;
+    l.ySustain = l.area.getBottom() - value (P::E2S) * l.area.getHeight();
+    return l;
 }
 
 void EnvelopeShape::paint (juce::Graphics& g)
 {
+    still.paint (g, getLocalBounds(), [this] (juce::Graphics& sg) { paintStill (sg); });
+    if (dotOn)
+    {
+        trail.draw (g, moduleColour (*this, Theme::accent2).brighter (0.3f), 0.8f, layout().area.getWidth() * 0.5f);
+        drawLiveDot (g, dot, moduleColour (*this, Theme::accent2), false);
+    }
+}
+
+void EnvelopeShape::paintStill (juce::Graphics& g)
+{
     const auto bounds = getLocalBounds().toFloat();
     drawDisplay (g, bounds);
-    const auto area = bounds.reduced (10.0f, 12.0f);
+    const auto l = layout();
+    const auto& area = l.area;
+    const float sustain = value (P::E2S);
+    const auto yFor = [&area] (float level) { return area.getBottom() - level * area.getHeight(); };
 
-    // Each stage takes room by the logarithm of its time; the held part is fixed.
-    const auto room = [] (float ms) { return std::log1p (ms); };
-    const float attack = room (value (P::E2A)), decay = room (value (P::E2D)), release = room (value (P::E2R));
-    const float hold = (attack + decay + release) * 0.25f;
-    const float scale = area.getWidth() / (attack + decay + hold + release);
-
-    const float xPeak = area.getX() + attack * scale;
-    const float xSustain = xPeak + decay * scale;
-    const float xRelease = xSustain + hold * scale;
-    const float ySustain = area.getBottom() - value (P::E2S) * area.getHeight();
-
+    // As the voices make it: a straight rise, then exp(-5 t / Decay) to Sustain, then exp(-6.9 t / Release).
     juce::Path line;
     line.startNewSubPath (area.getX(), area.getBottom());
-    line.lineTo (xPeak, area.getY());
-    line.quadraticTo (xPeak + (xSustain - xPeak) * 0.2f, ySustain, xSustain, ySustain);
-    line.lineTo (xRelease, ySustain);
-    line.quadraticTo (xRelease + (area.getRight() - xRelease) * 0.2f, area.getBottom(), area.getRight(), area.getBottom());
-    drawCurve (g, line, area, moduleColour (*this, Theme::accent2));
+    line.lineTo (l.xPeak, area.getY());
+    for (int i = 1; i <= 40; ++i)
+    {
+        const float u = (float) i / 40.0f;
+        line.lineTo (l.xPeak + u * (l.xSustain - l.xPeak), yFor (sustain + (1.0f - sustain) * std::exp (-5.0f * u)));
+    }
+    line.lineTo (l.xRelease, l.ySustain);
+    for (int i = 1; i <= 40; ++i)
+    {
+        const float u = (float) i / 40.0f;
+        line.lineTo (l.xRelease + u * (area.getRight() - l.xRelease), yFor (sustain * std::exp (-6.9f * u)));
+    }
+    const auto colour = moduleColour (*this, Theme::accent2);
+    drawCurve (g, line, area, colour);
 
     g.setColour (Theme::accent2);
-    for (const auto point : { juce::Point<float> (xPeak, area.getY()), { xSustain, ySustain }, { xRelease, ySustain } })
+    for (const auto point : { juce::Point<float> (l.xPeak, area.getY()), { l.xSustain, l.ySustain }, { l.xRelease, l.ySustain } })
         g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (point));
+}
+
+void EnvelopeShape::live (const LiveFrame& f)
+{
+    const bool was = dotOn;
+    const auto before = dot;
+    dotOn = f.sounding;
+    if (dotOn)
+    {
+        const auto l = layout();
+        const float level = juce::jlimit (0.0f, 1.0f, f.t.e2Level), sustain = value (P::E2S);
+        float x = l.xPeak;
+        if (f.t.e2Stage == 0)
+            x = l.area.getX() + level * (l.xPeak - l.area.getX());          // the rise is straight in level
+        else if (f.t.e2Stage == 1)
+        {
+            // where on the fall to Sustain this level is: level = S + (1 - S) exp(-5 u)
+            const float above = sustain < 0.999f ? (level - sustain) / (1.0f - sustain) : 0.0f;
+            const float u = above > 0.0f ? juce::jlimit (0.0f, 1.0f, -std::log (std::max (above, 1.0e-4f)) / 5.0f) : 1.0f;
+            x = l.xPeak + u * (l.xSustain - l.xPeak);
+        }
+        else
+        {
+            const float seconds = std::max (1.0e-3f, value (P::E2R) * 0.001f);
+            x = l.xRelease + juce::jlimit (0.0f, 1.0f, f.releaseSeconds / seconds) * (l.area.getRight() - l.xRelease);
+        }
+        dot = { x, l.area.getBottom() - level * l.area.getHeight() };
+        if (! was)
+            trail.clear();
+        trail.add (dot);
+    }
+    else
+        trail.clear();
+    if (dotOn != was || (dotOn && dot.getDistanceFrom (before) > 0.25f))
+        repaint();
 }
 
 //==============================================================================
@@ -420,81 +484,156 @@ void DroneCurveView::drawTo (juce::Point<float> p)
 }
 
 //==============================================================================
-LfoShape::LfoShape (ReanimaProcessor& p, int shapeParam, int smoothParam)
-    : ParamView (p, { shapeParam, smoothParam }), shape (shapeParam), smooth (smoothParam)
+LfoShape::LfoShape (ReanimaProcessor& p, int lfoIndex)
+    : ParamView (p, { P::Lfo1Rate + lfoIndex * P::lfoStride + 3, P::Lfo1Rate + lfoIndex * P::lfoStride + 5 }),
+      lfo (lfoIndex), shape (P::Lfo1Rate + lfoIndex * P::lfoStride + 3), smooth (P::Lfo1Rate + lfoIndex * P::lfoStride + 5)
 {
-    setTooltip (P::u8 ("Forma de onda del LFO: dos ciclos. Deriva: un ejemplo de su recorrido, distinto en cada nota."));
+    setTooltip (P::u8 ("Forma de onda del LFO: dos ciclos, tal como la hacen las voces. El punto es el LFO de verdad: su fase y su valor "
+                       "en la última nota que suena, con una estela que muestra su velocidad. Sin notas, atenuado: la fase libre a la que "
+                       "se une una nota sin Retrig. Deriva, S&H y una Suavidad por encima de 0 dibujan los valores que de verdad toma."));
+}
+
+bool LfoShape::follows() const
+{
+    const int type = (int) value (shape);
+    return type != P::Drift && type != P::SampleHold && value (smooth) <= 0.0f;
 }
 
 void LfoShape::paint (juce::Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat();
-    drawDisplay (g, bounds);
-    const auto area = bounds.reduced (10.0f, 12.0f);
-
-    g.setColour (Theme::panelEdge);
-    g.fillRect (area.getX(), area.getCentreY(), area.getWidth(), 1.0f);
-
-    // Steps of the sample and hold drawing: any varied sequence shows what it does.
-    static constexpr float steps[] = { 0.4f, -0.7f, 0.9f, -0.2f, 0.65f, -0.85f, 0.15f, -0.45f };
-    constexpr int points = 256;
-    const int type = (int) value (shape);
-    const float soft = value (smooth);
-
-    // Deriva: the same kind of curve the voices make (random points joined smoothly, quicker layers that Suavidad
-    // takes out), from fixed points so that the drawing stands still.
-    const auto catmull = [] (const float* k, float t)
+    const auto colour = moduleColour (*this, Theme::good);
+    const bool random = ! follows();
+    const bool faint = random && dotOn && ! dim;      // the real values are drawn over a fainter wave
+    if (faint != stillFaint)
     {
-        const float a = -0.5f * k[0] + 1.5f * k[1] - 1.5f * k[2] + 0.5f * k[3];
-        const float b = k[0] - 2.5f * k[1] + 2.0f * k[2] - 0.5f * k[3];
-        const float c = 0.5f * (k[2] - k[0]);
-        return ((a * t + b) * t + c) * t + k[1];
-    };
-    const auto layer = [&catmull] (float x, int seed)
+        stillFaint = faint;
+        still.invalidate();
+    }
+    if (curveStale)
+        still.invalidate();
+    still.paint (g, getLocalBounds(), [&] (juce::Graphics& sg)
     {
-        static constexpr float knots[] = { 0.1f, 0.6f, -0.3f, 0.8f, -0.7f, 0.2f, 0.5f, -0.9f, 0.3f, -0.2f, 0.7f, -0.5f, 0.0f,
-                                           0.9f, -0.4f, 0.4f, -0.8f, 0.6f, -0.1f, 0.2f, -0.6f, 0.8f, -0.3f, 0.1f };
-        constexpr int n = (int) (sizeof (knots) / sizeof (knots[0]));
-        const int i = (int) std::floor (x);
-        float k[4];
-        for (int j = 0; j < 4; ++j)
-            k[j] = knots[(size_t) (((i + j - 1 + seed) % n + n) % n)];
-        return catmull (k, x - (float) i);
-    };
+        drawDisplay (sg, getLocalBounds().toFloat());
+        const auto area = plot();
+        sg.setColour (Theme::panelEdge);
+        sg.fillRect (area.getX(), area.getCentreY(), area.getWidth(), 1.0f);
+        buildCurve();
+        sg.setColour (faint ? colour.withAlpha (0.35f) : colour);
+        sg.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+    });
 
-    juce::Path line;
-    for (int i = 0; i <= points; ++i)
+    if (! dotOn)
+        return;
+
+    if (! random)
     {
-        const float cycles = 2.0f * (float) i / (float) points;
-        const float phase = cycles - std::floor (cycles);
-        float v = 0.0f;
-        switch (type)
+        // The trail runs on the wave over the last third of a second: its length is the speed. Past two cycles the
+        // whole drawing lights up.
+        const double span = juce::jlimit (0.03, 2.0, (double) rate * 0.33);
+        const int type = (int) value (shape);
+        constexpr int pieces = 48;
+        FadingStroke stroke;
+        for (int i = 1; i <= pieces; ++i)
         {
-            case P::Sine:       v = std::sin (phase * juce::MathConstants<float>::twoPi); break;
-            case P::Triangle:   v = 1.0f - 4.0f * std::abs (std::fmod (phase + 0.25f, 1.0f) - 0.5f); break;
-            case P::SawUp:      v = phase * 2.0f - 1.0f; break;
-            case P::SawDown:    v = 1.0f - phase * 2.0f; break;
-            case P::Square:     v = phase < 0.5f ? 1.0f : -1.0f; break;
-            case P::Drift:
+            const double c0 = cycles - span * (double) (pieces - i + 1) / pieces, c1 = cycles - span * (double) (pieces - i) / pieces;
+            const float x0 = xFor (c0), x1 = xFor (c1);
+            if (x1 < x0)
+                continue;       // the wrap of the two-cycle window
+            const float v0 = SynthEngine::lfoShapeValue (type, c0 - std::floor (c0), 0.0f);
+            const float v1 = SynthEngine::lfoShapeValue (type, c1 - std::floor (c1), 0.0f);
+            stroke.add ({ x0, yFor (v0) }, { x1, yFor (v1) }, (float) (i - 1) / (float) pieces);
+        }
+        stroke.draw (g, colour.brighter (0.4f), dim ? 0.3f : 0.85f);
+    }
+    else
+        trail.draw (g, colour.brighter (0.4f), dim ? 0.3f : 0.9f, plot().getWidth() * 0.5f);
+
+    drawLiveDot (g, dot, colour, dim);
+}
+
+void LfoShape::buildCurve()
+{
+    const auto area = plot();
+    if (curveStale)
+    {
+        // Steps of the sample and hold drawing: any varied sequence shows what it does.
+        static constexpr float steps[] = { 0.4f, -0.7f, 0.9f, -0.2f, 0.65f, -0.85f, 0.15f, -0.45f };
+        constexpr int points = 256;
+        const int type = (int) value (shape);
+        const float soft = value (smooth);
+
+        // Deriva: the same kind of curve the voices make (random points joined smoothly, quicker layers that Suavidad
+        // takes out), from fixed points so that the drawing stands still.
+        const auto catmull = [] (const float* k, float t)
+        {
+            const float a = -0.5f * k[0] + 1.5f * k[1] - 1.5f * k[2] + 0.5f * k[3];
+            const float b = k[0] - 2.5f * k[1] + 2.0f * k[2] - 0.5f * k[3];
+            const float c = 0.5f * (k[2] - k[0]);
+            return ((a * t + b) * t + c) * t + k[1];
+        };
+        const auto layer = [&catmull] (float x, int seed)
+        {
+            static constexpr float knots[] = { 0.1f, 0.6f, -0.3f, 0.8f, -0.7f, 0.2f, 0.5f, -0.9f, 0.3f, -0.2f, 0.7f, -0.5f, 0.0f,
+                                               0.9f, -0.4f, 0.4f, -0.8f, 0.6f, -0.1f, 0.2f, -0.6f, 0.8f, -0.3f, 0.1f };
+            constexpr int n = (int) (sizeof (knots) / sizeof (knots[0]));
+            const int i = (int) std::floor (x);
+            float k[4];
+            for (int j = 0; j < 4; ++j)
+                k[j] = knots[(size_t) (((i + j - 1 + seed) % n + n) % n)];
+            return catmull (k, x - (float) i);
+        };
+
+        curve.clear();
+        for (int i = 0; i <= points; ++i)
+        {
+            const float cyc = 2.0f * (float) i / (float) points;
+            const float phase = i == points ? 1.0f - 1.0e-6f : cyc - std::floor (cyc);
+            float v = 0.0f;
+            if (type == P::Drift)
             {
                 const float rough = 1.0f - soft;
-                v = layer (cycles * 2.0f, 0) + rough * (0.5f * layer (cycles * 7.4f, 7) + 0.3f * layer (cycles * 22.6f, 13));
+                v = layer (cyc * 2.0f, 0) + rough * (0.5f * layer (cyc * 7.4f, 7) + 0.3f * layer (cyc * 22.6f, 13));
                 v = juce::jlimit (-1.0f, 1.0f, v / (1.0f + 0.4f * rough));
-                break;
             }
-            default:            v = steps[std::min (7, (int) (cycles * 4.0f))]; break;
+            else if (type == P::SampleHold)
+                v = steps[std::min (7, (int) (cyc * 4.0f))];
+            else
+                v = SynthEngine::lfoShapeValue (type, phase, 0.0f);      // the voices' own wave
+            const float x = area.getX() + (float) i / (float) points * area.getWidth();
+            if (i == 0)
+                curve.startNewSubPath (x, yFor (v));
+            else
+                curve.lineTo (x, yFor (v));
         }
-
-        const float x = area.getX() + (float) i / (float) points * area.getWidth();
-        const float y = area.getCentreY() - v * area.getHeight() * 0.5f;
-        if (i == 0)
-            line.startNewSubPath (x, y);
-        else
-            line.lineTo (x, y);
+        curveStale = false;
     }
+}
 
-    g.setColour (moduleColour (*this, Theme::good));
-    g.strokePath (line, juce::PathStrokeType (2.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+void LfoShape::live (const LiveFrame& f)
+{
+    const auto before = dot;
+    const bool wasOn = dotOn, wasDim = dim;
+    const int type = (int) value (shape);
+    const bool random = ! follows();
+
+    cycles = f.lfoCycles[(size_t) lfo];
+    rate = f.lfoRate[(size_t) lfo];
+    dim = ! f.sounding;
+    dotOn = f.t.stampMs > 0.0;      // once the audio has run
+    float v = random ? f.t.lfoValue[(size_t) lfo] : SynthEngine::lfoShapeValue (type, cycles - std::floor (cycles), 0.0f);
+    // With no note, Deriva has no value to show (each note makes its own): only its phase, on the middle line.
+    if (dim && type == P::Drift)
+        v = 0.0f;
+    value01 = v;
+    dot = { xFor (cycles), yFor (v) };
+
+    if (f.lfoJumped[(size_t) lfo] || wasDim != dim)
+        trail.clear();
+    if (random)
+        trail.add (dot);
+
+    if (dotOn != wasOn || dim != wasDim || dot.getDistanceFrom (before) > 0.25f)
+        repaint();
 }
 
 //==============================================================================
@@ -575,7 +714,143 @@ void MatrixRow::paint (juce::Graphics& g)
     juce::Path arrow;
     arrow.addArrow ({ x - 11.0f, y, x + 11.0f, y }, 1.5f, 9.0f, 7.0f);
     g.fillPath (arrow);
+
+    // What the row adds now, from 0 to where the slider would put that value.
+    if (liveOn)
+    {
+        const auto bar = liveBar();
+        auto& s = amount.slider;
+        const float x0 = (float) amount.getX() + (float) s.getX() + (float) s.getPositionOfValue (0.0);
+        const float x1 = (float) amount.getX() + (float) s.getX() + (float) s.getPositionOfValue ((double) liveValue);
+        g.setColour (Theme::panelEdge);
+        g.fillRoundedRectangle (bar, 1.5f);
+        g.setColour (Theme::good.brighter (0.3f));
+        g.fillRoundedRectangle (juce::Rectangle<float> (std::min (x0, x1), bar.getY(), std::max (2.0f, std::abs (x1 - x0)), bar.getHeight()), 1.5f);
+        g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ x1, bar.getCentreY() }));
+    }
 }
+
+juce::Rectangle<float> MatrixRow::liveBar() const
+{
+    // Under the slider's track, on its own scale: the value 0 and the value now are where the slider would put them.
+    const auto s = amount.slider.getBounds().toFloat() + amount.getPosition().toFloat();
+    return { s.getX(), s.getCentreY() + 9.0f, s.getWidth(), 3.0f };
+}
+
+void MatrixRow::live (const LiveFrame& f)
+{
+    const bool connected = value (base) > 0.5f && value (base + 1) > 0.5f;
+    const float v = connected ? juce::jlimit (-1.0f, 1.0f, f.t.slot[(size_t) slot]) : 0.0f;
+    const bool on = connected && f.running && std::abs (v) > 1.0e-4f;
+    if (on != liveOn || std::abs (v - liveValue) > 0.002f)
+    {
+        liveOn = on;
+        liveValue = v;
+        repaint (liveBar().expanded (2.0f, 3.0f).getSmallestIntegerContainer());
+    }
+}
+
+//==============================================================================
+ExpressionMeters::ExpressionMeters (ReanimaProcessor& p) : proc (p)
+{
+    setTooltip (P::u8 ("Lo que el teclado envía ahora y lo que hace a la nota: Bend (semitonos que la mueve), la rueda de modulación, "
+                       "la presión (aftertouch, breath o la presión MPE, por el mando Aftertouch) y el vibrato: dónde está dentro de su "
+                       "profundidad, en la última nota que suena."));
+}
+
+void ExpressionMeters::live (const LiveFrame& f)
+{
+    const float range = std::max (0.01f, proc.paramValue (P::BendRange));
+    constexpr float vibratoFull = 0.5f;     // semitones: Vibrato at 100 % with the wheel or the pressure all the way
+    std::array<float, 4> now {
+        juce::jlimit (-1.0f, 1.0f, f.t.bend / range),
+        juce::jlimit (0.0f, 1.0f, f.t.modWheel),
+        juce::jlimit (0.0f, 1.0f, f.t.pressing),
+        f.sounding ? juce::jlimit (-1.0f, 1.0f, f.t.vibrato / vibratoFull) : 0.0f };
+    std::array<float, 4> reach { 0.0f, 0.0f, 0.0f, juce::jlimit (0.0f, 1.0f, f.t.vibratoDepth / vibratoFull) };
+    bool changed = sounding != f.sounding;
+    for (size_t i = 0; i < 4; ++i)
+        changed = changed || std::abs (now[i] - values[i]) > 0.002f || std::abs (reach[i] - depth[i]) > 0.002f;
+    if (changed)
+    {
+        values = now;
+        depth = reach;
+        sounding = f.sounding;
+        repaint();
+    }
+}
+
+void ExpressionMeters::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const auto colour = moduleColour (*this, Theme::pink);
+    const juce::String labels[] = { "BEND", "RUEDA", P::u8 ("PRESIÓN"), "VIBRATO" };
+    const auto column = [&bounds] (int i)
+    {
+        const auto area = bounds.reduced (6.0f, 4.0f);
+        const float w = area.getWidth() / 4.0f;
+        return juce::Rectangle<float> (area.getX() + w * (float) i, area.getY(), w, area.getHeight()).reduced (3.0f, 0.0f);
+    };
+    // the frame, the names and the empty tracks do not move
+    still.paint (g, getLocalBounds(), [&] (juce::Graphics& sg)
+    {
+        drawDisplay (sg, bounds);
+        for (int i = 0; i < 4; ++i)
+        {
+            auto col = column (i);
+            sg.setColour (Theme::dim);
+            sg.setFont (Theme::caps (10.0f));
+            sg.drawFittedText (labels[i], col.removeFromTop (13.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
+            sg.setColour (Theme::panelEdge);
+            sg.fillRoundedRectangle (col.removeFromTop (6.0f).reduced (0.0f, 0.5f), 2.0f);
+        }
+    });
+    const float range = proc.paramValue (P::BendRange);
+    const juce::String texts[] = {
+        (values[0] * range >= 0.0f ? "+" : "") + juce::String (values[0] * range, 1) + " st",
+        juce::String (juce::roundToInt (values[1] * 100.0f)) + " %",
+        juce::String (juce::roundToInt (values[2] * 100.0f)) + " %",
+        sounding ? P::u8 ("±") + juce::String (depth[3] * 0.5f, 2) + " st" : P::u8 ("—") };
+
+    g.setFont (Theme::font (10.0f));
+    for (int i = 0; i < 4; ++i)
+    {
+        auto col = column (i);
+        col.removeFromTop (13.0f);
+        const auto bar = col.removeFromTop (6.0f).reduced (0.0f, 0.5f);
+        const bool bipolar = i == 0 || i == 3;
+        const float zero = bipolar ? bar.getCentreX() : bar.getX();
+        if (i == 3 && depth[3] > 0.0f)
+        {
+            // the vibrato's reach now (its depth), and where it is inside it
+            const float half = bar.getWidth() * 0.5f * depth[3];
+            g.setColour (colour.withAlpha (0.22f));
+            g.fillRoundedRectangle ({ bar.getCentreX() - half, bar.getY(), 2.0f * half, bar.getHeight() }, 2.0f);
+        }
+        const float end = bipolar ? bar.getCentreX() + values[(size_t) i] * bar.getWidth() * 0.5f : bar.getX() + values[(size_t) i] * bar.getWidth();
+        g.setColour (colour);
+        g.fillRect (juce::Rectangle<float> (std::min (zero, end), bar.getY(), std::max (1.5f, std::abs (end - zero)), bar.getHeight()));
+        if (bipolar)
+        {
+            g.setColour (Theme::text.withAlpha (0.5f));
+            g.fillRect (bar.getCentreX() - 0.5f, bar.getY() - 1.0f, 1.0f, bar.getHeight() + 2.0f);
+        }
+        // a text costs more to draw than all the rest: each is kept as an image until it says something else
+        if (texts[i] != textShown[(size_t) i])
+        {
+            textShown[(size_t) i] = texts[i];
+            textLayer[(size_t) i].invalidate();
+        }
+        const auto box = col.toNearestInt();
+        textLayer[(size_t) i].paint (g, box, [&] (juce::Graphics& tg)
+        {
+            tg.setColour (Theme::text.withAlpha (0.8f));
+            tg.setFont (Theme::font (10.0f));
+            tg.drawFittedText (texts[i], box.withZeroOrigin(), juce::Justification::centred, 1, 0.8f);
+        });
+    }
+}
+
 
 void MatrixTitles::paint (juce::Graphics& g)
 {

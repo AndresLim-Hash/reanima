@@ -3,6 +3,7 @@
 #include "Params.h"
 #include "SampleAnalysis.h"
 #include "DspUtil.h"
+#include "LiveTelemetry.h"
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -125,6 +126,13 @@ public:
     // The matrix's modulation as the knobs show it (their outer ring): that of the last note played (its LFOs,
     // envelopes, velocity, macros...), or with no note sounding the macros alone. Audio thread writes, UI reads.
     std::array<std::atomic<float>, P::NumDests> modShown {};
+    // The live drawings (LFOs, envelopes, MIDI expression, the matrix rows): the newest note's modulation, or with
+    // no note the LFOs' free phases and the expression of the keyboard. Audio thread writes once per block.
+    LiveTelemetry live;
+    // An LFO's wave as the voices make it (phase 0-1; S&H: its held value), for the drawings.
+    static float lfoShapeValue (int shape, double phase, float sampleHold) noexcept;
+    // An LFO's rate in cycles per second, without its modulation.
+    static double lfoRate (const ParamSnapshot& p, int lfo, double bpm) noexcept;
     // The destination that moves a knob's parameter (DstNone: none), and its value moved by `amount` of that
     // destination, in the parameter's own units, as the voices apply it.
     static int destOf (int paramId) noexcept;

@@ -855,10 +855,20 @@ void EditToolbar::refresh()
 //==============================================================================
 PitchEnvelopeShape::PitchEnvelopeShape (ReanimaProcessor& p) : ParamView (p, { P::PitchEnvAmt, P::PitchEnvTime })
 {
-    setTooltip (P::u8 ("Tono de la nota en el tiempo: arranca desplazado y vuelve a su sitio."));
+    setTooltip (P::u8 ("Tono de la nota en el tiempo: arranca desplazado y vuelve a su sitio. El punto es el de la última nota que suena."));
 }
 
 void PitchEnvelopeShape::paint (juce::Graphics& g)
+{
+    still.paint (g, getLocalBounds(), [this] (juce::Graphics& sg) { paintStill (sg); });
+    if (dotOn)
+    {
+        trail.draw (g, Theme::accent2.brighter (0.3f), 0.8f, plot().getWidth() * 0.5f);
+        drawLiveDot (g, dot, Theme::accent2, false);
+    }
+}
+
+void PitchEnvelopeShape::paintStill (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
     g.setColour (Theme::well);
@@ -882,4 +892,26 @@ void PitchEnvelopeShape::paint (juce::Graphics& g)
     }
     g.setColour (Theme::accent2);
     g.strokePath (line, juce::PathStrokeType (2.0f));
+}
+
+void PitchEnvelopeShape::live (const LiveFrame& f)
+{
+    const bool was = dotOn;
+    const auto before = dot;
+    const float amount = value (P::PitchEnvAmt), time = std::max (0.001f, value (P::PitchEnvTime) * 0.001f);
+    // Past the drawing (1.5 times Tiempo) the envelope is back home: the dot waits at the end.
+    dotOn = f.sounding && amount != 0.0f;
+    if (dotOn)
+    {
+        const auto a = plot();
+        const float x = a.getX() + juce::jlimit (0.0f, 1.0f, f.noteSeconds / (time * 1.5f)) * a.getWidth();
+        dot = { x, a.getCentreY() - juce::jlimit (-48.0f, 48.0f, f.t.pitchEnv) / 48.0f * a.getHeight() * 0.5f };
+        if (! was)
+            trail.clear();
+        trail.add (dot);
+    }
+    else
+        trail.clear();
+    if (dotOn != was || (dotOn && dot.getDistanceFrom (before) > 0.25f))
+        repaint();
 }

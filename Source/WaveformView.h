@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "LiveView.h"
 
 // Waveform of the loaded sample with its detected envelope, the analysis landmarks
 // (peak, sustain zone, loop, transient), the start point and the user's ADSR overlay,
@@ -17,9 +18,15 @@ public:
     public:
         explicit Playheads (WaveformView& view);
         void update();
+        // The amplitude envelope (ADSR) of the newest note, live: a dot on the orange curve at its real level.
+        void live (const LiveFrame& f);
         void paint (juce::Graphics& g) override;
+        bool envelopeDotShown() const noexcept { return ampOn; }
 
     private:
+        juce::Point<float> ampDot;
+        bool ampOn = false;
+        LiveTrail ampTrail;
         WaveformView& owner;
         std::array<float, SynthEngine::physicalVoices> drawn {};
         std::array<int, SynthEngine::physicalVoices> drawnSlice {};

@@ -7,6 +7,7 @@
 #include "Displays.h"
 #include "EditPage.h"
 #include "TabGuides.h"
+#include "PresetUsage.h"
 
 // A die: a random sound (ReanimaProcessor::randomize).
 class DiceButton : public juce::Button
@@ -45,11 +46,18 @@ private:
     void apply (const juce::String& presetName);        // a factory or a user preset, by the name shown
 
 public:
-    // Favourites and uses: preferences of this computer (not of a project), kept by name.
+    // Favourites and uses: preferences of this computer (not of a project), kept by name (and a user preset by the
+    // print of its file too), 20 favourites and 20 more counted at most (PresetUsage).
     static juce::StringArray favourites();
-    static void setFavourite (const juce::String& presetName, bool on);
-    static void countUse (const juce::String& presetName);
+    // False when FAVS is full of presets marked by hand (nothing changes).
+    static bool setFavourite (const juce::String& presetName, bool on);
+    static void countUse (const juce::String& presetName, const juce::String& print = {});
     static bool autoFavourites();
+    void tidyUsage (const juce::Array<juce::File>& presets);
+    // A preset chosen counts as used after this long loaded with notes played (tick, from the editor's timer).
+    static inline double useSeconds = 20.0;
+    void tick();
+    bool usePending() const noexcept { return pending.name.isNotEmpty() && ! pending.counted; }
     static juce::PropertiesFile& settingsFile();
     // The list of presets: FAVS first, then the factory categories, then the user's own.
     juce::PopupMenu buildMenu (const juce::StringArray& favs, const juce::Array<juce::File>& presets);
@@ -63,6 +71,7 @@ private:
     juce::TextButton previous { P::u8 ("◀") }, next { P::u8 ("▶") }, name, save { "Guardar" };
     DiceButton dice;
     juce::String shown;
+    struct Pending { juce::String name; double since = 0.0; std::uint32_t noteBefore = 0; bool played = false, counted = false; } pending;
 };
 
 // A preset in the list with its own heart: a click on the heart marks or unmarks it as a favourite and
@@ -141,7 +150,9 @@ public:
             return;
         if (heartArea().contains (e.getPosition()))
         {
-            PresetBar::setFavourite (preset, ! PresetBar::favourites().contains (preset));
+            if (! PresetBar::setFavourite (preset, ! PresetBar::favourites().contains (preset)))
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, P::u8 ("♥ FAVS lleno"),
+                    P::u8 ("FAVS guarda 20 presets como máximo y los 20 los has marcado tú. Quita un corazón para añadir otro."));
             repaint();
         }
         else if (onDelete && trashArea().contains (e.getPosition()))
@@ -362,6 +373,19 @@ private:
     static void refreshFonts (juce::Component& c);
     std::vector<std::pair<juce::Component*, int>> engineControls;   // a control and the engines it belongs to, as bits
     std::vector<ParamView*> views;
+    // The live drawings (LiveView): each with its component, to skip those not on screen.
+    std::vector<std::pair<juce::Component*, LiveView*>> liveViews;
+    LiveClock liveClock { proc.engine };
+    std::unique_ptr<juce::VBlankAttachment> frames;
+    double lastLiveFrame = 0.0;
+    void liveFrame (bool evenOffScreen = false);
+
+public:
+    // For the tests: one frame of the live drawings now (also off screen).
+    void runLiveFrame() { lastLiveFrame = 0.0; liveFrame (true); }
+    const LiveClock& getLiveClock() const noexcept { return liveClock; }
+
+private:
 
     struct DimRule { juce::Component* control; std::function<bool()> inUse; };
     std::vector<DimRule> dimRules;
