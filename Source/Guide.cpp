@@ -121,6 +121,12 @@ juce::TextLayout GuideOverlay::textFor (float width) const
         text.append (juce::String::fromUTF8 ("Pruébalo: "), Theme::caps (12.0f), tint());
         text.append (step.action, Theme::font (13.0f), Theme::text);
     }
+    if (step.expect.isNotEmpty())
+    {
+        text.append ("\n", Theme::font (6.0f), Theme::text);
+        text.append (juce::String::fromUTF8 ("Resultado: "), Theme::caps (12.0f), tint());
+        text.append (step.expect, Theme::font (13.0f), Theme::text);
+    }
     if (step.tip.isNotEmpty())
     {
         text.append ("\n", Theme::font (6.0f), Theme::text);

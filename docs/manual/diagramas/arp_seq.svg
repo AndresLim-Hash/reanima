@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 300" font-family="Segoe UI, sans-serif" role="img" aria-label="ARP · SEQ: de las teclas a las notas que suenan">
+  <!-- Fuente: Source/StepSeq.h/.cpp y PluginProcessor (tonalidad, Ajustar a la escala), 30-11-2026. -->
+  <defs>
+    <marker id="as-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6475"/></marker>
+    <style>
+      .c { fill: #0c0e12; } .t { fill: #e6eaf1; font-size: 11px; font-weight: 600; } .s { fill: #8b94a6; font-size: 9px; }
+      .l { stroke: #5b6475; stroke-width: 1.3; fill: none; marker-end: url(#as-f); } .h { fill: #1a1d24; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }
+      .k { fill: #e6eaf1; font-size: 8.5px; } .on { fill: #3fc8ff; } .off { fill: #2b313d; }
+    </style>
+  </defs>
+  <!-- tonalidad -->
+  <rect class="c" x="10" y="10" width="200" height="74" rx="6"/><rect x="10" y="10" width="4" height="74" rx="2" fill="#b79bff"/>
+  <text class="t" x="22" y="29">TONALIDAD</text>
+  <text class="s" x="22" y="44">A mano · Sample · MIDI · Audio externo</text>
+  <text class="s" x="22" y="57">Tónica + Escala (43 a mano)</text>
+  <text class="s" x="22" y="70">menos del 60 % de confianza: no se aplica</text>
+
+  <rect class="c" x="10" y="110" width="200" height="56" rx="6"/><rect x="10" y="110" width="4" height="56" rx="2" fill="#ff86b4"/>
+  <text class="t" x="22" y="129">Teclas que pulsas</text>
+  <text class="s" x="22" y="144">ajustadas a la escala antes de nada</text>
+  <text class="s" x="22" y="156">(dos teclas en la misma nota cuentan una)</text>
+
+  <path class="l" d="M110,84 V108"/>
+  <path class="l" d="M210,138 H246"/>
+
+  <!-- modos -->
+  <rect x="248" y="96" width="200" height="84" rx="6" fill="#f4f6f9" stroke="#3fc8ff" stroke-width="1.3"/>
+  <text class="h" x="260" y="114">Arp/Seq encendido</text>
+  <text class="s" x="260" y="130" fill="#1a1d24">Arp: cada paso, la siguiente nota del</text>
+  <text class="s" x="260" y="142" fill="#1a1d24">acorde (Estilo, Octavas).</text>
+  <text class="s" x="260" y="158" fill="#1a1d24">Seq: cada paso, la nota de NOTA en grados,</text>
+  <text class="s" x="260" y="170" fill="#1a1d24">contados desde la tecla (que transporta).</text>
+
+  <rect x="248" y="196" width="200" height="62" rx="6" fill="#f4f6f9" stroke="#b8c0cc" stroke-width="1"/>
+  <text class="h" x="260" y="214">Arp/Seq apagado</text>
+  <text class="s" x="260" y="230" fill="#1a1d24">Las teclas suenan tal cual; con Ajustar a</text>
+  <text class="s" x="260" y="242" fill="#1a1d24">la escala, las de fuera van a la más cercana.</text>
+  <path class="l" d="M228,138 V226 H246"/>
+
+  <!-- carriles -->
+  <text class="h" x="480" y="18">CARRILES (cada uno con su longitud)</text>
+  <g font-size="9">
+    <text class="k" x="480" y="40" fill="#1a1d24" style="fill:#1a1d24">PASO</text>
+    <text x="480" y="62" style="fill:#1a1d24">NOTA</text>
+    <text x="480" y="84" style="fill:#1a1d24">OCTAVA</text>
+    <text x="480" y="106" style="fill:#1a1d24">VELOCIDAD</text>
+    <text x="480" y="128" style="fill:#1a1d24">GATE</text>
+    <text x="480" y="150" style="fill:#1a1d24">PROBABILIDAD</text>
+    <text x="480" y="172" style="fill:#1a1d24">REPETICIÓN</text>
+  </g>
+  <g>
+    <rect class="on" x="556" y="30" width="14" height="14" rx="2"/><rect class="on" x="574" y="30" width="14" height="14" rx="2"/><rect class="off" x="592" y="30" width="14" height="14" rx="2"/><rect class="on" x="610" y="30" width="14" height="14" rx="2"/><rect class="on" x="628" y="30" width="14" height="14" rx="2"/><rect class="off" x="646" y="30" width="14" height="14" rx="2"/><rect class="on" x="664" y="30" width="14" height="14" rx="2"/>
+    <rect x="556" y="52" width="122" height="14" rx="2" fill="#2b313d"/><text x="560" y="62" class="k">I · III · V · I · VI · V · III</text>
+    <rect x="556" y="74" width="122" height="14" rx="2" fill="#2b313d"/><text x="560" y="84" class="k">0 · 0 · +1 · 0 · 0 · -1 · 0</text>
+    <rect x="556" y="96" width="122" height="14" rx="2" fill="#2b313d"/><text x="560" y="106" class="k">100 · 80 · 100 · 64 …</text>
+    <rect x="556" y="118" width="122" height="14" rx="2" fill="#2b313d"/><text x="560" y="128" class="k">50 % · 50 % · 90 % …</text>
+    <rect x="556" y="140" width="122" height="14" rx="2" fill="#2b313d"/><text x="560" y="150" class="k">100 % · 100 % · 60 % …</text>
+    <rect x="556" y="162" width="122" height="14" rx="2" fill="#2b313d"/><text x="560" y="172" class="k">1 · 1 · 2 · 1 …</text>
+  </g>
+  <text class="s" x="480" y="196" style="fill:#5b6475">Ritmo, Swing, Gate, Latch y Tempo (DAW o</text>
+  <text class="s" x="480" y="208" style="fill:#5b6475">Propio) valen para todos. Carriles de 5 y 3</text>
+  <text class="s" x="480" y="220" style="fill:#5b6475">pasos tardan 15 en coincidir (polirritmo).</text>
+  <path class="l" d="M448,138 H474"/>
+
+  <rect class="c" x="480" y="236" width="210" height="50" rx="6"/><rect x="480" y="236" width="4" height="50" rx="2" fill="#b79bff"/>
+  <text class="t" x="492" y="255">Voces → motor</text>
+  <text class="s" x="492" y="270">notas siempre dentro de la escala; ARRASTRAR</text>
+  <text class="s" x="492" y="281">MIDI lleva el patrón a una pista del DAW</text>
+  <path class="l" d="M448,226 C466,226 466,258 478,258"/>
+  <path class="l" d="M600,176 V234"/>
+</svg>

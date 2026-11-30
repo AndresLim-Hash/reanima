@@ -1,6 +1,7 @@
 #include "SampleBrowser.h"
 #include "PluginEditor.h"
 #include "Look.h"
+#include "KeyDetect.h"
 
 namespace
 {
@@ -21,6 +22,29 @@ long long liveVersion (const juce::String& name)
     for (int i = 0; i < 3; ++i)
         v = v * 1000 + (i < parts.size() ? parts[i].getIntValue() : 0);
     return v;
+}
+
+juce::String sureText (Catalog::From from, float sure)
+{
+    if (from == Catalog::From::Unknown)
+        return {};
+    return Catalog::fromText (from) + (from == Catalog::From::Metadata ? juce::String() : u8 (" · ") + juce::String (juce::roundToInt (sure * 100.0f)) + " %");
+}
+
+juce::String keyText (const Catalog::Entry& e)
+{
+    if (e.keyRoot < 0)
+        return {};
+    return u8 (KeyDetect::noteName (e.keyRoot)) + (e.keyMinor ? "m" : "");
+}
+
+juce::String lengthText (double seconds)
+{
+    if (seconds <= 0.0)
+        return {};
+    if (seconds < 60.0)
+        return juce::String (seconds, seconds < 10.0 ? 2 : 1) + " s";
+    return juce::String ((int) seconds / 60) + ":" + juce::String ((int) seconds % 60).paddedLeft ('0', 2);
 }
 }
 
@@ -96,9 +120,10 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
 {
     setWantsKeyboardFocus (true);
     listen = prefs().getBoolValue ("browserListen", true);
+    catalogue->addChangeListener (this);
 
     sourceList.setModel (&sourceModel);
-    sourceList.setRowHeight (24);
+    sourceList.setRowHeight (36);
     sourceList.setColour (juce::ListBox::backgroundColourId, Theme::well);
     addAndMakeVisible (sourceList);
 
@@ -106,15 +131,27 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
     fileList.setRowHeight (22);
     fileList.setColour (juce::ListBox::backgroundColourId, Theme::well);
     fileList.setWantsKeyboardFocus (true);
+    auto& header = fileList.getHeader();
+    header.addColumn ("Nombre", ColName, 260, 120, 900);
+    header.addColumn ("Instrumento", ColInstrument, 92, 60, 160);
+    header.addColumn ("Tipo", ColKind, 76, 50, 140);
+    header.addColumn (u8 ("Nota / tono"), ColNote, 78, 50, 140);
+    header.addColumn ("BPM", ColBpm, 54, 40, 90);
+    header.addColumn (u8 ("Duración"), ColLength, 62, 46, 100);
+    header.addColumn ("Lugar", ColPlace, 180, 60, 600);
+    header.setColour (juce::TableHeaderComponent::backgroundColourId, Theme::panel);
+    header.setColour (juce::TableHeaderComponent::textColourId, Theme::text);
+    header.setColour (juce::TableHeaderComponent::outlineColourId, Theme::panelEdge);
+    header.setSortColumnId (ColName, true);
     addAndMakeVisible (fileList);
 
     upButton.setTooltip (u8 ("Sube a la carpeta de arriba."));
     upButton.onClick = [this] { if (folder.getParentDirectory() != folder && folder != root) openFolder (folder.getParentDirectory()); };
     addAndMakeVisible (upButton);
 
-    search.setTextToShowWhenEmpty (u8 ("Buscar en esta fuente..."), Theme::dim);
+    search.setTextToShowWhenEmpty (u8 ("Buscar por nombre o carpeta..."), Theme::dim);
     search.setFont (Theme::font (13.0f));
-    search.onTextChange = [this] { pendingSearch = search.getText().trim(); searchCountdown = 9; };     // 0.3 s after the last key
+    search.onTextChange = [this] { searchCountdown = 9; };     // 0.3 s after the last key
     search.onReturnKey = [this] { searchCountdown = 1; };
     addAndMakeVisible (search);
 
@@ -141,6 +178,17 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
     latestButton.onClick = [this] { loadLatestSplice(); };
     addAndMakeVisible (latestButton);
 
+    rescanButton.setButtonText (u8 ("Reescanear"));
+    rescanButton.setTooltip (u8 ("Vuelve a leer las carpetas de esta biblioteca: archivos nuevos, cambiados, borrados o movidos. "
+                                 "Lo ya analizado no se repite. Tus archivos no se tocan."));
+    rescanButton.onClick = [this] { catalogue->rescan (libraryOfSource (currentSource)); };
+    addAndMakeVisible (rescanButton);
+
+    errorsButton.setTooltip (u8 ("Los archivos de esta biblioteca que no se pudieron leer o analizar, y por qué."));
+    errorsButton.setClickingTogglesState (true);
+    errorsButton.onClick = [this] { showingErrors = errorsButton.getToggleState(); refreshRows(); };
+    addAndMakeVisible (errorsButton);
+
     for (auto* l : { &pathLabel, &status })
     {
         l->setFont (Theme::font (12.0f));
@@ -148,15 +196,93 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
         l->setMinimumHorizontalScale (0.7f);
         addAndMakeVisible (*l);
     }
+
+    // the filters
+    filterTitle.setText (u8 ("FILTROS"), juce::dontSendNotification);
+    filterTitle.setFont (Theme::caps (11.5f));
+    filterTitle.setColour (juce::Label::textColourId, Theme::text);
+    addAndMakeVisible (filterTitle);
+    const auto combo = [this] (juce::ComboBox& c, const juce::StringArray& items, const char* tip)
+    {
+        c.addItemList (items, 1);
+        c.setSelectedItemIndex (0, juce::dontSendNotification);
+        c.setTooltip (u8 (tip));
+        c.onChange = [this] { refreshCountdown = 1; };
+        addAndMakeVisible (c);
+    };
+    combo (scopeBox, { "En esta carpeta", "En esta biblioteca", "En todas las bibliotecas" },
+           "Dónde buscan los filtros y el texto: la carpeta abierta (con sus subcarpetas), su biblioteca entera o todas.");
+    combo (harmonyBox, { "Notas y acordes", "Solo notas", "Solo acordes" }, "Nota sola o acorde (del nombre, o estimado del sonido).");
+    {
+        juce::StringArray roots { "Cualquier tono" };
+        for (int k = 0; k < 12; ++k)
+            roots.add (u8 (KeyDetect::noteName (k)));
+        combo (keyRootBox, roots, "Tonalidad: la nota de la tonalidad (del nombre, o del análisis cuando es fiable).");
+    }
+    combo (keyModeBox, { "Mayor o menor", "Mayor", "Menor" }, "Mayor o menor.");
+    combo (soundBox, { "Tonal o percusivo", "Tonal", "Percusivo" }, "Tonal (tiene nota o tonalidad) o percusivo (golpes, ruido), según el análisis.");
+    for (auto* b : { &instrumentButton, &kindButton })
+    {
+        b->onClick = [this, b] { showFilterMenu (b == &instrumentButton); };
+        addAndMakeVisible (*b);
+    }
+    instrumentButton.setTooltip (u8 ("Instrumento (piano, bajo, batería...): del nombre del archivo o de sus carpetas, contrastado con el sonido. "
+                                     "Puedes elegir varios."));
+    kindButton.setTooltip (u8 ("Tipo: one-shot, loop, textura, ambiente, drone o frase. Puedes elegir varios."));
+    bpmLabel.setText ("BPM", juce::dontSendNotification);
+    keyLabel.setText ("Tonalidad", juce::dontSendNotification);
+    for (auto* l : { &bpmLabel, &keyLabel })
+    {
+        l->setFont (Theme::font (12.0f));
+        l->setColour (juce::Label::textColourId, Theme::dim);
+        addAndMakeVisible (*l);
+    }
+    for (auto* ed : { &bpmMin, &bpmMax })
+    {
+        ed->setInputRestrictions (5, "0123456789.");
+        ed->setFont (Theme::font (13.0f));
+        ed->setJustification (juce::Justification::centred);
+        ed->onTextChange = [this] { refreshCountdown = 9; };
+        addAndMakeVisible (*ed);
+    }
+    bpmMin.setTextToShowWhenEmpty (u8 ("desde"), Theme::dim);
+    bpmMax.setTextToShowWhenEmpty (u8 ("hasta"), Theme::dim);
+    bpmMin.setTooltip (u8 ("Tempo: escribe 120 en los dos para «loops a 120 BPM» (±0.5). Vacío: cualquiera."));
+    bpmMax.setTooltip (bpmMin.getTooltip());
+    halfDoubleToggle.setButtonText (u8 ("también ½× y 2×"));
+    halfDoubleToggle.setTooltip (u8 ("Cuenta también los loops a la mitad o al doble de ese tempo (60 o 240 para 120)."));
+    duplicatesToggle.setButtonText (u8 ("Solo duplicados"));
+    duplicatesToggle.setTooltip (u8 ("El mismo audio en más de un sitio (reconocido por su contenido, aunque cambie el nombre). No se borra nada."));
+    for (auto* t : { &halfDoubleToggle, &duplicatesToggle })
+    {
+        t->setColour (juce::ToggleButton::textColourId, Theme::text);
+        t->onClick = [this] { refreshCountdown = 1; };
+        addAndMakeVisible (*t);
+    }
+    clearButton.setButtonText (u8 ("Quitar filtros"));
+    clearButton.onClick = [this] { clearFilters(); };
+    addAndMakeVisible (clearButton);
+    updateFilterButtons();
+
     rebuildSources();
     startTimerHz (30);
 }
 
 SampleBrowser::~SampleBrowser()
 {
+    catalogue->removeChangeListener (this);
+    if (activeInCatalogue)
+        catalogue->setActive (false);
     cancel->store (true);
     pool.removeAllJobs (true, 2000);
     proc.stopPreview();
+}
+
+int SampleBrowser::libraryOfSource (int index) const
+{
+    if (index < 0 || index >= (int) sources.size() || sources[(size_t) index].recent)
+        return -1;
+    return catalogue->libraryIndex (sources[(size_t) index].folder);
 }
 
 void SampleBrowser::rebuildSources()
@@ -172,6 +298,10 @@ void SampleBrowser::rebuildSources()
     for (const auto& f : favouriteFolders())
         if (juce::File (f).isDirectory())
             sources.push_back ({ juce::File (f).getFileName(), juce::File (f), true });
+    // Every folder is a library of the catalogue (Live's too: the user's choice, 30-11-2026).
+    for (const auto& s : sources)
+        if (! s.recent)
+            catalogue->addLibrary (s.folder, s.name, ! s.favourite);
     sourceList.updateContent();
     sourceList.repaint();
     latestButton.setEnabled (! spliceRoots().empty());
@@ -233,9 +363,16 @@ void SampleBrowser::loadLatestSplice()
 
 void SampleBrowser::visibilityChanged()
 {
+    const bool shown = isShowing() || isVisible();
+    if (shown != activeInCatalogue)
+    {
+        activeInCatalogue = shown;
+        catalogue->setActive (shown);       // the analysis runs only while a browser is open (the user's choice)
+    }
     if (isVisible())
     {
         rebuildSources();       // Live's folders may have changed while it was closed
+        catalogue->refreshAll();     // and the files in them: new, changed, deleted, moved
         fileList.grabKeyboardFocus();
     }
     else
@@ -248,8 +385,8 @@ void SampleBrowser::openSource (int index)
         return;
     currentSource = index;
     sourceList.selectRow (index, true, true);
-    search.clear();
-    pendingSearch.clear();
+    showingErrors = false;
+    errorsButton.setToggleState (false, juce::dontSendNotification);
     if (sources[(size_t) index].recent)
     {
         root = folder = juce::File();
@@ -263,77 +400,160 @@ void SampleBrowser::openSource (int index)
 void SampleBrowser::openFolder (const juce::File& f)
 {
     folder = f;
-    listFolder();
+    recentMode = false;
+    refreshRows();
 }
 
-void SampleBrowser::listFolder()
+bool SampleBrowser::searching() const
 {
-    cancel->store (true);
-    cancel = std::make_shared<std::atomic<bool>> (false);
-    entries.clear();
-    for (const auto& d : folder.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles, false))
-        entries.push_back ({ d, true });
-    std::sort (entries.begin(), entries.end(), [] (const Entry& a, const Entry& b) { return a.file.getFileName().compareNatural (b.file.getFileName()) < 0; });
-    std::vector<Entry> files;
-    for (const auto& f : folder.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false))
-        if (SampleAnalysis::isAudioFile (f))
-            files.push_back ({ f, false });
-    std::sort (files.begin(), files.end(), [] (const Entry& a, const Entry& b) { return a.file.getFileName().compareNatural (b.file.getFileName()) < 0; });
-    entries.insert (entries.end(), files.begin(), files.end());
-    pathLabel.setText (folder.getRelativePathFrom (root.getParentDirectory()), juce::dontSendNotification);
-    status.setText (juce::String ((int) files.size()) + u8 (" archivos de audio"), juce::dontSendNotification);
-    upButton.setEnabled (folder != root);
+    return filter.active() || showingErrors;
+}
+
+// What the filters and the text say now, and the rows again: the folder as it is (folders, then files, with what the
+// catalogue knows of each), or what the filters find in the folder, its library or all of them.
+void SampleBrowser::refreshRows()
+{
+    filter.text = search.getText().trim();
+    scope = scopeBox.getSelectedItemIndex();
+    filter.harmony = harmonyBox.getSelectedItemIndex();
+    filter.keyRoot = keyRootBox.getSelectedItemIndex() - 1;
+    filter.keyMode = keyModeBox.getSelectedItemIndex();
+    filter.sound = soundBox.getSelectedItemIndex();
+    filter.bpmMin = bpmMin.getText().getFloatValue();
+    filter.bpmMax = bpmMax.getText().getFloatValue();
+    if (filter.bpmMin > 0.0f && filter.bpmMax <= 0.0f)
+        filter.bpmMax = filter.bpmMin;
+    if (filter.bpmMax > 0.0f && filter.bpmMin <= 0.0f)
+        filter.bpmMin = filter.bpmMax;
+    filter.halfDouble = halfDoubleToggle.getToggleState();
+    filter.duplicatesOnly = duplicatesToggle.getToggleState();
+    filter.errorsOnly = showingErrors;
+    updateFilterButtons();
+
+    const int library = libraryOfSource (currentSource);
+    if (recentMode && ! searching())
+    {
+        fillKnown();
+        fileList.updateContent();
+        fileList.repaint();
+        return;
+    }
+    rows.clear();
+    if (! searching())
+    {
+        cancel->store (true);
+        cancel = std::make_shared<std::atomic<bool>> (false);
+        recentMode = false;
+        for (const auto& d : folder.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles, false))
+            rows.push_back ({ d, true });
+        std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.file.getFileName().compareNatural (b.file.getFileName()) < 0; });
+        std::vector<Row> files;
+        for (const auto& f : folder.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false))
+            if (! f.getFileName().startsWith ("._") && SampleAnalysis::isAudioFile (f))
+                files.push_back ({ f, false });
+        rows.insert (rows.end(), files.begin(), files.end());
+        fillKnown();
+        sortRows();
+        pathLabel.setText (folder.getRelativePathFrom (root.getParentDirectory()), juce::dontSendNotification);
+        status.setText (juce::String ((int) files.size()) + u8 (" archivos de audio"), juce::dontSendNotification);
+    }
+    else
+    {
+        auto f = filter;
+        f.library = scope == ScopeAll ? -1 : library;
+        if (scope == ScopeFolder && library >= 0 && folder != root)
+            f.folder = folder.getRelativePathFrom (root).replaceCharacter ('\\', '/');
+        else
+            f.folder.clear();
+        if (f.library < 0 && scope != ScopeAll && ! recentMode)
+            f.library = -2;      // a source with no library (Recientes): search them all
+        if (f.library == -2)
+            f.library = -1;
+        constexpr int limit = 5000;
+        for (auto& e : catalogue->query (f, limit))
+        {
+            Row r;
+            r.file = juce::File (e.path);
+            r.known = true;
+            r.entry = std::move (e);
+            rows.push_back (std::move (r));
+        }
+        sortRows();
+        pathLabel.setText (showingErrors ? u8 ("Archivos que no se pudieron analizar")
+                                         : (scope == ScopeAll ? u8 ("Todas las bibliotecas")
+                                                              : scope == ScopeLibrary || folder == root ? (currentSource >= 0 ? sources[(size_t) currentSource].name : juce::String())
+                                                                                                         : folder.getRelativePathFrom (root.getParentDirectory())),
+                           juce::dontSendNotification);
+        status.setText (juce::String ((int) rows.size()) + ((int) rows.size() >= limit ? u8 (" (los primeros)") : juce::String()) + u8 (" encontrados"),
+                        juce::dontSendNotification);
+    }
+    upButton.setEnabled (! recentMode && folder != root);
     fileList.updateContent();
-    fileList.deselectAllRows();
-    fileList.scrollToEnsureRowIsOnscreen (0);
+    // the selection follows the file it was on
+    int again = -1;
+    for (int i = 0; i < (int) rows.size() && again < 0; ++i)
+        if (! rows[(size_t) i].folder && rows[(size_t) i].file.getFullPathName() == selectedPath)
+            again = i;
+    if (again >= 0)
+        fileList.selectRow (again, false, true);
+    else
+        fileList.deselectAllRows();
     repaint();
 }
 
-// Every audio file under the source whose name has all the words, up to 500, on the pool's thread.
-void SampleBrowser::startSearch (const juce::String& text)
+// What the catalogue knows of the rows of a folder (or of the recent files).
+void SampleBrowser::fillKnown()
 {
-    if (text.isEmpty())
+    // a folder of a library: its entries at once (one pass, by path); the recent files: each looked up
+    const int library = libraryOfSource (currentSource);
+    if (! recentMode && library >= 0 && folder.isDirectory())
     {
-        if (root.isDirectory())
-            listFolder();
+        const auto rel = folder == root ? juce::String() : folder.getRelativePathFrom (root).replaceCharacter ('\\', '/');
+        const auto known = catalogue->inFolder (library, rel);
+        for (auto& r : rows)
+            if (! r.folder)
+            {
+                const auto it = known.find (r.file.getFullPathName());
+                r.known = it != known.end();
+                if (r.known)
+                    r.entry = it->second;
+            }
         return;
     }
-    if (! root.isDirectory())
-        return;
-    cancel->store (true);
-    auto stop = cancel = std::make_shared<std::atomic<bool>> (false);
-    status.setText (u8 ("Buscando..."), juce::dontSendNotification);
-    const auto words = juce::StringArray::fromTokens (text, " ", "");
-    const auto from = root;
-    juce::Component::SafePointer<SampleBrowser> self (this);
-    pool.addJob ([self, stop, words, from]
+    for (auto& r : rows)
+        if (! r.folder)
+            r.known = catalogue->find (r.file.getFullPathName(), r.entry);
+}
+
+void SampleBrowser::sortRows()
+{
+    const auto key = [this] (const Row& r) -> juce::String { return cellText (r, sortColumn); };
+    std::stable_sort (rows.begin(), rows.end(), [&] (const Row& a, const Row& b)
     {
-        std::vector<juce::File> found;
-        for (const auto& entry : juce::RangedDirectoryIterator (from, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+        if (a.folder != b.folder)
+            return a.folder;            // folders first
+        if (sortColumn == ColBpm || sortColumn == ColLength)
         {
-            if (stop->load() || found.size() >= 500)
-                break;
-            const auto name = entry.getFile().getFileName();
-            bool all = SampleAnalysis::isAudioFile (entry.getFile());
-            for (const auto& w : words)
-                all = all && name.containsIgnoreCase (w);
-            if (all)
-                found.push_back (entry.getFile());
+            const double x = sortColumn == ColBpm ? a.entry.bpm : a.entry.seconds, y = sortColumn == ColBpm ? b.entry.bpm : b.entry.seconds;
+            if (x <= 0.0 || y <= 0.0)
+                return x > 0.0 && y <= 0.0;         // the unknown last
+            return sortForwards ? x < y : x > y;
         }
-        juce::MessageManager::callAsync ([self, stop, found]
-        {
-            if (self == nullptr || stop->load())
-                return;
-            self->entries.clear();
-            for (const auto& f : found)
-                self->entries.push_back ({ f, false });
-            self->status.setText (juce::String ((int) found.size()) + (found.size() >= 500 ? u8 (" (los primeros 500)") : juce::String())
-                                  + u8 (" encontrados"), juce::dontSendNotification);
-            self->fileList.updateContent();
-            self->fileList.deselectAllRows();
-            self->repaint();
-        });
+        const auto ka = key (a), kb = key (b);
+        if (ka.isEmpty() != kb.isEmpty())
+            return kb.isEmpty();
+        const int c = ka.compareNatural (kb);
+        return sortForwards ? c < 0 : c > 0;
     });
+}
+
+void SampleBrowser::sortOrderChanged (int column, bool forwards)
+{
+    sortColumn = column;
+    sortForwards = forwards;
+    sortRows();
+    fileList.updateContent();
+    fileList.repaint();
 }
 
 // The newest audio files of every Splice folder (Live's downloads, the Splice app's): the last 100 brought in.
@@ -341,11 +561,9 @@ void SampleBrowser::startRecent()
 {
     cancel->store (true);
     auto stop = cancel = std::make_shared<std::atomic<bool>> (false);
-    std::vector<juce::File> roots;
-    for (const auto& s : sources)
-        if (! s.recent && (s.name.containsIgnoreCase ("splice") || s.folder.getFullPathName().containsIgnoreCase ("splice")))
-            roots.push_back (s.folder);
-    entries.clear();
+    std::vector<juce::File> roots = spliceRoots();
+    recentMode = true;
+    rows.clear();
     fileList.updateContent();
     pathLabel.setText (u8 ("Recientes de Splice"), juce::dontSendNotification);
     status.setText (u8 ("Buscando los más recientes..."), juce::dontSendNotification);
@@ -369,9 +587,10 @@ void SampleBrowser::startRecent()
         {
             if (self == nullptr || stop->load())
                 return;
-            self->entries.clear();
+            self->rows.clear();
             for (const auto& [when, f] : all)
-                self->entries.push_back ({ f, false });
+                self->rows.push_back ({ f, false });
+            self->fillKnown();
             self->status.setText (juce::String ((int) all.size()) + u8 (" más recientes"), juce::dontSendNotification);
             self->fileList.updateContent();
             self->repaint();
@@ -398,26 +617,107 @@ void SampleBrowser::addFavourite()
     });
 }
 
-void SampleBrowser::showSourceMenu()
+void SampleBrowser::showSourceMenu (int index)
 {
-    if (currentSource < 0 || currentSource >= (int) sources.size() || ! sources[(size_t) currentSource].favourite)
+    if (index < 0 || index >= (int) sources.size() || sources[(size_t) index].recent)
         return;
     juce::PopupMenu menu;
-    menu.addItem (1, u8 ("Quitar de favoritas"));
-    const auto which = sources[(size_t) currentSource].folder;
+    menu.addItem (2, u8 ("Reescanear esta biblioteca"));
+    menu.addItem (3, u8 ("Ver los archivos con error"));
+    if (sources[(size_t) index].favourite)
+        menu.addItem (1, u8 ("Quitar de favoritas (y del catálogo)"));
+    const auto which = sources[(size_t) index].folder;
     juce::Component::SafePointer<SampleBrowser> self (this);
-    menu.showMenuAsync ({}, [self, which] (int r)
+    menu.showMenuAsync ({}, [self, which, index] (int r)
     {
-        if (r != 1 || self == nullptr)
+        if (self == nullptr)
             return;
-        auto list = favouriteFolders();
-        list.removeString (which.getFullPathName());
-        prefs().setValue ("browserFavourites", list.joinIntoString ("|"));
-        self->currentSource = -1;
-        self->rebuildSources();
+        if (r == 2)
+            self->catalogue->rescan (self->libraryOfSource (index));
+        else if (r == 3)
+        {
+            self->errorsButton.setToggleState (true, juce::dontSendNotification);
+            self->showingErrors = true;
+            self->refreshRows();
+        }
+        else if (r == 1)
+        {
+            auto list = favouriteFolders();
+            list.removeString (which.getFullPathName());
+            prefs().setValue ("browserFavourites", list.joinIntoString ("|"));
+            self->catalogue->removeLibrary (which);
+            self->currentSource = -1;
+            self->rebuildSources();
+        }
     });
 }
 
+// Instruments or kinds, several at once (a tick on each chosen).
+void SampleBrowser::showFilterMenu (bool instruments)
+{
+    juce::PopupMenu menu;
+    const int count = instruments ? Catalog::NumInstruments : Catalog::NumKinds;
+    const auto bits = instruments ? filter.instruments : filter.kinds;
+    menu.addItem (1000, u8 ("Cualquiera"), true, bits == 0);
+    menu.addSeparator();
+    for (int i = 0; i < count; ++i)
+        menu.addItem (1 + i, u8 (instruments ? Catalog::instrumentName (i) : Catalog::kindName (i)), true, (bits & (1u << i)) != 0);
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (instruments ? &instrumentButton : &kindButton), [self, instruments] (int r)
+    {
+        if (self == nullptr || r <= 0)
+            return;
+        auto& bits = instruments ? self->filter.instruments : self->filter.kinds;
+        if (r == 1000)
+            bits = 0;
+        else
+            bits ^= 1u << (r - 1);
+        self->refreshRows();
+    });
+}
+
+void SampleBrowser::updateFilterButtons()
+{
+    const auto chosen = [] (juce::uint32 bits, int count, const char* (*name) (int), const char* none)
+    {
+        juce::StringArray names;
+        for (int i = 0; i < count; ++i)
+            if ((bits & (1u << i)) != 0)
+                names.add (u8 (name (i)));
+        return names.isEmpty() ? u8 (none) : names.joinIntoString (", ");
+    };
+    instrumentButton.setButtonText (chosen (filter.instruments, Catalog::NumInstruments, Catalog::instrumentName, "Instrumento: cualquiera"));
+    kindButton.setButtonText (chosen (filter.kinds, Catalog::NumKinds, Catalog::kindName, "Tipo: cualquiera"));
+    const int library = libraryOfSource (currentSource);
+    int failed = 0;
+    if (library >= 0)
+        for (const auto& l : { catalogue->libraries() })
+            if (library < (int) l.size())
+                failed = l[(size_t) library].failed;
+    errorsButton.setButtonText (u8 ("Con error (") + juce::String (failed) + ")");
+    errorsButton.setEnabled (failed > 0 || showingErrors);
+    rescanButton.setEnabled (library >= 0);
+}
+
+void SampleBrowser::clearFilters()
+{
+    filter = {};
+    search.clear();
+    for (auto* c : { &harmonyBox, &keyRootBox, &keyModeBox, &soundBox })
+        c->setSelectedItemIndex (0, juce::dontSendNotification);
+    bpmMin.clear();
+    bpmMax.clear();
+    halfDoubleToggle.setToggleState (false, juce::dontSendNotification);
+    duplicatesToggle.setToggleState (false, juce::dontSendNotification);
+    showingErrors = false;
+    errorsButton.setToggleState (false, juce::dontSendNotification);
+    if (recentMode)
+        startRecent();
+    else
+        refreshRows();
+}
+
+//==============================================================================
 // The ListBox also paints the empty rows under the last one (rows past getNumRows): they have nothing to draw. Before
 // 29-11-2026 they read a source past the end of the list, whose name was whatever lay in memory there: the editor
 // hung (or crashed) on opening the browser, in Ableton nearly every time.
@@ -440,7 +740,33 @@ void SampleBrowser::SourceModel::paintListBoxItem (int row, juce::Graphics& g, i
     }
     const auto& s = owner.sources[(size_t) row];
     g.setColour (s.name.containsIgnoreCase ("splice") ? Theme::good : Theme::text);
-    g.drawText ((s.favourite ? u8 ("\xe2\x98\x85 ") : juce::String()) + s.name, 8, 0, width - 12, height, juce::Justification::centredLeft, true);
+    g.drawText ((s.favourite ? u8 ("\xe2\x98\x85 ") : juce::String()) + s.name, 8, 2, width - 12, height / 2, juce::Justification::centredLeft, true);
+    // its state in the catalogue
+    juce::String state = s.recent ? u8 ("Lo último descargado") : juce::String();
+    const int library = owner.libraryOfSource (row);
+    if (library >= 0)
+    {
+        const auto libs = owner.catalogue->libraries();
+        if (library < (int) libs.size())
+            state = libs[(size_t) library].stateText();
+    }
+    g.setFont (Theme::font (11.0f));
+    g.setColour (Theme::dim);
+    g.drawText (state, 8, height / 2, width - 12, height / 2 - 2, juce::Justification::centredLeft, true);
+}
+
+juce::String SampleBrowser::SourceModel::getTooltipForRow (int row)
+{
+    const int library = owner.libraryOfSource (row);
+    if (library < 0)
+        return {};
+    const auto libs = owner.catalogue->libraries();
+    if (library >= (int) libs.size())
+        return {};
+    const auto& l = libs[(size_t) library];
+    return l.root.getFullPathName() + "\n" + l.stateText() + u8 ("\nÚltima lectura: ") + juce::String (l.added) + u8 (" nuevos, ")
+         + juce::String (l.changed) + u8 (" cambiados, ") + juce::String (l.removed) + u8 (" borrados, ") + juce::String (l.moved)
+         + u8 (" movidos.\nClic derecho: reescanear, ver los errores") + (owner.sources[(size_t) row].favourite ? u8 (", quitar.") : juce::String ("."));
 }
 
 void SampleBrowser::SourceModel::listBoxItemClicked (int row, const juce::MouseEvent& e)
@@ -454,53 +780,139 @@ void SampleBrowser::SourceModel::listBoxItemClicked (int row, const juce::MouseE
     }
     owner.openSource (row);
     if (e.mods.isPopupMenu())
-        owner.showSourceMenu();
+        owner.showSourceMenu (row);
 }
 
-void SampleBrowser::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
+//==============================================================================
+juce::String SampleBrowser::cellText (const Row& r, int column) const
 {
-    if (row < 0 || row >= (int) entries.size())
-        return;
-    const auto& e = entries[(size_t) row];
+    if (column == ColName)
+        return r.folder ? r.file.getFileName() : r.file.getFileNameWithoutExtension();
+    if (r.folder || ! r.known)
+        return column == ColPlace && ! r.folder ? r.file.getParentDirectory().getFileName() : juce::String();
+    const auto& e = r.entry;
+    switch (column)
+    {
+        case ColInstrument: return u8 (Catalog::instrumentName (e.instrument));
+        case ColKind:
+        {
+            juce::StringArray parts;
+            parts.add (u8 (Catalog::kindName (e.kind)));
+            if (e.harmony == Catalog::Chord)
+                parts.add (u8 ("acorde"));
+            parts.removeEmptyStrings();
+            return parts.joinIntoString (u8 (" · "));
+        }
+        case ColNote:
+        {
+            const auto note = Catalog::noteText (e.noteClass, e.noteMidi), key = keyText (e);
+            return note.isNotEmpty() && key.isNotEmpty() && e.kind != Catalog::Loop ? note + " / " + key : (note.isNotEmpty() && e.kind != Catalog::Loop ? note : key);
+        }
+        case ColBpm:        return e.bpm > 0.0f ? juce::String (e.bpm, std::abs (e.bpm - std::round (e.bpm)) < 0.05f ? 0 : 1) : juce::String();
+        case ColLength:     return lengthText (e.seconds);
+        case ColPlace:
+        {
+            if (e.error.isNotEmpty())
+                return e.error;
+            juce::String lib;
+            const auto libs = catalogue->libraries();
+            if (e.library >= 0 && e.library < (int) libs.size())
+                lib = libs[(size_t) e.library].name;
+            return lib + (e.folder.isNotEmpty() ? " / " + e.folder : juce::String());
+        }
+        default:            return {};
+    }
+}
+
+void SampleBrowser::paintRowBackground (juce::Graphics& g, int row, int width, int height, bool selected)
+{
     if (selected)
     {
         g.setColour (Theme::accent.withAlpha (0.25f));
         g.fillRect (0, 0, width, height);
     }
-    const bool loaded = ! e.folder && e.file.getFullPathName() == loadedPath;
-    g.setFont (Theme::font (13.0f));
-    g.setColour (e.folder ? Theme::accent : loaded ? Theme::good : Theme::text);
-    const juce::String name = e.folder ? u8 ("\xe2\x96\xb8 ") + e.file.getFileName() : e.file.getFileName();
-    g.drawText (name, 8, 0, width - 90, height, juce::Justification::centredLeft, true);
-    if (! e.folder)
+    else if (row % 2 == 1)
     {
-        g.setColour (Theme::dim);
-        g.setFont (Theme::font (11.0f));
-        const auto kb = e.file.getSize() / 1024;
-        g.drawText (kb >= 1024 ? juce::String (kb / 1024.0, 1) + " MB" : juce::String (kb) + " KB", width - 84, 0, 76, height, juce::Justification::centredRight);
+        g.setColour (Theme::panel.withAlpha (0.35f));
+        g.fillRect (0, 0, width, height);
+    }
+}
+
+void SampleBrowser::paintCell (juce::Graphics& g, int row, int column, int width, int height, bool)
+{
+    if (row < 0 || row >= (int) rows.size())
+        return;
+    const auto& r = rows[(size_t) row];
+    const bool loaded = ! r.folder && r.file.getFullPathName() == loadedPath;
+    juce::String text = cellText (r, column);
+    if (column == ColName && r.folder)
+        text = u8 ("\xe2\x96\xb8 ") + text;
+    g.setFont (Theme::font (column == ColName ? 13.0f : 12.0f));
+    juce::Colour colour = r.folder ? Theme::accent : loaded ? Theme::good : column == ColName ? Theme::text : Theme::dim;
+    if (column == ColPlace && r.known && r.entry.error.isNotEmpty())
+        colour = Theme::accent2;
+    // what is an estimate (or only from the folders) reads fainter than what was read or heard
+    if (r.known && ! r.folder)
+    {
+        const auto from = column == ColInstrument ? r.entry.instFrom : column == ColKind ? r.entry.kindFrom
+                        : column == ColBpm ? r.entry.bpmFrom : Catalog::From::Unknown;
+        if (from == Catalog::From::Estimate)
+            colour = colour.withMultipliedAlpha (0.6f);
+    }
+    g.setColour (colour);
+    g.drawText (text, 6, 0, width - 8, height, column == ColBpm || column == ColLength ? juce::Justification::centredRight : juce::Justification::centredLeft, true);
+    if (column == ColName && r.known && r.entry.duplicateOf >= 0)
+    {
+        g.setColour (Theme::accent2.withAlpha (0.8f));
+        g.fillEllipse ((float) width - 9.0f, (float) height * 0.5f - 3.0f, 6.0f, 6.0f);
+    }
+}
+
+juce::String SampleBrowser::getCellTooltip (int row, int column)
+{
+    if (row < 0 || row >= (int) rows.size() || rows[(size_t) row].folder)
+        return {};
+    const auto& r = rows[(size_t) row];
+    if (! r.known)
+        return r.file.getFullPathName() + u8 ("\n(aún no está en el catálogo)");
+    const auto& e = r.entry;
+    switch (column)
+    {
+        case ColInstrument: return e.instrument >= 0 ? sureText (e.instFrom, e.instSure) + (e.instWord.isNotEmpty() ? u8 (" («") + e.instWord + u8 ("»)") : juce::String())
+                                                     : u8 ("desconocido");
+        case ColKind:       return e.kind >= 0 ? sureText (e.kindFrom, e.kindSure) : u8 ("desconocido");
+        case ColBpm:        return e.bpm > 0.0f ? sureText (e.bpmFrom, e.bpmSure) : u8 ("desconocido");
+        case ColNote:       return u8 ("Nota: ") + (e.noteFrom != Catalog::From::Unknown ? sureText (e.noteFrom, e.noteSure) : u8 ("desconocida"))
+                                 + u8 ("\nTonalidad: ") + (e.keyRoot >= 0 ? sureText (e.keyFrom, e.keySure) : u8 ("desconocida"));
+        default:            return e.path + (e.duplicateOf >= 0 ? u8 ("\nDuplicado: el mismo audio está en otro sitio") : juce::String())
+                                 + (e.moved ? u8 ("\nMovido o renombrado: su análisis se ha conservado") : juce::String());
     }
 }
 
 void SampleBrowser::activate (int row)
 {
-    if (row < 0 || row >= (int) entries.size())
+    if (row < 0 || row >= (int) rows.size())
         return;
-    if (entries[(size_t) row].folder)
-        openFolder (entries[(size_t) row].file);
+    if (rows[(size_t) row].folder)
+    {
+        if (searching())
+            clearFilters();
+        openFolder (rows[(size_t) row].file);
+    }
     else
         loadRow (row);
 }
 
 void SampleBrowser::preview (int row)
 {
-    if (! listen || row < 0 || row >= (int) entries.size() || entries[(size_t) row].folder)
+    if (! listen || row < 0 || row >= (int) rows.size() || rows[(size_t) row].folder)
         return;
-    proc.previewFile (entries[(size_t) row].file);
+    proc.previewFile (rows[(size_t) row].file);
 }
 
 void SampleBrowser::loadRow (int row)
 {
-    const auto f = entries[(size_t) row].file;
+    const auto f = rows[(size_t) row].file;
     proc.stopPreview();
     proc.loadSample (f);
     loadedPath = f.getFullPathName();
@@ -508,10 +920,15 @@ void SampleBrowser::loadRow (int row)
     fileList.repaint();
 }
 
-void SampleBrowser::listBoxItemClicked (int row, const juce::MouseEvent&) { preview (row); }
-void SampleBrowser::listBoxItemDoubleClicked (int row, const juce::MouseEvent&) { activate (row); }
+void SampleBrowser::cellClicked (int row, int, const juce::MouseEvent&) { preview (row); }
+void SampleBrowser::cellDoubleClicked (int row, int, const juce::MouseEvent&) { activate (row); }
 void SampleBrowser::returnKeyPressed (int row) { activate (row); }
-void SampleBrowser::selectedRowsChanged (int row) { preview (row); }     // the arrow keys hear each one
+void SampleBrowser::selectedRowsChanged (int row)     // the arrow keys hear each one
+{
+    selectedPath = row >= 0 && row < (int) rows.size() && ! rows[(size_t) row].folder ? rows[(size_t) row].file.getFullPathName() : juce::String();
+    preview (row);
+    repaint (cardArea);
+}
 
 bool SampleBrowser::keyPressed (const juce::KeyPress& key)
 {
@@ -522,7 +939,7 @@ bool SampleBrowser::keyPressed (const juce::KeyPress& key)
             onClose();
         return true;
     }
-    if (key == juce::KeyPress::backspaceKey && ! search.hasKeyboardFocus (true))
+    if (key == juce::KeyPress::backspaceKey && ! search.hasKeyboardFocus (true) && ! bpmMin.hasKeyboardFocus (true) && ! bpmMax.hasKeyboardFocus (true))
     {
         upButton.triggerClick();
         return true;
@@ -533,7 +950,105 @@ bool SampleBrowser::keyPressed (const juce::KeyPress& key)
 void SampleBrowser::timerCallback()
 {
     if (searchCountdown > 0 && --searchCountdown == 0)
-        startSearch (pendingSearch);
+        refreshCountdown = 1;
+    if (refreshCountdown > 0 && --refreshCountdown == 0)
+    {
+        if (recentMode && ! searching())
+            startRecent();
+        else
+            refreshRows();
+    }
+}
+
+// The catalogue moved on (a library read, files analysed): the states, and what the rows know, a few times a second.
+void SampleBrowser::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    sourceList.repaint();
+    updateFilterButtons();
+    if (searching())
+    {
+        if (refreshCountdown == 0)
+            refreshCountdown = 15;          // half a second: the results again (a search fills in as the analysis goes)
+    }
+    else
+    {
+        fillKnown();
+        fileList.repaint();
+    }
+    repaint (cardArea);
+}
+
+//==============================================================================
+// The card of the file selected: what it is, where each thing came from, how sure; the technical data; its state.
+void SampleBrowser::paintCard (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour (Theme::well);
+    g.fillRoundedRectangle (area.toFloat(), 5.0f);
+    auto r = area.reduced (8, 6);
+    const auto row = fileList.getSelectedRow();
+    if (row < 0 || row >= (int) rows.size() || rows[(size_t) row].folder)
+    {
+        g.setColour (Theme::dim);
+        g.setFont (Theme::font (12.0f));
+        g.drawFittedText (u8 ("Selecciona un archivo para ver lo que se sabe de él y de dónde sale cada dato."), r, juce::Justification::topLeft, 4);
+        return;
+    }
+    const auto& sel = rows[(size_t) row];
+    g.setColour (Theme::text);
+    g.setFont (Theme::font (13.0f, true));
+    g.drawText (sel.file.getFileName(), r.removeFromTop (18), juce::Justification::centredLeft, true);
+    if (! sel.known)
+    {
+        g.setColour (Theme::dim);
+        g.setFont (Theme::font (12.0f));
+        g.drawFittedText (u8 ("Aún no está en el catálogo (se está leyendo su biblioteca)."), r, juce::Justification::topLeft, 3);
+        return;
+    }
+    const auto& e = sel.entry;
+    const auto line = [&] (const juce::String& label, const juce::String& value, const juce::String& from)
+    {
+        auto l = r.removeFromTop (16);
+        if (l.getHeight() < 14)
+            return;
+        g.setFont (Theme::font (11.5f));
+        g.setColour (Theme::dim);
+        g.drawText (label, l.removeFromLeft (78), juce::Justification::centredLeft);
+        g.setColour (value.isEmpty() ? Theme::dim : Theme::text);
+        const auto shown = value.isEmpty() ? u8 ("desconocido") : value;
+        const int w = juce::jmin (l.getWidth(), juce::GlyphArrangement::getStringWidthInt (Theme::font (11.5f), shown) + 6);
+        g.drawText (shown, l.removeFromLeft (w), juce::Justification::centredLeft, true);
+        if (from.isNotEmpty())
+        {
+            g.setColour (Theme::dim.withAlpha (0.8f));
+            g.setFont (Theme::font (10.5f));
+            g.drawText (from, l, juce::Justification::centredRight, true);
+        }
+    };
+    line ("Instrumento", u8 (Catalog::instrumentName (e.instrument)), e.instrument >= 0 ? sureText (e.instFrom, e.instSure) : juce::String());
+    line ("Tipo", u8 (Catalog::kindName (e.kind)), e.kind >= 0 ? sureText (e.kindFrom, e.kindSure) : juce::String());
+    line ("Nota/acorde", u8 (Catalog::harmonyName (e.harmony)), e.harmony >= 0 ? sureText (e.harmonyFrom, e.harmonySure) : juce::String());
+    line ("Nota", Catalog::noteText (e.noteClass, e.noteMidi), e.noteFrom != Catalog::From::Unknown ? sureText (e.noteFrom, e.noteSure) : juce::String());
+    line ("Tonalidad", e.keyRoot >= 0 ? u8 (KeyDetect::noteName (e.keyRoot)) + (e.keyMinor ? u8 (" menor") : u8 (" mayor")) : juce::String(),
+          e.keyRoot >= 0 ? sureText (e.keyFrom, e.keySure) : juce::String());
+    line ("BPM", e.bpm > 0.0f ? juce::String (e.bpm, 1) : juce::String(), e.bpm > 0.0f ? sureText (e.bpmFrom, e.bpmSure) : juce::String());
+    const char* registers[] = { "sub / muy grave", "grave", "medio", "agudo" };
+    line ("Registro", e.registerBand >= 0 ? u8 (registers[e.registerBand]) : juce::String(), e.registerBand >= 0 ? u8 ("de la nota") : juce::String());
+    line ("Sonido", e.tonal == 1 ? u8 ("tonal") : e.tonal == 0 ? u8 ("percusivo") : juce::String(), e.tonal >= 0 ? u8 ("análisis") : juce::String());
+    line ("Suena", e.soundSeconds >= 0.0f ? lengthText (e.soundSeconds) + (e.seconds > 30.0 ? u8 (" (de los 30 s leídos)") : juce::String()) : juce::String(),
+          e.soundSeconds >= 0.0f ? u8 ("análisis") : juce::String());
+    r.removeFromTop (4);
+    line (u8 ("Archivo"), e.format + u8 (" · ") + juce::String (e.rate / 1000.0, 1) + u8 (" kHz · ") + (e.channels == 1 ? u8 ("mono") : e.channels == 2 ? u8 ("estéreo") : juce::String (e.channels) + " canales")
+                              + (e.bits > 0 ? u8 (" · ") + juce::String (e.bits) + " bits" : juce::String()), {});
+    line (u8 ("Duración"), lengthText (e.seconds), {});
+    juce::String state = e.stage < 2 ? u8 ("pendiente de analizar") : e.error.isNotEmpty() ? e.error : u8 ("analizado");
+    if (e.duplicateOf >= 0)
+        state << u8 (" · duplicado");
+    if (e.moved)
+        state << u8 (" · movido");
+    line ("Estado", state, {});
+    g.setFont (Theme::font (10.5f));
+    g.setColour (Theme::dim);
+    g.drawFittedText (e.path, r.removeFromTop (28), juce::Justification::topLeft, 2, 0.8f);
 }
 
 void SampleBrowser::paint (juce::Graphics& g)
@@ -547,12 +1062,16 @@ void SampleBrowser::paint (juce::Graphics& g)
     g.drawText (u8 ("EXPLORADOR DE SAMPLES"), 14, 8, 260, 20, juce::Justification::centredLeft);
     g.setColour (Theme::dim);
     g.setFont (Theme::font (11.5f));
-    g.drawText (u8 ("Clic: escuchar · doble clic o Intro: cargar · Esc: cerrar"), 280, 8, getWidth() - 300, 20, juce::Justification::centredRight);
+    const int total = catalogue->totalFiles();
+    g.drawText (juce::String (total) + u8 (" archivos en el catálogo · clic: escuchar · doble clic o Intro: cargar · Esc: cerrar"),
+                280, 8, getWidth() - 300, 20, juce::Justification::centredRight);
     if (sources.empty())
     {
         g.drawFittedText (u8 ("No encuentro la configuración de Ableton Live. Añade tus carpetas de samples (la de Splice, por ejemplo) con «+ Añadir carpeta»."),
                           sourceList.getBounds().reduced (8).withTrimmedTop (30), juce::Justification::topLeft, 6);
     }
+    if (! cardArea.isEmpty())
+        paintCard (g, cardArea);
 }
 
 void SampleBrowser::resized()
@@ -560,21 +1079,66 @@ void SampleBrowser::resized()
     auto r = getLocalBounds().reduced (12);
     r.removeFromTop (26);
     auto bottom = r.removeFromBottom (30);
-    closeButton.setBounds (bottom.removeFromRight (90));
-    bottom.removeFromRight (8);
-    listenButton.setBounds (bottom.removeFromRight (100));
-    bottom.removeFromRight (8);
-    latestButton.setBounds (bottom.removeFromRight (190));
+    closeButton.setBounds (bottom.removeFromRight (80));
+    bottom.removeFromRight (6);
+    listenButton.setBounds (bottom.removeFromRight (90));
+    bottom.removeFromRight (6);
+    latestButton.setBounds (bottom.removeFromRight (180));
+    bottom.removeFromRight (6);
+    errorsButton.setBounds (bottom.removeFromRight (110));
+    bottom.removeFromRight (6);
+    rescanButton.setBounds (bottom.removeFromRight (100));
     bottom.removeFromRight (8);
     status.setBounds (bottom);
     r.removeFromBottom (6);
-    sourceList.setBounds (r.removeFromLeft (220));
+
+    sourceList.setBounds (r.removeFromLeft (210));
     r.removeFromLeft (10);
+
+    // the filters and the card
+    auto right = r.removeFromRight (250);
+    r.removeFromRight (10);
+    filterTitle.setBounds (right.removeFromTop (18));
+    const auto rowOf = [&right] (int h) { auto x = right.removeFromTop (h); right.removeFromTop (4); return x; };
+    scopeBox.setBounds (rowOf (24));
+    instrumentButton.setBounds (rowOf (24));
+    kindButton.setBounds (rowOf (24));
+    harmonyBox.setBounds (rowOf (24));
+    {
+        auto k = rowOf (24);
+        keyRootBox.setBounds (k.removeFromLeft (k.getWidth() / 2 - 2));
+        k.removeFromLeft (4);
+        keyModeBox.setBounds (k);
+    }
+    {
+        auto b = rowOf (24);
+        bpmLabel.setBounds (b.removeFromLeft (36));
+        bpmMin.setBounds (b.removeFromLeft ((b.getWidth() - 6) / 2));
+        b.removeFromLeft (6);
+        bpmMax.setBounds (b);
+    }
+    halfDoubleToggle.setBounds (rowOf (20));
+    soundBox.setBounds (rowOf (24));
+    {
+        auto t = rowOf (22);
+        duplicatesToggle.setBounds (t.removeFromLeft (t.getWidth() - 96));
+        clearButton.setBounds (t);
+    }
+    keyLabel.setBounds ({});
+    right.removeFromTop (2);
+    cardArea = right;
+
     auto top = r.removeFromTop (28);
     upButton.setBounds (top.removeFromLeft (32));
     top.removeFromLeft (6);
-    search.setBounds (top.removeFromRight (std::min (300, top.getWidth() / 2)));
+    search.setBounds (top.removeFromRight (std::min (280, top.getWidth() / 2)));
     pathLabel.setBounds (top);
     r.removeFromTop (6);
     fileList.setBounds (r);
+    // the name takes what the other columns leave
+    auto& header = fileList.getHeader();
+    int others = 0;
+    for (const int c : { (int) ColInstrument, (int) ColKind, (int) ColNote, (int) ColBpm, (int) ColLength, (int) ColPlace })
+        others += header.getColumnWidth (c);
+    header.setColumnWidth (ColName, std::max (140, r.getWidth() - others - 18));
 }

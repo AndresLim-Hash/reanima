@@ -456,10 +456,6 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
                                     "de su pestaña Splice y la carpeta de la app de Splice) y las que añadas. Clic escucha, doble clic carga. "
                                     "Ableton no deja arrastrar desde su pestaña Splice a un plug-in de otra marca: desde aquí sí llegas a esos samples."));
     browseButton.onClick = [this] { showBrowser (browseButton.getToggleState()); };
-    keyboardButton.setTooltip (P::u8 ("Calibrar teclado MIDI: adapta la velocidad y la presión (aftertouch) de tu teclado a Reanima, "
-                                      "con una calibración guiada, curvas y perfiles por teclado. Vale para todos los proyectos."));
-    keyboardButton.onClick = [this] { showCalibration (keyboardButton.getToggleState()); };
-    content.addAndMakeVisible (keyboardButton);
     content.addAndMakeVisible (browseButton);
 
     sampleLabel.setFont (Theme::font (15.0f, true));
@@ -527,7 +523,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     redoButton.setTooltip (P::u8 ("Vuelve a hacer lo deshecho."));
     undoButton.onClick = [this] { proc.undo(); };
     redoButton.onClick = [this] { proc.redo(); };
-    helpButton.setTooltip (P::u8 ("Ayuda: el tour de bienvenida, la guía rápida y la guía de cada pestaña. Con una guía abierta, la cierra."));
+    helpButton.setTooltip (P::u8 ("Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. "
+                                  "Con una guía abierta, la cierra."));
     helpButton.setColour (juce::TextButton::buttonColourId, Theme::accent.withAlpha (0.3f));
     helpButton.onClick = [this]
     {
@@ -538,14 +535,18 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
         }
         juce::PopupMenu menu;
         menu.addItem (1, "Tour de bienvenida");
-        menu.addItem (2, P::u8 ("Guía rápida (12 pasos)"));
+        menu.addItem (2, P::u8 ("Guía rápida: tu primer sonido"));
         menu.addSeparator();
         for (int t = 0; t < TabGuides::numTabs; ++t)
             menu.addItem (10 + t, P::u8 ("Guía de ") + TabGuides::tabName (t));
+        menu.addSeparator();
+        // The keyboard's calibration: velocity and pressure fitted to the user's keyboard, for every project.
+        menu.addItem (3, P::u8 ("Calibrar teclado MIDI..."), true, calibrationShown());
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&helpButton), [this] (int r)
         {
             if (r == 1) startWelcome();
             else if (r == 2) startQuickGuide();
+            else if (r == 3) showCalibration (! calibrationShown());
             else if (r >= 10) startTabGuide (r - 10);
         });
     };
@@ -554,7 +555,6 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
         b->setColour (juce::TextButton::textColourOffId, Theme::text);
         content.addAndMakeVisible (b);
     }
-    keyboardButton.toFront (false);     // over the tab bar, as the buttons beside it
 
     // A/B: two settings of the sound, heard at the same loudness when "= nivel" is on.
     slotA.setTooltip (P::u8 ("Ajuste A. Pulsa B para guardar aquí lo que suena y probar otra cosa en B; vuelve a A cuando quieras comparar. No toca el sample."));
@@ -663,41 +663,44 @@ void ReanimaEditor::buildGuide()
     const auto pageArea = [this] { return tabs.getBounds().withTrimmedTop (tabDepth); };
     using Step = GuideOverlay::Step;
 
-    std::vector<Step> steps {
-        { P::u8 ("Guía rápida"), P::u8 ("Reanima trata tu sample como un sintetizador: detecta su nota y su envolvente, y te deja rehacerlo "
-                                        "a tu gusto. Son 12 pasos cortos. Esc la cierra; las flechas avanzan."), {}, 0 },
-        { P::u8 ("1 · Carga un sample"), P::u8 ("Ya tienes un sample de demostración para practicar. Pulsa Cargar o arrastra un WAV, AIFF, FLAC, MP3 u "
-                                                "OGG sobre la forma de onda para usar el tuyo. Debajo del nombre verás su nota. Snap a C lo afina al Do más cercano para que el teclado suene en tono."), fixed (sampleCard), 0 },
-        { P::u8 ("2 · Prepáralo"), P::u8 ("La línea INICIO marca dónde empieza la nota: arrastra su pestaña. La curva naranja es tu ADSR y sus "
-                                          "puntos también se arrastran. La rueda hace zoom."), of (&waveform), 0 },
-        { P::u8 ("3 · Elige el motor"), P::u8 ("Natural: A Reconstrucción (suena como el sample) o D Híbrido (pianos y baterías: conserva el golpe).\n"
-                                               "Sintético: C Resíntesis (armónicos, notas infinitas) o B Reenvolvente (pads).\n"
-                                               "Creativo: E Granular (texturas) o F Drone Maker (drones y ambientes).\n"
-                                               "Warp (panel MOTOR) cambia el tono sin acelerar el sonido: Tonos para notas, Textura para pads."), fixed (engineCard), 0 },
-        { P::u8 ("4 · Dale forma"), P::u8 ("Ataque, Decay, Sustain y Release. Remodelar respeta el carácter del sample; Sintetizador lo vuelve "
-                                           "un tono plano que tu ADSR modela como en un Minimoog. Golpe da pegada a un sample suave. "
-                                           "Detectado vuelve al original."), of (ampPanel), 0 },
-        { P::u8 ("5 · Hazlo real"), P::u8 ("Fuerza → brillo y Apagado hacen que responda como un instrumento. Mecanismo añade el gesto de "
-                                           "un instrumento real: piano, púa, arco, tecla o soplo. El menú del título dice cuánto encaja "
-                                           "cada uno con tu sample (» el recomendado). Entrada y Salida ajustan el golpe al pulsar y al "
-                                           "soltar, Adaptar lo funde con el sample y On/Off lo apaga para comparar."), of (timbrePanel), 0 },
-        { P::u8 ("6 · Hazlo grande"), P::u8 ("Voces y Detune engordan el sonido como en Serum. Mono y Glide para bajos y leads; Transponer y "
-                                             "Fino para afinar."), of (voicePanel), 0 },
-        { P::u8 ("7 · O empieza por un preset"), P::u8 ("Los presets de fábrica aplican un sonido completo a tu sample: Piano de verdad, Pad "
-                                                        "infinito, 808 desde un bombo… Guardar crea los tuyos."), fixed (presetCard), 0 },
-        { P::u8 ("8 · Edita el sample"), P::u8 ("Arrastra sobre la onda para seleccionar y después recorta, borra, copia o pega sin salir del "
-                                                "plugin. El archivo original no se toca."), [this] { return content.getLocalArea (&editPage, editToolbar->getBounds().getUnion (editView->getBounds())); }, 1 },
-        { P::u8 ("9 · Filtro y movimiento"), P::u8 ("Filtro con su envolvente, tres LFO, cuatro macros y la expresión de tu teclado (aftertouch, "
-                                                    "rueda, CC11). En MATRIZ conectas cualquier fuente con cualquier destino."), pageArea, TabGuides::TabFilter },
-        { P::u8 ("10 · Efectos"), P::u8 ("Una cadena Main y dos buses en paralelo, como en Serum. Arrastra las ranuras para cambiar el orden."), pageArea, TabGuides::TabFx },
-        { P::u8 ("11 · Prueba sin miedo"), P::u8 ("A y B guardan dos ajustes para compararlos; con = nivel suenan igual de fuerte, "
-                                                  "así eliges por cómo suenan y no por el volumen. Deshacer y Rehacer recuperan cualquier "
-                                                  "cambio. El botón ? abre esta guía cuando quieras."),
-          [this] { return slotA.getBounds().getUnion (helpButton.getBounds()); }, 0 },
-        { P::u8 ("12 · Termina"), P::u8 ("El Volumen empieza en -6 dB para que quepan acordes y efectos: súbelo sin que el medidor llegue al "
-                                         "rojo. Al guardar el proyecto de Ableton se guarda todo, también el sample: abre igual en cualquier ordenador."),
-          [this] { return guideTargets.rect ("s:SALIDA"); }, 0 },
+    // The quick guide (30-11-2026): your first sound, by doing. Each step says what to do and what you will hear; the
+    // welcome tour only says where things are, the guides of the tabs go deeper.
+    std::vector<Step> steps;
+    const auto doing = [&steps] (const char* title, const char* text, std::function<juce::Rectangle<int>()> target, int tab,
+                                 const char* action, const char* expect)
+    {
+        Step s { P::u8 (title), P::u8 (text), std::move (target), tab };
+        s.action = P::u8 (action);
+        s.expect = P::u8 (expect);
+        steps.push_back (std::move (s));
     };
+    doing ("Guía rápida: tu primer sonido", "Once pasos cortos, cada uno con algo que hacer y lo que vas a oír. Esc la cierra; las flechas avanzan.",
+           {}, -1, "", "");
+    doing ("1 · Toca", "Reanima empieza con un sample de demostración y el motor A, que lo toca tal cual.", fixed (sampleCard), 0,
+           "toca unas notas en tu teclado MIDI o en el clip del DAW.", "oyes el sample afinado en cada tecla.");
+    doing ("2 · Trae tu sample", "Cargar abre un archivo; también puedes arrastrarlo sobre la forma de onda o abrir el explorador (carpeta). "
+           "Reanima detecta su nota, su envolvente y si es un loop.", fixed (sampleCard), 0,
+           "carga un sonido de una sola nota y activa Snap a C.", "el nombre y la nota aparecen junto a Cargar y el teclado queda en tono.");
+    doing ("3 · Elige dónde empieza", "La línea INICIO marca el punto del sample donde empieza cada nota.", of (&waveform), 0,
+           "arrastra la pestaña INICIO hasta justo antes del golpe.", "la nota arranca sin el silencio ni el ruido del principio.");
+    doing ("4 · Elige el motor", "Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F).", fixed (engineCard), 0,
+           "cambia el motor a D y luego a F y toca la misma nota.", "D conserva el golpe y estira el resto; F lo convierte en un drone continuo.");
+    doing ("5 · Dale forma", "Ataque, Decay, Sustain y Release deciden cómo vive cada nota.", of (ampPanel), 0,
+           "vuelve al motor A, sube Release y toca notas cortas.", "las notas se apagan despacio al soltarlas. Detectado lo devuelve al original.");
+    doing ("6 · Hazlo real", "TIMBRE imita cómo responde un instrumento: más oscuro tocando suave y el gesto de tocar (Mecanismo).", of (timbrePanel), 0,
+           "sube Mecanismo al 50 %.", "oyes el golpe de tecla o de púa al pulsar y al soltar.");
+    doing ("7 · Hazlo grande", "Voces y Detune engordan cada nota con copias desafinadas.", of (voicePanel), 0,
+           "sube Voces a 5 y toca un acorde.", "el sonido se ensancha como un pad.");
+    doing ("8 · Muévelo", "En FILTRO · MOD, los LFO y envolventes mueven lo que conectes. Basta con arrastrar.", pageArea, TabGuides::TabFilter,
+           "enciende el filtro (On) y arrastra la etiqueta LFO 1 sobre su mando Frecuencia.", "el filtro se abre y se cierra solo; la conexión queda en la MATRIZ.");
+    doing ("9 · Dale espacio", "FX tiene una cadena MAIN, dos buses en paralelo y la etapa MASTER al final.", pageArea, TabGuides::TabFx,
+           "elige Reverb en la primera ranura de MAIN.", "el sonido gana espacio.");
+    doing ("10 · Compara", "A y B guardan dos ajustes; con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen.",
+           [this] { return slotA.getBounds().getUnion (matchButton.getBounds()); }, -1,
+           "pulsa B, cambia algo y alterna entre A y B.", "oyes los dos ajustes al mismo volumen.");
+    doing ("11 · Guarda", "Un preset guarda el sonido con tu sample. El proyecto del DAW también guarda el sample: se abre igual en otro ordenador.",
+           fixed (presetCard), -1,
+           "pulsa Guardar y ponle un nombre.", "tu sonido aparece en TUS PRESETS, en el menú de presets.");
 
     quickSteps = std::move (steps);
     guide = std::make_unique<GuideOverlay> ([this] (int tab) { tabs.setCurrentTabIndex (tab); });
@@ -790,32 +793,34 @@ void ReanimaEditor::startWelcome()
         };
     };
     const char* tabText[] = {
-        "SAMPLE: la forma de onda, el motor, el timbre (con Mecanismo), la envolvente y la voz. Aquí se decide cómo suena.",
-        "EDICIÓN: recorta, corta, pega, funde y haz bucles en el sample sin tocar el archivo original.",
-        "FILTRO · MOD: el filtro con su envolvente, tres LFO, cuatro macros y la expresión de tu teclado.",
-        "MATRIZ: conecta cualquier fuente de movimiento (LFO, velocidad, rueda, azar...) con lo que quieras mover.",
-        "ARP · SEQ: la tonalidad (a mano, del sample o de lo que tocas), el arpegiador y el secuenciador.",
-        "FX: una cadena MAIN y dos buses en paralelo, con reverbs, delays, distorsiones y más." };
+        "SAMPLE: el motor, el timbre, la envolvente y la voz. Aquí se decide cómo suena.",
+        "EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original.",
+        "FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado.",
+        "MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover.",
+        "ARP · SEQ: la tonalidad, el arpegiador y el secuenciador.",
+        "FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador)." };
     static_assert (std::size (tabText) == (size_t) TabGuides::numTabs, "a text for each tab");
+    // The welcome tour (30-11-2026): where things are, nothing more. The quick guide teaches by doing; the guides of the
+    // tabs go deeper.
     std::vector<Step> steps {
-        { "Bienvenido a Reanima", P::u8 ("Reanima convierte un solo sample en un instrumento. En un minuto: dónde está cada cosa y cómo empezar. "
-                                         "Puedes cerrar este tour cuando quieras."), {}, 0 },
-        { "Presets y dado", P::u8 ("250 presets por categorías, que se aplican a tu sample. El dado crea un sonido al azar con un clic; "
-                                   "Deshacer lo recupera."), fixed (presetCard), 0 },
-        { "Tu sample", P::u8 ("Ya hay un sample de demostración. Carga el tuyo con Cargar o arrastrándolo. Snap a C lo afina al Do y se "
-                              "queda activado aunque cambies de preset."), fixed (sampleCard), 0 },
-        { "El motor", P::u8 ("Seis formas de rehacer el sample: A suena como el original, C lo resintetiza, E lo deshace en granos, "
-                             "F lo convierte en un drone..."), fixed (engineCard), 0 } };
+        { "Bienvenido a Reanima", P::u8 ("Reanima convierte un solo sample en un instrumento. En un minuto: dónde está cada cosa. "
+                                         "Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir."), {}, 0 },
+        { "Presets y dado", P::u8 ("250 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar."),
+          fixed (presetCard), 0 },
+        { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), Snap a C y Original para "
+                              "comparar con el sample tal cual."), fixed (sampleCard), 0 },
+        { "El motor", P::u8 ("Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, "
+                             "E · Granular y F · Drone Maker."), fixed (engineCard), 0 } };
     for (int t = 0; t < TabGuides::numTabs; ++t)
     {
         Step s { TabGuides::tabName (t), P::u8 (tabText[t]), page, t };
         s.focus = tabButton (t);
         steps.push_back (std::move (s));
     }
-    steps.push_back ({ "Salida", P::u8 ("El volumen empieza en -6 dB para dejar sitio a acordes y efectos; Graves mono y Mono ordenan la imagen estéreo."),
+    steps.push_back ({ "SALIDA", P::u8 ("Volumen (empieza en -6 dB), su medidor, Pan, Graves mono y Mono. Siempre a la vista."),
                        [this] { return guideTargets.rect ("s:SALIDA"); }, 0 });
-    steps.push_back ({ P::u8 ("Cómo empezar"), P::u8 ("Toca, prueba presets o el dado, compara con A/B y deshaz cuando quieras. El ? de cada "
-                                                     "pestaña abre su guía; el ? de aquí arriba, este tour."),
+    steps.push_back ({ P::u8 ("Cómo seguir"), P::u8 ("? abre la Guía rápida (tu primer sonido, haciendo) y el calibrado de tu teclado MIDI; "
+                                                    "cada ? junto al nombre de una pestaña, su guía. Deshacer recupera cualquier cambio."),
                        [this] { return slotA.getBounds().getUnion (helpButton.getBounds()); }, 0 });
     guide->start (std::move (steps), "Bienvenida", true);
     guide->onFinished = [this] (bool never)
@@ -877,19 +882,21 @@ void ReanimaEditor::buildSamplePage()
     dimUnless (onlyFor (motor.add (make<Choice> (st, P::SustainMode)), { B, D }), sustained);
     motor.row (28);
     motor.add (make<Toggle> (st, P::Reverse));
-    onlyFor (motor.add (make<Toggle> (st, P::Stretch)), { B, D });
+    onlyFor (motor.add (make<Toggle> (st, P::Stretch)), { B, C, D });      // C reads it too (30-11-2026: shown there)
     motor.row();
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::Breath)), { A, B, C, D }), sustained);
     onlyFor (motor.add (make<Knob> (st, P::Variation)), { A, B, C, D });
     onlyFor (motor.add (make<Knob> (st, P::StartPos)), { A, B, C, D });
-    onlyFor (motor.add (make<Knob> (st, P::TransientMs)), { C, D });
+    // Transitorio (ms) only in C: in D it mixes two readings of the same audio and was measured to change nothing
+    // (29-11-2026, 0.06 dB median); hidden there by the user's choice (30-11-2026). Gan. trans. acts in both.
+    onlyFor (motor.add (make<Knob> (st, P::TransientMs)), { C });
     onlyFor (motor.add (make<Knob> (st, P::TransientGain)), { C, D });
     onlyFor (motor.add (make<Knob> (st, P::GrainMix)), { A, B, C, D });
     motor.row();
     onlyFor (motor.add (make<Knob> (st, P::GrainMs)), { B, D });
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::Spray)), { B, D }), granularSustain);
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::GranSpeed)), { B, D }), granularSustain);
-    onlyFor (motor.add (make<Knob> (st, P::Flatten)), { B, D });
+    onlyFor (motor.add (make<Knob> (st, P::Flatten)), { B, C, D });
     onlyFor (motor.add (make<Knob> (st, P::GrainFade)), { B, D });
     onlyFor (motor.add (make<Knob> (st, P::GrainBlend)), { B, D });
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::SustainMotion)), { B, D }),
@@ -1333,8 +1340,15 @@ void ReanimaEditor::buildEditPage()
     auto& trim = addSection (editPage, "RECORTE Y NIVEL", { margin, panelsY, trimWidth, panelsHeight });
     trim.addToTitle (make<Toggle> (st, P::Normalize), 90);
     trim.row();
+    // 30-11-2026: Final and the fades act in engines A to D (EditPlan in B, C, D), not in E and F (Posición) nor in LOOP
+    // (where INICIO and FINAL are the Ventana)
+    const auto editsHeard = [this]
+    {
+        const int engine = (int) proc.paramValue (P::Engine);
+        return (int) proc.paramValue (P::PlayMode) != P::PlayLoop && engine != P::EngineGranular && engine != P::EngineDrone;
+    };
     for (const int id : { P::EndPos, P::FadeIn, P::FadeOut })
-        dimUnless (trim.add (make<Knob> (st, id), 1.0f, 110), rebuildEngine);
+        dimUnless (trim.add (make<Knob> (st, id), 1.0f, 110), editsHeard);
     trim.add (make<Knob> (st, P::SampleGain), 1.0f, 110);
 
     auto& loop = addSection (editPage, "BUCLE", { margin + trimWidth + gap, panelsY, loopWidth, panelsHeight }, Theme::good);
@@ -1343,7 +1357,15 @@ void ReanimaEditor::buildEditPage()
     for (const int id : { P::LoopStart, P::LoopEnd, P::LoopXfade })
     {
         auto& knob = loop.add (make<Knob> (st, id), 1.0f, 110);
-        dimUnless (knob, [this, rebuildEngine] { return rebuildEngine() && proc.paramValue (P::LoopOn) > 0.5f; });
+        // Cruce also blends LOOP's Ventana at its seam
+        if (id == P::LoopXfade)
+            dimUnless (knob, [this, editsHeard]
+            {
+                const bool loopMode = (int) proc.paramValue (P::PlayMode) == P::PlayLoop && (int) proc.paramValue (P::LoopKind) == P::LoopNormal;
+                return (editsHeard() && proc.paramValue (P::LoopOn) > 0.5f) || (loopMode && (int) proc.paramValue (P::LoopWinLen) > 0);
+            });
+        else
+            dimUnless (knob, [this, editsHeard] { return editsHeard() && proc.paramValue (P::LoopOn) > 0.5f; });
     }
 
     const int pitchX = margin + trimWidth + loopWidth + 2 * gap;
@@ -1451,8 +1473,10 @@ void ReanimaEditor::buildFilterPage()
     expression.row();
     expression.add (make<Knob> (st, P::VibDepth), 1.0f, 116);
     expression.add (make<Knob> (st, P::VibRate), 1.0f, 116);
-    // what the keyboard sends now, live
+    // what the keyboard sends now, live, and the controller the expression comes from (30-11-2026: on screen; before,
+    // only in the host's list of parameters)
     expression.row (46);
+    expression.add (make<Choice> (st, P::ExprCC), 0.42f);
     auto& meters = expression.add (make<ExpressionMeters> (proc));
     liveViews.push_back ({ &meters, &meters });
 }
@@ -2233,7 +2257,6 @@ void ReanimaEditor::resized()
     matchButton.setBounds (undoButton.getX() - 14 - 104, headerHeight + 2, 104, tabDepth - 6);
     slotB.setBounds (matchButton.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
     slotA.setBounds (slotB.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
-    keyboardButton.setBounds (slotA.getX() - 14 - 34, headerHeight + 2, 34, tabDepth - 6);
     if (calibration != nullptr)
         calibration->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
 }
@@ -2653,22 +2676,9 @@ void ReanimaEditor::FolderButton::paintButton (juce::Graphics& g, bool over, boo
     g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
-void ReanimaEditor::KeyboardButton::paintButton (juce::Graphics& g, bool over, bool down)
+bool ReanimaEditor::calibrationShown() const noexcept
 {
-    const auto r = getLocalBounds().toFloat().reduced (0.5f);
-    const bool on = getToggleState();
-    g.setColour (on ? Theme::accent.withAlpha (0.35f) : (over ? Theme::panelEdge.brighter (0.2f) : Theme::panelEdge));
-    g.fillRoundedRectangle (r, 4.0f);
-    // a small keyboard: five white keys and the black ones between
-    const auto k = r.reduced (r.getWidth() * 0.16f, r.getHeight() * 0.26f).translated (0.0f, down ? 1.0f : 0.0f);
-    const auto colour = on ? Theme::accent : Theme::text;
-    g.setColour (colour);
-    g.drawRoundedRectangle (k, 1.5f, 1.2f);
-    const float w = k.getWidth() / 5.0f;
-    for (int i = 1; i < 5; ++i)
-        g.drawLine (k.getX() + w * (float) i, k.getY() + k.getHeight() * 0.55f, k.getX() + w * (float) i, k.getBottom(), 1.0f);
-    for (const int i : { 1, 2, 4 })
-        g.fillRect (juce::Rectangle<float> (w * 0.6f, k.getHeight() * 0.55f).withCentre ({ k.getX() + w * (float) i, k.getY() + k.getHeight() * 0.275f }));
+    return calibration != nullptr && calibration->isVisible();
 }
 
 void ReanimaEditor::showCalibration (bool show)
@@ -2682,7 +2692,6 @@ void ReanimaEditor::showCalibration (bool show)
         content.addChildComponent (*calibration);
         calibration->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
     }
-    keyboardButton.setToggleState (show, juce::dontSendNotification);
     if (calibration != nullptr)
     {
         calibration->setVisible (show);

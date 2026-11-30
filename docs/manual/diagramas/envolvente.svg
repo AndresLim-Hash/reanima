@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 260" font-family="Segoe UI, sans-serif" role="img" aria-label="La envolvente ADSR en Natural y en Sostenido">
+  <!-- Fuente: Source/SynthEngine.cpp (AdsrShape: Ataque, Curva, Decay, Sustain, Caída sus. sólo sin Sostenido, Release). -->
+  <defs>
+    <style>
+      .eje { stroke: #b8c0cc; stroke-width: 1; } .lab { fill: #5b6475; font-size: 10px; } .tit { fill: #1a1d24; font-size: 12px; font-weight: 600; }
+      .fase { fill: #b45309; font-size: 11px; font-weight: 700; } .nota { fill: #5b6475; font-size: 9.5px; }
+      .tecla { stroke: #b8326a; stroke-width: 1.2; stroke-dasharray: 3 3; }
+    </style>
+  </defs>
+  <!-- Natural -->
+  <text class="tit" x="16" y="18">Sustain Natural</text>
+  <text class="nota" x="16" y="32">la nota cae como el sample; Caída sus. la apaga aunque mantengas la tecla</text>
+  <line class="eje" x1="16" y1="210" x2="338" y2="210"/><line class="eje" x1="16" y1="50" x2="16" y2="210"/>
+  <path d="M16,210 C30,120 40,70 52,62 C80,95 100,118 120,120 L250,150 C262,168 275,200 300,210" fill="rgba(255,154,60,.12)" stroke="#ff9a3c" stroke-width="2.4"/>
+  <line class="tecla" x1="250" y1="44" x2="250" y2="216"/>
+  <text class="nota" x="214" y="228">sueltas la tecla</text>
+  <text class="fase" x="26" y="56">A</text><text class="fase" x="82" y="86">D</text><text class="fase" x="168" y="124">S</text><text class="fase" x="276" y="182">R</text>
+  <text class="lab" x="100" y="188">Caída sus.: el tramo S baja</text>
+  <path d="M185,178 L185,142" stroke="#b45309" stroke-width="1" stroke-dasharray="2 2"/>
+
+  <!-- Sostenido -->
+  <text class="tit" x="370" y="18">Sustain Sostenido</text>
+  <text class="nota" x="370" y="32">la nota se mantiene al nivel de Sustain mientras pulsas, como un sintetizador</text>
+  <line class="eje" x1="370" y1="210" x2="690" y2="210"/><line class="eje" x1="370" y1="50" x2="370" y2="210"/>
+  <path d="M370,210 C384,120 394,70 406,62 C434,95 454,118 474,120 L604,120 C616,150 630,198 656,210" fill="rgba(63,200,255,.10)" stroke="#3fc8ff" stroke-width="2.4"/>
+  <line class="tecla" x1="604" y1="44" x2="604" y2="216"/>
+  <text class="nota" x="568" y="228">sueltas la tecla</text>
+  <text class="fase" x="380" y="56">A</text><text class="fase" x="436" y="86">D</text><text class="fase" x="530" y="114">S</text><text class="fase" x="630" y="182">R</text>
+  <text class="lab" x="420" y="178">en B y D, aquí entra la parte sostenida</text>
+  <text class="lab" x="420" y="190">(Loop, Granular o Freeze)</text>
+
+  <text class="nota" x="16" y="250">A Ataque (Curva da su forma) · D Decay · S Sustain (nivel) · R Release. Empiezan en los valores detectados en el sample; Detectado vuelve a ellos.</text>
+</svg>

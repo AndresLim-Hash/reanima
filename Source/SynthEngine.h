@@ -124,6 +124,12 @@ public:
     // Posición; the whole loop with Completo, without a tempo, or in SLICE.
     struct LoopWindow { int start = 0, length = 0; bool on = false; };
     static LoopWindow loopWindow (const SampleData& s, const ParamSnapshot& p) noexcept;
+    // The Ventana's seam (30-11-2026): a part of a loop read round and round jumps from its end back to its start. The
+    // Cruce (LoopXfade, ms) blends it with the audio that follows on in the file: before the end, with what lies just
+    // before the Ventana's start (`pre` samples, when there is room there), else after its start with what lies just
+    // after its end (`post`). None for the whole loop (the file goes on from its last sample into its first).
+    struct LoopSeam { int pre = 0, post = 0; };
+    static LoopSeam loopSeam (const SampleData& s, const ParamSnapshot& p, const LoopWindow& w) noexcept;
     static double loopBpmOf (const SampleData& s, const ParamSnapshot& p) noexcept;
 
     // The matrix's modulation as the knobs show it (their outer ring): that of the last note played (its LFOs,

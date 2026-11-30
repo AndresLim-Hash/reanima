@@ -20,3 +20,8 @@ external/signalsmith-stretch/
 .vs/
 .DS_Store
 /x
+
+# Manuals: what construir.py and ReanimaSnapshot manual leave behind (the sources and the PDFs are kept)
+docs/manual/_construido/
+docs/manual/_*.html
+docs/manual/capturas/*.wav

@@ -82,7 +82,7 @@ std::array<Def, Count> buildDefs()
     f (GrainWidth, "grainWidth", "Ancho granos", 0, 1, 0.5f);
     f (GrainMix, "grainMix", "Textura", 0, 1, 0);
 
-    f (EndPos, "endPos", "Fin", 0, 1, 1);
+    f (EndPos, "endPos", "Final", 0, 1, 1);
     f (FadeIn, "fadeIn", "Fundido entrada", 0, 1000, 0, 100, "ms");
     f (FadeOut, "fadeOut", "Fundido salida", 0, 2000, 0, 200, "ms");
     b (LoopOn, "loopOn", "Bucle", false);

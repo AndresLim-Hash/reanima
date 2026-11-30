@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 250" font-family="Segoe UI, sans-serif" role="img" aria-label="Cómo elegir motor: natural, sintético o creativo">
+  <defs>
+    <marker id="flecha-motor" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6475"/></marker>
+  </defs>
+  <!-- pregunta -->
+  <rect x="235" y="8" width="230" height="44" rx="8" fill="#0c0e12"/>
+  <text x="350" y="27" text-anchor="middle" font-size="13" font-weight="600" fill="#e6eaf1">¿Cómo quieres que suene?</text>
+  <text x="350" y="43" text-anchor="middle" font-size="10.5" fill="#8b94a6">el mismo sample, tres caminos</text>
+  <path d="M300,52 L120,92" stroke="#5b6475" stroke-width="1.4" fill="none" marker-end="url(#flecha-motor)"/>
+  <path d="M350,52 L350,92" stroke="#5b6475" stroke-width="1.4" fill="none" marker-end="url(#flecha-motor)"/>
+  <path d="M400,52 L580,92" stroke="#5b6475" stroke-width="1.4" fill="none" marker-end="url(#flecha-motor)"/>
+
+  <!-- natural -->
+  <g>
+    <rect x="10" y="96" width="220" height="146" rx="8" fill="#f4f6f9" stroke="#3fc8ff" stroke-width="1.5"/>
+    <text x="120" y="117" text-anchor="middle" font-size="12" font-weight="700" fill="#00739e" letter-spacing="1.5">NATURAL</text>
+    <text x="120" y="133" text-anchor="middle" font-size="10" fill="#5b6475">que siga sonando a instrumento</text>
+    <rect x="22" y="144" width="196" height="40" rx="5" fill="#0c0e12"/>
+    <text x="34" y="161" font-size="12" font-weight="700" fill="#3fc8ff">A</text><text x="48" y="161" font-size="11.5" font-weight="600" fill="#e6eaf1">Reconstrucción</text>
+    <text x="34" y="176" font-size="9.5" fill="#8b94a6">el sample tal cual, completado si hace falta</text>
+    <rect x="22" y="192" width="196" height="40" rx="5" fill="#0c0e12"/>
+    <text x="34" y="209" font-size="12" font-weight="700" fill="#3fc8ff">D</text><text x="48" y="209" font-size="11.5" font-weight="600" fill="#e6eaf1">Híbrido</text>
+    <text x="34" y="224" font-size="9.5" fill="#8b94a6">golpe original + parte sostenida</text>
+  </g>
+  <!-- sintetico -->
+  <g>
+    <rect x="240" y="96" width="220" height="146" rx="8" fill="#f4f6f9" stroke="#b79bff" stroke-width="1.5"/>
+    <text x="350" y="117" text-anchor="middle" font-size="12" font-weight="700" fill="#6a46c9" letter-spacing="1.5">SINTÉTICO</text>
+    <text x="350" y="133" text-anchor="middle" font-size="10" fill="#5b6475">que se comporte como un sinte</text>
+    <rect x="252" y="144" width="196" height="40" rx="5" fill="#0c0e12"/>
+    <text x="264" y="161" font-size="12" font-weight="700" fill="#b79bff">B</text><text x="278" y="161" font-size="11.5" font-weight="600" fill="#e6eaf1">Reenvolvente</text>
+    <text x="264" y="176" font-size="9.5" fill="#8b94a6">estirado con granos: pads, notas largas</text>
+    <rect x="252" y="192" width="196" height="40" rx="5" fill="#0c0e12"/>
+    <text x="264" y="209" font-size="12" font-weight="700" fill="#b79bff">C</text><text x="278" y="209" font-size="11.5" font-weight="600" fill="#e6eaf1">Resíntesis</text>
+    <text x="264" y="224" font-size="9.5" fill="#8b94a6">senos + ruido: limpio e infinito</text>
+  </g>
+  <!-- creativo -->
+  <g>
+    <rect x="470" y="96" width="220" height="146" rx="8" fill="#f4f6f9" stroke="#4fd8c4" stroke-width="1.5"/>
+    <text x="580" y="117" text-anchor="middle" font-size="12" font-weight="700" fill="#0f766e" letter-spacing="1.5">CREATIVO</text>
+    <text x="580" y="133" text-anchor="middle" font-size="10" fill="#5b6475">que se convierta en otra cosa</text>
+    <rect x="482" y="144" width="196" height="40" rx="5" fill="#0c0e12"/>
+    <text x="494" y="161" font-size="12" font-weight="700" fill="#4fd8c4">E</text><text x="508" y="161" font-size="11.5" font-weight="600" fill="#e6eaf1">Granular</text>
+    <text x="494" y="176" font-size="9.5" fill="#8b94a6">una nube de granos: texturas</text>
+    <rect x="482" y="192" width="196" height="40" rx="5" fill="#0c0e12"/>
+    <text x="494" y="209" font-size="12" font-weight="700" fill="#4fd8c4">F</text><text x="508" y="209" font-size="11.5" font-weight="600" fill="#e6eaf1">Drone Maker</text>
+    <text x="494" y="224" font-size="9.5" fill="#8b94a6">hasta x1000 más lento: drones</text>
+  </g>
+</svg>

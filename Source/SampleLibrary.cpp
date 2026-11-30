@@ -1,0 +1,1219 @@
+#include "SampleLibrary.h"
+#include "SampleAnalysis.h"
+#include "KeyDetect.h"
+
+namespace Catalog
+{
+namespace
+{
+juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
+
+constexpr double listenSeconds = 30.0;      // what the analysis reads of each file
+constexpr int formatVersion = 1;
+
+// The words that say what a sample is, in Spanish and English, as libraries name their files and folders. A word
+// counts when it is a whole word of the name, or when it is long (5 letters or more) and inside one ("drumloop").
+struct Word { const char* text; int what; };
+const Word instrumentWords[] = {
+    { "piano", Piano }, { "pianos", Piano }, { "pno", Piano }, { "grand", Piano }, { "upright", Piano },
+    { "keys", Keys }, { "rhodes", Keys }, { "wurli", Keys }, { "wurlitzer", Keys }, { "organ", Keys }, { "organo", Keys }, { "órgano", Keys },
+    { "clav", Keys }, { "clavinet", Keys }, { "epiano", Keys }, { "ep", Keys }, { "teclado", Keys }, { "teclados", Keys }, { "harpsichord", Keys },
+    { "guitar", Guitar }, { "guitars", Guitar }, { "gtr", Guitar }, { "guitarra", Guitar }, { "acoustic", Guitar }, { "strum", Guitar },
+    { "bass", Bass }, { "bajo", Bass }, { "sub", Bass }, { "808", Bass }, { "reese", Bass }, { "bassline", Bass },
+    { "drum", Drums }, { "drums", Drums }, { "kit", Drums }, { "kick", Drums }, { "kicks", Drums }, { "snare", Drums }, { "snares", Drums },
+    { "hat", Drums }, { "hats", Drums }, { "hihat", Drums }, { "hihats", Drums }, { "clap", Drums }, { "claps", Drums }, { "tom", Drums },
+    { "toms", Drums }, { "cymbal", Drums }, { "crash", Drums }, { "ride", Drums }, { "rim", Drums }, { "rimshot", Drums }, { "bombo", Drums },
+    { "caja", Drums }, { "platillo", Drums }, { "break", Drums }, { "breakbeat", Drums }, { "bateria", Drums }, { "batería", Drums }, { "snap", Drums },
+    { "perc", Percussion }, { "percs", Percussion }, { "percussion", Percussion }, { "percusion", Percussion }, { "percusión", Percussion },
+    { "shaker", Percussion }, { "conga", Percussion }, { "congas", Percussion }, { "bongo", Percussion }, { "bongos", Percussion },
+    { "tambourine", Percussion }, { "pandereta", Percussion }, { "cowbell", Percussion }, { "djembe", Percussion }, { "cajon", Percussion },
+    { "tabla", Percussion }, { "triangle", Percussion }, { "timbal", Percussion }, { "timbales", Percussion }, { "guiro", Percussion },
+    { "string", Strings }, { "strings", Strings }, { "violin", Strings }, { "violín", Strings }, { "viola", Strings }, { "cello", Strings },
+    { "chelo", Strings }, { "violonchelo", Strings }, { "contrabass", Strings }, { "pizz", Strings }, { "pizzicato", Strings }, { "cuerdas", Strings },
+    { "orchestra", Strings }, { "orquesta", Strings },
+    { "synth", Synth }, { "synths", Synth }, { "sintes", Synth }, { "sinte", Synth }, { "lead", Synth }, { "leads", Synth }, { "pluck", Synth },
+    { "plucks", Synth }, { "arp", Synth }, { "saw", Synth }, { "supersaw", Synth }, { "stab", Synth }, { "stabs", Synth },
+    { "pad", Pad }, { "pads", Pad },
+    { "vocal", Vocals }, { "vocals", Vocals }, { "vox", Vocals }, { "voice", Vocals }, { "voz", Vocals }, { "voces", Vocals }, { "choir", Vocals },
+    { "coro", Vocals }, { "acapella", Vocals }, { "chant", Vocals },
+    { "brass", Winds }, { "trumpet", Winds }, { "trompeta", Winds }, { "sax", Winds }, { "saxophone", Winds }, { "flute", Winds }, { "flauta", Winds },
+    { "horn", Winds }, { "horns", Winds }, { "trombone", Winds }, { "clarinet", Winds }, { "woodwind", Winds }, { "metales", Winds }, { "vientos", Winds },
+    { "bell", Bells }, { "bells", Bells }, { "mallet", Bells }, { "mallets", Bells }, { "marimba", Bells }, { "vibraphone", Bells }, { "glock", Bells },
+    { "glockenspiel", Bells }, { "kalimba", Bells }, { "celesta", Bells }, { "campana", Bells }, { "campanas", Bells },
+    { "fx", Fx }, { "sfx", Fx }, { "riser", Fx }, { "impact", Fx }, { "sweep", Fx }, { "downlifter", Fx }, { "uplifter", Fx }, { "whoosh", Fx },
+    { "foley", Fx }, { "noise", Fx }, { "efectos", Fx },
+};
+const Word kindWords[] = {
+    { "loop", Loop }, { "loops", Loop }, { "lp", Loop }, { "groove", Loop },
+    { "oneshot", OneShot }, { "one-shot", OneShot }, { "oneshots", OneShot }, { "shot", OneShot }, { "shots", OneShot }, { "hit", OneShot }, { "hits", OneShot },
+    { "texture", Texture }, { "textures", Texture }, { "textura", Texture }, { "texturas", Texture },
+    { "ambient", Ambient }, { "ambience", Ambient }, { "atmos", Ambient }, { "atmosphere", Ambient }, { "ambiente", Ambient }, { "soundscape", Ambient },
+    { "drone", Drone }, { "drones", Drone },
+    { "phrase", Phrase }, { "phrases", Phrase }, { "frase", Phrase }, { "frases", Phrase },
+};
+const char* chordWords[] = { "chord", "chords", "acorde", "acordes", "chd", "maj7", "min7", "m7", "maj9", "m9", "sus2", "sus4", "dim", "aug", "add9", "7th", "9th" };
+
+juce::StringArray wordsOf (const juce::String& text)
+{
+    juce::StringArray out;
+    juce::String current;
+    for (auto c : text.toLowerCase())
+    {
+        if (juce::CharacterFunctions::isLetterOrDigit (c) || c == '#' || c > 127)
+            current += c;
+        else
+        {
+            if (current.isNotEmpty())
+                out.add (current);
+            current.clear();
+        }
+    }
+    if (current.isNotEmpty())
+        out.add (current);
+    return out;
+}
+
+bool matches (const juce::StringArray& words, const char* keyword)
+{
+    const auto k = juce::String::fromUTF8 (keyword);
+    for (const auto& w : words)
+        if (w == k || (k.length() >= 5 && w.contains (k)))
+            return true;
+    return false;
+}
+
+int firstMatch (const juce::StringArray& words, const Word* list, size_t count, juce::String* word = nullptr)
+{
+    // the first word of the name that says something (names are read left to right: "Kick_Bass" is a kick)
+    for (const auto& w : words)
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto k = juce::String::fromUTF8 (list[i].text);
+            if (w == k || (k.length() >= 5 && w.contains (k)))
+            {
+                if (word != nullptr)
+                    *word = k;
+                return list[i].what;
+            }
+        }
+    return -1;
+}
+
+int registerOf (float midi)
+{
+    if (midi < 0.0f) return -1;
+    if (midi < 40.0f) return 0;
+    if (midi < 55.0f) return 1;
+    if (midi < 72.0f) return 2;
+    return 3;
+}
+
+void writeEntry (juce::OutputStream& o, const Entry& e)
+{
+    o.writeString (e.path); o.writeString (e.name); o.writeString (e.folder);
+    o.writeInt64 (e.size); o.writeInt64 (e.modified); o.writeInt64 ((juce::int64) e.print);
+    o.writeDouble (e.seconds); o.writeDouble (e.rate); o.writeInt (e.channels); o.writeInt (e.bits); o.writeString (e.format);
+    o.writeFloat (e.bpm); o.writeByte ((char) e.bpmFrom); o.writeFloat (e.bpmSure);
+    o.writeInt (e.keyRoot); o.writeBool (e.keyMinor); o.writeByte ((char) e.keyFrom); o.writeFloat (e.keySure);
+    o.writeInt (e.noteClass); o.writeFloat (e.noteMidi); o.writeByte ((char) e.noteFrom); o.writeFloat (e.noteSure);
+    o.writeInt (e.instrument); o.writeByte ((char) e.instFrom); o.writeFloat (e.instSure); o.writeString (e.instWord);
+    o.writeInt (e.kind); o.writeByte ((char) e.kindFrom); o.writeFloat (e.kindSure);
+    o.writeInt (e.harmony); o.writeByte ((char) e.harmonyFrom); o.writeFloat (e.harmonySure);
+    o.writeByte ((char) e.metaOneShot);
+    o.writeInt (e.tonal); o.writeFloat (e.percussive); o.writeInt (e.registerBand); o.writeFloat (e.soundSeconds);
+    o.writeByte ((char) e.stage); o.writeString (e.error); o.writeBool (e.moved);
+}
+
+Entry readEntry (juce::InputStream& in)
+{
+    Entry e;
+    e.path = in.readString(); e.name = in.readString(); e.folder = in.readString();
+    e.size = in.readInt64(); e.modified = in.readInt64(); e.print = (juce::uint64) in.readInt64();
+    e.seconds = in.readDouble(); e.rate = in.readDouble(); e.channels = in.readInt(); e.bits = in.readInt(); e.format = in.readString();
+    e.bpm = in.readFloat(); e.bpmFrom = (From) in.readByte(); e.bpmSure = in.readFloat();
+    e.keyRoot = in.readInt(); e.keyMinor = in.readBool(); e.keyFrom = (From) in.readByte(); e.keySure = in.readFloat();
+    e.noteClass = in.readInt(); e.noteMidi = in.readFloat(); e.noteFrom = (From) in.readByte(); e.noteSure = in.readFloat();
+    e.instrument = in.readInt(); e.instFrom = (From) in.readByte(); e.instSure = in.readFloat(); e.instWord = in.readString();
+    e.kind = in.readInt(); e.kindFrom = (From) in.readByte(); e.kindSure = in.readFloat();
+    e.harmony = in.readInt(); e.harmonyFrom = (From) in.readByte(); e.harmonySure = in.readFloat();
+    e.metaOneShot = (juce::int8) in.readByte();
+    e.tonal = in.readInt(); e.percussive = in.readFloat(); e.registerBand = in.readInt(); e.soundSeconds = in.readFloat();
+    e.stage = (juce::uint8) in.readByte(); e.error = in.readString(); e.moved = in.readBool();
+    return e;
+}
+}
+
+//==============================================================================
+juce::String fromText (From f)
+{
+    switch (f)
+    {
+        case From::Metadata: return u8 ("metadatos");
+        case From::Name:     return u8 ("nombre");
+        case From::Folder:   return u8 ("carpeta");
+        case From::Analysis: return u8 ("análisis");
+        case From::Estimate: return u8 ("estimado");
+        default:             return u8 ("desconocido");
+    }
+}
+
+const char* instrumentName (int i)
+{
+    static const char* names[] = { "Piano", "Teclados", "Guitarra", "Bajo", "Batería", "Percusión", "Cuerdas", "Sintes", "Pads", "Voces",
+                                   "Vientos", "Campanas", "FX" };
+    return i >= 0 && i < NumInstruments ? names[i] : "";
+}
+
+const char* kindName (int k)
+{
+    static const char* names[] = { "One-shot", "Loop", "Textura", "Ambiente", "Drone", "Frase" };
+    return k >= 0 && k < NumKinds ? names[k] : "";
+}
+
+const char* harmonyName (int h)
+{
+    return h == SingleNote ? "Nota" : h == Chord ? "Acorde" : "";
+}
+
+juce::String noteText (int pitchClass, float midi)
+{
+    if (midi >= 0.0f)
+    {
+        const int m = juce::roundToInt (midi);
+        return u8 (KeyDetect::noteName (((m % 12) + 12) % 12)) + juce::String (m / 12 - 2);
+    }
+    return pitchClass >= 0 ? u8 (KeyDetect::noteName (pitchClass)) : juce::String();
+}
+
+juce::String Library::stateText() const
+{
+    switch (state)
+    {
+        case Waiting:   return u8 ("En espera");
+        case Scanning:  return u8 ("Leyendo carpetas... ") + juce::String (files) + u8 (" archivos");
+        case Analysing: return u8 ("Analizando ") + juce::String (files > 0 ? 100 * analysed / files : 0) + " %"
+                               + (failed > 0 ? u8 (" (") + juce::String (failed) + u8 (" con error)") : juce::String());
+        case UpToDate:  return juce::String (files) + u8 (" archivos, al día")
+                               + (failed > 0 ? u8 (" (") + juce::String (failed) + u8 (" con error)") : juce::String());
+        case Missing:   return u8 ("No se encuentra la carpeta");
+    }
+    return {};
+}
+
+bool Filter::active() const noexcept
+{
+    return text.isNotEmpty() || instruments != 0 || kinds != 0 || harmony != 0 || keyRoot >= 0 || keyMode != 0 || bpmMin > 0.0f || bpmMax > 0.0f
+        || sound != 0 || duplicatesOnly || errorsOnly;
+}
+
+//==============================================================================
+NameReading readName (const juce::String& fileName, const juce::StringArray& folders)
+{
+    NameReading n;
+    const auto stem = juce::File::createFileWithoutCheckingPath ("/" + fileName).getFileNameWithoutExtension();
+    const auto words = wordsOf (stem);
+    const auto lower = stem.toLowerCase();
+
+    // Tempo: a number with "bpm" next to it; a lone number from 60 to 200 only in a loop's name, and less sure.
+    {
+        const int at = lower.indexOf ("bpm");
+        if (at >= 0)
+        {
+            auto before = lower.substring (0, at).trimEnd().trimCharactersAtEnd ("_- ");
+            int k = before.length();
+            while (k > 0 && juce::CharacterFunctions::isDigit (before[k - 1])) --k;
+            float v = before.substring (k).getFloatValue();
+            if (v < 40.0f || v > 300.0f)
+            {
+                const auto after = lower.substring (at + 3).trimStart().trimCharactersAtStart ("_- ");
+                v = after.initialSectionContainingOnly ("0123456789.").getFloatValue();
+            }
+            if (v >= 40.0f && v <= 300.0f)
+            {
+                n.bpm = v;
+                n.bpmSure = 0.9f;
+            }
+        }
+        if (n.bpm <= 0.0f && matches (words, "loop"))
+            for (const auto& w : words)
+                if (w.containsOnly ("0123456789") && w.getIntValue() >= 60 && w.getIntValue() <= 200)
+                {
+                    n.bpm = (float) w.getIntValue();
+                    n.bpmSure = 0.5f;
+                    break;
+                }
+    }
+
+    // Key (KeyDetect reads it as Splice and most libraries write it); a note alone ("Piano_C4") is a pitch class.
+    {
+        const auto key = KeyDetect::fromName (stem);
+        if (key.root >= 0 && key.fromName)
+        {
+            n.keyRoot = key.root;
+            n.keyMinor = key.minor;
+            n.keySure = juce::jlimit (0.0f, 1.0f, key.confidence);
+        }
+        n.noteClass = SampleAnalysis::noteClassFromName (stem);
+    }
+
+    // Instrument and kind: the name first, then the folders from the nearest up.
+    n.instrument = firstMatch (words, instrumentWords, std::size (instrumentWords), &n.instWord);
+    if (n.instrument == Piano && (matches (words, "electric") || matches (words, "eléctrico") || matches (words, "electrico")))
+    {
+        n.instrument = Keys;            // an electric piano (Rhodes, Wurlitzer) is a keyboard of its own
+        n.instWord = "electric piano";
+    }
+    if (n.instrument >= 0)
+    {
+        n.instSure = 0.85f;
+        n.instFrom = From::Name;
+    }
+    n.kind = firstMatch (words, kindWords, std::size (kindWords));
+    if (n.kind >= 0)
+    {
+        n.kindSure = 0.85f;
+        n.kindFrom = From::Name;
+    }
+    for (int i = folders.size(); --i >= 0;)
+    {
+        const auto fw = wordsOf (folders[i]);
+        if (n.instrument < 0)
+        {
+            n.instrument = firstMatch (fw, instrumentWords, std::size (instrumentWords), &n.instWord);
+            if (n.instrument >= 0)
+            {
+                n.instSure = 0.65f;
+                n.instFrom = From::Folder;
+            }
+        }
+        if (n.kind < 0)
+        {
+            n.kind = firstMatch (fw, kindWords, std::size (kindWords));
+            if (n.kind >= 0)
+            {
+                n.kindSure = 0.6f;
+                n.kindFrom = From::Folder;
+            }
+        }
+    }
+    for (const auto* w : chordWords)
+        if (matches (words, w))
+        {
+            n.harmony = Chord;
+            n.harmonySure = 0.85f;
+            break;
+        }
+    return n;
+}
+
+Heard listen (const juce::AudioBuffer<float>& audio, int numSamples, double rate, const juce::String&)
+{
+    Heard h;
+    const int n = std::min (numSamples, audio.getNumSamples());
+    if (n <= 0 || rate <= 0.0)
+        return h;
+    std::vector<float> mono ((size_t) n);
+    const int ch = audio.getNumChannels();
+    for (int i = 0; i < n; ++i)
+    {
+        float v = 0.0f;
+        for (int c = 0; c < ch; ++c)
+            v += audio.getSample (c, i);
+        mono[(size_t) i] = v / (float) std::max (1, ch);
+    }
+    float peak = 0.0f;
+    for (const float v : mono)
+        peak = std::max (peak, std::abs (v));
+    if (peak <= 1.0e-6f)
+    {
+        h.soundSeconds = 0.0f;
+        return h;
+    }
+    int last = n - 1;
+    while (last > 0 && std::abs (mono[(size_t) last]) < peak * 0.001f)
+        --last;
+    h.soundSeconds = (float) (last / rate);
+
+    h.noteMidi = SampleAnalysis::quickNote (mono.data(), n, rate, h.noteSure);
+
+    juce::AudioBuffer<float> view (const_cast<float* const*> (audio.getArrayOfReadPointers()), ch, n);
+    if (n > (int) (0.3 * rate))
+    {
+        const auto key = KeyDetect::fromAudio (view, rate);
+        if (key.root >= 0)
+        {
+            h.keyRoot = key.root;
+            h.keyMinor = key.minor;
+            h.keySure = KeyDetect::measuredReliability (key.confidence);
+        }
+        const float top = *std::max_element (key.chroma.begin(), key.chroma.end());
+        if (top > 0.0f)
+            for (const float c : key.chroma)
+                h.pitchClasses += c >= 0.5f * top ? 1 : 0;
+    }
+    if (n > (int) (1.0 * rate))
+    {
+        const auto info = SampleAnalysis::analyseLoop (view, rate, {});      // no name: the audio alone
+        h.loopLikely = info.likely;
+        h.loopSure = info.confidence;
+        h.bpm = info.bpm > 0.0 ? (float) info.bpm : 0.0f;
+        h.percussive = info.percussive;
+        h.rhythmic = info.rhythmic;
+    }
+    return h;
+}
+
+void decide (Entry& e, const NameReading& n, const Heard* heard)
+{
+    const bool wholeRead = e.seconds <= listenSeconds + 0.01;       // the loop detection only means something on the whole file
+
+    // Tipo (one-shot, loop...): the file's own flag, its name or folders, the analysis, an estimate from its length.
+    if (e.kindFrom != From::Metadata)
+    {
+        e.kind = KindUnknown; e.kindFrom = From::Unknown; e.kindSure = 0.0f;
+        if (n.kind >= 0)
+        {
+            e.kind = n.kind; e.kindFrom = n.kindFrom; e.kindSure = n.kindSure;
+        }
+        else if (heard != nullptr && wholeRead && heard->loopLikely && heard->loopSure >= 0.6f)
+        {
+            e.kind = Loop; e.kindFrom = From::Analysis; e.kindSure = heard->loopSure;
+        }
+        else if (heard != nullptr && e.seconds > 0.0 && e.seconds < 2.5 && ! heard->loopLikely)
+        {
+            e.kind = OneShot; e.kindFrom = From::Estimate; e.kindSure = 0.6f;
+        }
+        else if (heard != nullptr && e.seconds >= 10.0 && heard->percussive >= 0.0f && heard->percussive < 0.2f && ! heard->rhythmic)
+        {
+            e.kind = heard->noteSure >= 0.6f ? Drone : Texture; e.kindFrom = From::Estimate; e.kindSure = 0.3f;
+        }
+    }
+
+    // Tempo
+    if (e.bpmFrom != From::Metadata)
+    {
+        e.bpm = 0.0f; e.bpmFrom = From::Unknown; e.bpmSure = 0.0f;
+        if (n.bpm > 0.0f)
+        {
+            e.bpm = n.bpm; e.bpmFrom = From::Name; e.bpmSure = n.bpmSure;
+        }
+        else if (heard != nullptr && wholeRead && heard->loopLikely && heard->bpm > 0.0f && heard->loopSure >= 0.5f)
+        {
+            e.bpm = heard->bpm; e.bpmFrom = From::Analysis; e.bpmSure = heard->loopSure;
+        }
+    }
+
+    // Tonalidad: the name, else the sound when it is reliable enough (measured on 1129 Splice samples)
+    if (e.keyFrom != From::Metadata)
+    {
+        e.keyRoot = -1; e.keyMinor = false; e.keyFrom = From::Unknown; e.keySure = 0.0f;
+        if (n.keyRoot >= 0 && n.keySure > 0.0f)
+        {
+            e.keyRoot = n.keyRoot; e.keyMinor = n.keyMinor; e.keyFrom = From::Name; e.keySure = n.keySure;
+        }
+        else if (heard != nullptr && heard->keyRoot >= 0 && heard->keySure >= 0.6f)
+        {
+            e.keyRoot = heard->keyRoot; e.keyMinor = heard->keyMinor; e.keyFrom = From::Analysis; e.keySure = heard->keySure;
+        }
+    }
+
+    // Nota (of a one-shot): the file's root note, the analysis, the name (a pitch class)
+    if (e.noteFrom != From::Metadata)
+    {
+        e.noteClass = -1; e.noteMidi = -1.0f; e.noteFrom = From::Unknown; e.noteSure = 0.0f;
+        if (heard != nullptr && heard->noteMidi > 0.0f && heard->noteSure >= 0.6f)
+        {
+            e.noteMidi = heard->noteMidi; e.noteClass = ((juce::roundToInt (heard->noteMidi) % 12) + 12) % 12;
+            e.noteFrom = From::Analysis; e.noteSure = heard->noteSure;
+        }
+        else if (n.noteClass >= 0 && e.kind != Loop)
+        {
+            e.noteClass = n.noteClass; e.noteFrom = From::Name; e.noteSure = 0.7f;
+        }
+    }
+    e.registerBand = registerOf (e.noteMidi);
+
+    // Tonal or percussive
+    if (heard != nullptr)
+    {
+        e.percussive = heard->percussive;
+        e.soundSeconds = heard->soundSeconds;
+        if (heard->noteSure >= 0.6f || heard->keySure >= 0.6f)
+            e.tonal = 1;
+        else if (heard->percussive >= 0.6f || (heard->soundSeconds < 0.6f && heard->noteMidi < 0.0f))
+            e.tonal = 0;
+        else
+            e.tonal = -1;
+    }
+
+    // Nota o acorde
+    e.harmony = HarmonyUnknown; e.harmonyFrom = From::Unknown; e.harmonySure = 0.0f;
+    if (n.harmony == Chord)
+    {
+        e.harmony = Chord; e.harmonyFrom = From::Name; e.harmonySure = n.harmonySure;
+    }
+    else if (heard != nullptr && e.tonal == 1 && e.kind != Loop)
+    {
+        if (heard->noteSure >= 0.7f && heard->pitchClasses <= 2)
+        {
+            e.harmony = SingleNote; e.harmonyFrom = From::Analysis; e.harmonySure = heard->noteSure;
+        }
+        else if (heard->pitchClasses >= 3 && heard->noteSure < 0.6f)
+        {
+            e.harmony = Chord; e.harmonyFrom = From::Estimate; e.harmonySure = 0.5f;
+        }
+    }
+
+    // Instrumento: name or folders, checked against what is heard (a "kick" that is a long tone is less sure)
+    e.instrument = n.instrument; e.instFrom = n.instFrom; e.instSure = n.instSure; e.instWord = n.instWord;
+    if (e.instrument >= 0 && heard != nullptr)
+    {
+        const bool drumLike = e.instrument == Drums || e.instrument == Percussion;
+        const bool tonalLike = e.instrument == Piano || e.instrument == Keys || e.instrument == Strings || e.instrument == Pad
+                            || e.instrument == Vocals || e.instrument == Winds;
+        if (drumLike && e.tonal == 1 && heard->soundSeconds > 2.0f && heard->noteSure >= 0.7f)
+            e.instSure *= 0.6f;
+        if (tonalLike && e.tonal == 0 && heard->percussive >= 0.8f)
+            e.instSure *= 0.7f;
+    }
+    else if (e.instrument < 0 && heard != nullptr && heard->rhythmic && heard->percussive >= 0.7f && e.kind == Loop)
+    {
+        e.instrument = Drums; e.instFrom = From::Estimate; e.instSure = 0.4f; e.instWord.clear();
+    }
+}
+
+//==============================================================================
+Catalogue::Catalogue() : juce::Thread ("Reanima catalogo")
+{
+    formats.registerBasicFormats();
+    juce::PropertiesFile::Options o;
+    o.applicationName = "Reanima";
+    o.folderName = "Blackpanda/Reanima";
+    o.filenameSuffix = "settings";
+    o.osxLibrarySubFolder = "Application Support";
+    cacheDir = o.getDefaultFile().getParentDirectory().getChildFile ("Catalogo");
+    startThread (juce::Thread::Priority::low);
+}
+
+Catalogue::~Catalogue()
+{
+    cancel = true;
+    signalThreadShouldExit();
+    wake.signal();
+    stopThread (10000);
+    // a library whose catalogue was never read from disk (closed at once) is not written: it would be written empty
+    for (int i = 0; i < (int) libs.size(); ++i)
+        if (! needsLoad[(size_t) i])
+            save (i);
+}
+
+juce::File Catalogue::cacheFolder() const { return cacheDir; }
+void Catalogue::setCacheFolder (const juce::File& f) { const juce::ScopedLock sl (lock); cacheDir = f; }
+
+juce::File Catalogue::cacheFileFor (const juce::File& root) const
+{
+    const auto key = juce::String::toHexString (root.getFullPathName().toLowerCase().hashCode64());
+    return cacheDir.getChildFile ("biblioteca_" + key + ".cat");
+}
+
+int Catalogue::addLibrary (const juce::File& root, const juce::String& name, bool fromLive)
+{
+    int index = -1;
+    {
+        const juce::ScopedLock sl (lock);
+        for (int i = 0; i < (int) libs.size(); ++i)
+            if (libs[(size_t) i].root == root)
+            {
+                libs[(size_t) i].name = name;
+                libs[(size_t) i].fromLive = libs[(size_t) i].fromLive || fromLive;
+                return i;
+            }
+        Library l;
+        l.root = root;
+        l.name = name;
+        l.fromLive = fromLive;
+        libs.push_back (l);
+        entries.emplace_back();
+        needsScan.push_back (true);         // checked against the folder on every start: new, changed, moved
+        needsLoad.push_back (true);         // its catalogue read from disk by the worker (never on the message thread)
+        index = (int) libs.size() - 1;
+    }
+    wake.signal();
+    notice (true);
+    return index;
+}
+
+void Catalogue::removeLibrary (const juce::File& root)
+{
+    const juce::ScopedLock sl (lock);
+    for (int i = 0; i < (int) libs.size(); ++i)
+        if (libs[(size_t) i].root == root)
+        {
+            // its place stays (the indices of the others with it), empty and never read again
+            libs[(size_t) i].state = Library::Missing;
+            libs[(size_t) i].files = 0;
+            entries[(size_t) i].clear();
+            needsScan[(size_t) i] = false;
+            libs[(size_t) i].root = juce::File();
+        }
+    notice (true);
+}
+
+void Catalogue::rescan (int library)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (library >= 0 && library < (int) needsScan.size() && libs[(size_t) library].root != juce::File())
+            needsScan[(size_t) library] = true;
+    }
+    cancel = true;          // what runs now stops; the rescan comes first
+    wake.signal();
+}
+
+void Catalogue::refreshAll()
+{
+    {
+        const juce::ScopedLock sl (lock);
+        for (size_t i = 0; i < libs.size(); ++i)
+            if (libs[i].root != juce::File())
+                needsScan[i] = true;
+    }
+    wake.signal();
+}
+
+void Catalogue::setActive (bool on)
+{
+    activeCount += on ? 1 : -1;
+    if (activeCount.load() < 0)
+        activeCount = 0;
+    wake.signal();
+}
+
+void Catalogue::cancelWork() { cancel = true; }
+
+std::vector<Library> Catalogue::libraries() const
+{
+    const juce::ScopedLock sl (lock);
+    return libs;
+}
+
+int Catalogue::libraryIndex (const juce::File& root) const
+{
+    const juce::ScopedLock sl (lock);
+    for (int i = 0; i < (int) libs.size(); ++i)
+        if (libs[(size_t) i].root == root)
+            return i;
+    return -1;
+}
+
+int Catalogue::totalFiles() const
+{
+    const juce::ScopedLock sl (lock);
+    int n = 0;
+    for (const auto& list : entries)
+        n += (int) list.size();
+    return n;
+}
+
+void Catalogue::notice (bool now)
+{
+    const auto t = juce::Time::getMillisecondCounter();
+    if (now || t - lastNotice > 300)
+    {
+        lastNotice = t;
+        sendChangeMessage();
+    }
+}
+
+std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
+{
+    std::vector<Entry> out;
+    const auto words = juce::StringArray::fromTokens (f.text.toLowerCase(), " ", "");
+    const float lo = f.bpmMin > 0.0f ? f.bpmMin - (f.bpmMax == f.bpmMin ? 0.5f : 0.0f) : 0.0f;
+    const float hi = f.bpmMax > 0.0f ? f.bpmMax + (f.bpmMax == f.bpmMin ? 0.5f : 0.0f) : 1.0e9f;
+    const bool bpmAsked = f.bpmMin > 0.0f || f.bpmMax > 0.0f;
+    const auto inRange = [&] (float b) { return b >= lo && b <= hi; };
+    const juce::ScopedLock sl (lock);
+    for (int l = 0; l < (int) entries.size(); ++l)
+    {
+        if (f.library >= 0 && l != f.library)
+            continue;
+        for (const auto& e : entries[(size_t) l])
+        {
+            if (f.library >= 0 && f.folder.isNotEmpty() && e.folder != f.folder && ! e.folder.startsWith (f.folder + "/"))
+                continue;
+            if (f.errorsOnly != e.error.isNotEmpty() && f.errorsOnly)
+                continue;
+            if (f.duplicatesOnly && e.duplicateOf < 0)
+                continue;
+            if (f.instruments != 0 && (e.instrument < 0 || (f.instruments & (1u << e.instrument)) == 0))
+                continue;
+            if (f.kinds != 0 && (e.kind < 0 || (f.kinds & (1u << e.kind)) == 0))
+                continue;
+            if (f.harmony == 1 && e.harmony != SingleNote) continue;
+            if (f.harmony == 2 && e.harmony != Chord) continue;
+            if (f.keyRoot >= 0 && e.keyRoot != f.keyRoot) continue;
+            if (f.keyMode == 1 && (e.keyRoot < 0 || e.keyMinor)) continue;
+            if (f.keyMode == 2 && (e.keyRoot < 0 || ! e.keyMinor)) continue;
+            if (bpmAsked && (e.bpm <= 0.0f || ! (inRange (e.bpm) || (f.halfDouble && (inRange (e.bpm * 2.0f) || inRange (e.bpm * 0.5f))))))
+                continue;
+            if (f.sound == 1 && e.tonal != 1) continue;
+            if (f.sound == 2 && e.tonal != 0) continue;
+            if (! words.isEmpty())
+            {
+                const auto hay = (e.name + " " + e.folder).toLowerCase();
+                bool all = true;
+                for (const auto& w : words)
+                    all = all && hay.contains (w);
+                if (! all)
+                    continue;
+            }
+            out.push_back (e);
+            if ((int) out.size() >= limit)
+                return out;
+        }
+    }
+    return out;
+}
+
+std::map<juce::String, Entry> Catalogue::inFolder (int library, const juce::String& folder) const
+{
+    std::map<juce::String, Entry> out;
+    const juce::ScopedLock sl (lock);
+    if (library >= 0 && library < (int) entries.size())
+        for (const auto& e : entries[(size_t) library])
+            if (e.folder == folder)
+                out.emplace (e.path, e);
+    return out;
+}
+
+bool Catalogue::find (const juce::String& path, Entry& out) const
+{
+    const juce::ScopedLock sl (lock);
+    for (const auto& list : entries)
+        for (const auto& e : list)
+            if (e.path == path)
+            {
+                out = e;
+                return true;
+            }
+    return false;
+}
+
+std::vector<Entry> Catalogue::failures (int library) const
+{
+    std::vector<Entry> out;
+    const juce::ScopedLock sl (lock);
+    if (library >= 0 && library < (int) entries.size())
+        for (const auto& e : entries[(size_t) library])
+            if (e.error.isNotEmpty())
+                out.push_back (e);
+    return out;
+}
+
+bool Catalogue::waitUntilDone (int ms)
+{
+    const auto until = juce::Time::getMillisecondCounter() + (juce::uint32) ms;
+    while (juce::Time::getMillisecondCounter() < until)
+    {
+        bool pending = false;
+        {
+            const juce::ScopedLock sl (lock);
+            for (size_t i = 0; i < libs.size(); ++i)
+                pending = pending || needsScan[i] || needsLoad[i] || libs[i].state == Library::Scanning || libs[i].state == Library::Analysing
+                       || libs[i].state == Library::Waiting;
+        }
+        if (! pending && ! working.load())
+            return true;
+        juce::Thread::sleep (20);
+    }
+    return false;
+}
+
+//==============================================================================
+void Catalogue::run()
+{
+    while (! threadShouldExit())
+    {
+        int scan = -1, analyse = -1, toLoad = -1;
+        {
+            const juce::ScopedLock sl (lock);
+            for (size_t i = 0; i < libs.size() && toLoad < 0; ++i)
+                if (needsLoad[i])
+                    toLoad = (int) i;
+        }
+        if (toLoad < 0 && activeCount.load() <= 0)
+        {
+            working = false;
+            wake.wait (500);
+            continue;
+        }
+        if (toLoad >= 0)
+        {
+            load (toLoad);
+            {
+                const juce::ScopedLock sl (lock);
+                needsLoad[(size_t) toLoad] = false;
+            }
+            notice (true);
+            continue;
+        }
+        {
+            const juce::ScopedLock sl (lock);
+            for (size_t i = 0; i < libs.size() && scan < 0; ++i)
+                if (needsScan[i])
+                    scan = (int) i;
+            if (scan < 0)
+                for (size_t i = 0; i < libs.size() && analyse < 0; ++i)
+                    for (const auto& e : entries[i])
+                        if (e.stage < 2)
+                        {
+                            analyse = (int) i;
+                            break;
+                        }
+        }
+        if (scan < 0 && analyse < 0)
+        {
+            if (working.exchange (false))
+                notice (true);
+            wake.wait (1000);
+            continue;
+        }
+        working = true;
+        cancel = false;
+        if (scan >= 0)
+            scanLibrary (scan);
+        else
+            analyseSome (analyse, 8);
+        notice();
+    }
+    working = false;
+}
+
+void Catalogue::readLight (Entry& e, const juce::File& file)
+{
+    std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (file));
+    if (r == nullptr || r->sampleRate <= 0.0 || r->lengthInSamples <= 0)
+    {
+        e.error = u8 ("No se puede leer: formato no admitido o archivo dañado");
+        e.stage = 2;
+        return;
+    }
+    e.error.clear();
+    e.rate = r->sampleRate;
+    e.channels = (int) r->numChannels;
+    e.bits = (int) r->bitsPerSample;
+    e.seconds = (double) r->lengthInSamples / r->sampleRate;
+    e.format = file.getFileExtension().substring (1).toUpperCase();
+
+    // The file's own metadata (ACID: one-shot or loop, beats, tempo, root note; smpl: the root note)
+    const auto& meta = r->metadataValues;
+    e.bpmFrom = e.keyFrom = e.noteFrom = e.kindFrom = From::Unknown;
+    e.metaOneShot = -1;
+    if (meta.containsKey (juce::WavAudioFormat::acidOneShot))
+    {
+        e.metaOneShot = (juce::int8) (meta[juce::WavAudioFormat::acidOneShot].getIntValue() != 0 ? 1 : 0);
+        e.kind = e.metaOneShot == 1 ? OneShot : Loop;
+        e.kindFrom = From::Metadata;
+        e.kindSure = 0.9f;
+    }
+    if (meta.containsKey (juce::WavAudioFormat::acidTempo) && e.metaOneShot != 1)
+    {
+        const float t = meta[juce::WavAudioFormat::acidTempo].getFloatValue();
+        if (t >= 40.0f && t <= 300.0f)
+        {
+            e.bpm = t;
+            e.bpmFrom = From::Metadata;
+            e.bpmSure = 0.9f;
+        }
+    }
+    if (meta[juce::WavAudioFormat::acidRootSet].getIntValue() != 0)
+    {
+        const int note = meta[juce::WavAudioFormat::acidRootNote].getIntValue();
+        if (note > 0 && note < 128)
+        {
+            e.noteMidi = (float) note;
+            e.noteClass = note % 12;
+            e.noteFrom = From::Metadata;
+            e.noteSure = 0.9f;
+        }
+    }
+    else if (meta.containsKey ("MidiUnityNote"))
+    {
+        // 60 is what many programs write when nobody set it: not taken as the note
+        const int note = meta["MidiUnityNote"].getIntValue();
+        if (note > 0 && note < 128 && note != 60)
+        {
+            e.noteMidi = (float) note;
+            e.noteClass = note % 12;
+            e.noteFrom = From::Metadata;
+            e.noteSure = 0.6f;
+        }
+    }
+
+    // The print: the audio at the start, the middle and the end (not the header, not the metadata), and its length.
+    {
+        juce::uint64 h = 1469598103934665603ull;
+        const auto mix = [&h] (juce::uint64 v) { h ^= v; h *= 1099511628211ull; };
+        mix ((juce::uint64) r->lengthInSamples);
+        mix ((juce::uint64) r->numChannels);
+        const int frames = (int) std::min<juce::int64> (4096, r->lengthInSamples);
+        juce::AudioBuffer<float> part ((int) std::max (1u, std::min (2u, r->numChannels)), frames);
+        for (const juce::int64 at : { (juce::int64) 0, (r->lengthInSamples - frames) / 2, r->lengthInSamples - frames })
+        {
+            part.clear();
+            r->read (&part, 0, frames, std::max<juce::int64> (0, at), true, part.getNumChannels() > 1);
+            for (int c = 0; c < part.getNumChannels(); ++c)
+                for (int i = 0; i < frames; i += 7)
+                    mix ((juce::uint64) (juce::int64) juce::roundToInt (part.getSample (c, i) * 32767.0f));
+        }
+        e.print = h == 0 ? 1 : h;
+    }
+
+    juce::StringArray folders;
+    {
+        juce::String lib;
+        {
+            const juce::ScopedLock sl (lock);
+            if (e.library >= 0 && e.library < (int) libs.size())
+                lib = libs[(size_t) e.library].root.getFileName();
+        }
+        folders.add (lib);
+        folders.addTokens (e.folder, "/", "");
+        folders.removeEmptyStrings();
+    }
+    decide (e, readName (file.getFileName(), folders), nullptr);
+    e.stage = 1;
+}
+
+bool Catalogue::scanLibrary (int index)
+{
+    juce::File root;
+    std::vector<Entry> old;
+    {
+        const juce::ScopedLock sl (lock);
+        root = libs[(size_t) index].root;
+        old = entries[(size_t) index];
+        libs[(size_t) index].state = Library::Scanning;
+    }
+    if (! root.isDirectory())
+    {
+        const juce::ScopedLock sl (lock);
+        libs[(size_t) index].state = Library::Missing;
+        needsScan[(size_t) index] = false;
+        return false;
+    }
+    std::map<juce::String, int> byPath;
+    for (int i = 0; i < (int) old.size(); ++i)
+        byPath[old[(size_t) i].path] = i;
+    std::vector<bool> seen (old.size(), false);
+    std::vector<Entry> fresh;
+    fresh.reserve (old.size());
+    int added = 0, changed = 0;
+    std::vector<int> newOnes;
+
+    for (const auto& item : juce::RangedDirectoryIterator (root, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+    {
+        if (threadShouldExit() || cancel.load() || activeCount.load() <= 0)
+        {
+            const juce::ScopedLock sl (lock);
+            libs[(size_t) index].state = Library::Waiting;
+            return false;           // needsScan stays: read again from the start next time
+        }
+        const auto file = item.getFile();
+        // macOS leaves "._name" files beside the real ones on other disks (their Finder data, not audio): not samples
+        if (file.getFileName().startsWith ("._") || ! SampleAnalysis::isAudioFile (file))
+            continue;
+        const auto path = file.getFullPathName();
+        const auto size = item.getFileSize();
+        const auto modified = item.getModificationTime().toMilliseconds();
+        const auto folder = file.getParentDirectory().getRelativePathFrom (root).replaceCharacter ('\\', '/');
+        const auto it = byPath.find (path);
+        if (it != byPath.end() && old[(size_t) it->second].size == size && old[(size_t) it->second].modified == modified)
+        {
+            seen[(size_t) it->second] = true;
+            auto e = old[(size_t) it->second];
+            e.library = index;
+            e.duplicateOf = -1;
+            fresh.push_back (std::move (e));
+        }
+        else
+        {
+            Entry e;
+            e.path = path;
+            e.name = file.getFileNameWithoutExtension();
+            e.folder = folder == "." ? juce::String() : folder;
+            e.library = index;
+            e.size = size;
+            e.modified = modified;
+            readLight (e, file);
+            if (it != byPath.end())
+            {
+                seen[(size_t) it->second] = true;
+                ++changed;
+            }
+            else
+            {
+                ++added;
+                newOnes.push_back ((int) fresh.size());
+            }
+            fresh.push_back (std::move (e));
+        }
+        if (fresh.size() % 250 == 0)
+        {
+            {
+                const juce::ScopedLock sl (lock);
+                libs[(size_t) index].files = (int) fresh.size();
+            }
+            notice();
+        }
+    }
+
+    // Gone from where they were: moved (or renamed) when the same audio turned up as a new file (its analysis kept).
+    int moved = 0, removed = 0;
+    std::map<juce::uint64, int> goneByPrint;
+    for (int i = 0; i < (int) old.size(); ++i)
+        if (! seen[(size_t) i])
+        {
+            if (old[(size_t) i].print != 0 && old[(size_t) i].stage == 2 && old[(size_t) i].error.isEmpty())
+                goneByPrint.emplace (old[(size_t) i].print, i);
+            ++removed;
+        }
+    for (const int k : newOnes)
+    {
+        auto& e = fresh[(size_t) k];
+        const auto g = goneByPrint.find (e.print);
+        if (g == goneByPrint.end() || e.print == 0)
+            continue;
+        const auto& was = old[(size_t) g->second];
+        const auto keepPath = e.path, keepName = e.name, keepFolder = e.folder;
+        const auto keepSize = e.size, keepModified = e.modified;
+        const auto reading = readName (e.path.fromLastOccurrenceOf ("\\", false, false).fromLastOccurrenceOf ("/", false, false),
+                                       juce::StringArray::fromTokens (e.folder, "/", ""));
+        e = was;
+        e.path = keepPath; e.name = keepName; e.folder = keepFolder; e.size = keepSize; e.modified = keepModified;
+        e.library = index;
+        e.moved = true;
+        // what the name says is read again (it may say something else now); what was heard stays
+        Heard h;
+        h.noteMidi = was.noteFrom == From::Analysis ? was.noteMidi : -1.0f;
+        h.noteSure = was.noteFrom == From::Analysis ? was.noteSure : 0.0f;
+        h.keyRoot = was.keyFrom == From::Analysis ? was.keyRoot : -1;
+        h.keyMinor = was.keyMinor;
+        h.keySure = was.keyFrom == From::Analysis ? was.keySure : 0.0f;
+        h.loopLikely = was.kindFrom == From::Analysis && was.kind == Loop;
+        h.loopSure = h.loopLikely ? was.kindSure : 0.0f;
+        h.bpm = was.bpmFrom == From::Analysis ? was.bpm : 0.0f;
+        h.percussive = was.percussive;
+        h.soundSeconds = was.soundSeconds;
+        h.pitchClasses = was.harmony == Chord && was.harmonyFrom == From::Estimate ? 3 : 0;
+        decide (e, reading, &h);
+        goneByPrint.erase (g);
+        ++moved;
+        --added;
+    }
+    removed -= moved;
+
+    {
+        const juce::ScopedLock sl (lock);
+        entries[(size_t) index] = std::move (fresh);
+        auto& l = libs[(size_t) index];
+        l.files = (int) entries[(size_t) index].size();
+        l.added = added; l.changed = changed; l.removed = removed; l.moved = moved;
+        l.analysed = l.failed = 0;
+        bool pending = false;
+        for (const auto& e : entries[(size_t) index])
+        {
+            l.analysed += e.stage == 2 ? 1 : 0;
+            l.failed += e.error.isNotEmpty() ? 1 : 0;
+            pending = pending || e.stage < 2;
+        }
+        l.state = pending ? Library::Analysing : Library::UpToDate;
+        needsScan[(size_t) index] = false;
+    }
+    markDuplicates();
+    save (index);
+    notice (true);
+    return true;
+}
+
+bool Catalogue::analyseSome (int index, int count)
+{
+    for (int k = 0; k < count; ++k)
+    {
+        if (threadShouldExit() || cancel.load() || activeCount.load() <= 0)
+            return false;
+        Entry e;
+        int at = -1;
+        juce::String folderOfLibrary;
+        {
+            const juce::ScopedLock sl (lock);
+            auto& list = entries[(size_t) index];
+            for (int i = 0; i < (int) list.size(); ++i)
+                if (list[(size_t) i].stage < 2)
+                {
+                    at = i;
+                    e = list[(size_t) i];
+                    break;
+                }
+            folderOfLibrary = libs[(size_t) index].root.getFileName();
+            if (at >= 0)
+                libs[(size_t) index].state = Library::Analysing;
+        }
+        if (at < 0)
+        {
+            {
+                const juce::ScopedLock sl (lock);
+                libs[(size_t) index].state = Library::UpToDate;
+            }
+            save (index);
+            return true;
+        }
+
+        const juce::File file (e.path);
+        bool ok = false;
+        if (e.stage == 0)
+            readLight (e, file);
+        if (e.stage == 1)
+        {
+            std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (file));
+            if (r != nullptr && r->sampleRate > 0.0 && r->lengthInSamples > 0)
+            {
+                const int len = (int) std::min<juce::int64> (r->lengthInSamples, (juce::int64) (listenSeconds * r->sampleRate));
+                const int ch = (int) std::max (1u, std::min (2u, r->numChannels));
+                scratch.setSize (ch, len, false, false, true);
+                if (r->read (&scratch, 0, len, 0, true, ch > 1))
+                {
+                    juce::StringArray folders;
+                    folders.add (folderOfLibrary);
+                    folders.addTokens (e.folder, "/", "");
+                    folders.removeEmptyStrings();
+                    const auto heard = listen (scratch, len, r->sampleRate, e.name);
+                    decide (e, readName (file.getFileName(), folders), &heard);
+                    ok = true;
+                }
+            }
+            if (! ok)
+                e.error = file.existsAsFile() ? u8 ("No se pudo leer el audio") : u8 ("El archivo ya no está");
+            e.stage = 2;
+        }
+        {
+            const juce::ScopedLock sl (lock);
+            auto& list = entries[(size_t) index];
+            if (at < (int) list.size() && list[(size_t) at].path == e.path)
+            {
+                e.duplicateOf = list[(size_t) at].duplicateOf;
+                list[(size_t) at] = e;
+                auto& l = libs[(size_t) index];
+                ++l.analysed;
+                l.failed += e.error.isNotEmpty() ? 1 : 0;
+            }
+        }
+        bool saveNow = false;
+        {
+            const juce::ScopedLock sl (lock);
+            saveNow = libs[(size_t) index].analysed > 0 && libs[(size_t) index].analysed % 200 == 0;
+        }
+        if (saveNow)
+            save (index);       // out of the lock
+        notice();
+    }
+    return true;
+}
+
+void Catalogue::markDuplicates()
+{
+    const juce::ScopedLock sl (lock);
+    std::map<std::pair<juce::uint64, juce::int64>, std::pair<int, int>> first;      // (print, size) -> (library, entry)
+    int flat = 0;
+    for (int l = 0; l < (int) entries.size(); ++l)
+        for (int i = 0; i < (int) entries[(size_t) l].size(); ++i, ++flat)
+        {
+            auto& e = entries[(size_t) l][(size_t) i];
+            e.duplicateOf = -1;
+            if (e.print == 0 || e.error.isNotEmpty())
+                continue;
+            const auto key = std::make_pair (e.print, (juce::int64) std::llround (e.seconds * 1000.0));
+            const auto it = first.find (key);
+            if (it == first.end())
+                first.emplace (key, std::make_pair (l, i));
+            else
+            {
+                e.duplicateOf = it->second.second;
+                entries[(size_t) it->second.first][(size_t) it->second.second].duplicateOf = it->second.second;
+            }
+        }
+}
+
+void Catalogue::save (int index)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (index < 0 || index >= (int) needsLoad.size() || needsLoad[(size_t) index])
+            return;     // not read yet: what is on disk stays
+    }
+    juce::File file, root;
+    std::vector<Entry> copy;
+    {
+        const juce::ScopedLock sl (lock);
+        if (index < 0 || index >= (int) libs.size() || libs[(size_t) index].root == juce::File())
+            return;
+        root = libs[(size_t) index].root;
+        file = cacheFileFor (root);
+        copy = entries[(size_t) index];         // written out of the lock: the browser never waits on the disk
+    }
+    juce::MemoryOutputStream o;
+    o.writeString ("RCAT");
+    o.writeInt (formatVersion);
+    o.writeString (root.getFullPathName());
+    o.writeInt ((int) copy.size());
+    for (const auto& e : copy)
+        writeEntry (o, e);
+    file.getParentDirectory().createDirectory();
+    juce::TemporaryFile temp (file);
+    if (temp.getFile().replaceWithData (o.getData(), o.getDataSize()))
+        temp.overwriteTargetFileWithTemporary();
+}
+
+void Catalogue::load (int index)
+{
+    juce::File file, root;
+    {
+        const juce::ScopedLock sl (lock);
+        root = libs[(size_t) index].root;
+        file = cacheFileFor (root);
+    }
+    juce::BufferedInputStream in (new juce::FileInputStream (file), 1 << 16, true);
+    if (in.getTotalLength() <= 0)
+        return;
+    // The file is found by the folder's path in lower case; the folder is the same however Live writes its path this
+    // time (30-11-2026: on its first open in Live the cache was refused, and every library analysed again, when the
+    // path came back spelt otherwise: compared letter by letter, "c:\..." is not "C:\...").
+    const auto magic = in.readString();
+    const int version = magic == "RCAT" ? in.readInt() : -1;
+    const juce::File stored (version == formatVersion ? in.readString() : juce::String());
+    if (version != formatVersion || stored != root)
+        return;
+    const int count = in.readInt();
+    std::vector<Entry> list;
+    list.reserve ((size_t) std::max (0, count));
+    for (int i = 0; i < count && ! in.isExhausted(); ++i)
+    {
+        auto e = readEntry (in);
+        e.library = index;
+        list.push_back (std::move (e));
+    }
+    const juce::ScopedLock sl (lock);
+    entries[(size_t) index] = std::move (list);
+    auto& l = libs[(size_t) index];
+    l.files = (int) entries[(size_t) index].size();
+    l.analysed = l.failed = 0;
+    for (const auto& e : entries[(size_t) index])
+    {
+        l.analysed += e.stage == 2 ? 1 : 0;
+        l.failed += e.error.isNotEmpty() ? 1 : 0;
+    }
+    l.state = Library::Waiting;
+    markDuplicates();
+}
+}

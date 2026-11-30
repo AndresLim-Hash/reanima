@@ -1802,6 +1802,7 @@ public:
             ln.transPos = ln.pos;
             ln.seg = ln.pos < s.peak ? SegAttack : (ln.pos < s.knee ? SegDecay : SegBody);
             ln.done = false;
+            ln.editGain = -1.0f;
             ln.srcMix = 0.0f;
             ln.grainCoh = ln.srcCoh = -1.0f;
             ln.srcPos = 0.0;
@@ -2273,6 +2274,10 @@ private:
         WarpReader warp, warpSrc, warpTrans;
         std::array<float, 2> punchLow {};
 
+        // EDICIÓN's gain in B, C and D (EditPlan), as applied: it follows the lines over 3 ms (a Final moved behind
+        // the note while it sounds fades it out, it does not cut it). -1: not started (it takes the first value).
+        float editGain = -1.0f;
+
         // Engine C oscillators.
         std::array<double, maxPartials> phase {};
         std::array<float, maxPartials> amp {};
@@ -2657,6 +2662,47 @@ private:
     }
 
     // The position moves at the source's own pace under Warp, at the pitch's otherwise.
+    // EDICIÓN's lines for engines B, C and D (30-11-2026; engine A reads them in renderRebuild, unchanged): Fin and the
+    // two fades as a gain on the place the note has reached in the original (Lane::pos), and the loop (Bucle) as that
+    // place going back from the loop's end to its start (their grains, or C's partials, carry it across). All off
+    // (nothing to do) with the lines where a new sound has them: Fin at the end, no fades, Bucle off.
+    struct EditPlan
+    {
+        bool on = false, looping = false, cut = false;
+        double from = 0.0, end = 0.0, fadeIn = 0.0, fadeOut = 0.0, loopA = 0.0, loopB = 0.0;
+        float gain (double pos) const noexcept
+        {
+            double g = 1.0;
+            if (fadeIn > 0.0 && pos < from + fadeIn)
+                g *= std::max (0.0, (pos - from) / fadeIn);
+            if (cut)
+                g *= juce::jlimit (0.0, 1.0, (end - pos) / fadeOut);
+            return (float) g;
+        }
+        void wrap (double& pos) const noexcept
+        {
+            if (looping && pos >= loopB)
+                pos = loopA + std::fmod (pos - loopA, loopB - loopA);
+        }
+    };
+    EditPlan editPlan (const SampleData& s, const ParamSnapshot& p) const noexcept
+    {
+        EditPlan e;
+        const bool trimmed = p[P::EndPos] < 0.9999f;
+        const double fin = std::max (s.onset + 1.0, (double) p[P::EndPos] * s.length);
+        e.from = mechStart;
+        e.end = trimmed ? std::min (fin, (double) s.length) : std::min ((double) s.length, std::max (s.onset + 1.0, s.usableEnd));
+        e.loopA = std::min ((double) p[P::LoopStart], (double) p[P::LoopEnd]) * s.length;
+        e.loopB = std::min (trimmed ? e.end : (double) s.length, std::max ((double) p[P::LoopStart], (double) p[P::LoopEnd]) * s.length);
+        e.looping = p[P::LoopOn] > 0.5f && e.loopB - e.loopA > 0.005 * s.sampleRate;
+        e.fadeIn = std::max (0.0f, p[P::FadeIn]) * 0.001 * s.sampleRate;
+        // A Fin of the user's own ends the note there, with at least 2 ms of fade (a cut would click).
+        e.fadeOut = std::max ((double) std::max (0.0f, p[P::FadeOut]) * 0.001 * s.sampleRate, 0.002 * s.sampleRate);
+        e.cut = ! e.looping && (trimmed || p[P::FadeOut] > 0.0f);
+        e.on = e.looping || e.cut || e.fadeIn > 0.0;
+        return e;
+    }
+
     static void advanceWarped (Lane& ln, const SampleData& s, double kA, double kD, const WarpPlan& w) noexcept
     {
         if (! w.on)
@@ -3209,7 +3255,17 @@ private:
 
         // Sostenido enters the source at the sustain point; Natural lets the original
         // play to the end of its region and hands over during the last 150 ms.
-        const double entry = hold ? src.start : std::max (src.start, src.end - 0.15 * s.sampleRate);
+        double entry = hold ? src.start : std::max (src.start, src.end - 0.15 * s.sampleRate);
+        // EDICIÓN (see EditPlan): a Bucle of the user's own holds the note, so the sustain source is not entered; a Fin
+        // before it ends the note (Natural), or is reached already on the source (Sostenido: it takes over in time).
+        const auto edit = editPlan (s, p);
+        const float editSlew = 1.0f / (float) std::max (1.0, 0.003 * hostRate);       // a step spread over 3 ms (2 ms: a corner on a low tone)
+        if (edit.looping)
+            entry = std::numeric_limits<double>::max();
+        else if (edit.cut && hold)
+            entry = std::min (entry, std::max (s.onset, edit.end - edit.fadeOut - std::max (0.01f, p[P::GrainFade] * 0.001f) * s.sampleRate));
+        else if (edit.cut && edit.end <= entry)
+            entry = std::numeric_limits<double>::max();
         const float* rawL = s.audio.getReadPointer (0);
         const float* rawR = s.audio.getReadPointer (1);
         bool anyAlive = false;
@@ -3244,6 +3300,8 @@ private:
             if (ln.grainCoh < 0.0f) ln.grainCoh = grainCohTarget;
             if (ln.srcCoh < 0.0f) ln.srcCoh = srcCohTarget;
             const float grainCohStep = (grainCohTarget - ln.grainCoh) / (float) num, srcCohStep = (srcCohTarget - ln.srcCoh) / (float) num;
+            if (! edit.on)
+                ln.editGain = 1.0f;         // a line moved later fades from where the note is (1), not from its target
 
             for (int i = 0; i < num; ++i)
             {
@@ -3360,6 +3418,8 @@ private:
 
                 // Position and entry into the sustain source.
                 advanceWarped (ln, s, kA, kD, wp);
+                if (edit.looping)
+                    edit.wrap (ln.pos);
                 if (ln.seg != SegSustain && ln.seg != SegAttack && hasSource && ln.pos >= entry)
                 {
                     ln.seg = SegSustain;
@@ -3378,6 +3438,24 @@ private:
                     ml *= past;
                     mr *= past;
                     if (past < 1.0e-5f)
+                        ln.done = true;
+                }
+                if (edit.on)
+                {
+                    // Held on the sustain source (Sostenido), the note no longer reads the file: Fin is behind it.
+                    const bool onSource = hold && ln.seg == SegSustain;
+                    const float target = onSource ? (edit.fadeIn > 0.0 ? EditPlan { true, false, false, edit.from, 0.0, edit.fadeIn }.gain (ln.pos) : 1.0f)
+                                                  : edit.gain (ln.pos);
+                    // a step (a line moved while the note plays) is spread over 3 ms; the fades themselves are slower
+                    if (ln.editGain < 0.0f)
+                        ln.editGain = target;
+                    ln.editGain += juce::jlimit (-editSlew, editSlew, target - ln.editGain);
+                    const float eg = ln.editGain;
+                    l *= eg;
+                    r *= eg;
+                    ml *= eg;
+                    mr *= eg;
+                    if (edit.cut && ! onSource && ln.pos >= edit.end && ln.editGain <= 0.0f)
                         ln.done = true;
                 }
 
@@ -3503,6 +3581,11 @@ private:
         // silent). From where the file's sound ends, not from the model's last frame: that can come first, and a
         // bass then fell silent where the file still sounds at -33 dB.
         const float endFall = asRecorded ? s.endFallDbPerSec : 0.0f;
+        // EDICIÓN (see EditPlan): a Bucle of the user's own holds the note (not the sustain point); a Fin before the
+        // sustain point holds it short of the Fin's fade (Sostenido).
+        const auto edit = editPlan (s, p);
+        const double holdAt = edit.cut ? std::min (s.sustainPos, std::max (s.onset, edit.end - edit.fadeOut)) : s.sustainPos;
+        const float editSlew = 1.0f / (float) std::max (1.0, 0.003 * hostRate);       // a step spread over 3 ms (2 ms: a corner on a low tone)
 
         for (int k = 0; k < numLanes; ++k)
         {
@@ -3513,16 +3596,21 @@ private:
             std::fill (laneR.begin(), laneR.begin() + num, 0.0f);
 
             // Advance the position over the block (holds at the sustain point in Sostenido).
-            const bool atHold = hold && ln.pos >= s.sustainPos && ln.seg != SegAttack;
+            const double posBefore = ln.pos;
+            const bool atHold = hold && ! edit.looping && ln.pos >= holdAt && ln.seg != SegAttack;
             if (atHold)
             {
-                ln.pos = std::max (ln.pos, s.sustainPos);
+                ln.pos = std::max (ln.pos, holdAt);
                 ln.seg = SegSustain;
             }
             else
             {
                 for (int i = 0; i < num; ++i)
+                {
                     advanceWarped (ln, s, kA, kD, wp);
+                    if (edit.looping)
+                        edit.wrap (ln.pos);
+                }
             }
 
             // Re-align the oscillators with the original once the transient fades.
@@ -3703,6 +3791,11 @@ private:
                 noise.process (laneL.data(), laneR.data(), num, bandAmps.data(), pm.bandEdges.data(), keepFormants ? 1.0f : pitchRatio, hostRate);
             }
 
+            // EDICIÓN's gain over the block (see EditPlan): from where the lane was to where it is.
+            const float g0 = edit.on ? edit.gain (posBefore) : 1.0f, g1 = edit.on ? edit.gain (ln.pos) : 1.0f;
+            if (ln.editGain < 0.0f || ! edit.on)
+                ln.editGain = edit.on ? g0 : 1.0f;      // a line moved later fades from where the note is (1)
+
             // Original transient, crossfaded into the resynthesis.
             for (int i = 0; i < num; ++i)
             {
@@ -3725,11 +3818,19 @@ private:
                     laneR[(size_t) i] = laneR[(size_t) i] * (1.0f - w) + tr * tg;
                 }
                 ln.transPos += wp.on ? wp.timeStep : ln.step;
+                if (edit.on)
+                {
+                    // the block's gain from where the lane was to where it is, a sample at a time, a step spread over 3 ms
+                    const float target = g0 + (g1 - g0) * (float) (i + 1) / (float) num;
+                    ln.editGain += juce::jlimit (-editSlew, editSlew, target - ln.editGain);
+                    laneL[(size_t) i] *= ln.editGain;
+                    laneR[(size_t) i] *= ln.editGain;
+                }
                 bufL[(size_t) i] += laneL[(size_t) i] * ln.gainL;
                 bufR[(size_t) i] += laneR[(size_t) i] * ln.gainR;
             }
 
-            ln.done = beyond && energy < 1.0e-6f && ! atHold;
+            ln.done = (beyond && energy < 1.0e-6f && ! atHold) || (edit.cut && ! atHold && ln.pos >= edit.end && ln.editGain <= 0.0f);
         }
 
         for (int k = 0; k < numLanes; ++k)
@@ -3840,11 +3941,38 @@ private:
             windowOut += (float) num * stepOut;
         }
         const int length = window.length;
+        const float* const fullA = a;
+        const float* const fullB = b;
+        const int bufLength = buf.getNumSamples();
         if (window.on)
         {
             a += window.start;
             b += window.start;
         }
+        // The Ventana's seam blended with what follows on in the file (see loopSeam); x in [0, length).
+        const auto seam = window.on ? SynthEngine::loopSeam (s, p, window) : SynthEngine::LoopSeam {};
+        const auto readSeamed = [&] (double x, double speed, float* coefs, float& l, float& r)
+        {
+            if (x < 0.0 || x >= length)
+                x -= length * std::floor (x / length);
+            const bool inPre = seam.pre > 0 && x >= length - seam.pre;
+            const bool inPost = ! inPre && seam.post > 0 && x < seam.post;
+            if (! inPre && ! inPost)
+            {
+                readBandLimitedWrap (a, b, x, length, speed, coefs, l, r);
+                return;
+            }
+            // From the file itself (not wrapped): the Ventana's audio and the audio that goes on from its seam.
+            float ml, mr, ol, orr;
+            readBandLimited (fullA, fullB, window.start + x, bufLength, speed, coefs, ml, mr);
+            readBandLimited (fullA, fullB, window.start + x + (inPre ? -(double) length : (double) length), bufLength, speed, coefs, ol, orr);
+            const float w = inPre ? (float) ((x - (length - seam.pre)) / seam.pre) : (float) (x / seam.post);
+            const float rise = std::sin (w * Dsp::pi * 0.5f), fall = std::cos (w * Dsp::pi * 0.5f);
+            const float gMain = inPre ? fall : rise, gOther = inPre ? rise : fall;
+            l = ml * gMain + ol * gOther;
+            r = mr * gMain + orr * gOther;
+        };
+        const auto inSeam = [&] (double x) { return (seam.pre > 0 && x >= length - seam.pre) || (seam.post > 0 && x < seam.post); };
         if (window.start != loopWinStart || window.length != loopWinLength)
         {
             windowOut = 0.0f;
@@ -3940,7 +4068,7 @@ private:
             float pl, pr;
             double x = plainBase + i * natural;
             wrap (x);
-            readBandLimitedWrap (a, b, x, length, natural, loopCoefs, pl, pr);
+            readSeamed (x, natural, loopCoefs, pl, pr);
             // Sample by sample from where the last block left it (a step of gain between the two would click).
             // Smoothstep: no corner at either end (a straight ramp's end left a tick at -50 dB, measured).
             const float lin = stretchMix > mixFrom ? std::min (1.0f, mixFrom + (float) (i + 1) / rampLen) : stretchMix;
@@ -3973,7 +4101,7 @@ private:
             for (int i = 0; i < num; ++i)
             {
                 float l, r;
-                readBandLimitedWrap (a, b, loopRead, length, speed, loopCoefs, l, r);
+                readSeamed (loopRead, speed, loopCoefs, l, r);
                 jump (l, r);            // after the Ventana moved: 3 ms in (1 otherwise: nothing)
                 bufL[(size_t) i] += l * uArr[(size_t) i];
                 bufR[(size_t) i] += r * uArr[(size_t) i];
@@ -4038,14 +4166,14 @@ private:
                         double x = (double) st.cacheEnd * natural;
                         x -= length * std::floor (x / length);
                         float l, r;
-                        if (natural == 1.0)
+                        if (natural == 1.0 && ! inSeam (x))
                         {
                             const int k = std::min (length - 1, (int) x);
                             l = a[k];
                             r = b[k];
                         }
                         else
-                            readBandLimitedWrap (a, b, x, length, natural, st.coefs, l, r);
+                            readSeamed (x, natural, st.coefs, l, r);
                         st.cache[0][(size_t) (st.cacheEnd & ringMask)] = l;
                         st.cache[1][(size_t) (st.cacheEnd & ringMask)] = r;
                     }
@@ -4229,11 +4357,11 @@ private:
                 for (int i = 0; i < count; ++i)
                 {
                     float l, r;
-                    if (natural == 1.0)
+                    int k = natural == 1.0 ? (int) std::fmod (from + i, (double) length) : 0;
+                    if (k < 0)
+                        k += length;
+                    if (natural == 1.0 && ! inSeam (k))
                     {
-                        int k = (int) std::fmod (from + i, (double) length);
-                        if (k < 0)
-                            k += length;
                         l = a[k];
                         r = b[k];
                     }
@@ -4242,7 +4370,7 @@ private:
                         double x = std::fmod ((from + i) * natural, (double) length);
                         if (x < 0.0)
                             x += length;
-                        readBandLimitedWrap (a, b, x, length, natural, st.coefs, l, r);
+                        readSeamed (x, natural, st.coefs, l, r);
                     }
                     st.in[0][offset + (size_t) i] = l;
                     st.in[1][offset + (size_t) i] = r;
@@ -4383,7 +4511,7 @@ private:
             float l = 0.0f, r = 0.0f;
             if (loopSliceGain > 0.0f)
             {
-                readBandLimitedWrap (a, b, loopRead, length, step, loopCoefs, l, r);
+                readSeamed (loopRead, step, loopCoefs, l, r);
                 l *= loopSliceGain;
                 r *= loopSliceGain;
             }
@@ -4394,7 +4522,7 @@ private:
                 if (g > 0.0f)
                 {
                     float fl, fr;
-                    readBandLimitedWrap (a, b, loopFadeRead, length, step, loopCoefs, fl, fr);
+                    readSeamed (loopFadeRead, step, loopCoefs, fl, fr);
                     l += fl * g;
                     r += fr * g;
                 }
@@ -5112,6 +5240,27 @@ SynthEngine::LoopWindow SynthEngine::loopWindow (const SampleData& s, const Para
     return w;
 }
 
+SynthEngine::LoopSeam SynthEngine::loopSeam (const SampleData& s, const ParamSnapshot& p, const LoopWindow& w) noexcept
+{
+    LoopSeam seam;
+    const int full = std::max (1, s.loopInfo.length > 0 ? std::min (s.loopInfo.length, s.length) : s.length);
+    if (! w.on || w.length <= 0 || (w.start == 0 && w.length >= full))
+        return seam;
+    const int wanted = std::min (w.length / 2, (int) std::lround (std::max (0.0f, p[P::LoopXfade]) * 0.001 * s.sampleRate));
+    if (wanted < 2)
+        return seam;
+    const int before = w.start, after = full - (w.start + w.length);
+    if (before >= wanted)
+        seam.pre = wanted;
+    else if (after >= wanted)
+        seam.post = wanted;
+    else if (before >= after)
+        seam.pre = before >= 2 ? before : 0;
+    else
+        seam.post = after >= 2 ? after : 0;
+    return seam;
+}
+
 float SynthEngine::hitPeak (const SampleData& s, int at) noexcept
 {
     const auto& buf = s.loopAudio.getNumSamples() >= s.length ? s.loopAudio : s.audio;
@@ -5732,12 +5881,15 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p
             if (v->isActive() && v->pedalHeld && ! v->sostenutoHeld)
                 v->release();
     }
+    // The controller chosen for expression comes first (30-11-2026): with CC1 or CC2 chosen, the wheel or the breath
+    // controller becomes the expression (and leaves vibrato, aftertouch and their sources in the matrix); before, the
+    // wheel and the breath took those messages first and the expression never moved.
+    else if (m.isController() && m.getControllerNumber() == expressionController (p))
+        expression = (float) m.getControllerValue() / 127.0f;
     else if (m.isController() && m.getControllerNumber() == 1)
         modWheel = (float) m.getControllerValue() / 127.0f;
     else if (m.isController() && m.getControllerNumber() == 2)
         breath = (float) m.getControllerValue() / 127.0f;
-    else if (m.isController() && m.getControllerNumber() == expressionController (p))
-        expression = (float) m.getControllerValue() / 127.0f;
     else if (m.isController() && m.getControllerNumber() == 66)
     {
         // Sostenuto: what is held down now (or already held by it) is kept; on release, what is no longer held by a key

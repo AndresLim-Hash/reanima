@@ -21,6 +21,7 @@ public:
         juce::String tip;                                   // "Para empezar": a good first setting
         // Within the panel lit up, the controls the step talks about, outlined one by one (optional).
         std::function<std::vector<juce::Rectangle<int>>()> focus;
+        juce::String expect;                                // "Resultado": what one hears or sees after doing it (30-11-2026)
     };
 
     // The colour of each level (0: the quick guide): Fundamentos green, Práctica blue, Avanzado orange,
@@ -43,6 +44,7 @@ public:
     int stepCount() const noexcept { return (int) steps.size(); }
     int currentStep() const noexcept { return current; }
     int levelOf (int index) const noexcept { return index >= 0 && index < (int) steps.size() ? steps[(size_t) index].level : 0; }
+    const Step& stepAt (int index) const { return steps[(size_t) juce::jlimit (0, (int) steps.size() - 1, index)]; }   // docs/manual
     void showStep (int index) { show (index); }
     juce::Rectangle<float> spotArea() const noexcept { return spot; }
     juce::Rectangle<float> bubbleArea() const noexcept { return bubble; }

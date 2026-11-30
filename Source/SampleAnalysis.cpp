@@ -2412,6 +2412,67 @@ static void detectLoop (SampleData& d, const std::vector<float>& mono)
             L.slices.push_back (h.sample);
 }
 
+float quickNote (const float* mono, int n, double sr, float& sure)
+{
+    sure = 0.0f;
+    if (n < 2048 || sr <= 0.0)
+        return -1.0f;
+    int window = 1024;
+    while (window < (int) (2.5 * sr / minPitchHz) && window < 16384)
+        window *= 2;
+    if (n < window + 1)
+        return -1.0f;
+    // the loudness every 10 ms, to start past the attack and to weigh the readings
+    const int hop = (int) std::max (1.0, 0.01 * sr);
+    std::vector<float> level ((size_t) (n / hop + 1), 0.0f);
+    for (int i = 0; i < n; ++i)
+        level[(size_t) (i / hop)] = std::max (level[(size_t) (i / hop)], std::abs (mono[i]));
+    const auto loudest = std::max_element (level.begin(), level.end());
+    if (*loudest <= 1.0e-5f)
+        return -1.0f;
+    struct Reading { float midi, weight; };
+    std::vector<Reading> readings;
+    const int stride = window / 4;
+    for (int pos = (int) (loudest - level.begin()) * hop + (int) (0.01 * sr); pos + window < n && (int) readings.size() < 64; pos += stride)
+    {
+        const float lv = level[(size_t) (pos / hop)];
+        if (lv < *loudest * 0.03f)
+            break;
+        const auto [hz, aperiodicity] = yin (mono + pos, window, sr);
+        if (aperiodicity < 0.25f && hz >= minPitchHz && hz <= maxPitchHz)
+            readings.push_back ({ 69.0f + 12.0f * std::log2 (hz / 440.0f), lv * lv * (1.0f - aperiodicity) });
+    }
+    float total = 0.0f;
+    for (const auto& r : readings)
+        total += r.weight;
+    float bestScore = 0.0f, bestMidi = -1.0f;
+    for (const auto& c : readings)
+    {
+        float score = 0.0f;
+        for (const auto& r : readings)
+        {
+            const float d = (r.midi - c.midi) / 0.35f;
+            score += r.weight * std::exp (-d * d);
+        }
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestMidi = c.midi;
+        }
+    }
+    if (readings.size() < 2 || total <= 0.0f || bestScore < 0.35f * total)
+        return -1.0f;
+    float sum = 0.0f, weights = 0.0f;
+    for (const auto& r : readings)
+        if (std::abs (r.midi - bestMidi) <= 0.5f)
+        {
+            sum += r.midi * r.weight;
+            weights += r.weight;
+        }
+    sure = juce::jlimit (0.0f, 1.0f, bestScore / total);
+    return weights > 0.0f ? sum / weights : bestMidi;
+}
+
 SampleData::LoopInfo analyseLoop (const juce::AudioBuffer<float>& source, double sr, const juce::String& name)
 {
     SampleData d;

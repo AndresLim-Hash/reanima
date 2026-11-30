@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Reanima — Guía completa</title>
+<meta name="author" content="Blackpanda">
+<meta name="description" content="Guía completa de Reanima 2.1 en tres niveles: Básico, Intermedio y Avanzado.">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+<!-- ============================== PORTADA ============================== -->
+<section class="portada">
+  <div class="franja"></div>
+  <div class="marco"></div>
+  <div class="sello">BLACKPANDA · INSTRUMENTO VST3 · AU · APLICACIÓN</div>
+  <h1>Reanima<b>Guía completa</b></h1>
+  <p class="bajada">Los seis motores, cada control y cada modo, en tres niveles: Básico, Intermedio y Avanzado. Con el flujo de
+  señal, la MATRIZ, el warp, el granular, el Drone Maker, la CPU y la latencia.</p>
+  <img class="captura" src="capturas/sample_motor_f.png" alt="Reanima con el motor F · Drone Maker">
+  <div class="pie"><span>Versión 2.1</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
+</section>
+
+<nav class="indice">
+  <h2 id="indice">Contenido</h2>
+  <ol><!--INDICE--></ol>
+</nav>
+
+<h2 id="como-leer" style="margin-top:0">Cómo leer esta guía</h2>
+<p class="entradilla">Tres niveles que se apoyan unos en otros. Puedes leerla de principio a fin o saltar al capítulo que necesites:
+cada uno remite a los demás cuando hace falta.</p>
+<table>
+  <thead><tr><th>Nivel</th><th>Para quién</th><th>Qué encontrarás</th></tr></thead>
+  <tbody>
+    <tr><td class="m" style="color:var(--verde-t)">I · Básico</td><td>Primeras horas con Reanima.</td><td>La ventana, cargar y tocar, los seis motores, la envolvente, presets y las guías integradas.</td></tr>
+    <tr><td class="m" style="color:var(--azul-t)">II · Intermedio</td><td>Quien ya hace sonidos y quiere dominarlos.</td><td>Cada motor a fondo, Sustain y Modo ADSR, Warp, TIMBRE, EDICIÓN, filtro, LFO, MATRIZ, FX, MASTER y LOOP.</td></tr>
+    <tr><td class="m" style="color:var(--naranja-t)">III · Avanzado</td><td>Diseño de sonido y uso en producción.</td><td>Flujo de señal, granular y Freeze, Drone Maker, tonalidad y ARP · SEQ, MIDI y expresión, sidechain, exportar, CPU, latencia y polifonía.</td></tr>
+    <tr><td class="m" style="color:var(--plata-t)">Apéndices</td><td>Consulta.</td><td>Referencia de todos los controles (los mismos textos que sus tooltips), escalas, atajos y archivos.</td></tr>
+  </tbody>
+</table>
+<h3>Convenciones</h3>
+<ul>
+  <li><strong>Así</strong> se escribe el nombre de un control tal como aparece en la ventana; <span class="tab">ASÍ</span>, una pestaña o un panel.</li>
+  <li>«Motores B y D» quiere decir que el control sólo actúa (y sólo se ve) con esos motores.</li>
+  <li>Las cifras de CPU, latencia y nivel están medidas con las herramientas de prueba del propio plugin; el capítulo
+      <a href="#cpu">CPU, latencia y polifonía</a> dice cómo.</li>
+</ul>
+<div class="dos">
+<div class="caja prueba"><span class="et">Prueba esto</span><p>Un ejercicio corto para oír lo que se acaba de explicar.</p></div>
+<div class="caja consejo"><span class="et">Consejo</span><p>Un buen punto de partida o una forma de trabajar.</p></div>
+</div>
+<div class="dos">
+<div class="caja atencion"><span class="et">Atención</span><p>Algo que puede sorprender: una dependencia o un comportamiento poco evidente.</p></div>
+<div class="caja limite"><span class="et">Límite</span><p>Lo que Reanima no hace, o hace con condiciones.</p></div>
+</div>
+
+<!-- =================================================================== -->
+<!--                              PARTE I                                -->
+<!-- =================================================================== -->
+<section class="separador nivel-basico" id="parte-basico">
+  <div class="num">I</div><div class="barra"></div>
+  <h1>Básico</h1>
+  <p>Lo necesario para hacer sonar Reanima, entender su ventana y guardar lo que hagas.</p>
+  <div class="lista"><div>Qué es Reanima</div><div>La ventana</div><div>Cargar y escuchar samples</div><div>Tocar</div><div>Los seis motores</div><div>La envolvente</div><div>Presets, A/B y Deshacer</div><div>Las guías integradas</div></div>
+</section>
+
+<div class="nivel-basico">
+
+<h2 class="cap" id="que-es"><span class="n">1</span>Qué es Reanima</h2>
+<p class="entradilla">Un instrumento de un solo sample. No mezcla capas ni zonas: toma un sonido y lo convierte en un instrumento
+completo, con seis maneras de rehacerlo.</p>
+<h3>De un sample a un instrumento</h3>
+<p>Al cargar un sonido, Reanima lo analiza en segundo plano:</p>
+<ul>
+  <li><strong>Nota.</strong> Detecta la altura del sonido; si no la encuentra y el nombre del archivo la lleva («Kick_F», «Piano_C4»), usa la del nombre.
+      Debajo del nombre del sample verás la nota y su desviación en cents.</li>
+  <li><strong>Envolvente.</strong> Mide cuánto tarda en atacar, caer y apagarse. Los mandos de <span class="tab">ENVOLVENTE</span> empiezan en esos
+      valores (la línea «Detectado» encima de la forma de onda los muestra): con el motor A y esos valores, la nota suena exactamente como el archivo.</li>
+  <li><strong>Loop o nota.</strong> Busca tempo y golpes. Si está claro que es un loop, pone <span class="ctl">LOOP</span> y lo ajusta al tempo; si hay duda, queda en ONE SHOT.</li>
+  <li><strong>Tonalidad y gesto.</strong> Estima su tonalidad (para ARP · SEQ) y qué gesto de instrumento real (<span class="ctl">Mecanismo</span>) le encaja.</li>
+  <li><strong>Modelos de los motores.</strong> Prepara lo que necesitan B, C y D. Mientras tanto la cabecera dice «Analizando…» y el motor A ya suena.</li>
+</ul>
+<h3>Formatos e instalación</h3>
+<table>
+  <thead><tr><th>Sistema</th><th>Formatos</th><th>Dónde se instala</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Windows 10/11</td><td>VST3 y aplicación independiente</td><td>C:\Program Files\Common Files\VST3\Blackpanda\Reanima.vst3 · C:\Program Files\Blackpanda\Reanima\Reanima.exe</td></tr>
+    <tr><td class="m">macOS 10.13 o posterior</td><td>VST3 y AU (Apple Silicon e Intel)</td><td>Con el instalador del .dmg</td></tr>
+  </tbody>
+</table>
+<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v2.1.0). Si no, vuelve a escanear los plug-ins
+desde las preferencias del DAW. Los presets y patrones que guardes van a <strong>Documentos/Blackpanda/Reanima</strong>.</p>
+<div class="caja limite"><span class="et">Límite</span><p>Reanima trabaja con un sample cada vez: no hay capas por velocidad ni zonas de teclado. Es una decisión de
+diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.</p></div>
+
+<h2 class="cap" id="ventana"><span class="n">2</span>La ventana</h2>
+<p class="entradilla">Una cabecera, seis pestañas y la columna SALIDA. Cada panel tiene su color, que se repite en sus mandos y dibujos.</p>
+<figure class="anotada">
+  <img src="capturas/sample_motor_a.png" alt="La ventana de Reanima" class="oscura">
+  <span class="marca" data-en="sample_motor_a:b:◀">1</span>
+  <span class="marca" data-en="sample_motor_a:b:Dado">2</span>
+  <span class="marca" data-en="sample_motor_a:b:Cargar">3</span>
+  <span class="marca" data-en="sample_motor_a:b:explorar">4</span>
+  <span class="marca" data-en="sample_motor_a:b:Original">5</span>
+  <span class="marca" data-en="sample_motor_a:p:0">6</span>
+  <span class="marca" data-en="sample_motor_a:tabs-bar">7</span>
+  <span class="marca" data-en="sample_motor_a:b:A">8</span>
+  <span class="marca" data-en="sample_motor_a:b:Deshacer">9</span>
+  <span class="marca" data-en="sample_motor_a:b:?">10</span>
+  <span class="marca" data-en="sample_motor_a:s:SALIDA">11</span>
+</figure>
+<ul class="leyenda">
+  <li><b class="k">1</b>Presets: anterior, menú, siguiente y Guardar.</li>
+  <li><b class="k">2</b>Dado: un sonido al azar.</li>
+  <li><b class="k">3</b>Cargar un archivo; a la derecha, su nombre y su nota.</li>
+  <li><b class="k">4</b>Explorador de samples.</li>
+  <li><b class="k">5</b>Original (comparar con el sample tal cual) y Snap a C.</li>
+  <li><b class="k">6</b>Motor.</li>
+  <li><b class="k">7</b>Pestañas, cada una con su <kbd>?</kbd>.</li>
+  <li><b class="k">8</b>A / B y = nivel.</li>
+  <li><b class="k">9</b>Deshacer y Rehacer.</li>
+  <li><b class="k">10</b>Ayuda: tours, guías y calibrado del teclado MIDI.</li>
+  <li><b class="k">11</b>SALIDA: Volumen, medidor, Pan, Graves mono, Mono, tamaño.</li>
+</ul>
+<h3>Colores</h3>
+<table>
+  <thead><tr><th>Color</th><th>Paneles</th></tr></thead>
+  <tbody>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--azul)"></span> Azul</td><td>MOTOR, FILTRO, RECORTE Y NIVEL, MAIN</td></tr>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--verde)"></span> Verde</td><td>TIMBRE, BUCLE, MACROS, MATRIZ, BUS 1</td></tr>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--naranja)"></span> Naranja</td><td>ENVOLVENTE, ENV 2, ENVOLVENTE DE PITCH, BUS 2</td></tr>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--violeta)"></span> Violeta</td><td>VOZ · AFINACIÓN, LFO 1, TONALIDAD</td></tr>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--turquesa)"></span> Turquesa</td><td>DRONE MAKER, LFO 2</td></tr>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--amarillo)"></span> Amarillo</td><td>LFO 3</td></tr>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--rosa)"></span> Rosa</td><td>EXPRESIÓN MIDI, SIDECHAIN</td></tr>
+    <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--plata)"></span> Plata</td><td>SALIDA, MASTER</td></tr>
+  </tbody>
+</table>
+<p>El rojo queda para avisos: el piloto de pico de los medidores y CLIP de MASTER.</p>
+<h3>Mandos visibles, ocultos y atenuados</h3>
+<ul>
+  <li><strong>Ocultos:</strong> cada motor enseña sólo los mandos que usa. El panel <span class="tab">MOTOR</span> cambia al cambiar de motor, y en LOOP enseña los del reproductor de loops.</li>
+  <li><strong>Atenuados:</strong> el mando está pero no actúa con los ajustes de ahora. Por ejemplo, <span class="ctl">Modo sustain</span> con Sustain Natural o <span class="ctl">Drive</span> con el circuito Clean. Su tooltip dice de qué depende.</li>
+</ul>
+<h3>Tamaño de la ventana</h3>
+<p>Arrastra la esquina inferior derecha o usa el botón de porcentaje al pie de SALIDA (del 60 % al 200 %). Todo se dibuja
+en vectorial, sin pixelarse, y ningún texto baja de 8 píxeles reales. El tamaño se recuerda para la próxima vez.</p>
+<h3>Tooltips</h3>
+<p>Pasa el ratón por encima de cualquier mando, botón o dibujo: aparece qué hace, cómo suena y, si depende de algo, de qué.
+El <a href="#referencia">Apéndice A</a> recoge todos esos textos.</p>
+
+<h2 class="cap" id="cargar"><span class="n">3</span>Cargar y escuchar samples</h2>
+<p class="entradilla">Cualquier sonido sirve: una nota, un golpe, una voz, un loop, un ruido. Cuanto más limpio, mejor instrumento.</p>
+<h3>Tres formas de cargar</h3>
+<ol class="pasos">
+  <li><strong>Cargar</strong> abre un archivo WAV, AIFF, FLAC, MP3 u OGG.</li>
+  <li><strong>Arrastrar</strong> un archivo sobre la forma de onda, desde el explorador del sistema o desde el navegador del DAW.</li>
+  <li><strong>El explorador de samples</strong> (icono de carpeta): tus carpetas de Ableton Live, las de Splice y las que añadas. Un clic escucha
+      el archivo tal cual (sus primeros 15 s, a -6 dB) sin cambiar el sample cargado; doble clic lo carga. <kbd>Esc</kbd> lo cierra y
+      <kbd>Retroceso</kbd> sube de carpeta.</li>
+  <li><strong>El catálogo:</strong> cada carpeta es una biblioteca que Reanima lee con sus subcarpetas y describe mientras el explorador
+      está abierto, sin tocar tus archivos: instrumento, tipo (one-shot, loop, textura…), nota o acorde, tonalidad, BPM, duración y datos
+      técnicos. Cada dato dice de dónde sale (metadatos, nombre, carpeta, análisis o estimado) y lo que no se sabe queda como
+      «desconocido». Los filtros de la derecha se combinan y buscan en la carpeta, en su biblioteca o en todas; la ficha de abajo muestra
+      el archivo seleccionado. Al reabrir, detecta archivos nuevos, cambiados, borrados y movidos, y marca los duplicados.</li>
+</ol>
+<div class="caja limite"><span class="et">Splice dentro de Ableton Live</span>
+<p>Live no entrega a un plugin de otra marca lo que se arrastra desde su pestaña Splice. Desde el explorador de Reanima sí llegas a
+esos archivos: abre en «Recientes de Splice», y el botón para cargar el último de Splice trae lo más reciente que hayas descargado.</p></div>
+<h3>Snap a C</h3>
+<p>Afina el sample al Do más cercano a su nota (un La2 sube a Do3), de modo que el teclado quede en tono: Do3 suena en Do. Apagado,
+Do3 toca el sample tal cual, sea cual sea su nota. Es una preferencia tuya: se queda aunque cambies de preset, uses el dado o reabras el proyecto.</p>
+<h3>Original</h3>
+<p>Mientras <span class="ctl">Original</span> está encendido, las notas nuevas suenan como el sample tal cual (motor A con su envolvente detectada,
+sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Sirve para comparar lo que has hecho con el punto de partida. No se guarda en el proyecto.</p>
+<h3>El sample viaja con el proyecto</h3>
+<p>El proyecto del DAW guarda el sample dentro: se abre igual en otro ordenador aunque el archivo original no esté. Una instancia
+nueva y vacía empieza con un sample de demostración para practicar.</p>
+<div class="caja consejo"><span class="et">Elegir el sample</span><ul>
+<li>Una sola nota, sin otros sonidos detrás ni reverb larga.</li>
+<li>Con algo de cola: los motores tienen más material para sostener.</li>
+<li>Si la nota detectada no es la buena, el nombre del archivo con la nota («Bajo_E1») ayuda.</li></ul></div>
+
+<h2 class="cap" id="tocar"><span class="n">4</span>Tocar</h2>
+<p class="entradilla">Reanima responde a las notas, a la fuerza con que tocas y a las ruedas de tu teclado desde el primer momento.</p>
+<table>
+  <thead><tr><th>Gesto</th><th>Qué hace</th><th>Dónde se ajusta</th></tr></thead>
+  <tbody>
+    <tr><td>Fuerza (velocidad)</td><td>Volumen (<span class="ctl">Vel → Amp</span>), brillo (<span class="ctl">Brillo</span>) y, si quieres, la lentitud del ataque (<span class="ctl">Vel → Ataque</span>).</td><td>ENVOLVENTE, TIMBRE</td></tr>
+    <tr><td>Rueda de pitch</td><td>Sube o baja el tono hasta <span class="ctl">Bend</span> semitonos.</td><td>FILTRO · MOD › EXPRESIÓN MIDI</td></tr>
+    <tr><td>Rueda de modulación</td><td>Vibrato (<span class="ctl">Vibrato</span>, <span class="ctl">Vel. vibrato</span>) y fuente Mod Wheel de la MATRIZ.</td><td>EXPRESIÓN MIDI, MATRIZ</td></tr>
+    <tr><td>Presión (aftertouch)</td><td>Abre el brillo, sube el volumen y añade vibrato (<span class="ctl">Aftertouch</span>).</td><td>EXPRESIÓN MIDI</td></tr>
+    <tr><td>Pedal de sustain (CC64)</td><td>Mantiene las notas al soltar las teclas.</td><td>—</td></tr>
+    <tr><td>Pedal de expresión</td><td>Baja volumen y brillo (<span class="ctl">CC de expresión</span>).</td><td>EXPRESIÓN MIDI</td></tr>
+  </tbody>
+</table>
+<p><span class="ctl">Modo</span> en <span class="tab">VOZ · AFINACIÓN</span> decide si tocas acordes (<span class="ctl">Poly</span>, hasta 32 notas) o una sola nota
+(<span class="ctl">Mono</span>, <span class="ctl">Legato</span>). El capítulo <a href="#midi">MIDI y expresión</a> lo cuenta todo, incluidos sostenuto, MPE y el calibrado del teclado.</p>
+
+<h2 class="cap" id="motores"><span class="n">5</span>Los seis motores</h2>
+<p class="entradilla">El motor decide cómo se rehace el sample. Cambiar de motor no vuelve a cargar nada: la nota que suena termina con
+su motor y las nuevas usan el elegido.</p>
+<!--#svg diagramas/elegir_motor.svg-->
+<h3>Qué mandos enseña cada motor</h3>
+<table>
+  <thead><tr><th>Mandos del panel MOTOR</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr></thead>
+  <tbody>
+    <tr><td>Warp</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td></tr>
+    <tr><td>Sustain (Natural / Sostenido)</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Reverse</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td></tr>
+    <tr><td>Respiración · Variación · Inicio · Textura</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Stretch · Aplanar</td><td class="no">—</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Modo sustain · Grano · Spray · Deriva · Fundido gran. · Mezcla gran. · Movimiento</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Gan. trans.</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Transitorio · Parciales · Ruido (C)</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Posición</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="si">●</td></tr>
+    <tr><td>Grano · Densidad · Spray · Coherente · Ritmo · Deriva · Pitch aleat. · Al revés · Ancho granos</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td></tr>
+    <tr><td>Estirar · Estéreo · Tamaño FFT · Congelar · panel DRONE MAKER</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td></tr>
+    <tr><td>Modo ADSR (panel ENVOLVENTE)</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Golpe (panel ENVOLVENTE)</td><td class="si">●</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+  </tbody>
+</table>
+<p>El resto de pestañas (filtro, LFO, MATRIZ, efectos, MASTER, ARP · SEQ) funciona igual con todos los motores. El
+<a href="#motor-a">nivel Intermedio</a> dedica un capítulo a cada motor.</p>
+
+<h2 class="cap" id="envolvente"><span class="n">6</span>La envolvente</h2>
+<p class="entradilla">Ataque, Decay, Sustain y Release: cómo entra, cae, se mantiene y se apaga cada nota.</p>
+<!--#svg diagramas/envolvente.svg-->
+<h3>Detectado y el candado</h3>
+<p><span class="ctl">Detectado</span> devuelve los cuatro mandos a lo que Reanima midió en el sample. El candado del título
+(<span class="ctl">Fijar ADSR</span>) decide qué pasa al cargar otro sample: abierto, la envolvente toma los valores del sample nuevo;
+cerrado, se queda como la tienes.</p>
+<h3>La curva en la forma de onda</h3>
+<p>La curva naranja sobre la forma de onda dibuja tu envolvente sobre el sample, y sus puntos se arrastran. La línea discontinua
+es la envolvente detectada. Mientras suena una nota, un punto blanco recorre la curva.</p>
+<h3>Los demás mandos de ENVOLVENTE</h3>
+<ul>
+  <li><span class="ctl">Curva</span>: la forma del ataque (rápido al principio o lento que acelera).</li>
+  <li><span class="ctl">Caída sus.</span>: con Sustain Natural, cuántos dB por segundo cae el sustain mientras mantienes la tecla.</li>
+  <li><span class="ctl">Vel → Amp</span> y <span class="ctl">Vel → Ataque</span>: la fuerza cambia el volumen y la lentitud del ataque.</li>
+  <li><span class="ctl">Modo ADSR</span> y <span class="ctl">Golpe</span>: se explican en <a href="#remodelar">Sustain y Modo ADSR</a> y en <a href="#motor-a">Motor A</a>.</li>
+</ul>
+<div class="caja atencion"><span class="et">En LOOP</span><p>Con la reproducción en LOOP, la envolvente actúa como una puerta: Ataque y Release son sus fundidos y el resto queda atenuado,
+salvo con <span class="ctl">Por golpe</span> (capítulo <a href="#loop">LOOP</a>).</p></div>
+
+<h2 class="cap" id="presets"><span class="n">7</span>Presets, A/B y Deshacer</h2>
+<p class="entradilla">Probar sin miedo: todo se puede comparar, deshacer y guardar.</p>
+<h3>Presets</h3>
+<ul>
+  <li><strong>De fábrica (250, por categorías).</strong> Son plantillas: cambian motor, envolvente, timbre, filtro, modulación y efectos, y
+      <strong>conservan tu sample</strong>. El tooltip del nombre dice para qué está pensado cada uno. Están igualados de nivel (unos -24,5 LUFS).</li>
+  <li><strong>Tuyos.</strong> <span class="ctl">Guardar</span> los guarda en Documentos/Blackpanda/Reanima/Presets con el sample, los mandos y los efectos.
+      El icono de papelera del menú los manda a la papelera del ordenador; los proyectos que los usaban siguen sonando igual.</li>
+  <li><strong>♥ FAVS.</strong> El corazón de cada preset lo marca como favorito (hasta 20). Con «Marcar automáticamente los más usados»,
+      un preset que usas cinco veces (cargado al menos 20 s y tocado) entra solo. Ese recuento se queda en tu ordenador.</li>
+  <li><span class="ctl">Snap a C</span>, <span class="ctl">CC de expresión</span> y <span class="ctl">Ajustar a la escala</span> se conservan al cambiar de preset: son ajustes de cómo tocas.</li>
+</ul>
+<h3>El dado</h3>
+<p>Crea un sonido al azar: motor, envolvente, timbre, filtro, modulación y efectos. Iguala su volumen y descarta las tiradas que
+saldrían mudas. Respeta tu sample, Snap a C y el candado de la envolvente. <span class="ctl">Deshacer</span> lo recupera.</p>
+<h3>A / B y = nivel</h3>
+<p><span class="ctl">A</span> y <span class="ctl">B</span> guardan dos ajustes completos para compararlos (no tocan el sample). Con
+<span class="ctl">= nivel</span>, el más fuerte se baja al nivel del otro, medido como sonoridad EBU R128: así eliges por cómo suena y no
+porque suene más fuerte.</p>
+<h3>Deshacer y Rehacer</h3>
+<p>Recuperan cualquier cambio: un mando, un preset, una edición del sample o un sample cargado. En la vista de EDICIÓN también con
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> y <kbd>Ctrl</kbd>+<kbd>Y</kbd>.</p>
+
+<h2 class="cap" id="guias"><span class="n">8</span>Las guías integradas</h2>
+<p class="entradilla">Tres recorridos sobre la ventana real, cada uno con un papel distinto. Ninguno cambia un ajuste.</p>
+<div class="lado">
+<figure><img src="capturas/guia_pestana.png" alt="Una guía de pestaña" class="oscura">
+<figcaption><b>Guía de la pestaña SAMPLE.</b> El paso resalta su panel; la burbuja dice qué hacer (Pruébalo) y qué vas a oír (Resultado).</figcaption></figure>
+<div>
+<table>
+  <thead><tr><th>Recorrido</th><th>Para qué</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Bienvenida</td><td>Orientación: dónde está cada cosa. Se abre sola la primera vez en cada instancia; «No volver a mostrar» la desactiva en todas.</td></tr>
+    <tr><td class="m">Guía rápida</td><td>Tu primer sonido haciendo: once pasos con acción y resultado.</td></tr>
+    <tr><td class="m">Guía de pestaña</td><td>El <kbd>?</kbd> junto al nombre de cada pestaña: niveles Fundamentos, Práctica y Avanzado.</td></tr>
+  </tbody>
+</table>
+<p>Mientras una guía está abierta, el control que señala sigue funcionando: puedes probarlo en el mismo momento. <kbd>←</kbd> y
+<kbd>→</kbd> avanzan, <kbd>Esc</kbd> cierra, y los botones de nivel saltan a otro nivel sin completar los anteriores.</p>
+</div>
+</div>
+
+</div>
+
+<!-- =================================================================== -->
+<!--                              PARTE II                               -->
+<!-- =================================================================== -->
+<section class="separador nivel-intermedio" id="parte-intermedio">
+  <div class="num">II</div><div class="barra"></div>
+  <h1>Intermedio</h1>
+  <p>Cada motor a fondo y todas las herramientas para dar forma al sonido.</p>
+  <div class="lista"><div>Motor A · Reconstrucción</div><div>Motores B y D</div><div>Motor C · Resíntesis</div><div>Sustain y Modo ADSR</div><div>Warp</div><div>TIMBRE y Mecanismo</div><div>Voz y afinación</div><div>EDICIÓN</div><div>Filtro y ENV 2</div><div>LFO y MACROS</div><div>MATRIZ</div><div>FX y MASTER</div><div>LOOP y Slice</div></div>
+</section>
+
+<div class="nivel-intermedio">
+
+<h2 class="cap" id="motor-a"><span class="n">9</span>Motor A · Reconstrucción</h2>
+<p class="entradilla">El más natural. Toca el sample tal cual y sólo interviene cuando tu envolvente pide algo que el sample no tiene.</p>
+<figure><img src="capturas/recortes/motor_a.png" alt="Panel MOTOR con el motor A" class="oscura" style="width:44%">
+<figcaption><b>MOTOR con el motor A.</b> Warp, Sustain, Reverse, Respiración, Variación, Inicio y Textura.</figcaption></figure>
+<h3>Cómo completa el sample</h3>
+<p>Con los valores detectados y en Remodelar, el motor A reproduce el archivo exactamente. Si pides más (un Sustain más alto que el
+del sample, un decay más largo, Sustain Sostenido), continúa la nota con audio reconstruido a partir del propio sonido, una cama
+que mantiene su timbre. Si pides un ataque más rápido que el del sample, <span class="ctl">Golpe</span> crea la pegada que le falta con
+los agudos del propio sonido.</p>
+<h3>Lo propio del motor A</h3>
+<ul>
+  <li><span class="ctl">Golpe</span> sólo actúa con un Ataque más corto que el detectado.</li>
+  <li>En <span class="tab">EDICIÓN</span>, <span class="ctl">Final</span>, los fundidos y el <span class="tab">BUCLE</span> (On, Inicio bucle, Fin bucle, Cruce) actúan con los motores A, B, C y D; en E y F se atenúan (mandan su Posición). En LOOP, INICIO y FINAL son la Ventana.</li>
+  <li><span class="ctl">Release</span>: si has cambiado la envolvente, nunca baja de 60 ms, para que el final no golpee.</li>
+  <li><span class="ctl">Arco/aliento</span> (TIMBRE) sólo actúa si alargas el Ataque bastante más que el del sample.</li>
+  <li>En la MATRIZ, los destinos Spray, Grano y Transitorio no le afectan.</li>
+</ul>
+<div class="caja consejo"><span class="et">Cuándo usarlo</span><p>Pianos, plucks, percusión, voces y cualquier sonido que deba seguir sonando a sí mismo.
+Es de los motores que menos CPU gastan (sólo E gasta menos).</p></div>
+<div class="caja prueba"><span class="et">Prueba esto</span><p>Con un piano, pon Sustain en Sostenido y mantén una nota: el motor A la sostiene con su propio timbre,
+mucho más allá de lo que dura el archivo.</p></div>
+
+<h2 class="cap" id="motores-bd"><span class="n">10</span>Motores B · Reenvolvente y D · Híbrido</h2>
+<p class="entradilla">Leen el sample con granos para que siga tu envolvente y, con Sustain Sostenido, pasan a una parte sostenida que no se acaba.
+D conserva además el golpe original.</p>
+<figure><img src="capturas/recortes/motor_b.png" alt="Panel MOTOR con el motor B" class="oscura" style="width:62%">
+<figcaption><b>MOTOR con el motor B y Sustain Sostenido.</b></figcaption></figure>
+<h3>Estirar el sample: Stretch y Aplanar</h3>
+<p>Con <span class="ctl">Stretch</span> encendido, el sample se estira o se encoge para que su ataque y su decay duren lo que marcan Ataque y
+Decay, sin cambiar la afinación. Sólo se nota si tu envolvente difiere de la detectada. <span class="ctl">Aplanar</span> quita los altibajos de
+volumen del sample antes de aplicar tu envolvente (a 100 % queda plano). Los dos actúan también en el motor C.</p>
+<h3>La parte sostenida</h3>
+<!--#svg diagramas/sostenido_bd.svg-->
+<table>
+  <thead><tr><th>Modo sustain</th><th>Cómo suena</th><th>Mandos que le afectan</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Loop</td><td>Un bucle sin costuras de una zona estable del sample.</td><td>Fundido gran., Mezcla gran., Movimiento</td></tr>
+    <tr><td class="m">Granular</td><td>Granos que se mueven: más vivo.</td><td>Grano, Spray, Deriva, y los anteriores</td></tr>
+    <tr><td class="m">Freeze</td><td>Un instante congelado que respira.</td><td>Fundido gran., Mezcla gran., Movimiento</td></tr>
+  </tbody>
+</table>
+<p><span class="ctl">Movimiento</span> hace que la parte sostenida cambie de color como lo hacía el sample en ese momento (un piano que se
+oscurece, una cuerda que se abre). Sólo cambia el timbre, nunca el volumen.</p>
+<h3>El golpe del motor D</h3>
+<p>D mezcla al principio de la nota el golpe original del sample. <span class="ctl">Gan. trans.</span> sube o baja ese golpe.</p>
+<div class="caja atencion"><span class="et">Natural frente a Sostenido</span><p>Con Sustain Natural (el valor de serie), la nota de B y D cae como el sample y nunca entra en la parte sostenida:
+Modo sustain aparece atenuado y Spray, Deriva, Fundido gran., Mezcla gran. y Movimiento apenas cambian el sonido. Para oírlos, pon Sustain en Sostenido.</p></div>
+<div class="caja consejo"><span class="et">Cuándo usarlos</span><p>B para pads y notas largas desde sonidos cortos; D para pianos, guitarras y percusión afinada
+que deben sostenerse sin perder el ataque.</p></div>
+
+<h2 class="cap" id="motor-c"><span class="n">11</span>Motor C · Resíntesis</h2>
+<p class="entradilla">Rehace el sonido con una suma de senos (los parciales) y una parte de ruido, más el golpe original al principio.</p>
+<figure><img src="capturas/recortes/motor_c.png" alt="Panel MOTOR con el motor C" class="oscura" style="width:62%"></figure>
+<ul>
+  <li><span class="ctl">Parciales</span> (4 a 128): cuántos senos. Menos suena más simple y gasta menos CPU.</li>
+  <li><span class="ctl">Ruido (C)</span>: el volumen de la parte de ruido (aire, roce, soplido).</li>
+  <li><span class="ctl">Transitorio</span> y <span class="ctl">Gan. trans.</span>: cuánto dura y cuánto suena el golpe original antes de los senos.</li>
+  <li><span class="ctl">Stretch</span> y <span class="ctl">Aplanar</span> funcionan como en B y D.</li>
+</ul>
+<p>Cada parcial tiene su propia envolvente, así que el timbre evoluciona como en el original; Brillo y Apagado actúan sobre cada parcial.</p>
+<div class="caja consejo"><span class="et">Cuándo usarlo</span><p>Notas limpias e infinitas, sonidos más sintéticos o «de cristal», y para quitar el ruido de una grabación
+(baja Ruido). Es de los motores que más CPU gastan con muchas notas: baja Parciales si hace falta.</p></div>
+
+<h2 class="cap" id="remodelar"><span class="n">12</span>Sustain y Modo ADSR: Remodelar frente a Sintetizador</h2>
+<p class="entradilla">Dos decisiones distintas que suelen confundirse: si la nota se mantiene (Sustain) y cómo interpreta tu ADSR el sample (Modo ADSR).</p>
+<table>
+  <thead><tr><th></th><th>Remodelar el sample</th><th>Sintetizador</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Idea</td><td>Tu ADSR cambia la forma del sample y conserva sus altibajos y su carácter.</td><td>El sample se vuelve un tono continuo y plano (Aplanar al 100 %) y tu ADSR lo modela desde cero.</td></tr>
+    <tr><td class="m">Con los valores detectados</td><td>Suena como el original.</td><td>Suena como un sinte con el timbre del sample.</td></tr>
+    <tr><td class="m">Mantener la nota</td><td>Según Sustain: Natural cae, Sostenido se mantiene.</td><td>Siempre se mantiene mientras pulsas.</td></tr>
+    <tr><td class="m">Nivel</td><td>—</td><td>Medido entre +1,1 y -4,7 dB respecto a Remodelar, casi siempre más bajo.</td></tr>
+    <tr><td class="m">Motores</td><td colspan="2">A, B, C y D. No aparece en E y F. En LOOP aparece atenuado.</td></tr>
+  </tbody>
+</table>
+<p>Cambiar de modo <strong>no mueve ningún mando</strong>: cada modo interpreta los mismos valores a su manera. La forma de onda dibuja el
+resultado («RESULTADO · REMODELAR» o «SINTETIZADOR»).</p>
+<div class="caja prueba"><span class="et">Prueba esto</span><p>Con un piano en el motor A: en Remodelar, mantén una nota (cae como un piano). Cambia a Sintetizador: la misma
+nota se sostiene plana, como un órgano con el timbre del piano.</p></div>
+
+<h2 class="cap" id="warp"><span class="n">13</span>Warp: tocar lejos de la nota original</h2>
+<p class="entradilla">Un sampler clásico acelera el sonido al subirlo de tono. Warp decide si eso pasa.</p>
+<table>
+  <thead><tr><th>Modo</th><th>Duración</th><th>Timbre</th><th>Para</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Re-Pitch</td><td>Cambia: más agudo, más corto</td><td>Sube con la nota</td><td>El sabor de sampler clásico; percusión</td></tr>
+    <tr><td class="m">Tonos</td><td>La misma</td><td>El mismo (formantes)</td><td>Notas con tono claro: voces, vientos, cuerdas, bajos, teclas</td></tr>
+    <tr><td class="m">Textura</td><td>La misma</td><td>Sube y baja con la nota</td><td>Pads, acordes, ruidos</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>El ataque siempre suena entero.</li>
+  <li>Si al cargar el sample Reanima ve que es un acorde o no tiene un tono estable, Tonos usaría mal el tono: entonces toca Textura y el
+      menú lo indica como «Tonos → Textura».</li>
+  <li>En el motor E, Warp sólo decide algo mientras la nube avanza (Deriva distinta de 0); con la nube quieta aparece atenuado.</li>
+  <li>En la versión 2.1, Tonos es más limpio al subir de tono en los motores B a F. En el motor A se conserva el Tonos anterior.</li>
+</ul>
+
+<h2 class="cap" id="timbre"><span class="n">14</span>TIMBRE y Mecanismo</h2>
+<p class="entradilla">Lo que hace que un sample responda como un instrumento: más oscuro tocando suave, agudos que se apagan antes y el gesto de tocar.</p>
+<figure><img src="capturas/recortes/timbre.png" alt="Panel TIMBRE" class="oscura" style="width:55%"></figure>
+<h3>Brillo, Arco/aliento y Apagado</h3>
+<ul>
+  <li><span class="ctl">Brillo</span>: tocar suave oscurece la nota.</li>
+  <li><span class="ctl">Arco/aliento</span>: un ataque lento empieza oscuro y se abre, como un arco o un soplo.</li>
+  <li><span class="ctl">Apagado</span>: los agudos se apagan antes que los graves, al soltar y mientras la nota cae.</li>
+  <li><span class="ctl">Bits</span> y <span class="ctl">Muestreo</span>: color lo-fi de sampler antiguo.</li>
+</ul>
+<h3>Mecanismo</h3>
+<p>Añade el gesto grabado de un instrumento real: el golpe al pulsar y al soltar y, con Arco y Soplo, su roce o aire mientras suena.
+Se elige en el menú del título <span class="tab">TIMBRE</span>, que marca con » el que mejor encaja con el sample y dice cuánto encaja cada uno.</p>
+<table>
+  <thead><tr><th>Tipo</th><th>Gesto</th><th>Va bien con</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Piano</td><td>Tecla, macillo, apagador y pedal (CC64)</td><td>Sintes y plucks</td></tr>
+    <tr><td class="m">Piano real</td><td>Macillo de pianos de verdad</td><td>Pianos, Rhodes, Wurlitzer, clavinet</td></tr>
+    <tr><td class="m">Púa · Púa guitarra · Pulsado real</td><td>Púa o dedo sobre la cuerda, y los dedos al parar</td><td>Guitarras, arpas, pizzicato</td></tr>
+    <tr><td class="m">Arco · Arco real</td><td>Mordida, roce y salida del arco</td><td>Cuerdas frotadas</td></tr>
+    <tr><td class="m">Tecla</td><td>Contacto de órgano o martinete de clave</td><td>Órganos, claves</td></tr>
+    <tr><td class="m">Soplo · Soplo real</td><td>Lengua y aire</td><td>Vientos</td></tr>
+    <tr><td class="m">Del sample</td><td>El propio ataque del sample, a la altura de la nota</td><td>Cualquier sonido</td></tr>
+  </tbody>
+</table>
+<p><span class="ctl">Mecanismo</span> es cuánto suena; <span class="ctl">Entrada</span> y <span class="ctl">Salida</span>, el golpe al pulsar y al soltar;
+<span class="ctl">Adaptar</span> lo funde con el sample (su primer pico, su color y su nota); <span class="ctl">On</span> lo apaga para comparar.
+<span class="ctl">Oír todo</span> alterna entre todo, sólo la nota y sólo el golpe. Con los tipos Piano y Piano real, pisar y soltar el pedal de sustain también suena.</p>
+
+<h2 class="cap" id="voz"><span class="n">15</span>Voz y afinación</h2>
+<figure><img src="capturas/recortes/voz.png" alt="Panel VOZ · AFINACIÓN" class="oscura" style="width:40%"></figure>
+<ul>
+  <li><span class="ctl">Modo</span>: <span class="ctl">Poly</span> (hasta 32 notas), <span class="ctl">Mono</span> (una nota) o <span class="ctl">Legato</span> (una nota que no vuelve a atacar si la anterior sigue pulsada).</li>
+  <li><span class="ctl">Glide</span>: deslizamiento de tono entre notas; para bajos y leads con Mono o Legato.</li>
+  <li><span class="ctl">Transponer</span> (±48 st) y <span class="ctl">Fino</span> (±100 cents).</li>
+  <li><span class="ctl">Voces</span> (1-16) de unison con <span class="ctl">Detune</span>, <span class="ctl">Blend</span> y <span class="ctl">Ancho</span>. Cada voz es una copia completa de la nota: multiplica la CPU. En LOOP no actúan.</li>
+</ul>
+
+<h2 class="cap" id="edicion"><span class="n">16</span>EDICIÓN</h2>
+<p class="entradilla">Edita el audio del sample sin salir del plugin. El archivo original nunca se toca: las ediciones viajan con el proyecto.</p>
+<figure><img src="capturas/edicion.png" alt="Pestaña EDICIÓN" class="oscura"></figure>
+<h3>La vista y las herramientas</h3>
+<p>Arrastra para seleccionar; un clic marca dónde pegar. La rueda acerca y aleja; con <kbd>Mayús</kbd>, o arrastrando el fondo, te desplazas.
+Las herramientas actúan sobre la selección: <span class="ctl">Recortar</span>, <span class="ctl">Borrar</span>, <span class="ctl">Silencio</span>,
+<span class="ctl">Copiar</span>, <span class="ctl">Cortar</span>, <span class="ctl">Pegar</span> (también entre samples), <span class="ctl">Invertir</span>,
+fundidos, <span class="ctl">Normalizar</span> (a -0,1 dB de pico) y ganancia. <span class="ctl">Cruces por cero</span> lleva los bordes al cruce por cero
+más cercano para que no haya clic, y <span class="ctl">Imán</span> (<kbd>G</kbd>) los ajusta a la rejilla.</p>
+<h3>Paneles</h3>
+<ul>
+  <li><span class="tab">RECORTE Y NIVEL</span>: <span class="ctl">Final</span>, fundidos de entrada y salida (motores A a D; en LOOP, INICIO y FINAL son la Ventana y el asa verde su Cruce), <span class="ctl">Ganancia</span> y <span class="ctl">Normalizar</span>.</li>
+  <li><span class="tab">BUCLE</span> (motor A): repite una zona mientras sostienes la nota; <span class="ctl">Bucle sin costura</span> escribe su fundido en el audio para que funcione en cualquier motor.</li>
+  <li><span class="tab">ENVOLVENTE DE PITCH</span>: el tono arranca desplazado y vuelve (808, toms). Su dibujo sigue la última nota.</li>
+  <li>Con LOOP en Slice, la tira de <strong>orden de los trozos</strong> y los botones <span class="ctl">EXPORTAR MIDI</span> y <span class="ctl">EXPORTAR AUDIO</span> (capítulo <a href="#exportar">Exportar</a>).</li>
+</ul>
+
+<h2 class="cap" id="filtro"><span class="n">17</span>Filtro y ENV 2</h2>
+<p class="entradilla">Cada nota pasa por su propio filtro, después del motor y del TIMBRE. Apagado, no gasta nada.</p>
+<figure><img src="capturas/recortes/filtro_lfo1.png" alt="FILTRO, ENV 2 y LFO 1" class="oscura"></figure>
+<table>
+  <thead><tr><th>Tipo</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Lowpass · Highpass</td><td>Deja pasar graves o agudos. Pendiente de 12 o 24 dB.</td></tr>
+    <tr><td class="m">Bandpass · Notch</td><td>Una banda sí o una banda no.</td></tr>
+    <tr><td class="m">Morph</td><td>Pasa por todos los tipos con Morph/DJ.</td></tr>
+    <tr><td class="m">DJ</td><td>Un solo mando: grave a un lado, agudo al otro.</td></tr>
+    <tr><td class="m">Comb · Vowel</td><td>Resonancias metálicas y vocales.</td></tr>
+    <tr><td class="m">Armónico</td><td>Realza o atenúa los armónicos de la nota tocada sin perder afinación ni volumen: Realce, Región y Pares/impares.</td></tr>
+  </tbody>
+</table>
+<p><span class="ctl">Circuito</span>: Clean es limpio; OSR, MS2, SMP y PRD añaden saturación y color analógico, y sólo con ellos actúa
+<span class="ctl">Drive</span>. La curva dibuja la respuesta real del filtro, de 20 Hz a 20 kHz.</p>
+<h3>Lo que mueve el corte</h3>
+<ul>
+  <li><span class="ctl">Env 2 →</span>: la envolvente <span class="tab">ENV 2</span> (Ataque, Decay, Sustain, Release propios).</li>
+  <li><span class="ctl">Keytrack</span>: la nota tocada (al 100 %, una octava por octava).</li>
+  <li><span class="ctl">Follower</span>: el volumen del propio sonido, con <span class="ctl">Fol. ataque</span> y <span class="ctl">Fol. release</span>.</li>
+  <li>La MATRIZ: cualquier fuente hacia Frecuencia filtro, Resonancia, Drive filtro o Morph filtro.</li>
+</ul>
+<p><span class="ctl">Dry/Wet</span> por debajo del 100 % filtra en paralelo y conserva el cuerpo.</p>
+
+<h2 class="cap" id="lfo"><span class="n">18</span>LFO y MACROS</h2>
+<p class="entradilla">Tres LFO y cuatro macros. Ninguno hace nada hasta que lo conectas.</p>
+<figure><img src="capturas/recortes/lfos.png" alt="LFO 1, LFO 2 y LFO 3" class="oscura"></figure>
+<h3>LFO</h3>
+<ul>
+  <li><span class="ctl">Forma</span>: Seno, Triángulo, Sierra ↑, Sierra ↓, Cuadrada, S&amp;H (un valor al azar por ciclo) y Deriva (un movimiento lento y aleatorio, distinto en cada nota).</li>
+  <li><span class="ctl">Velocidad</span> en Hz o, con <span class="ctl">Sync</span>, <span class="ctl">División</span> del tempo (de 1/32 a 4 compases).</li>
+  <li><span class="ctl">Retrig</span>: cada nota reinicia el LFO (si no, todas comparten uno que no para).</li>
+  <li><span class="ctl">Suavidad</span>: redondea esquinas y saltos; en Deriva quita el temblor rápido.</li>
+</ul>
+<p>El dibujo muestra dos ciclos tal como los hacen las voces, y el punto, el valor real en cada momento.</p>
+<h3>MACROS</h3>
+<p>Cuatro mandos libres. Conéctalos en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos con un gesto,
+y asígnalos en el DAW a tu controlador o automatízalos.</p>
+<div class="caja consejo"><span class="et">Vida sin notarse</span><p>LFO en Deriva a 0,3-1 Hz hacia Tono fino con poca Cantidad: las notas mantenidas se mueven como en un instrumento real o un analógico.</p></div>
+
+<h2 class="cap" id="matriz"><span class="n">19</span>La MATRIZ de modulación</h2>
+<p class="entradilla">Ocho conexiones entre algo que se mueve y algo que quieres mover.</p>
+<!--#svg diagramas/matriz.svg-->
+<h3>Tres formas de conectar</h3>
+<ol class="pasos">
+  <li><strong>Arrastrar.</strong> Arrastra la etiqueta del título de LFO 1-3, ENV 2 o MACROS, o cualquiera de las 16 fuentes de la pestaña MATRIZ,
+      sobre un mando.<span class="res">Los mandos que se pueden modular se marcan en verde; mantener la fuente sobre una pestaña la abre. Al soltar, la conexión se crea al +25 % en la primera fila libre (o se ilumina si ya existía).</span></li>
+  <li><strong>En la fila.</strong> Elige Fuente, Destino y Cantidad en la pestaña MATRIZ.</li>
+  <li><strong>Clic derecho en un mando.</strong><span class="res">Muestra sus conexiones con su cantidad y Quitar, y permite conectar una fuente.</span></li>
+</ol>
+<figure><img src="capturas/recortes/matriz.png" alt="MATRIZ y SIDECHAIN" class="oscura"></figure>
+<h3>Recetas</h3>
+<table>
+  <thead><tr><th>Efecto</th><th>Fuente → Destino</th><th>Cantidad</th></tr></thead>
+  <tbody>
+    <tr><td>Vibrato</td><td>LFO 1 (≈5 Hz) → Tono</td><td>2 %</td></tr>
+    <tr><td>Wah por nota</td><td>Env 2 → Frecuencia filtro (filtro encendido)</td><td>30 %</td></tr>
+    <tr><td>Dinámica</td><td>Velocidad → Frecuencia filtro</td><td>15-30 %</td></tr>
+    <tr><td>Estéreo vivo</td><td>Aleatorio → Pan</td><td>30 %</td></tr>
+    <tr><td>Pedal que abre</td><td>Expresión → Frecuencia filtro</td><td>30-50 %</td></tr>
+    <tr><td>Un mando para todo</td><td>Macro 1 → Frecuencia filtro (+) y Macro 1 → Volumen (-)</td><td>a gusto</td></tr>
+    <tr><td>Vibrato que se acelera</td><td>Mod Wheel → Vel. LFO 1, con LFO 1 → Tono</td><td>50 %</td></tr>
+  </tbody>
+</table>
+<div class="caja atencion"><span class="et">Matriz llena</span><p>Si las ocho filas están ocupadas, al soltar una fuente aparece «Matriz llena»: quita una conexión antes.</p></div>
+
+<h2 class="cap" id="fx"><span class="n">20</span>FX y MASTER</h2>
+<p class="entradilla">Tres cadenas de efectos sobre la mezcla de todas las voces, y MASTER al final de todo.</p>
+<figure><img src="capturas/fx.png" alt="Pestaña FX" class="oscura"></figure>
+<h3>Cadenas</h3>
+<ul>
+  <li><strong>MAIN</strong> (6 ranuras): todo el sonido, de arriba abajo.</li>
+  <li><strong>BUS 1</strong> y <strong>BUS 2</strong> (4 ranuras cada uno): reciben una copia con su <span class="ctl">Envío</span>; <span class="ctl">Nivel</span> es su salida y,
+      con <span class="ctl">→ Main</span>, su salida pasa también por MAIN.</li>
+  <li>Cada ranura tiene menú, <span class="ctl">On</span> y <span class="ctl">Mix</span>. Al pulsarla, sus mandos aparecen debajo. Su asa ⋮⋮ la arrastra a otro sitio u otra cadena.</li>
+</ul>
+<h3>Los 16 efectos</h3>
+<table>
+  <thead><tr><th>Efecto</th><th>Para</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Hyper/Dimension</td><td>Voces desafinadas y ensanche estéreo.</td></tr>
+    <tr><td class="m">Distorsión</td><td>16 modos, sobremuestreada, con filtro antes o después.</td></tr>
+    <tr><td class="m">Flanger · Phaser · Chorus</td><td>Barridos y anchura.</td></tr>
+    <tr><td class="m">Delay</td><td>Libre o a tempo; Normal, Ping-Pong o Tap→Delay; filtro en las repeticiones.</td></tr>
+    <tr><td class="m">Compresor</td><td>Normal o multibanda.</td></tr>
+    <tr><td class="m">Reverb</td><td>Cinco tipos de sala.</td></tr>
+    <tr><td class="m">EQ · Filtro · Utility</td><td>Corregir, filtrar la mezcla, ganancia, anchura, graves en mono, polaridad.</td></tr>
+    <tr><td class="m">Bode</td><td>Desplazamiento de frecuencia: metálico e inarmónico.</td></tr>
+    <tr><td class="m">Splitter L/H · L/M/H · M/S</td><td>Divide en bandas o en centro y lados; los efectos siguientes sólo procesan lo marcado como Procesar.</td></tr>
+    <tr><td class="m">Impronta</td><td>El timbre de otra pista (entrada lateral) sobre tus notas (capítulo <a href="#sidechain">Sidechain</a>).</td></tr>
+  </tbody>
+</table>
+<h3>MASTER</h3>
+<figure><img src="capturas/recortes/master.png" alt="Panel MASTER" class="oscura" style="width:52%"></figure>
+<ul>
+  <li><strong>Válvula</strong> (apagada de serie; clic en su dibujo la enciende). <span class="ctl">Circuito</span> Suave (discreta) o Intenso (más armónicos y densidad,
+      respeta los ataques); <span class="ctl">Amount</span> cuánta; <span class="ctl">Character</span> su color (Transparent, Warm, Body), con el mismo volumen.
+      El filamento muestra Amount; el halo, lo que está haciendo de verdad.</li>
+  <li><span class="ctl">Output</span>: ganancia antes del limitador.</li>
+  <li><strong>Limitador</strong> True Peak (encendido de serie): nada pasa del <span class="ctl">Techo</span> (-1 dBTP de serie), tampoco entre muestras.</li>
+  <li>Medidores: <strong>Entrada</strong>, <strong>Salida</strong> (pico real) y <strong>Reducción</strong>. <strong>CLIP</strong> se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después (clic para apagarlo).</li>
+</ul>
+<div class="caja atencion"><span class="et">El medidor de SALIDA</span><p>Su 0 dB sale a -4 dBFS. Por encima, el limitador empieza a bajar los picos: si el medidor vive en rojo,
+baja el Volumen o los efectos en vez de dejar que el limitador trabaje siempre.</p></div>
+
+<h2 class="cap" id="loop"><span class="n">21</span>LOOP y Slice</h2>
+<p class="entradilla">El botón ONE SHOT / LOOP del título MOTOR convierte Reanima en un reproductor de loops a tempo o en un cortador por golpes.</p>
+<div class="dos">
+<figure><img src="capturas/recortes/loop_normal_motor.png" alt="MOTOR en LOOP Normal" class="oscura"><figcaption><b>LOOP Normal.</b></figcaption></figure>
+<figure><img src="capturas/recortes/loop_slice_motor.png" alt="MOTOR en LOOP Slice" class="oscura"><figcaption><b>LOOP Slice.</b></figcaption></figure>
+</div>
+<h3>Normal</h3>
+<p>El loop entero suena en bucle mientras mantienes la tecla, ajustado al tempo con <span class="ctl">Warp</span>; Do3 lo toca en su tono y las demás teclas sólo cambian el tono.
+Con <span class="ctl">Play</span> suena solo con el transporte del DAW, alineado al compás. <span class="ctl">Ventana</span> y <span class="ctl">Posición</span> tocan sólo una parte (de 1/32 a 4 compases); en <span class="tab">EDICIÓN</span> sus bordes son INICIO y FINAL.</p>
+<h3>Slice</h3>
+<p>El loop se corta en trozos y cada tecla desde <span class="ctl">Primera nota</span> (Do3) toca uno. <span class="ctl">Cortes</span>: por <strong>Transitorios</strong> (Sensibilidad),
+por <strong>Rejilla</strong> (División) o <strong>A mano</strong> (doble clic en la onda añade o quita; arrastra para mover). <span class="ctl">Thru</span> sigue tocando hasta el final del sample.
+La tira de EDICIÓN reordena los trozos.</p>
+<h3>Calidad del estiramiento</h3>
+<table>
+  <thead><tr><th>Calidad</th><th>Para</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Auto</td><td>Beats si el loop es rítmico, Complex si no.</td></tr>
+    <tr><td class="m">Beats</td><td>Baterías: cada golpe intacto en su sitio; más lento, la cola se alarga sin huecos.</td></tr>
+    <tr><td class="m">Complex</td><td>Melodías, acordes y mezclas, con poca CPU.</td></tr>
+    <tr><td class="m">Complex Pro</td><td>Voces: conserva los formantes al transponer. Puede quedar 1-3 dB más bajo; en bajos, mejor Complex.</td></tr>
+    <tr><td class="m">Rubber Band</td><td>Más pegada en golpes y guitarras. Se prepara en segundo plano (uno o dos segundos); mientras, suena Complex.</td></tr>
+  </tbody>
+</table>
+<p><span class="ctl">Duración</span> y <span class="ctl">BPM original</span> corrigen la detección si el loop va al doble o a la mitad. <span class="ctl">Por golpe</span>
+hace que la envolvente, ENV 2 y TIMBRE vuelvan a empezar en cada golpe (Normal) o en cada trozo (Slice).</p>
+
+</div>
+
+<!-- =================================================================== -->
+<!--                              PARTE III                              -->
+<!-- =================================================================== -->
+<section class="separador nivel-avanzado" id="parte-avanzado">
+  <div class="num">III</div><div class="barra"></div>
+  <h1>Avanzado</h1>
+  <p>Cómo funciona por dentro y cómo sacarle partido en producción.</p>
+  <div class="lista"><div>Flujo de señal</div><div>Granular y Freeze</div><div>Drone Maker</div><div>Tonalidad y ARP · SEQ</div><div>MIDI y expresión</div><div>Sidechain e Impronta</div><div>Exportar</div><div>CPU, latencia y polifonía</div><div>Solución de problemas</div></div>
+</section>
+
+<div class="nivel-avanzado">
+
+<h2 class="cap" id="flujo"><span class="n">22</span>Flujo de señal</h2>
+<p class="entradilla">El orden en que Reanima procesa cada nota. No depende del orden de las pestañas.</p>
+<!--#svg diagramas/flujo_senal.svg-->
+<h3>Consecuencias prácticas</h3>
+<ul>
+  <li>El <strong>filtro es por voz</strong>: cada nota tiene el suyo, con su ENV 2 y su Keytrack. El efecto <span class="ctl">Filtro</span> de FX, en cambio, filtra la mezcla.</li>
+  <li>La <strong>expresión</strong> actúa antes de los efectos: al bajar el pedal, las colas de reverb y delay siguen sonando.</li>
+  <li><strong>Volumen</strong> va después de los efectos y antes de MASTER: al subirlo, la válvula trabaja más y el limitador antes.</li>
+  <li><strong>= nivel</strong> (A/B) iguala antes del medidor de SALIDA y de MASTER.</li>
+  <li><strong>Mono</strong> y <strong>Graves mono</strong> actúan después de los efectos: también sobre la reverb.</li>
+</ul>
+
+<h2 class="cap" id="granular"><span class="n">23</span>Granular y Freeze a fondo</h2>
+<p class="entradilla">El grano es una pieza corta del sample con su propio fundido. Reanima usa granos en tres sitios: el motor E, la parte sostenida
+de B y D, y <span class="ctl">Textura</span> en A-D.</p>
+<h3>Motor E · Granular</h3>
+<figure><img src="capturas/recortes/motor_e.png" alt="MOTOR con el motor E" class="oscura" style="width:62%"></figure>
+<table class="ref">
+  <thead><tr><th>Mando</th><th>Qué decide</th><th class="donde">Punto de partida</th></tr></thead>
+  <tbody>
+    <tr><td>Posición</td><td>De qué punto del sample salen los granos (la zona GRANULAR de la onda).</td><td class="donde">donde el sonido es estable</td></tr>
+    <tr><td>Grano</td><td>Duración de cada grano: corto, granulado; largo, suave.</td><td class="donde">80 ms</td></tr>
+    <tr><td>Densidad</td><td>Granos por segundo: partículas sueltas o nube continua.</td><td class="donde">30 /s</td></tr>
+    <tr><td>Spray</td><td>Dispersión alrededor de Posición.</td><td class="donde">30 %</td></tr>
+    <tr><td>Deriva</td><td>Si la nube avanza por el sample (+), retrocede (-) o se queda (0).</td><td class="donde">0</td></tr>
+    <tr><td>Pitch aleat. · Al revés · Ancho granos</td><td>Desafinación al azar, granos invertidos y reparto estéreo.</td><td class="donde">0 · 0 · 50 %</td></tr>
+    <tr><td>Coherente</td><td>Granos en fase con la nota: limpio y afinado, menos nube. Para bajos y notas.</td><td class="donde">apagado</td></tr>
+    <tr><td>Ritmo</td><td>Granos a tempo (1/4 a 1/32, con tresillos) en vez de según Densidad.</td><td class="donde">Libre</td></tr>
+  </tbody>
+</table>
+<p>En el motor E no hay Sustain ni Modo ADSR: la nube suena mientras dura la nota y la ENVOLVENTE le da forma.</p>
+<h3>Freeze y Granular en B y D</h3>
+<p>En la parte sostenida de B y D, <strong>Granular</strong> usa Grano, Spray y Deriva sobre una zona estable del sample, y <strong>Freeze</strong> congela un instante
+que respira. Recuerda: sólo con Sustain Sostenido. <strong>Freeze</strong> suena más quieto que Granular (medido: 1,5-2,4 dB de movimiento frente a 1,9-3,5 dB).</p>
+<h3>Textura (A-D)</h3>
+<p>Mezcla una nube de granos del propio sample con la nota del motor elegido: el toque granular sin cambiar de motor.</p>
+<div class="caja consejo"><span class="et">Granular a tempo</span><p>Motor E, Ritmo 1/16, Grano 60 ms, Densidad indiferente (manda el Ritmo) y un poco de Spray: un pulso rítmico hecho del propio sample.</p></div>
+
+<h2 class="cap" id="drone"><span class="n">24</span>Drone Maker a fondo</h2>
+<p class="entradilla">El motor F lee el sample muy despacio y en el dominio de la frecuencia, y lo convierte en un drone que puedes esculpir.</p>
+<figure><img src="capturas/recortes/motor_f.png" alt="Motor F y DRONE MAKER" class="oscura"></figure>
+<h3>La lectura (panel MOTOR)</h3>
+<ul>
+  <li><span class="ctl">Posición</span>: desde dónde lee (la zona DRONE de la onda).</li>
+  <li><span class="ctl">Estirar</span>: de x1 a x1000 más despacio; a x1000 un segundo dura más de un cuarto de hora. <span class="ctl">Congelar</span> detiene la lectura.</li>
+  <li><span class="ctl">Tamaño FFT</span>: trozos pequeños conservan movimiento y suenan ásperos; grandes, lisos (a 96 kHz o más, el mayor se limita a 0,7 s).</li>
+  <li><span class="ctl">Estéreo</span>: a 0 compatible con mono; a 100 % muy ancho.</li>
+</ul>
+<h3>El espectro (panel DRONE MAKER)</h3>
+<table class="ref">
+  <thead><tr><th>Mando</th><th>Efecto</th></tr></thead>
+  <tbody>
+    <tr><td>Armónicos · Ancho arm.</td><td>Sólo los armónicos de la nota: ruidos y texturas se vuelven un drone afinado. Estrecho, cristalino; ancho, natural.</td></tr>
+    <tr><td>Tono/ruido</td><td>A la derecha sólo lo tonal; a la izquierda sólo el ruido.</td></tr>
+    <tr><td>Spread</td><td>Ensancha cada pico: coro, viento.</td></tr>
+    <tr><td>Desplazar</td><td>Mueve todas las frecuencias los mismos hercios: metálico.</td></tr>
+    <tr><td>Seguir</td><td>El color cambia como cambiaba el del sample, despacio.</td></tr>
+    <tr><td>-2 oct · -1 oct · Quinta · +1 oct · +2 oct</td><td>Copias en otras alturas, con el volumen total igual (+1/+2 oct: shimmer).</td></tr>
+    <tr><td>Filtro dibujado</td><td>Una curva que dibujas con el ratón, de 20 Hz a 20 kHz.</td></tr>
+  </tbody>
+</table>
+<div class="caja limite"><span class="et">CPU</span><p>Con muchas notas, F es, tras C, el motor que más CPU pide. Su coste depende del número de notas y del Tamaño FFT, no de Estirar (x1000 cuesta lo mismo que x8). Con
+8 notas a la vez y buffers grandes, el arranque del acorde es el momento más exigente.</p></div>
+<div class="caja prueba"><span class="et">Prueba esto</span><p>Un ruido de viento, motor F, Armónicos 100 %, Estirar x50 y un acorde: el viento se convierte en un coro afinado.</p></div>
+
+<h2 class="cap" id="tonalidad"><span class="n">25</span>Tonalidad y ARP · SEQ</h2>
+<p class="entradilla">Una tonalidad común para el arpegiador, el secuenciador y Ajustar a la escala.</p>
+<!--#svg diagramas/arp_seq.svg-->
+<p style="font-size:8pt;color:var(--ink-soft)">Los valores de los carriles del diagrama son un ejemplo.</p>
+<h3>De dónde sale la tonalidad</h3>
+<table>
+  <thead><tr><th>Tonalidad de</th><th>Cómo la obtiene</th></tr></thead>
+  <tbody>
+    <tr><td class="m">A mano</td><td>Tónica y Escala (43) que elijas.</td></tr>
+    <tr><td class="m">Sample</td><td>Por el nombre del archivo si la dice; si no, por el sonido (sugerencia, con cuántas veces suele acertar).</td></tr>
+    <tr><td class="m">MIDI</td><td>Por las notas que tocas (unas 16 bastan).</td></tr>
+    <tr><td class="m">Audio externo</td><td>Por la pista que llega a la entrada lateral; necesita unos 20 s de música con notas. Medido con 236 trozos de 40 s: cuando la da segura, acierta la tonalidad o su relativa unas 9 de cada 10 veces.</td></tr>
+  </tbody>
+</table>
+<p>Una estimación por debajo del 60 % de confianza no se aplica sola: se queda la anterior, marcada como dudosa. <span class="ctl">Fijar</span> pasa la sugerencia a mano.
+ACORDE nombra lo que mantienes (tres notas o más) y su grado; PROGRESIÓN guarda los ocho últimos.</p>
+<h3>Arpegiador y secuenciador</h3>
+<ul>
+  <li><strong>Arp</strong>: el acorde que mantienes, en el orden de <span class="ctl">Estilo</span> y en <span class="ctl">Octavas</span>.</li>
+  <li><strong>Seq</strong>: el carril NOTA en grados de la tonalidad desde la tecla pulsada; <span class="ctl">Dirección</span> elige el recorrido.</li>
+  <li><span class="ctl">Ritmo</span>, <span class="ctl">Swing</span>, <span class="ctl">Gate</span>, <span class="ctl">Latch</span>, <span class="ctl">Tempo</span> (DAW o Propio) valen para todos los pasos.</li>
+  <li><span class="ctl">Generar</span> crea un patrón en la tonalidad con la <span class="ctl">Densidad</span> elegida; cada carril tiene su dado y su longitud.</li>
+  <li><span class="ctl">Guardar...</span> y <span class="ctl">Cargar...</span> usan Documentos/Blackpanda/Reanima/Patrones.</li>
+</ul>
+<h3>Ajustar a la escala</h3>
+<p>Con ARP · SEQ apagado, las notas de fuera de la escala suenan como la más cercana de la escala en su misma octava. A medio camino entre dos,
+gana la que pertenece al acorde de la tónica (si ninguna o las dos, la de abajo). Dos teclas que caen en la misma nota suenan una vez.
+No actúa con Tonalidad de: MIDI.</p>
+
+<h2 class="cap" id="midi"><span class="n">26</span>MIDI y expresión</h2>
+<p class="entradilla">Todo lo que tu teclado y tus pedales pueden hacer con Reanima.</p>
+<table>
+  <thead><tr><th>Mensaje</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td class="m">CC64 · sustain</td><td>Mantiene las notas al soltar las teclas; al levantarlo, se sueltan. Repetir una tecla con el pedal pisado funde la nota anterior en 40 ms en vez de acumularla. Con Mecanismo Piano o Piano real, el pedal suena.</td></tr>
+    <tr><td class="m">CC66 · sostenuto</td><td>Retiene sólo las notas pulsadas en el momento de pisarlo, no las que toques después. Convive con el sustain.</td></tr>
+    <tr><td class="m">Expresión (CC11, CC4, CC7, CC1 o CC2)</td><td>Baja volumen (como un fader) y brillo, antes de los efectos, sin saltos. Al máximo, o si nunca llega, no cambia nada. Es la fuente Expresión de la MATRIZ.</td></tr>
+    <tr><td class="m">CC1 · rueda de modulación</td><td>Vibrato y fuente Mod Wheel (salvo si es el CC de expresión).</td></tr>
+    <tr><td class="m">CC2 · soplo</td><td>Actúa como la presión (salvo si es el CC de expresión).</td></tr>
+    <tr><td class="m">Presión de canal y polifónica</td><td>Aftertouch: brillo, volumen y vibrato según <span class="ctl">Aftertouch</span>.</td></tr>
+    <tr><td class="m">Pitch bend</td><td>Hasta <span class="ctl">Bend</span> semitonos.</td></tr>
+    <tr><td class="m">MPE</td><td>Cada nota en su canal, con su propio bend, su presión y su timbre (CC74, que aclara u oscurece la nota). Se activa solo al recibir notas en varios canales o el mensaje de configuración MPE.</td></tr>
+  </tbody>
+</table>
+<h3>CC de expresión</h3>
+<p>En el panel <span class="tab">EXPRESIÓN MIDI</span> eliges el controlador. CC11 es lo habitual; CC4 y CC7 para algunos pedales. Con
+<strong>CC1</strong> la rueda de modulación pasa a ser la expresión, y con <strong>CC2</strong> el controlador de soplo: dejan entonces su papel
+habitual (vibrato, aftertouch y sus fuentes en la MATRIZ).</p>
+<div class="caja atencion"><span class="et">Con CC1 o CC2</span><p>La expresión sigue a la rueda o al soplo desde el primer mensaje: con la rueda abajo del todo, no suena. Súbela para tocar.</p></div>
+<h3>Calibrar el teclado</h3>
+<figure><img src="capturas/recortes/calibrado.png" alt="Calibrado del teclado" class="oscura" style="width:80%"></figure>
+<p>El menú <kbd>?</kbd> › <span class="ctl">Calibrar teclado MIDI...</span> abre el calibrado, que vale para todos los proyectos de este ordenador:</p>
+<ul>
+  <li><span class="ctl">Calibrar velocidad...</span>: toca cinco notas lo más suave que puedas y cinco lo más fuerte; Reanima ajusta el rango a tu teclado.</li>
+  <li><span class="ctl">Calibrar presión...</span>: mantén una tecla apretada a fondo 4 segundos para ajustar la presión máxima.</li>
+  <li>Curvas de velocidad y de presión, salida mínima y máxima, y preajustes (recta, suave, dura, fija a 100).</li>
+  <li>Perfiles con el nombre de cada teclado. El interruptor de activación compara con el teclado tal cual.</li>
+</ul>
+
+<h2 class="cap" id="sidechain"><span class="n">27</span>Sidechain e Impronta</h2>
+<p class="entradilla">Otra pista del DAW puede mover el sonido de Reanima o prestarle su timbre. En Ableton Live, elige esa pista en el panel Sidechain del dispositivo.</p>
+<h3>La fuente Sidechain de la MATRIZ</h3>
+<p>En el panel <span class="tab">SIDECHAIN</span>: <span class="ctl">Respuesta</span> decide qué se sigue (Nivel; Graves, Medios o Agudos; Brillo), <span class="ctl">Sensibilidad</span>
+la ganancia previa, y <span class="ctl">Ataque</span> y <span class="ctl">Release</span> la rapidez. La barra muestra lo que da la fuente, de 0 a 100 %.</p>
+<div class="caja prueba"><span class="et">Bombeo</span><p>Sidechain → Volumen con Cantidad -50 % y un bombo en la entrada lateral, Respuesta en Graves: el sonido baja con cada golpe.</p></div>
+<h3>Impronta</h3>
+<p>Efecto de FX que colorea tu sonido con el espectro de la pista lateral. <strong>Color</strong>: sólo el timbre; <strong>Vocoder</strong>: también el volumen;
+<strong>Invertido</strong>: suena la pista lateral con el timbre y el volumen de tus notas. Usa <span class="ctl">Profundidad</span> en lugar de Mix; Bandas, Inclinación y Desplazar afinan el color.
+Sin señal lateral, el sonido pasa igual.</p>
+<div class="caja limite"><span class="et">Aplicación independiente</span><p>La entrada lateral sólo existe dentro de un DAW: en la aplicación independiente, Sidechain, Impronta y Tonalidad de: Audio externo no reciben nada.</p></div>
+
+<h2 class="cap" id="exportar"><span class="n">28</span>Exportar audio y MIDI</h2>
+<table>
+  <thead><tr><th>Botón</th><th>Qué crea</th></tr></thead>
+  <tbody>
+    <tr><td class="m">EXPORTAR AUDIO (EDICIÓN)</td><td>Graba lo que suena con todo el proceso (motor, envolventes, filtros, efectos, buses, modulación y salida). En Slice, los trozos en el orden de la tira al tempo del proyecto; en Loop Normal, un loop entero a su tempo; en One shot, la nota con su cola. WAV, AIFF o FLAC; 44,1 a 96 kHz; 16, 24 o 32 bits (coma flotante, WAV).</td></tr>
+    <tr><td class="m">EXPORTAR MIDI (EDICIÓN, Slice)</td><td>Arrástralo a una pista MIDI: un clip con una nota por trozo, en su sitio, que vuelve a tocar el loop. Clic: guardarlo como .mid.</td></tr>
+    <tr><td class="m">ARRASTRAR MIDI (ARP · SEQ)</td><td>Un clip con lo que tocaría el patrón desde el compás 1, con el último acorde (Arp) o tecla (Seq) que pulsaste (si no, Do mayor). Dura hasta que los carriles vuelven a coincidir, de 1 a 8 compases.</td></tr>
+  </tbody>
+</table>
+
+<h2 class="cap" id="cpu"><span class="n">29</span>CPU, latencia y polifonía</h2>
+<p class="entradilla">Cifras medidas en este equipo con las herramientas del proyecto. Úsalas para comparar motores entre sí, no como promesa para cualquier ordenador.</p>
+<table>
+  <thead><tr><th>Motor</th><th>4 notas largas</th><th>Acordes de 0,5 s</th><th>32 notas a la vez</th><th>Peor bloque (32 notas)</th></tr></thead>
+  <tbody>
+    <tr><td class="m">E · Granular</td><td>3,0 %</td><td>13,4 %</td><td>13,9 %</td><td>21 %</td></tr>
+    <tr><td class="m">A · Reconstrucción</td><td>4,1 %</td><td>20,0 %</td><td>22,4 %</td><td>37 %</td></tr>
+    <tr><td class="m">B · Reenvolvente</td><td>4,5 %</td><td>26,6 %</td><td>27,8 %</td><td>46 %</td></tr>
+    <tr><td class="m">D · Híbrido</td><td>5,1 %</td><td>26,2 %</td><td>28,1 %</td><td>39 %</td></tr>
+    <tr><td class="m">F · Drone Maker</td><td>5,3 %</td><td>33,3 %</td><td>35,1 %</td><td>74 %</td></tr>
+    <tr><td class="m">C · Resíntesis</td><td>7,1 %</td><td>43,3 %</td><td>46,8 %</td><td>110 %</td></tr>
+  </tbody>
+</table>
+<p style="font-size:8pt;color:var(--ink-soft)">Carga media del hilo de audio respecto al tiempo real de cada bloque (100 % = no llega a tiempo), con
+<code>ReanimaCpuBench suite</code> el 30-11-2026: 48 kHz, buffer de 64 muestras, una nota de cello, cada motor con sus valores de serie, sin filtro ni efectos.
+Equipo de pruebas: Intel Core de 11.ª generación (muestra de ingeniería a 2,6-3,1 GHz). Datos: research/manual_2026-11-30.</p>
+<ul>
+  <li>Con 4 notas todos los motores van holgados. Con muchas notas, <strong>C</strong> y <strong>F</strong> son los que más piden: con 32 notas y buffer de 64, el motor C tuvo
+      3 bloques de 6000 por encima del 100 % (un posible clic). Con C y muchas notas, un buffer de 128 da margen.</li>
+  <li>El filtro, las Voces de unison y los efectos se suman a estas cifras.</li>
+</ul>
+<h3>Polifonía</h3>
+<ul>
+  <li>Hasta <strong>32 notas</strong> a la vez en Poly; al pasar de 32, la más antigua (las ya soltadas primero) se funde para dejar sitio. Hay 8 voces de reserva para que esos fundidos no corten.</li>
+  <li>Cada nota puede tener de 1 a 16 <span class="ctl">Voces</span> de unison: 32 notas con 16 voces son 512 lecturas del sample.</li>
+  <li>Mono y Legato: una nota.</li>
+</ul>
+<h3>Latencia</h3>
+<p>Los motores no añaden latencia. La añade la etapa MASTER (su sobremuestreo y el limitador, que mira 1,5 ms por delante), con la válvula encendida o apagada,
+y Reanima se la declara al DAW para que la compense:</p>
+<table>
+  <thead><tr><th></th><th>44,1 kHz</th><th>48 kHz</th><th>88,2 kHz</th><th>96 kHz</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Muestras</td><td>136</td><td>142</td><td>195</td><td>207</td></tr>
+    <tr><td class="m">Milisegundos</td><td>3,08</td><td>2,96</td><td>2,21</td><td>2,16</td></tr>
+  </tbody>
+</table>
+<p>LOOP con Rubber Band se calcula en segundo plano: no añade latencia, pero tarda uno o dos segundos en estar listo (mientras, suena Complex).</p>
+<h3>Ahorrar CPU</h3>
+<ul>
+  <li>Menos <span class="ctl">Voces</span> de unison: es lo que más multiplica.</li>
+  <li>El filtro apagado si no se usa; el circuito Clean gasta menos que los analógicos.</li>
+  <li>Motor C: menos <span class="ctl">Parciales</span>. Motor F: menos notas a la vez o un Tamaño FFT menor.</li>
+  <li>A 88,2 o 96 kHz con muchas notas, usa un buffer de 128 muestras o más.</li>
+</ul>
+
+<h2 class="cap" id="problemas"><span class="n">30</span>Solución de problemas</h2>
+<table>
+  <thead><tr><th>Síntoma</th><th>Causa probable y solución</th></tr></thead>
+  <tbody>
+    <tr><td>Modo sustain no cambia nada</td><td>Sustain está en Natural: pon Sostenido (motores B y D).</td></tr>
+    <tr><td>No veo Modo ADSR</td><td>Motores E y F: no lo usan. En LOOP aparece atenuado.</td></tr>
+    <tr><td>Drive del filtro no hace nada</td><td>Circuito Clean: elige OSR, MS2, SMP o PRD.</td></tr>
+    <tr><td>Golpe no actúa</td><td>Sólo motor A y con un Ataque más corto que el detectado.</td></tr>
+    <tr><td>El teclado suena desafinado respecto al proyecto</td><td>Activa Snap a C o corrige con Transponer y Fino.</td></tr>
+    <tr><td>Tonos suena como Textura</td><td>El menú dice «Tonos → Textura»: el sample es un acorde o no tiene tono estable.</td></tr>
+    <tr><td>El loop va al doble o a la mitad de tempo</td><td>Corrige Duración o BPM original.</td></tr>
+    <tr><td>Sin sonido con la rueda abajo</td><td>CC de expresión en CC1: la rueda es la expresión. Súbela o vuelve a CC11.</td></tr>
+    <tr><td>El medidor de SALIDA está en rojo</td><td>Baja Volumen o los efectos; el limitador ya está bajando los picos.</td></tr>
+    <tr><td>No puedo arrastrar desde la pestaña Splice de Live</td><td>Límite de Live: usa el explorador de Reanima (Recientes de Splice).</td></tr>
+    <tr><td>Una LFO no hace nada</td><td>Hay que conectarla en la MATRIZ o arrastrarla sobre un mando.</td></tr>
+    <tr><td>«Analizando…» en la cabecera</td><td>El análisis para B, C y D sigue en segundo plano; A ya suena. Espera unos segundos.</td></tr>
+    <tr><td>Clics al tocar mucho con F a 96 kHz</td><td>Sube el buffer del DAW a 128 o más.</td></tr>
+  </tbody>
+</table>
+
+</div>
+
+<!-- =================================================================== -->
+<!--                              APÉNDICES                              -->
+<!-- =================================================================== -->
+<section class="separador nivel-apendice" id="parte-apendices">
+  <div class="num">A</div><div class="barra"></div>
+  <h1>Apéndices</h1>
+  <p>Para consultar.</p>
+  <div class="lista"><div>A · Referencia de controles</div><div>B · Escalas</div><div>C · Atajos</div><div>D · Archivos y carpetas</div></div>
+</section>
+
+<div class="nivel-apendice">
+
+<h2 class="cap" id="referencia"><span class="n">A</span>Referencia de controles</h2>
+<p class="entradilla">Cada control con el mismo texto que su tooltip en el plugin. Esta tabla se genera desde el código al construir la guía:
+si un tooltip cambia, cambia aquí.</p>
+<!--#referencia-->
+
+<h2 class="cap" id="escalas"><span class="n">B</span>Escalas</h2>
+<p>Las 43 escalas de <span class="ctl">Escala</span> (Tonalidad de: A mano), en el orden del menú:</p>
+<!--#escalas-->
+
+<h2 class="cap" id="atajos"><span class="n">C</span>Atajos</h2>
+<table>
+  <thead><tr><th>Dónde</th><th>Gesto</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td>Cualquier mando</td><td>Pasar el ratón</td><td>Tooltip</td></tr>
+    <tr><td>Cualquier mando modulable</td><td>Clic derecho</td><td>Sus conexiones de la MATRIZ</td></tr>
+    <tr><td>Guías</td><td><kbd>←</kbd> <kbd>→</kbd> · <kbd>Esc</kbd></td><td>Paso anterior / siguiente · cerrar</td></tr>
+    <tr><td>Forma de onda</td><td>Rueda · <kbd>Mayús</kbd>+rueda</td><td>Acercar y alejar · desplazarse</td></tr>
+    <tr><td>Forma de onda (LOOP)</td><td>Doble clic · <kbd>Alt</kbd> al arrastrar la Ventana</td><td>Añadir o quitar golpe · mover sin rejilla</td></tr>
+    <tr><td>EDICIÓN</td><td><kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Seleccionar todo, copiar, cortar, pegar</td></tr>
+    <tr><td>EDICIÓN</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd> (o <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>Z</kbd>)</td><td>Deshacer · Rehacer</td></tr>
+    <tr><td>EDICIÓN</td><td><kbd>Supr</kbd> o <kbd>Retroceso</kbd> · <kbd>Esc</kbd></td><td>Borrar la selección · quitar la selección</td></tr>
+    <tr><td>EDICIÓN</td><td><kbd>G</kbd> · <kbd>Alt</kbd> al arrastrar</td><td>Imán sí/no · ignorar la rejilla</td></tr>
+    <tr><td>Explorador</td><td>Clic · doble clic · <kbd>Retroceso</kbd> · <kbd>Esc</kbd></td><td>Escuchar · cargar · subir de carpeta · cerrar</td></tr>
+    <tr><td>Calibrado</td><td><kbd>Esc</kbd></td><td>Cerrar (lo ajustado ya está guardado)</td></tr>
+    <tr><td>ARP · SEQ (carriles)</td><td>Clic o arrastre · doble clic</td><td>Cambiar casillas · valor por defecto</td></tr>
+  </tbody>
+</table>
+<p>En macOS, <kbd>Cmd</kbd> en lugar de <kbd>Ctrl</kbd>.</p>
+
+<h2 class="cap" id="archivos"><span class="n">D</span>Archivos y carpetas</h2>
+<table>
+  <thead><tr><th>Qué</th><th>Dónde</th></tr></thead>
+  <tbody>
+    <tr><td>Tus presets</td><td>Documentos/Blackpanda/Reanima/Presets (con el sample dentro)</td></tr>
+    <tr><td>Tus patrones de ARP · SEQ</td><td>Documentos/Blackpanda/Reanima/Patrones (.reanimapat)</td></tr>
+    <tr><td>Preferencias (tamaño de ventana, FAVS, calibrado, tours)</td><td>La carpeta de ajustes de la aplicación, en Blackpanda/Reanima</td></tr>
+    <tr><td>Catálogo del explorador (una ficha por biblioteca)</td><td>La misma carpeta de ajustes, en Blackpanda/Reanima/Catalogo</td></tr>
+    <tr><td>El sample de un proyecto</td><td>Dentro del propio proyecto del DAW</td></tr>
+    <tr><td>Plugin en Windows</td><td>C:\Program Files\Common Files\VST3\Blackpanda\Reanima.vst3</td></tr>
+  </tbody>
+</table>
+
+</div>
+</body>
+</html>

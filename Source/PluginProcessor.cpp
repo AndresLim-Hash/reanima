@@ -56,6 +56,8 @@ ReanimaProcessor::~ReanimaProcessor()
     // processor already half gone (removing the plugin while it rendered).
     rubberCancel = true;
     rubberPool.removeAllJobs (true, 60000);
+    ++previewRequest;                       // a preview still being read comes to nothing, and is waited for
+    previewPool.removeAllJobs (true, 10000);
     delete rubberDone.exchange (nullptr);
     delete previewMail.exchange (nullptr);
     delete previewTrash.exchange (nullptr);
@@ -1292,21 +1294,39 @@ void ReanimaProcessor::fixKey (const KeyDetect::Estimate& e)
 bool ReanimaProcessor::previewFile (const juce::File& file)
 {
     delete previewTrash.exchange (nullptr, std::memory_order_acq_rel);     // the clip the audio thread let go of
-    juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
-    if (reader == nullptr || reader->sampleRate <= 0.0)
+    if (! file.existsAsFile())
         return false;
-    auto clip = std::make_unique<PreviewClip>();
-    const int length = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (15.0 * reader->sampleRate));
-    clip->audio.setSize (2, std::max (1, length));
-    clip->audio.clear();
-    reader->read (&clip->audio, 0, length, 0, true, reader->numChannels > 1);
-    if (reader->numChannels == 1)
-        clip->audio.copyFrom (1, 0, clip->audio, 0, 0, length);
-    clip->rate = reader->sampleRate;
-    previewStop.store (false, std::memory_order_release);
-    delete previewMail.exchange (clip.release(), std::memory_order_acq_rel);   // one the audio thread never took
+    const int id = ++previewRequest;
+    previewStop.store (true, std::memory_order_release);        // what plays fades out at once; the new one follows
+    ++previewDecoding;
+    previewPool.addJob ([this, file, id]
+    {
+        const auto stale = [this, id] { return id != previewRequest.load(); };
+        if (! stale())
+        {
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+            if (reader != nullptr && reader->sampleRate > 0.0 && ! stale())
+            {
+                auto clip = std::make_unique<PreviewClip>();
+                const int length = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (15.0 * reader->sampleRate));
+                clip->audio.setSize (2, std::max (1, length));
+                clip->audio.clear();
+                reader->read (&clip->audio, 0, length, 0, true, reader->numChannels > 1);
+                if (reader->numChannels == 1)
+                    clip->audio.copyFrom (1, 0, clip->audio, 0, 0, length);
+                clip->rate = reader->sampleRate;
+                if (! stale())          // a row chosen after this one, or a stop: this one is not heard
+                {
+                    delete previewTrash.exchange (nullptr, std::memory_order_acq_rel);
+                    previewStop.store (false, std::memory_order_release);
+                    delete previewMail.exchange (clip.release(), std::memory_order_acq_rel);   // one the audio thread never took
+                }
+            }
+        }
+        --previewDecoding;
+    });
     return true;
 }
 
@@ -1572,6 +1592,7 @@ void ReanimaProcessor::startLoad (Load load)
     demoSettled = true;
     load.id = ++latestLoad;
     load.forAllEngines = needsAllEngines();
+    analysisOnlyLoad = load.sameSound && ! load.record && ! load.edit && ! load.fresh && ! load.applyDetected && load.audio != nullptr;
     loading = true;
     wantedReverse = load.reverse;
     if (load.file != juce::File())
@@ -2183,7 +2204,7 @@ void ReanimaProcessor::pushStep (Step step)
 bool ReanimaProcessor::undo()
 {
     commitHistory (true);       // what was just done is the step to undo, even within 250 ms
-    if (historyPos == 0 || loading.load())
+    if (historyPos == 0 || (loading.load() && ! analysisOnlyLoad.load()))
         return false;
     restore (history[(size_t) --historyPos], false);
     return true;
@@ -2192,7 +2213,7 @@ bool ReanimaProcessor::undo()
 bool ReanimaProcessor::redo()
 {
     commitHistory (true);       // what was just done is the step to undo, even within 250 ms
-    if (historyPos == (int) history.size() || loading.load())
+    if (historyPos == (int) history.size() || (loading.load() && ! analysisOnlyLoad.load()))
         return false;
     restore (history[(size_t) historyPos++], true);
     return true;

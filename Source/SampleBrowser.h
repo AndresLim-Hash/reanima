@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "SampleLibrary.h"
 
 // A sample browser inside Reanima. Ableton cannot drop a sample from its Splice tab onto a third-party plug-in
 // (Splice and Ableton document it: only onto tracks, Simpler and Sampler), so the Splice samples are reached
@@ -8,7 +9,13 @@
 // what it downloads from Splice, its User Library and the user's Places, such as the Splice app's folder), never
 // from a fixed path; folders of one's own can be added. A click hears a file (the preview, without touching the
 // loaded sample); a double click (or Enter) loads it.
-class SampleBrowser : public juce::Component, private juce::ListBoxModel, private juce::Timer
+//
+// 30-11-2026: every one of those folders is a library of the catalogue (Catalog::Catalogue): read with its
+// subfolders and described (instrument, kind, note or chord, key, tempo, length...) in the background while the
+// browser is open, without touching the files. Three columns: the libraries with their state; the files (the folder
+// as it is, or what the filters find across a folder, a library or all of them), with columns that sort; the
+// filters, and the card of the file selected, which says where each thing it knows came from.
+class SampleBrowser : public juce::Component, private juce::TableListBoxModel, private juce::Timer, private juce::ChangeListener
 {
 public:
     explicit SampleBrowser (ReanimaProcessor& p);
@@ -27,31 +34,62 @@ public:
     std::vector<Source> sources;
     void openSource (int index);
     void openFolder (const juce::File& folder);
-    int entryCount() const noexcept { return (int) entries.size(); }
+    int entryCount() const noexcept { return (int) rows.size(); }
+
+    // For the tests: the filters as they are set, and the rows shown.
+    Catalog::Filter& filterForTests() noexcept { return filter; }
+    void applyFiltersForTests() { refreshRows(); }
+    juce::String rowPathForTests (int row) const { return row >= 0 && row < (int) rows.size() ? rows[(size_t) row].file.getFullPathName() : juce::String(); }
+    Catalog::Catalogue& catalogueForTests() noexcept { return *catalogue; }
 
 private:
-    struct Entry { juce::File file; bool folder = false; };
+    struct Row
+    {
+        juce::File file;
+        bool folder = false;
+        bool known = false;         // in the catalogue
+        Catalog::Entry entry;
+    };
+    enum Column { ColName = 1, ColInstrument, ColKind, ColNote, ColBpm, ColLength, ColPlace };
+    enum Scope { ScopeFolder, ScopeLibrary, ScopeAll };
 
-    int getNumRows() override { return (int) entries.size(); }
-    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override;
-    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
-    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
+    // the table
+    int getNumRows() override { return (int) rows.size(); }
+    void paintRowBackground (juce::Graphics&, int row, int width, int height, bool selected) override;
+    void paintCell (juce::Graphics&, int row, int column, int width, int height, bool selected) override;
+    void cellClicked (int row, int column, const juce::MouseEvent&) override;
+    void cellDoubleClicked (int row, int column, const juce::MouseEvent&) override;
     void returnKeyPressed (int row) override;
     void selectedRowsChanged (int row) override;
+    void sortOrderChanged (int column, bool forwards) override;
+    juce::String getCellTooltip (int row, int column) override;
+
     void timerCallback() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     void rebuildSources();
-    void showSourceMenu();
+    void showSourceMenu (int index);
     void addFavourite();
     void listFolder();
-    void startSearch (const juce::String& text);
     void startRecent();
+    void refreshRows();             // the rows again: the folder (with what the catalogue knows) or the filters' results
+    void sortRows();
+    void fillKnown();
     void activate (int row);
     void preview (int row);
     void loadRow (int row);
+    void showFilterMenu (bool instruments);
+    void updateFilterButtons();
+    void clearFilters();
+    int libraryOfSource (int index) const;
+    juce::String cellText (const Row& r, int column) const;
+    void paintCard (juce::Graphics& g, juce::Rectangle<int> area);
+    bool searching() const;
 
     ReanimaProcessor& proc;
-    juce::ListBox sourceList { "fuentes" }, fileList { "archivos" };
+    juce::SharedResourcePointer<Catalog::Catalogue> catalogue;
+    juce::ListBox sourceList { "fuentes" };
+    juce::TableListBox fileList { "archivos" };
     struct SourceModel : juce::ListBoxModel
     {
         SampleBrowser& owner;
@@ -59,6 +97,7 @@ private:
         int getNumRows() override { return (int) owner.sources.size() + 1; }
         void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override;
         void listBoxItemClicked (int row, const juce::MouseEvent& e) override;
+        juce::String getTooltipForRow (int row) override;
     } sourceModel { *this };
 
     juce::TextButton upButton { juce::String::fromUTF8 ("\xe2\x86\x91") }, closeButton { "Cerrar" }, listenButton;
@@ -70,17 +109,30 @@ private:
     juce::TextEditor search;
     juce::Label pathLabel, status;
 
+    // the filters (right column)
+    juce::ComboBox scopeBox, harmonyBox, keyRootBox, keyModeBox, soundBox;
+    juce::TextButton instrumentButton, kindButton, clearButton, rescanButton, errorsButton;
+    juce::ToggleButton halfDoubleToggle, duplicatesToggle;
+    juce::TextEditor bpmMin, bpmMax;
+    juce::Label filterTitle, bpmLabel, keyLabel;
+    juce::Rectangle<int> cardArea;
+
+    Catalog::Filter filter;
+    int scope = ScopeFolder;
     juce::File folder, root;
-    std::vector<Entry> entries;
+    std::vector<Row> rows;
     int currentSource = -1;
-    bool listen = true;
-    juce::String pendingSearch;
-    int searchCountdown = 0;
+    int sortColumn = ColName;
+    bool sortForwards = true;
+    bool listen = true, showingErrors = false, recentMode = false;
+    int refreshCountdown = 0, searchCountdown = 0;
+    juce::String selectedPath;
 
     // Searches and the list of recent files run on a thread of their own; their result comes back by message.
     juce::ThreadPool pool { 1 };
     std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>> (false);
     juce::String loadedPath;
+    bool activeInCatalogue = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SampleBrowser)
 };

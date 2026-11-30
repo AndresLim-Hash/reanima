@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 300" font-family="Segoe UI, sans-serif" role="img" aria-label="La MATRIZ de modulación: fuentes, filas y destinos">
+  <!-- Fuente: Source/Params.cpp (sources, dests), Source/SynthEngine.cpp (alcance al 100 %), 30-11-2026. -->
+  <defs>
+    <marker id="mz-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f7a33"/></marker>
+    <style>
+      .caja { fill: #0c0e12; } .t { fill: #e6eaf1; font-size: 10.5px; } .h { fill: #1a1d24; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+      .s { fill: #5b6475; font-size: 9px; } .l { stroke: #1f7a33; stroke-width: 1.4; fill: none; marker-end: url(#mz-f); }
+    </style>
+  </defs>
+  <text class="h" x="10" y="16">FUENTES (16)</text>
+  <g>
+    <rect class="caja" x="10" y="24" width="190" height="256" rx="6"/>
+    <text class="t" x="22" y="44">LFO 1 · LFO 2 · LFO 3</text>
+    <text class="t" x="22" y="64">Env 2 · Env Amp</text>
+    <text class="t" x="22" y="84">Velocidad · Nota</text>
+    <text class="t" x="22" y="104">Mod Wheel · Aftertouch</text>
+    <text class="t" x="22" y="124">Expresión</text>
+    <text class="t" x="22" y="144">Macro 1 · 2 · 3 · 4</text>
+    <text class="t" x="22" y="164">Aleatorio (uno por nota)</text>
+    <text class="t" x="22" y="184">Sidechain (otra pista)</text>
+    <text class="s" x="22" y="212">Se arrastran desde el título de</text>
+    <text class="s" x="22" y="224">LFO 1-3, ENV 2 y MACROS, o desde</text>
+    <text class="s" x="22" y="236">la fila de fuentes de la pestaña</text>
+    <text class="s" x="22" y="248">MATRIZ, y se sueltan sobre un mando.</text>
+  </g>
+
+  <text class="h" x="244" y="16">8 FILAS</text>
+  <g>
+    <rect x="244" y="24" width="210" height="256" rx="6" fill="#f4f6f9" stroke="#7be08a" stroke-width="1.4"/>
+    <text class="s" x="256" y="42">Fuente → Destino · Cantidad (-100 a +100 %)</text>
+    <rect x="256" y="52" width="186" height="30" rx="4" fill="#0c0e12"/><text class="t" x="266" y="71">LFO 1 → Tono · 2 %</text>
+    <rect x="256" y="88" width="186" height="30" rx="4" fill="#0c0e12"/><text class="t" x="266" y="107">Env 2 → Frecuencia filtro · 30 %</text>
+    <rect x="256" y="124" width="186" height="30" rx="4" fill="#0c0e12"/><text class="t" x="266" y="143">Velocidad → Frecuencia filtro · 25 %</text>
+    <rect x="256" y="160" width="186" height="30" rx="4" fill="#0c0e12"/><text class="t" x="266" y="179">Macro 1 → Drive filtro · 40 %</text>
+    <rect x="256" y="196" width="186" height="30" rx="4" fill="#1c2029"/><text class="t" x="266" y="215" fill="#8b94a6">—</text>
+    <text class="s" x="256" y="246">Una fila con Fuente — no hace nada. Las filas</text>
+    <text class="s" x="256" y="258">se suman: varias pueden mover el mismo destino.</text>
+  </g>
+  <path class="l" d="M200,60 C222,60 230,67 254,67"/>
+  <path class="l" d="M200,60 C226,80 230,103 254,103"/>
+  <path class="l" d="M200,80 C226,100 230,139 254,139"/>
+  <path class="l" d="M200,140 C226,150 230,175 254,175"/>
+
+  <text class="h" x="498" y="16">DESTINOS (17) · AL 100 %</text>
+  <g>
+    <rect class="caja" x="498" y="24" width="192" height="256" rx="6"/>
+    <text class="t" x="510" y="44">Tono · ±24 st</text>
+    <text class="t" x="510" y="62">Tono fino · ±100 cents</text>
+    <text class="t" x="510" y="80">Volumen · ±24 dB</text>
+    <text class="t" x="510" y="98">Pan</text>
+    <text class="t" x="510" y="116">Frecuencia filtro · ±60 st</text>
+    <text class="t" x="510" y="134">Resonancia · Morph filtro</text>
+    <text class="t" x="510" y="152">Drive filtro · ±24 dB</text>
+    <text class="t" x="510" y="170">Inicio · Spray · Grano</text>
+    <text class="t" x="510" y="188">Transitorio · Arco/aliento</text>
+    <text class="t" x="510" y="206">Respiración · Detune unison</text>
+    <text class="t" x="510" y="224">Vel. LFO 1 · Vel. LFO 2</text>
+    <text class="s" x="510" y="250">Spray, Grano y Transitorio no</text>
+    <text class="s" x="510" y="262">actúan en el motor A.</text>
+  </g>
+  <path class="l" d="M442,67 C466,67 474,44 496,44"/>
+  <path class="l" d="M442,103 C466,103 474,116 496,116"/>
+  <path class="l" d="M442,139 C466,139 474,118 496,118"/>
+  <path class="l" d="M442,175 C466,175 474,152 496,152"/>
+</svg>

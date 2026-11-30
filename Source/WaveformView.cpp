@@ -1108,8 +1108,8 @@ void WaveformView::paint (juce::Graphics& gfx)
             gfx.setColour (Theme::good);
             gfx.fillRect (g.xFor (centre) - 1.0f, area.getY(), 2.0f, area.getHeight());
             gfx.setFont (Theme::font (10.0f, true));
-            gfx.drawText (param (P::DroneFreeze) > 0.5f ? juce::String ("DRONE · CONGELADO")
-                                                        : "DRONE · x" + juce::String (juce::roundToInt (param (P::DroneStretch))),
+            gfx.drawText (param (P::DroneFreeze) > 0.5f ? P::u8 ("DRONE · CONGELADO")
+                                                        : P::u8 ("DRONE · x") + juce::String (juce::roundToInt (param (P::DroneStretch))),
                           (int) x0 + 3, (int) area.getBottom() - 14, 160, 12, juce::Justification::centredLeft);
         }
         else if (looping)
@@ -1318,7 +1318,9 @@ void WaveformView::paint (juce::Graphics& gfx)
             }
         }
 
-        if (! slicing())        // SLICE plays from its markers, not from Inicio
+        // LOOP plays its Ventana (shown above), SLICE its markers: neither starts from Inicio (30-11-2026: it was drawn in
+        // LOOP Normal too, where it did nothing).
+        if ((int) param (P::PlayMode) != P::PlayLoop)
             paintStart (gfx, s, g);
     }
 

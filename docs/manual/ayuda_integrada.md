@@ -1,0 +1,891 @@
+# Ayuda integrada de Reanima: inventario generado
+
+Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra (`ReanimaSnapshot <carpeta> manual`).
+**No se edita a mano:** los textos se cambian en el código y se vuelve a generar. Qué archivo manda:
+
+| Texto | Archivo fuente |
+|---|---|
+| Tooltips de parámetros y efectos | `Source/HelpText.cpp` (`Help::forParam`, `forFxType`, `forFxParam`) |
+| Tooltips de botones, dibujos y medidores | junto a cada control (`setTooltip` en `Source/*.cpp`) |
+| Guías de pestaña (3 niveles) | `Source/TabGuides.cpp` |
+| Bienvenida y Guía rápida | `Source/PluginEditor.cpp` (`startWelcome`, `buildGuide`) |
+| Manuales PDF | `docs/manual/guia_rapida.html`, `docs/manual/guia_completa.html` (+ `estilo.css`, `diagramas/`) |
+
+## 1. Tooltips de los parámetros
+
+213 parámetros (las ranuras de efecto se documentan aparte).
+
+| id | Nombre | Opciones | Tooltip |
+|---|---|---|---|
+| `engine` | Motor | A · Reconstrucción · B · Reenvolvente · C · Resíntesis · D · Híbrido · E · Granular · F · Drone Maker | Cómo rehace Reanima tu sample.<br>A · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.<br>B · Reenvolvente: lo estira con granos para que siga tu envolvente.<br>C · Resíntesis: lo rehace con senos y ruido.<br>D · Híbrido: como B, pero conserva el golpe original.<br>E · Granular: una nube de granos.<br>F · Drone Maker: lo estira hasta mil veces y lo vuelve un drone. |
+| `sustainMode` | Modo sustain | Loop · Granular · Freeze | Con qué se mantiene la nota cuando el sample ya no da más.<br>Loop: un bucle sin costuras. Granular: granos del sample que se mueven. Freeze: un instante congelado que respira.<br>Motores B y D, con Sustain Sostenido o Modo ADSR Sintetizador (en Natural no se llega a oír). |
+| `sustainType` | Sustain | Natural (pedal) · Sostenido | Natural: la nota cae como en el sample, como un piano con el pedal pisado.<br>Sostenido: la nota se mantiene mientras pulsas la tecla, como un sintetizador (Caída sus. no actúa).<br>Motores A, B, C y D. |
+| `stretch` | Stretch |  | Estira o encoge el sample para que el ataque y el decay duren lo que marcan Ataque y Decay, sin cambiar la afinación. Apagado, la envolvente sólo cambia el volumen. Sólo se nota si tu envolvente es distinta de la detectada.<br>Motores B, C y D. |
+| `flatten` | Aplanar |  | Quita los altibajos de volumen del sample antes de aplicar tu envolvente: a 0 % respeta su forma, a 100 % queda plano. Súbelo si el sample tiene trémolo o golpes que no quieres repetir.<br>Motores B, C y D. |
+| `grainMs` | Grano |  | Duración de cada grano. Corto suena más granulado; largo, más suave.<br>Motores B, D y E (en B y D se nota sobre todo con Sustain Sostenido). |
+| `spray` | Spray |  | Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.<br>Motor E; en B y D, con Modo sustain Granular. |
+| `granSpeed` | Deriva |  | A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.<br>Motor E; en B y D, con Modo sustain Granular. |
+| `breath` | Respiración |  | Un vaivén lento de volumen y afinación en la nota mantenida, como el arco o el aliento de un músico.<br>Motores A, B, C y D, con Sustain Sostenido o Modo ADSR Sintetizador. |
+| `transientMs` | Transitorio |  | Cuánto dura el golpe original que se conserva al principio de la nota, antes de los senos.<br>Motor C. |
+| `transientGain` | Gan. trans. |  | Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.<br>Motores C y D. |
+| `startPos` | Inicio |  | Dónde empieza a sonar la nota dentro del sample. También se arrastra la línea INICIO de la forma de onda. Pásalo del golpe para quitarle el ataque a un sonido. |
+| `reverse` | Reverse |  | Toca el sample al revés. Reanima vuelve a analizarlo y pone la envolvente en los valores detectados. |
+| `transpose` | Transponer |  | Sube o baja la afinación en semitonos (±48). |
+| `fine` | Fino |  | Afinación fina, en centésimas de semitono (±100). |
+| `snapC` | Snap a C |  | Afina el sample al Do más cercano a su nota (un La2 sube a Do3), para que el teclado quede en tono. Si no se detecta la nota, usa la del nombre del archivo («Piano_C4»). Es tu preferencia: se queda aunque cambies de preset o uses el dado. |
+| `bits` | Bits |  | Resolución del sonido. A 24 no cambia nada; cuanto más baja, más sucio y digital. Prueba 12 para un sampler de los 80. |
+| `downsample` | Downsample |  | Muestreo: baja la frecuencia de muestreo para un color lo-fi (1x no cambia nada). Suena igual a cualquier frecuencia del proyecto. |
+| `variation` | Variación |  | Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.<br>Motores A, B, C y D. |
+| `bow` | Arco/aliento |  | Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample. |
+| `relDark` | Apagado |  | Apagado: los agudos se apagan antes que los graves, como en una cuerda o un piano, al soltar la tecla y mientras la nota cae. |
+| `velBright` | Fuerza → brillo |  | Brillo (fuerza → brillo): cuanto más suave tocas, más oscura suena la nota, como en un instrumento real. A 0, todas igual de brillantes. |
+| `relNoise` | Mecanismo |  | Mecanismo: volumen del gesto de un instrumento real que acompaña a la nota (elige el tipo en el menú del título TIMBRE): un golpe al pulsar, otro al soltar y, con Arco y Soplo, su roce o aire mientras suena. A 0, apagado. |
+| `partials` | Parciales |  | Cuántos senos rehacen el sonido. Menos suena más simple y gasta menos CPU.<br>Motor C. |
+| `noiseLevel` | Ruido (C) |  | Volumen de la parte de ruido del sonido: aire, roce, soplido.<br>Motor C. |
+| `ampA` | Ataque |  | Ataque: tiempo hasta el máximo volumen. Empieza en el valor detectado en el sample; más largo, entrada progresiva. |
+| `ampCurve` | Curva |  | Curva: la forma del Ataque. Por debajo de 1 sube rápido al principio; por encima, arranca lento y acelera. |
+| `ampD` | Decay |  | Decay: tiempo que tarda en caer del máximo al nivel de Sustain. |
+| `ampS` | Sustain |  | Sustain: el nivel que se mantiene mientras sigue pulsada la tecla. En el motor A, si es mayor que el del sample, Reanima completa lo que falta. |
+| `ampFade` | Caída sus. |  | Caída sus.: cuántos dB por segundo cae el Sustain, como una nota de piano que se apaga. A 0 no cae.<br>Con Sustain Natural. |
+| `ampR` | Release |  | Release: tiempo que tarda la nota en apagarse al soltar la tecla. En el motor A, con la envolvente cambiada, nunca baja de 60 ms para que el final no golpee. |
+| `velAmp` | Vel → Amp |  | Vel → Amp: cuánto cambia el volumen con la fuerza de la nota. A 0, todas suenan igual de fuertes. |
+| `polyMode` | Modo | Poly · Mono · Legato | Poly: varias notas a la vez (hasta 32).<br>Mono: una sola nota.<br>Legato: una sola nota, que no vuelve a atacar si la anterior sigue pulsada. |
+| `glide` | Glide |  | Tiempo que tarda el tono en deslizarse de una nota a la siguiente. Para bajos y leads, con Mono o Legato. |
+| `unison` | Voces |  | Voces: copias de cada nota sonando a la vez (de 1 a 16), para dar cuerpo y anchura. Cada voz gasta CPU.<br>En ONE SHOT. |
+| `uniDetune` | Detune |  | Detune: cuánto se separan en afinación las Voces. Fino al principio, amplio al final (al 100 %, ±50 cents las exteriores).<br>Con Voces por encima de 1. |
+| `uniBlend` | Blend |  | Blend: volumen de las Voces exteriores respecto a la central.<br>Con Voces por encima de 1. |
+| `uniWidth` | Ancho |  | Ancho: separación estéreo de las Voces.<br>Con Voces por encima de 1. |
+| `volume` | Volumen |  | Volumen general, después de los efectos y antes de MASTER (pestaña FX). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar. |
+| `pan` | Pan |  | Posición en el estéreo. |
+| `monoOut` | Mono |  | Mono: suma los dos canales en uno, después de los efectos. Para comprobar cómo suena en mono o centrar el sonido. |
+| `envLock` | Fijar ADSR |  | Candado cerrado: al cargar otro sample, la envolvente se queda como está. Abierto: toma los valores detectados en el sample nuevo. |
+| `envMode` | Modo ADSR | Remodelar el sample · Sintetizador | Remodelar: tu ADSR cambia la forma del sample y conserva su carácter; con los valores detectados suena como el original.<br>Sintetizador: el sample se vuelve un tono continuo y plano y tu ADSR lo modela desde cero, como en un sintetizador clásico.<br>Cambiar de modo no mueve ningún mando. Motores A, B, C y D, en ONE SHOT. |
+| `punch` | Golpe |  | Golpe: si pones un Ataque más rápido que el del sample, crea la pegada que le falta con los agudos del propio sonido.<br>Motor A, con un Ataque más corto que el detectado. |
+| `atAmount` | Aftertouch |  | Aftertouch: cuánto responde el sonido a la presión de la tecla (también al aftertouch polifónico y al soplo, CC2): apretar abre el brillo, sube el volumen y añade vibrato. |
+| `vibDepth` | Vibrato |  | Vibrato: profundidad del vibrato de la rueda de modulación (y del aftertouch). Al máximo, ±50 cents. |
+| `vibRate` | Vel. vibrato |  | Vel. vibrato: velocidad de ese vibrato. |
+| `bendRange` | Bend |  | Bend: semitonos que mueve la rueda de pitch en su extremo. |
+| `grainPos` | Posición |  | De qué punto del sample salen los granos (motor E) o desde dónde lee el drone (motor F), sin contar los silencios del principio y del final. La zona GRANULAR o DRONE de la forma de onda lo muestra.<br>Motores E y F. |
+| `grainDensity` | Densidad |  | Granos que nacen por segundo. Pocos suenan a partículas sueltas; muchos, a una nube continua.<br>Motor E. |
+| `grainPitch` | Pitch aleat. |  | Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.<br>Motor E. |
+| `grainReverse` | Al revés |  | Al revés: qué parte de los granos suena al revés.<br>Motor E. |
+| `grainWidth` | Ancho granos |  | Ancho granos: cuánto se reparten los granos por el estéreo.<br>Motor E. |
+| `grainMix` | Textura |  | Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.<br>Motores A, B, C y D. |
+| `endPos` | Final |  | Final: dónde termina el sample (la línea FINAL de EDICIÓN). En el motor A, si tu envolvente pide más, Reanima sigue el sonido desde ahí; en B y D con Sostenido, su fuente de sostenido toma el relevo antes del Final.<br>Motores A, B, C y D (en LOOP, FINAL es el final de la Ventana). |
+| `fadeIn` | Fundido entrada |  | Fundido entrada: fundido al empezar la nota, desde el Inicio. Quita el clic de empezar en mitad de un sonido.<br>Motores A, B, C y D. |
+| `fadeOut` | Fundido salida |  | Fundido salida: fundido antes del Final, para que el sample se apague suave en vez de cortarse.<br>Motores A, B, C y D. |
+| `loopOn` | Bucle |  | Repite la zona entre Inicio bucle y Fin bucle mientras suena la nota, como un sampler clásico. En B y D sustituye a la fuente de sostenido; en C, al punto de sostenido.<br>Motores A, B, C y D (en LOOP manda la Ventana). |
+| `loopStart` | Inicio bucle |  | Inicio bucle: dónde empieza la zona que se repite, dentro de INICIO y FINAL. También se arrastra la línea verde de la forma de onda.<br>Motores A, B, C y D, con Bucle On. |
+| `loopEnd` | Fin bucle |  | Fin bucle: dónde termina la zona que se repite, dentro de INICIO y FINAL. También se arrastra la línea verde de la forma de onda.<br>Motores A, B, C y D, con Bucle On. |
+| `loopXfade` | Cruce |  | Cruce: fundido entre el final y el principio del bucle, para que el salto no se oiga. De 30 a 60 ms suele bastar. En LOOP, el cruce de la Ventana al volver de FINAL a INICIO (el asa verde antes de FINAL en EDICIÓN).<br>Motor A con Bucle On (en B, C y D lo funden sus granos), y LOOP Normal con Ventana. |
+| `sampleGain` | Ganancia |  | Ganancia: volumen del sample antes de todo lo demás. |
+| `normalize` | Normalizar |  | Normalizar: sube o baja el sample para que su pico llegue a 0 dB. |
+| `pitchEnvAmt` | Pitch env. |  | Pitch env.: cuántos semitonos se desplaza el tono al empezar la nota antes de volver a su sitio. Positivo cae como un 808 o un tom; negativo, sube. |
+| `pitchEnvTime` | Tiempo pitch |  | Tiempo pitch: lo que tarda el tono en volver a su sitio.<br>Con Pitch env. distinto de 0. |
+| `mechType` | Tipo mecanismo | Piano · Púa · Arco · Tecla · Soplo · Del sample · Piano real · Pulsado real · Arco real · Soplo real · Púa guitarra | Qué gesto real acompaña a la nota. » marca el que mejor encaja con este sample.<br>Piano: tecla, macillo, apagador y pedal (sintes y plucks). Piano real: pianos, Rhodes, Wurlitzer y clavinet.<br>Púa / Púa guitarra / Pulsado real: púa o dedo sobre cuerda.<br>Arco / Arco real: mordida, roce y salida del arco.<br>Tecla: órgano o clave. Soplo / Soplo real: lengua y aire.<br>Del sample: el propio ataque del sample, a la altura de la nota. |
+| `mechAdapt` | Adaptar |  | Adaptar: cuánto se funde el gesto con el sample (cae en su primer pico, toma su color y resuena en la nota). A 0, la grabación del gesto tal cual. No actúa con Del sample. |
+| `mechDown` | Entrada |  | Entrada: volumen del golpe al pulsar la tecla (macillo, púa, mordida del arco, lengua, pedal al pisarlo), sobre Mecanismo. A -60 dB no suena. |
+| `mechUp` | Salida |  | Salida: volumen del golpe al soltar la tecla (apagador, dedos parando la cuerda, arco al dejarla, pedal al soltarlo), sobre Mecanismo. A -60 dB no suena. |
+| `mechOn` | Mecanismo on |  | Enciende o apaga Mecanismo sin tocar sus ajustes, para comparar el sample con y sin su gesto. |
+| `warpMode` | Warp | Re-Pitch · Tonos · Textura | Qué pasa al tocar lejos de la nota del sample.<br>Re-Pitch: sampler clásico; más agudo, más rápido y más corto.<br>Tonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».<br>Textura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.<br>En el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0). |
+| `droneStretch` | Estirar |  | Cuántas veces más despacio se lee el sample: a x1 avanza a su velocidad; a x1000, un segundo dura más de un cuarto de hora. No actúa con Congelar.<br>Motor F. |
+| `droneFreeze` | Congelar |  | Detiene la lectura: el drone se queda en un solo instante del sonido.<br>Motor F. |
+| `droneSize` | Tamaño FFT | 0,04 s · 0,09 s · 0,17 s · 0,34 s · 0,7 s · 1,4 s | Tamaño de cada trozo que analiza el drone. Pequeño conserva movimiento y suena más áspero; grande, más liso y difuminado. A 96 kHz o más, el mayor se limita a 0,7 s.<br>Motor F. |
+| `droneHarm` | Armónicos |  | Deja sólo los armónicos de la nota del sample (si tiene una nota clara): convierte ruidos y texturas en un drone afinado.<br>Motor F. |
+| `droneHarmWidth` | Ancho arm. |  | Ancho arm.: anchura de cada armónico que deja Armónicos, en cents. Estrecho suena puro y cristalino; ancho, más natural.<br>Motor F, con Armónicos por encima de 0. |
+| `droneTonal` | Tono/ruido |  | Tono/ruido: hacia la derecha deja sólo lo tonal; hacia la izquierda, sólo el ruido. En el centro no cambia nada.<br>Motor F. |
+| `droneSpread` | Spread |  | Ensancha cada pico del espectro: el drone se vuelve más difuso, como un coro o el viento.<br>Motor F. |
+| `droneSub2` | -2 oct |  | Añade una copia dos octavas por debajo. El volumen total se mantiene.<br>Motor F. |
+| `droneSub1` | -1 oct |  | Añade una copia una octava por debajo. El volumen total se mantiene.<br>Motor F. |
+| `droneFifth` | Quinta |  | Añade una copia una quinta por encima. El volumen total se mantiene.<br>Motor F. |
+| `droneUp1` | +1 oct |  | Añade una copia una octava por encima (con +2 oct, el efecto shimmer). El volumen total se mantiene.<br>Motor F. |
+| `droneUp2` | +2 oct |  | Añade una copia dos octavas por encima. El volumen total se mantiene.<br>Motor F. |
+| `droneShift` | Desplazar |  | Desplazar: mueve todas las frecuencias los mismos hercios. Rompe la relación entre armónicos: suena metálico e inarmónico.<br>Motor F. |
+| `droneWidth` | Estéreo |  | Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.<br>Motor F. |
+| `droneCurveOn` | Filtro dibujado |  | Enciende el filtro dibujado: dibuja con el ratón cuánto suena cada frecuencia en el panel DRONE MAKER.<br>Motor F. |
+| `fltOn` | Filtro |  | Enciende el filtro de cada voz. Apagado no gasta CPU. |
+| `fltType` | Tipo | Lowpass · Highpass · Bandpass · Notch · Morph · DJ · Comb · Vowel · Armónico | Tipo de filtro.<br>Lowpass deja pasar los graves; Highpass, los agudos; Bandpass y Notch, una banda sí o no.<br>Morph pasa por todos; DJ va de grave a agudo; Comb y Vowel dan resonancias y vocales.<br>Armónico: realza o atenúa los armónicos de la nota tocada sin perder afinación ni cuerpo; también afina ruidos. |
+| `fltSlope` | Pendiente | 12 dB · 24 dB | Pendiente: lo pronunciado del corte. 12 dB suave, 24 dB marcado. |
+| `fltCircuit` | Circuito | Clean · OSR · MS2 · SMP · PRD | Circuito: el carácter del filtro. Clean es limpio; OSR, MS2, SMP y PRD añaden saturación y color analógico. |
+| `fltFreq` | Frecuencia |  | Frecuencia de corte. Con Armónico, el centro de la zona que se trabaja. |
+| `fltRes` | Resonancia |  | Resonancia: realce alrededor de la frecuencia de corte. Muy alta llega a silbar. |
+| `fltDrive` | Drive |  | Drive: saturación a la entrada del filtro.<br>Con un Circuito distinto de Clean. |
+| `fltMorph` | Morph/DJ |  | Morph/DJ: en Morph pasa entre tipos de filtro; en DJ, de grave a agudo; en Vowel, entre vocales; en Comb cambia el signo de la resonancia.<br>Con Armónico se llama Pares/impares: 0 % sólo los impares (hueco, de clarinete), 50 % todos, 100 % sólo los pares. |
+| `fltKey` | Keytrack |  | Keytrack: el corte sigue a la nota tocada. A 100 %, sube una octava por cada octava. Evita que las notas agudas suenen apagadas. |
+| `fltEnvAmt` | Env 2 → |  | Env 2 →: cuánto mueve ENV 2 el corte en cada nota, hacia arriba (+) o hacia abajo (-). |
+| `fltFollow` | Follower |  | Follower: el propio volumen del sonido mueve el corte; los golpes lo abren (+) o lo cierran (-). |
+| `fltFolAtk` | Fol. ataque |  | Fol. ataque: lo rápido que reacciona el Follower cuando el sonido sube.<br>Con Follower distinto de 0. |
+| `fltFolRel` | Fol. release |  | Fol. release: lo rápido que vuelve el Follower cuando el sonido baja.<br>Con Follower distinto de 0. |
+| `fltMix` | Dry/Wet |  | Dry/Wet: mezcla del sonido sin filtrar y filtrado. Por debajo del 100 % filtra en paralelo y conserva cuerpo. |
+| `e2A` | Ataque |  | Ataque de ENV 2, la envolvente que mueve el filtro (Env 2 →) o lo que conectes en la MATRIZ. |
+| `e2D` | Decay |  | Decay de ENV 2. |
+| `e2S` | Sustain |  | Sustain de ENV 2. |
+| `e2R` | Release |  | Release de ENV 2. |
+| `lfo1Rate` | Velocidad |  | Velocidad del LFO, en hercios. Con Sync, la marca División. |
+| `lfo1Sync` | Sync |  | Sync: el LFO sigue el tempo del proyecto y su velocidad la marca División. |
+| `lfo1Div` | División | 1/32 · 1/16T · 1/16 · 1/8T · 1/8 · 1/4T · 1/4 · 1/2 · 1 comp · 2 comp · 4 comp | División: la duración de un ciclo del LFO con Sync encendido. |
+| `lfo1Shape` | Forma | Seno · Triángulo · Sierra ↑ · Sierra ↓ · Cuadrada · S&H · Deriva | Forma de la onda. S&H: un valor al azar en cada ciclo. Deriva: un movimiento lento y aleatorio, distinto en cada nota, como un instrumento real o un analógico (con poca cantidad hacia Tono fino, da vida sin notarse). |
+| `lfo1Retrig` | Retrig |  | Retrig: encendido, cada nota reinicia el LFO; apagado, todas siguen el mismo LFO, que no se detiene. |
+| `lfo1Smooth` | Suavidad |  | Suavidad: redondea esquinas y saltos de la forma; en Deriva, quita el temblor rápido y deja la deriva lenta. A 0 %, la forma tal cual. |
+| `lfo2Rate` | Velocidad |  | Velocidad del LFO, en hercios. Con Sync, la marca División. |
+| `lfo2Sync` | Sync |  | Sync: el LFO sigue el tempo del proyecto y su velocidad la marca División. |
+| `lfo2Div` | División | 1/32 · 1/16T · 1/16 · 1/8T · 1/8 · 1/4T · 1/4 · 1/2 · 1 comp · 2 comp · 4 comp | División: la duración de un ciclo del LFO con Sync encendido. |
+| `lfo2Shape` | Forma | Seno · Triángulo · Sierra ↑ · Sierra ↓ · Cuadrada · S&H · Deriva | Forma de la onda. S&H: un valor al azar en cada ciclo. Deriva: un movimiento lento y aleatorio, distinto en cada nota, como un instrumento real o un analógico (con poca cantidad hacia Tono fino, da vida sin notarse). |
+| `lfo2Retrig` | Retrig |  | Retrig: encendido, cada nota reinicia el LFO; apagado, todas siguen el mismo LFO, que no se detiene. |
+| `lfo2Smooth` | Suavidad |  | Suavidad: redondea esquinas y saltos de la forma; en Deriva, quita el temblor rápido y deja la deriva lenta. A 0 %, la forma tal cual. |
+| `lfo3Rate` | Velocidad |  | Velocidad del LFO, en hercios. Con Sync, la marca División. |
+| `lfo3Sync` | Sync |  | Sync: el LFO sigue el tempo del proyecto y su velocidad la marca División. |
+| `lfo3Div` | División | 1/32 · 1/16T · 1/16 · 1/8T · 1/8 · 1/4T · 1/4 · 1/2 · 1 comp · 2 comp · 4 comp | División: la duración de un ciclo del LFO con Sync encendido. |
+| `lfo3Shape` | Forma | Seno · Triángulo · Sierra ↑ · Sierra ↓ · Cuadrada · S&H · Deriva | Forma de la onda. S&H: un valor al azar en cada ciclo. Deriva: un movimiento lento y aleatorio, distinto en cada nota, como un instrumento real o un analógico (con poca cantidad hacia Tono fino, da vida sin notarse). |
+| `lfo3Retrig` | Retrig |  | Retrig: encendido, cada nota reinicia el LFO; apagado, todas siguen el mismo LFO, que no se detiene. |
+| `lfo3Smooth` | Suavidad |  | Suavidad: redondea esquinas y saltos de la forma; en Deriva, quita el temblor rápido y deja la deriva lenta. A 0 %, la forma tal cual. |
+| `macro1` | Macro 1 |  | Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. Se automatiza desde el DAW. |
+| `macro2` | Macro 2 |  | Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. Se automatiza desde el DAW. |
+| `macro3` | Macro 3 |  | Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. Se automatiza desde el DAW. |
+| `macro4` | Macro 4 |  | Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. Se automatiza desde el DAW. |
+| `m1Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m1Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m1Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `m2Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m2Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m2Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `m3Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m3Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m3Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `m4Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m4Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m4Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `m5Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m5Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m5Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `m6Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m6Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m6Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `m7Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m7Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m7Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `m8Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| `m8Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m8Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| `fxMainLevel` | Main nivel |  | Nivel de la señal que entra en la cadena MAIN. |
+| `fxBus1Send` | Envío Bus 1 |  | Envío: cuánta señal va en paralelo al BUS 1. |
+| `fxBus2Send` | Envío Bus 2 |  | Envío: cuánta señal va en paralelo al BUS 2. |
+| `fxBus1Level` | Nivel Bus 1 |  | Nivel de salida del BUS 1. |
+| `fxBus2Level` | Nivel Bus 2 |  | Nivel de salida del BUS 2. |
+| `fxBus1ToMain` | Bus 1 → Main |  | → Main: la salida del BUS 1 pasa después por la cadena MAIN en vez de ir directa a la salida. |
+| `fxBus2ToMain` | Bus 2 → Main |  | → Main: la salida del BUS 2 pasa después por la cadena MAIN en vez de ir directa a la salida. |
+| `monoBass` | Graves mono |  | Graves mono: por debajo de esta frecuencia el sonido sale en mono, para que los graves suenen sólidos y no se cancelen en mono. 0 lo desactiva. |
+| `grainFade` | Fundido gran. |  | Cuánto tarda la nota en pasar del sample a su parte sostenida (Loop, Granular o Freeze), con un fundido de potencia constante.<br>Motores B y D. |
+| `grainBlend` | Mezcla gran. |  | Cuánta parte sostenida hay al final de ese fundido. Por debajo del 100 % sigue sonando también el sample.<br>Motores B y D. |
+| `playMode` | Reproducción | One shot · Loop | ONE SHOT: el sample suena como una nota, con el motor elegido.<br>LOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop. |
+| `loopWarp` | Warp loop |  | Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido. |
+| `loopSync` | Tempo del host |  | Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.<br>Con Warp encendido. |
+| `loopBeats` | Duración | Auto · 1 tiempo · 2 tiempos · 3 tiempos · 1 compás · 6 tiempos · 2 compases · 3 compases · 4 compases · 6 compases · 8 compases · 12 compases · 16 compases | Duración musical del loop. Auto usa la detectada (por el nombre, la duración o el ritmo). Corrígela si el loop va al doble o a la mitad de tempo. |
+| `loopAlgo` | Calidad | Auto · Beats · Complex · Complex Pro · Rubber Band | Calidad: cómo se estira el loop con Warp (en su tono y tempo originales suena igual con todas).<br>Auto: Beats si es rítmico, Complex si no.<br>Beats: cada golpe intacto en su sitio. Baterías.<br>Complex: melodías, acordes y mezclas, con poca CPU.<br>Complex Pro: conserva los formantes al transponer (voces); en bajos, mejor Complex.<br>Rubber Band: más pegada en golpes y guitarras; tarda un segundo o dos en prepararse y mientras suena Complex. |
+| `loopKind` | Modo loop | Normal · Slice | Normal: el loop entero en bucle, ajustado al tempo; las teclas sólo cambian su tono (Do3 = tono original).<br>Slice: el loop cortado en trozos; cada tecla desde Primera nota toca uno, a su velocidad original. |
+| `loopBpm` | BPM original |  | BPM original del loop. En 0 (Auto) usa el detectado. Escríbelo si el loop no sigue bien el tempo del proyecto. |
+| `sliceBy` | Cortes | Transitorios · Rejilla · A mano | Cortes: dónde se corta el loop en Slice.<br>Transitorios: en cada golpe detectado (Sensibilidad decide cuántos).<br>Rejilla: en partes iguales (División).<br>A mano: tus marcadores (doble clic en la onda añade o quita; arrastra para mover). |
+| `sliceDivision` | División | 1 compás · 1/2 · 1/4 · 1/8 · 1/16 · 1/32 | Tamaño de cada trozo con Cortes en Rejilla: 1/16 da cuatro trozos por tiempo. Cada corte se adelanta al golpe más cercano para no partir un ataque. |
+| `sliceSensitivity` | Sensibilidad |  | Más alto corta también en los golpes suaves (más trozos); más bajo, sólo en los fuertes.<br>Con Cortes en Transitorios. |
+| `sliceStart` | Primera nota |  | La tecla del primer trozo (Do3 de serie); los siguientes van en las teclas de arriba.<br>LOOP Slice. |
+| `loopPlay` | Play con el host |  | Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.<br>LOOP Normal. |
+| `sliceThru` | Thru |  | Thru: cada tecla toca desde su trozo hasta el final del sample, en vez de parar en el corte siguiente.<br>LOOP Slice. |
+| `sliceFade` | Fundido |  | Fundido antes del final de cada trozo, para que un corte en mitad de un sonido no haga clic. 2 ms no se oye; súbelo si oyes un clic al final de los trozos largos.<br>LOOP Slice. |
+| `loopHitEnv` | Por golpe |  | Por golpe: la ENVOLVENTE, ENV 2 y TIMBRE vuelven a empezar en cada golpe del loop (Normal) o en cada trozo (Slice), así dan forma a cada golpe en vez de al loop entero. Los golpes son los cortes que marca Sensibilidad. |
+| `mechPerHit` | Mecanismo por golpe |  | Por golpe: Mecanismo da su golpe de tecla en cada golpe del loop, más fuerte en los fuertes. Apagado, sólo al pulsar y soltar la tecla.<br>En LOOP con Por golpe. |
+| `loopWinLen` | Ventana | Completo · 4 comp. · 2 comp. · 1 comp. · 1/2 · 1/4. · 1/4 · 1/4T · 1/8. · 1/8 · 1/8T · 1/16 · 1/16T · 1/32 | Ventana: toca sólo una parte del loop, de 1/32 a 4 compases, en bucle y a tempo. Completo: el loop entero. Arrastra la ventana sobre la forma de onda para moverla; en EDICIÓN, sus bordes son INICIO y FINAL.<br>LOOP Normal. |
+| `loopWinPos` | Posición |  | Dónde empieza la Ventana, en tiempos desde el principio del loop. Al arrastrarla se pega a semicorcheas (Alt: libre).<br>LOOP Normal, con una Ventana elegida. |
+| `keySource` | Tonalidad de | A mano · Sample · MIDI · Audio externo | De dónde sale la tonalidad que siguen el arpegiador, el secuenciador y Ajustar a la escala.<br>A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).<br>Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano. |
+| `keyRoot` | Tónica | Do · Do# · Re · Re# · Mi · Fa · Fa# · Sol · Sol# · La · La# · Si | Tónica de la tonalidad.<br>Con Tonalidad de: A mano. |
+| `keyScale` | Escala | Mayor · Menor · Dórica · Frigia · Lidia · Mixolidia · Locria · Menor armónica · Menor melódica · Pentatónica mayor · Pentatónica menor · Blues menor · Blues mayor · Mayor armónica · Frigia dominante · Lidia dominante · Alterada · Lidia aumentada · Dórica #4 · Locria natural 2 · Mixolidia b6 · Doble armónica · Húngara menor · Húngara mayor · Napolitana menor · Napolitana mayor · Enigmática · Persa · Árabe · Tonos enteros · Disminuida (tono-semitono) · Disminuida (semitono-tono) · Aumentada · Bebop dominante · Bebop mayor · Hirajoshi · In-sen · Iwato · Kumoi · Pelog · Egipcia · Prometeo · Cromática | Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.<br>Con Tonalidad de: A mano (las estimadas son mayor o menor). |
+| `arpOn` | Arp/Seq |  | Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo. |
+| `arpMode` | Modo | Arp · Seq | Arp: cada paso toca la siguiente nota del acorde que mantienes.<br>Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). |
+| `arpStyle` | Estilo | Arriba · Abajo · Arriba y abajo · Abajo y arriba · Como tocas · Aleatorio · Acorde | Estilo: el orden del arpegio (arriba, abajo, arriba y abajo, abajo y arriba, como tocas, aleatorio, o el acorde entero en cada paso).<br>Modo Arp. |
+| `seqDir` | Dirección | Adelante · Atrás · Péndulo · Aleatoria | Dirección: cómo recorre Seq sus carriles: adelante, atrás, de ida y vuelta (Péndulo) o al azar.<br>Modo Seq. |
+| `arpRate` | Ritmo | 1/1 · 1/2 · 1/4. · 1/4 · 1/4T · 1/8. · 1/8 · 1/8T · 1/16. · 1/16 · 1/16T · 1/32 | Ritmo: la duración de cada paso (1/16 = semicorchea; el punto alarga la mitad, T = tresillo). |
+| `arpOctaves` | Octavas |  | Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.<br>Modo Arp. |
+| `arpSwing` | Swing |  | Swing: retrasa los pasos pares; 0 % recto, 100 % tresillo (shuffle). |
+| `arpGate` | Gate |  | Gate: alarga o acorta todas las notas a la vez, sobre el GATE de cada paso. Más de 100 % une cada nota con la siguiente. |
+| `arpLatch` | Latch |  | Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde. |
+| `arpSync` | Tempo | DAW · Propio | Tempo: DAW sigue el tempo del proyecto (y sus compases con el transporte en marcha). Propio usa BPM propio y empieza al pulsar. |
+| `arpBpm` | BPM propio |  | BPM propio: el tempo con Tempo en Propio. |
+| `arpDensity` | Densidad |  | Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO). |
+| `grainCoherent` | Coherente |  | Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.<br>Motor E. |
+| `fltHarmGain` | Realce |  | Realce: cuánto suben (+) o bajan (-) los armónicos de la nota dentro de la Región. La fundamental nunca baja y el volumen se mantiene.<br>Filtro Armónico. |
+| `fltHarmRegion` | Región |  | Región: anchura de la zona que se trabaja, en octavas alrededor de Frecuencia. Estrecha toca un grupo de armónicos (un formante); ancha, todos.<br>Filtro Armónico. |
+| `sustainMotion` | Movimiento |  | La nota mantenida cambia de color como lo hacía el sample en ese momento (un piano que se oscurece, una cuerda que se abre) en vez de quedarse en un color fijo. Sólo cambia el timbre, nunca el volumen. A 0, color fijo.<br>Motores B y D, con Sustain Sostenido. |
+| `scSens` | Sensibilidad |  | Sensibilidad: sube o baja la señal lateral antes de seguirla. Con una pista floja, súbela; si la fuente se queda en 100 %, bájala. |
+| `scAttack` | Ataque |  | Ataque: lo rápido que sube la fuente Sidechain cuando sube la señal lateral. |
+| `scRelease` | Release |  | Release: lo rápido que baja la fuente Sidechain cuando baja la señal lateral. |
+| `scResponse` | Respuesta | Nivel · Graves · Medios · Agudos · Brillo | Respuesta: qué sigue la fuente Sidechain. Nivel: el volumen de la pista lateral. Graves, Medios, Agudos: sólo esa zona (un bombo, una voz, unos platos). Brillo: lo brillante que es, sea cual sea su volumen. |
+| `droneFollow` | Seguir |  | Seguir: el color del drone cambia como cambiaba el del sample (un piano que se oscurece, una voz que abre y cierra), despacio, para que respire sin perder la calma. Se suma al filtro dibujado. A 0, color fijo.<br>Motor F. |
+| `velAttack` | Vel → Ataque |  | Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada. |
+| `grainSync` | Ritmo | Libre · 1/4 · 1/8 · 1/8T · 1/16 · 1/16T · 1/32 | Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.<br>Motor E. |
+| `mstValveOn` | Válvula |  | Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. |
+| `mstAmount` | Amount |  | Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. |
+| `mstCharacter` | Character |  | Character: el color de la válvula, con el mismo volumen. Transparent: limpia. Warm: cálida y redonda. Body: además empuja los graves, más cuerpo abajo. |
+| `mstOutput` | Output |  | Output: ganancia después de la válvula y antes del limitador. 0 dB no cambia nada. |
+| `mstLimiterOn` | Limitador |  | Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, sin recortar. Por debajo del Techo no actúa. |
+| `mstCeiling` | Techo |  | Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming. |
+| `keySnap` | Ajustar a la escala |  | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>No actúa con Tonalidad de: MIDI. |
+| `exprCC` | CC de expresión | CC11 · CC4 · CC7 · CC1 · CC2 | El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.<br>Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena. |
+| `mstCircuit` | Circuito | Suave · Intenso | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. |
+
+## 2. Tooltips de los efectos
+
+### Hyper/Dimension
+
+Hyper añade voces desafinadas y Dimension abre el estéreo: anchura y cuerpo.
+
+| Mando | Tooltip |
+|---|---|
+| Velocidad | Velocidad del movimiento de las voces. |
+| Detune | Cuánto se desafinan las voces. |
+| Voces | Número de voces de Hyper. |
+| Mix Hyper | Nivel de las voces de Hyper. |
+| Tamaño Dim. | Tamaño del espacio de Dimension. |
+| Mix Dim. | Nivel de Dimension. No cambia la suma en mono. |
+
+### Distorsión
+
+Satura o rompe el sonido, con 16 modos. Trabaja sobremuestreada para no ensuciar los agudos.
+
+| Mando | Tooltip |
+|---|---|
+| Modo | Tipo de distorsión: cada modo tiene su carácter. |
+| Drive | Cantidad de distorsión. |
+| Bias DC | Desplaza la señal antes de distorsionar, para un carácter asimétrico. |
+| Filtro | Filtro antes o después de la distorsión, o apagado. |
+| Tipo filtro | Tipo del filtro: grave, banda o agudo. |
+| Frecuencia | Frecuencia del filtro. |
+| Q | Resonancia del filtro. |
+
+### Flanger
+
+Barrido metálico de un retardo muy corto.
+
+| Mando | Tooltip |
+|---|---|
+| Velocidad | Velocidad del barrido. |
+| Profundidad | Amplitud del barrido. |
+| Feedback | Realimentación: más metálico y resonante; negativa cambia el color. |
+| Fase estéreo | Desfase del barrido entre izquierda y derecha. |
+
+### Phaser
+
+Barrido suave de muescas en el espectro.
+
+| Mando | Tooltip |
+|---|---|
+| Velocidad | Velocidad del barrido. |
+| Profundidad | Amplitud del barrido. |
+| Frecuencia | Frecuencia central del barrido. |
+| Feedback | Realimentación: más marcado y resonante. |
+| Fase estéreo | Desfase del barrido entre izquierda y derecha. |
+| Etapas | Número de etapas: más etapas, más muescas. |
+
+### Chorus
+
+Dobla el sonido con pequeñas variaciones de tono: anchura y movimiento.
+
+| Mando | Tooltip |
+|---|---|
+| Velocidad | Velocidad de la modulación. |
+| Delay 1 | Retardo de la primera voz. |
+| Delay 2 | Retardo de la segunda voz. |
+| Profundidad | Cuánto varía el tono de las voces. |
+| Feedback | Realimentación de las voces. |
+| Filtro LP | Quita agudos del sonido procesado. |
+
+### Delay
+
+Repeticiones, libres o a tempo del proyecto.
+
+| Mando | Tooltip |
+|---|---|
+| Sync | Sigue el tempo del proyecto. |
+| Tiempo L | Tiempo del canal izquierdo, sin Sync. |
+| Tiempo R | Tiempo del canal derecho, sin Sync ni Link. |
+| División L | Tiempo del canal izquierdo, con Sync. |
+| División R | Tiempo del canal derecho, con Sync y sin Link. |
+| Link | Usa el tiempo izquierdo en los dos canales. |
+| Feedback | Cuántas repeticiones suenan (realimentación). |
+| Modo | Normal: cada canal repite por su lado. Ping-Pong: las repeticiones saltan de lado. Tap→Delay: añade un retardo previo. |
+| Filtro | Frecuencia central del filtro de las repeticiones. |
+| Ancho filtro | Ancho de ese filtro, en octavas: más ancho, más limpio. |
+
+### Compresor
+
+Iguala el volumen. En multibanda trabaja por separado graves, medios y agudos.
+
+| Mando | Tooltip |
+|---|---|
+| Threshold | Nivel a partir del cual empieza a comprimir. |
+| Ratio | Cuánto reduce lo que pasa del Threshold. |
+| Ataque | Lo rápido que empieza a comprimir. |
+| Release | Lo rápido que deja de comprimir. |
+| Ganancia | Sube el nivel de salida. |
+| Multibanda | Comprime por separado graves, medios y agudos. |
+| Upward | En multibanda, cuánto sube lo que queda por debajo del Threshold. |
+
+### Reverb
+
+Espacio y cola, con cinco tipos de sala.
+
+| Mando | Tooltip |
+|---|---|
+| Tipo | Carácter de la sala. |
+| Tamaño | Tamaño del espacio. |
+| Decay | Lo que tarda en apagarse la cola. |
+| Pre-delay | Tiempo antes de que empiece la reverb. |
+| Amortig. | Cuánto se apagan los agudos en la cola. |
+| Low cut | Quita graves de la reverb. |
+| High cut | Quita agudos de la reverb. |
+| Ancho | Anchura estéreo de la reverb. |
+
+### EQ
+
+Ecualizador de dos bandas para corregir o dar color.
+
+| Mando | Tooltip |
+|---|---|
+| Banda 1 | Forma de la banda grave. |
+| Freq 1 | Frecuencia de la banda grave. |
+| Gain 1 | Ganancia de la banda grave. |
+| Q 1 | Anchura de la banda grave. |
+| Banda 2 | Forma de la banda aguda. |
+| Freq 2 | Frecuencia de la banda aguda. |
+| Gain 2 | Ganancia de la banda aguda. |
+| Q 2 | Anchura de la banda aguda. |
+
+### Filtro
+
+El filtro de Reanima aplicado a toda la mezcla en vez de a cada voz.
+
+| Mando | Tooltip |
+|---|---|
+| Tipo | Tipo de filtro. |
+| Pendiente | Lo pronunciado del corte. |
+| Circuito | Carácter del filtro; Clean es limpio. |
+| Frecuencia | Frecuencia de corte. |
+| Resonancia | Realce alrededor del corte. |
+| Drive | Saturación a la entrada; no actúa en Clean. |
+| Morph/DJ | Pasa entre tipos, de grave a agudo o entre vocales. |
+
+### Bode
+
+Desplaza todas las frecuencias los mismos hercios: sonidos metálicos e inarmónicos.
+
+| Mando | Tooltip |
+|---|---|
+| Desplaz. | Cuántos hercios se desplaza el sonido, hacia arriba o hacia abajo. |
+| Spread | Desplaza izquierda y derecha en sentidos opuestos. |
+| Feedback | Vuelve a desplazar lo ya desplazado, como una escalera. |
+
+### Utility
+
+Ganancia, pan, anchura estéreo, graves en mono e inversión de polaridad.
+
+| Mando | Tooltip |
+|---|---|
+| Ganancia | Ganancia. |
+| Pan | Posición en el estéreo. |
+| Ancho | Anchura estéreo: 0 mono, 1 igual, 2 el doble de ancho. |
+| Graves mono | Por debajo de esta frecuencia el sonido queda en mono; a 0 no actúa. |
+| Invertir L | Invierte la polaridad del canal izquierdo. |
+| Invertir R | Invierte la polaridad del canal derecho. |
+
+### Splitter L/H
+
+Divide en graves y agudos. Los efectos siguientes sólo procesan las bandas marcadas como Procesar.
+
+| Mando | Tooltip |
+|---|---|
+| Cruce | Frecuencia que separa graves y agudos. |
+| Nivel graves | Nivel de los graves. |
+| Nivel agudos | Nivel de los agudos. |
+| Procesar graves | Los efectos siguientes procesan los graves. |
+| Procesar agudos | Los efectos siguientes procesan los agudos. |
+
+### Splitter L/M/H
+
+Divide en graves, medios y agudos. Los efectos siguientes sólo procesan las bandas marcadas como Procesar.
+
+| Mando | Tooltip |
+|---|---|
+| Cruce 1 | Frecuencia que separa graves y medios. |
+| Cruce 2 | Frecuencia que separa medios y agudos. |
+| Nivel graves | Nivel de los graves. |
+| Nivel medios | Nivel de los medios. |
+| Nivel agudos | Nivel de los agudos. |
+| Procesar graves | Los efectos siguientes procesan los graves. |
+| Procesar medios | Los efectos siguientes procesan los medios. |
+| Procesar agudos | Los efectos siguientes procesan los agudos. |
+
+### Splitter M/S
+
+Divide en centro y lados. Los efectos siguientes sólo procesan lo marcado como Procesar.
+
+| Mando | Tooltip |
+|---|---|
+| Nivel mid | Nivel del centro. |
+| Nivel side | Nivel de los lados. |
+| Procesar mid | Los efectos siguientes procesan el centro. |
+| Procesar side | Los efectos siguientes procesan los lados. |
+
+### Impronta
+
+Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, medios y agudos moldean el timbre. Sin señal lateral pasa igual. Usa Profundidad en vez de Mix.
+
+| Mando | Tooltip |
+|---|---|
+| Respuesta | Color: sólo el timbre sigue a la pista lateral. Vocoder: también el volumen. Invertido: suena la pista lateral con el timbre y el volumen de tus notas. |
+| Profundidad | Profundidad: cuánto se marca el color de la pista lateral. |
+| Sensibilidad | Sube o baja la pista lateral antes de escucharla. |
+| Ataque | Lo rápido que el color sigue a la pista cuando sube. |
+| Release | Lo rápido que el color vuelve cuando la pista baja. |
+| Bandas | Número de bandas: más, más detalle (voces, formantes); menos, un color más amplio. |
+| Inclinación | Inclina el color hacia los graves (-) o los agudos (+). |
+| Desplazar | Desplaza el color hacia arriba o hacia abajo (formantes más agudos o más graves). |
+| Desde | Frecuencia de la banda más grave. |
+| Hasta | Frecuencia de la banda más aguda. |
+
+## 3. Otros tooltips de la ventana
+
+| Control | Tooltip |
+|---|---|
+| Cargar | Abre un archivo de audio. También puedes arrastrarlo sobre la forma de onda. |
+| explorar | Explorador de samples: tus carpetas de Ableton Live (también las de Splice: lo que Live descarga de su pestaña Splice y la carpeta de la app de Splice) y las que añadas. Clic escucha, doble clic carga. Ableton no deja arrastrar desde su pestaña Splice a un plug-in de otra marca: desde aquí sí llegas a esos samples. |
+| ◀ | Preset anterior. |
+| Sin preset | Presets. Los de fábrica son plantillas: cambian motor, envolvente, timbre y efectos y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets con el sample, los mandos y los efectos. |
+| ▶ | Preset siguiente. |
+| Guardar | Guarda el sonido actual como preset, con un nombre. |
+| Dado | Dado: un sonido al azar con motores, envolvente, timbre, filtro, modulación y efectos; se iguala de volumen y se descarta si saldría mudo. Respeta tu sample, Snap a C y el candado de la envolvente. Deshacer lo recupera. |
+| Snap a C | Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto. |
+| Original | Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto. |
+| (sin nombre) | Cómo rehace Reanima tu sample.<br>A · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.<br>B · Reenvolvente: lo estira con granos para que siga tu envolvente.<br>C · Resíntesis: lo rehace con senos y ruido.<br>D · Híbrido: como B, pero conserva el golpe original.<br>E · Granular: una nube de granos.<br>F · Drone Maker: lo estira hasta mil veces y lo vuelve un drone. |
+| FX | Efectos: cadena Main y dos buses en paralelo. |
+| ? | Guía de esta pestaña, paso a paso: Fundamentos, Práctica y Avanzado. No cambia ningún ajuste. |
+| ARP · SEQ | Tonalidad, arpegiador y secuenciador. |
+| MATRIZ | Conecta fuentes de modulación con destinos. |
+| FILTRO · MOD | Filtro, segunda envolvente, macros y LFO. |
+| EDICIÓN | Recorte, fundidos, bucle, ganancia y envolvente de pitch. |
+| SAMPLE | Sample, motor, timbre, envolvente y voz. |
+| (sin nombre) | Rueda: zoom. Doble clic: pone aquí el inicio de la nota. |
+| − | Alejar. También con la rueda del ratón sobre la onda. |
+| + | Acercar alrededor del inicio. Con la rueda, alrededor del ratón; con Mayús y la rueda, o arrastrando el fondo, te desplazas. |
+| Todo | Ver el sample entero. |
+| ONE SHOT | ONE SHOT: el sample suena como una nota, con el motor elegido.<br>LOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop. |
+| (sin nombre) | Qué pasa al tocar lejos de la nota del sample.<br>Re-Pitch: sampler clásico; más agudo, más rápido y más corto.<br>Tonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».<br>Textura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.<br>En el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0). |
+| (sin nombre) | Natural: la nota cae como en el sample, como un piano con el pedal pisado.<br>Sostenido: la nota se mantiene mientras pulsas la tecla, como un sintetizador (Caída sus. no actúa).<br>Motores A, B, C y D. |
+| (sin nombre) | Con qué se mantiene la nota cuando el sample ya no da más.<br>Loop: un bucle sin costuras. Granular: granos del sample que se mueven. Freeze: un instante congelado que respira.<br>Motores B y D, con Sustain Sostenido o Modo ADSR Sintetizador (en Natural no se llega a oír). |
+| Reverse | Toca el sample al revés. Reanima vuelve a analizarlo y pone la envolvente en los valores detectados. |
+| Stretch | Estira o encoge el sample para que el ataque y el decay duren lo que marcan Ataque y Decay, sin cambiar la afinación. Apagado, la envolvente sólo cambia el volumen. Sólo se nota si tu envolvente es distinta de la detectada.<br>Motores B, C y D. |
+| (sin nombre) | Un vaivén lento de volumen y afinación en la nota mantenida, como el arco o el aliento de un músico.<br>Motores A, B, C y D, con Sustain Sostenido o Modo ADSR Sintetizador. |
+| (sin nombre) | Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.<br>Motores A, B, C y D. |
+| (sin nombre) | Dónde empieza a sonar la nota dentro del sample. También se arrastra la línea INICIO de la forma de onda. Pásalo del golpe para quitarle el ataque a un sonido. |
+| (sin nombre) | Cuánto dura el golpe original que se conserva al principio de la nota, antes de los senos.<br>Motor C. |
+| (sin nombre) | Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.<br>Motores C y D. |
+| (sin nombre) | Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.<br>Motores A, B, C y D. |
+| (sin nombre) | Duración de cada grano. Corto suena más granulado; largo, más suave.<br>Motores B, D y E (en B y D se nota sobre todo con Sustain Sostenido). |
+| (sin nombre) | Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.<br>Motor E; en B y D, con Modo sustain Granular. |
+| (sin nombre) | A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.<br>Motor E; en B y D, con Modo sustain Granular. |
+| (sin nombre) | Quita los altibajos de volumen del sample antes de aplicar tu envolvente: a 0 % respeta su forma, a 100 % queda plano. Súbelo si el sample tiene trémolo o golpes que no quieres repetir.<br>Motores B, C y D. |
+| (sin nombre) | Cuánto tarda la nota en pasar del sample a su parte sostenida (Loop, Granular o Freeze), con un fundido de potencia constante.<br>Motores B y D. |
+| (sin nombre) | Cuánta parte sostenida hay al final de ese fundido. Por debajo del 100 % sigue sonando también el sample.<br>Motores B y D. |
+| (sin nombre) | La nota mantenida cambia de color como lo hacía el sample en ese momento (un piano que se oscurece, una cuerda que se abre) en vez de quedarse en un color fijo. Sólo cambia el timbre, nunca el volumen. A 0, color fijo.<br>Motores B y D, con Sustain Sostenido. |
+| (sin nombre) | Cuántos senos rehacen el sonido. Menos suena más simple y gasta menos CPU.<br>Motor C. |
+| (sin nombre) | Volumen de la parte de ruido del sonido: aire, roce, soplido.<br>Motor C. |
+| (sin nombre) | De qué punto del sample salen los granos (motor E) o desde dónde lee el drone (motor F), sin contar los silencios del principio y del final. La zona GRANULAR o DRONE de la forma de onda lo muestra.<br>Motores E y F. |
+| (sin nombre) | Granos que nacen por segundo. Pocos suenan a partículas sueltas; muchos, a una nube continua.<br>Motor E. |
+| Coherente | Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.<br>Motor E. |
+| (sin nombre) | Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.<br>Motor E. |
+| (sin nombre) | Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.<br>Motor E. |
+| (sin nombre) | Al revés: qué parte de los granos suena al revés.<br>Motor E. |
+| (sin nombre) | Ancho granos: cuánto se reparten los granos por el estéreo.<br>Motor E. |
+| (sin nombre) | Cuántas veces más despacio se lee el sample: a x1 avanza a su velocidad; a x1000, un segundo dura más de un cuarto de hora. No actúa con Congelar.<br>Motor F. |
+| (sin nombre) | Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.<br>Motor F. |
+| (sin nombre) | Tamaño de cada trozo que analiza el drone. Pequeño conserva movimiento y suena más áspero; grande, más liso y difuminado. A 96 kHz o más, el mayor se limita a 0,7 s.<br>Motor F. |
+| Congelar | Detiene la lectura: el drone se queda en un solo instante del sonido.<br>Motor F. |
+| (sin nombre) | Normal: el loop entero en bucle, ajustado al tempo; las teclas sólo cambian su tono (Do3 = tono original).<br>Slice: el loop cortado en trozos; cada tecla desde Primera nota toca uno, a su velocidad original. |
+| (sin nombre) | Duración musical del loop. Auto usa la detectada (por el nombre, la duración o el ritmo). Corrígela si el loop va al doble o a la mitad de tempo. |
+| (sin nombre) | Calidad: cómo se estira el loop con Warp (en su tono y tempo originales suena igual con todas).<br>Auto: Beats si es rítmico, Complex si no.<br>Beats: cada golpe intacto en su sitio. Baterías.<br>Complex: melodías, acordes y mezclas, con poca CPU.<br>Complex Pro: conserva los formantes al transponer (voces); en bajos, mejor Complex.<br>Rubber Band: más pegada en golpes y guitarras; tarda un segundo o dos en prepararse y mientras suena Complex. |
+| (sin nombre) | Ventana: toca sólo una parte del loop, de 1/32 a 4 compases, en bucle y a tempo. Completo: el loop entero. Arrastra la ventana sobre la forma de onda para moverla; en EDICIÓN, sus bordes son INICIO y FINAL.<br>LOOP Normal. |
+| (sin nombre) | Cortes: dónde se corta el loop en Slice.<br>Transitorios: en cada golpe detectado (Sensibilidad decide cuántos).<br>Rejilla: en partes iguales (División).<br>A mano: tus marcadores (doble clic en la onda añade o quita; arrastra para mover). |
+| (sin nombre) | Tamaño de cada trozo con Cortes en Rejilla: 1/16 da cuatro trozos por tiempo. Cada corte se adelanta al golpe más cercano para no partir un ataque. |
+| Warp | Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido. |
+| Tempo del host | Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.<br>Con Warp encendido. |
+| Play | Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.<br>LOOP Normal. |
+| Thru | Thru: cada tecla toca desde su trozo hasta el final del sample, en vez de parar en el corte siguiente.<br>LOOP Slice. |
+| Por golpe | Por golpe: la ENVOLVENTE, ENV 2 y TIMBRE vuelven a empezar en cada golpe del loop (Normal) o en cada trozo (Slice), así dan forma a cada golpe en vez de al loop entero. Los golpes son los cortes que marca Sensibilidad. |
+| (sin nombre) | BPM original del loop. En 0 (Auto) usa el detectado. Escríbelo si el loop no sigue bien el tempo del proyecto. |
+| (sin nombre) | Más alto corta también en los golpes suaves (más trozos); más bajo, sólo en los fuertes.<br>Con Cortes en Transitorios. |
+| (sin nombre) | Dónde empieza la Ventana, en tiempos desde el principio del loop. Al arrastrarla se pega a semicorcheas (Alt: libre).<br>LOOP Normal, con una Ventana elegida. |
+| (sin nombre) | La tecla del primer trozo (Do3 de serie); los siguientes van en las teclas de arriba.<br>LOOP Slice. |
+| (sin nombre) | Fundido antes del final de cada trozo, para que un corte en mitad de un sonido no haga clic. 2 ms no se oye; súbelo si oyes un clic al final de los trozos largos.<br>LOOP Slice. |
+| Filtro dibujado | Enciende el filtro dibujado: dibuja con el ratón cuánto suena cada frecuencia en el panel DRONE MAKER.<br>Motor F. |
+| (sin nombre) | Filtro dibujado del motor F: arrastra para dibujar cuánto suena cada frecuencia, de 20 Hz a 20 kHz (de -48 a +12 dB). Doble clic lo deja plano. Dibujar lo enciende. |
+| (sin nombre) | Deja sólo los armónicos de la nota del sample (si tiene una nota clara): convierte ruidos y texturas en un drone afinado.<br>Motor F. |
+| (sin nombre) | Ancho arm.: anchura de cada armónico que deja Armónicos, en cents. Estrecho suena puro y cristalino; ancho, más natural.<br>Motor F, con Armónicos por encima de 0. |
+| (sin nombre) | Tono/ruido: hacia la derecha deja sólo lo tonal; hacia la izquierda, sólo el ruido. En el centro no cambia nada.<br>Motor F. |
+| (sin nombre) | Ensancha cada pico del espectro: el drone se vuelve más difuso, como un coro o el viento.<br>Motor F. |
+| (sin nombre) | Desplazar: mueve todas las frecuencias los mismos hercios. Rompe la relación entre armónicos: suena metálico e inarmónico.<br>Motor F. |
+| (sin nombre) | Seguir: el color del drone cambia como cambiaba el del sample (un piano que se oscurece, una voz que abre y cierra), despacio, para que respire sin perder la calma. Se suma al filtro dibujado. A 0, color fijo.<br>Motor F. |
+| (sin nombre) | Añade una copia dos octavas por debajo. El volumen total se mantiene.<br>Motor F. |
+| (sin nombre) | Añade una copia una octava por debajo. El volumen total se mantiene.<br>Motor F. |
+| (sin nombre) | Añade una copia una quinta por encima. El volumen total se mantiene.<br>Motor F. |
+| (sin nombre) | Añade una copia una octava por encima (con +2 oct, el efecto shimmer). El volumen total se mantiene.<br>Motor F. |
+| (sin nombre) | Añade una copia dos octavas por encima. El volumen total se mantiene.<br>Motor F. |
+| (sin nombre) | Qué gesto real acompaña a la nota. » marca el que mejor encaja con este sample.<br>Piano: tecla, macillo, apagador y pedal (sintes y plucks). Piano real: pianos, Rhodes, Wurlitzer y clavinet.<br>Púa / Púa guitarra / Pulsado real: púa o dedo sobre cuerda.<br>Arco / Arco real: mordida, roce y salida del arco.<br>Tecla: órgano o clave. Soplo / Soplo real: lengua y aire.<br>Del sample: el propio ataque del sample, a la altura de la nota. |
+| (sin nombre) | Brillo (fuerza → brillo): cuanto más suave tocas, más oscura suena la nota, como en un instrumento real. A 0, todas igual de brillantes. |
+| (sin nombre) | Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample. |
+| (sin nombre) | Apagado: los agudos se apagan antes que los graves, como en una cuerda o un piano, al soltar la tecla y mientras la nota cae. |
+| (sin nombre) | Resolución del sonido. A 24 no cambia nada; cuanto más baja, más sucio y digital. Prueba 12 para un sampler de los 80. |
+| (sin nombre) | Muestreo: baja la frecuencia de muestreo para un color lo-fi (1x no cambia nada). Suena igual a cualquier frecuencia del proyecto. |
+| (sin nombre) | Mecanismo: volumen del gesto de un instrumento real que acompaña a la nota (elige el tipo en el menú del título TIMBRE): un golpe al pulsar, otro al soltar y, con Arco y Soplo, su roce o aire mientras suena. A 0, apagado. |
+| (sin nombre) | Entrada: volumen del golpe al pulsar la tecla (macillo, púa, mordida del arco, lengua, pedal al pisarlo), sobre Mecanismo. A -60 dB no suena. |
+| (sin nombre) | Salida: volumen del golpe al soltar la tecla (apagador, dedos parando la cuerda, arco al dejarla, pedal al soltarlo), sobre Mecanismo. A -60 dB no suena. |
+| (sin nombre) | Adaptar: cuánto se funde el gesto con el sample (cae en su primer pico, toma su color y resuena en la nota). A 0, la grabación del gesto tal cual. No actúa con Del sample. |
+| Oír todo | Para juzgar Mecanismo de oído: todo, solo la nota (sin Mecanismo) o solo el golpe (la nota en silencio). No se guarda en el proyecto. |
+| Por golpe | Por golpe: Mecanismo da su golpe de tecla en cada golpe del loop, más fuerte en los fuertes. Apagado, sólo al pulsar y soltar la tecla.<br>En LOOP con Por golpe. |
+| (sin nombre) | Recomendado: Arco (99 %)<br><br>Cuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir. |
+| On | Enciende o apaga Mecanismo sin tocar sus ajustes, para comparar el sample con y sin su gesto. |
+| Fijar ADSR | Candado cerrado: al cargar otro sample, la envolvente se queda como está. Abierto: toma los valores detectados en el sample nuevo. |
+| (sin nombre) | Remodelar: tu ADSR cambia la forma del sample y conserva su carácter; con los valores detectados suena como el original.<br>Sintetizador: el sample se vuelve un tono continuo y plano y tu ADSR lo modela desde cero, como en un sintetizador clásico.<br>Cambiar de modo no mueve ningún mando. Motores A, B, C y D, en ONE SHOT. |
+| Detectado | Vuelve a poner los mandos ADSR en los valores detectados en el sample. Con ellos y en modo Remodelar, el motor A toca el archivo tal cual. |
+| (sin nombre) | Ataque: tiempo hasta el máximo volumen. Empieza en el valor detectado en el sample; más largo, entrada progresiva. |
+| (sin nombre) | Decay: tiempo que tarda en caer del máximo al nivel de Sustain. |
+| (sin nombre) | Sustain: el nivel que se mantiene mientras sigue pulsada la tecla. En el motor A, si es mayor que el del sample, Reanima completa lo que falta. |
+| (sin nombre) | Release: tiempo que tarda la nota en apagarse al soltar la tecla. En el motor A, con la envolvente cambiada, nunca baja de 60 ms para que el final no golpee. |
+| (sin nombre) | Curva: la forma del Ataque. Por debajo de 1 sube rápido al principio; por encima, arranca lento y acelera. |
+| (sin nombre) | Caída sus.: cuántos dB por segundo cae el Sustain, como una nota de piano que se apaga. A 0 no cae.<br>Con Sustain Natural. |
+| (sin nombre) | Golpe: si pones un Ataque más rápido que el del sample, crea la pegada que le falta con los agudos del propio sonido.<br>Motor A, con un Ataque más corto que el detectado. |
+| (sin nombre) | Vel → Amp: cuánto cambia el volumen con la fuerza de la nota. A 0, todas suenan igual de fuertes. |
+| (sin nombre) | Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada. |
+| (sin nombre) | Poly: varias notas a la vez (hasta 32).<br>Mono: una sola nota.<br>Legato: una sola nota, que no vuelve a atacar si la anterior sigue pulsada. |
+| (sin nombre) | Tiempo que tarda el tono en deslizarse de una nota a la siguiente. Para bajos y leads, con Mono o Legato. |
+| (sin nombre) | Sube o baja la afinación en semitonos (±48). |
+| (sin nombre) | Afinación fina, en centésimas de semitono (±100). |
+| (sin nombre) | Voces: copias de cada nota sonando a la vez (de 1 a 16), para dar cuerpo y anchura. Cada voz gasta CPU.<br>En ONE SHOT. |
+| (sin nombre) | Detune: cuánto se separan en afinación las Voces. Fino al principio, amplio al final (al 100 %, ±50 cents las exteriores).<br>Con Voces por encima de 1. |
+| (sin nombre) | Blend: volumen de las Voces exteriores respecto a la central.<br>Con Voces por encima de 1. |
+| (sin nombre) | Ancho: separación estéreo de las Voces.<br>Con Voces por encima de 1. |
+| Deshacer | Deshace el último cambio: un mando, un preset, una edición del sample o un sample cargado. |
+| Rehacer | Vuelve a hacer lo deshecho. |
+| ? | Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra. |
+| A | Ajuste A. Pulsa B para guardar aquí lo que suena y probar otra cosa en B; vuelve a A cuando quieras comparar. No toca el sample. |
+| B | Ajuste B. La primera vez empieza igual que A; lo que cambies queda en B. Pulsa A y B para comparar. |
+| = nivel | Iguala la sonoridad de A y B (medida como la norma EBU R128): el más fuerte se baja al nivel del otro, nunca se sube. Así ganas por sonar mejor, no por sonar más fuerte. |
+| (sin nombre) | Volumen general, después de los efectos y antes de MASTER (pestaña FX). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar. |
+| (sin nombre) | Nivel que entra en la etapa MASTER (válvula, Output y limitador, en la pestaña FX). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos). |
+| (sin nombre) | Posición en el estéreo. |
+| (sin nombre) | Graves mono: por debajo de esta frecuencia el sonido sale en mono, para que los graves suenen sólidos y no se cancelen en mono. 0 lo desactiva. |
+| Mono | Mono: suma los dos canales en uno, después de los efectos. Para comprobar cómo suena en mono o centrar el sonido. |
+| 100 % | Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez. |
+| (sin nombre) | La velocidad más baja que manda tu teclado al tocar lo más suave que puedes (Calibrar la encuentra). Lo que esté por debajo suena como esa. |
+| (sin nombre) | La velocidad más alta que manda tu teclado al tocar lo más fuerte que puedes. Por encima, todo suena al máximo: si tu teclado no llega a 127, bájala para alcanzar el máximo de Reanima. |
+| (sin nombre) | Suave (a la izquierda): tocando flojo ya suena fuerte, para teclados duros. Dura (a la derecha): cuesta más llegar al fuerte, más control en lo suave. En el centro, recta. |
+| (sin nombre) | La velocidad con la que suena tu nota más suave. |
+| (sin nombre) | La velocidad con la que suena tu nota más fuerte. |
+| (sin nombre) | Por debajo de esta presión no hay aftertouch: evita que apoyar el dedo ya module. |
+| (sin nombre) | La presión a la que el aftertouch llega al máximo. Si tu teclado cuesta, bájala. |
+| (sin nombre) | Suave: responde antes. Dura: más recorrido en la presión ligera. |
+| Calibrado activo | Apagado: el teclado llega tal cual, sin curva ni rangos (para comparar). |
+| Lineal | Curva recta: lo que tocas es lo que suena. |
+| Suave | Para teclados duros o si tocas flojo: menos esfuerzo para sonar fuerte. |
+| Dura | Para teclados ligeros: más control en lo suave, el fuerte cuesta más. |
+| Fija | Todas las notas con la misma fuerza (100), como un órgano. |
+| Restablecer | Sin calibrar: el teclado tal cual, curva recta y rangos completos. |
+| Calibrar velocidad... | Calibración guiada: toca 5 notas lo más suave que puedas y luego 5 lo más fuerte; Reanima ajusta el rango a tu teclado. |
+| Calibrar presión... | Mantén pulsada una tecla y apriétala a fondo durante 4 segundos: Reanima ajusta la presión máxima a tu teclado. |
+| Perfiles | Guarda este calibrado con el nombre de tu teclado, o carga el de otro. |
+| Cerrar | Cierra el calibrado (Esc). Lo ajustado ya está guardado. |
+| Anterior | Paso anterior (flecha izquierda). |
+| Siguiente | Paso siguiente (flecha derecha). |
+| Cerrar | Cierra la guía (Esc). No cambia nada del proyecto. |
+| No volver a mostrar este tour (en ninguna instancia) | Marcado, el tour no volverá a abrirse solo en ninguna instancia de Reanima en este ordenador. Siempre puedes verlo desde el botón ? de arriba. |
+| 1 · Fundamentos | Salta a este nivel. No hace falta completar los anteriores. |
+| 2 · Práctica | Salta a este nivel. No hace falta completar los anteriores. |
+| 3 · Avanzado | Salta a este nivel. No hace falta completar los anteriores. |
+| (sin nombre) | Rueda: zoom. Arrastra las líneas para el inicio, el fin, los fundidos y el bucle. |
+| Recortar | Deja sólo la parte seleccionada. |
+| Borrar | Quita la parte seleccionada (Supr). |
+| Silencio | Deja la parte seleccionada en silencio, sin cambiar la duración. |
+| Copiar | Copia la selección (Ctrl+C). |
+| Cortar | Copia la selección y la quita (Ctrl+X). |
+| Pegar | Pega lo copiado en el punto marcado con un clic, o en lugar de la selección (Ctrl+V). Puede venir de otro sample. |
+| Invertir | Da la vuelta a la parte seleccionada. |
+| Fundido ↗ | La parte seleccionada sube desde el silencio. |
+| Fundido ↘ | La parte seleccionada baja hasta el silencio. |
+| Normalizar | Sube o baja la selección hasta que su pico llegue a -0,1 dB. |
+| Ganancia ▾ | Sube o baja el volumen de la selección. |
+| Bucle sin costura | Escribe en el audio el fundido cruzado del bucle (con la duración de Cruce), para que el salto no se oiga en ningún sampler. Después Cruce pasa a 0. |
+| Cruces por cero | Ajusta los bordes de la selección y el punto de pegado al cruce por cero más cercano, para que los cortes no hagan clic. |
+| Imán | Ajuste a la rejilla (tecla G): los bordes de la selección y las líneas van a la rejilla al arrastrarlos, con precisión de una muestra. Con tempo, la rejilla son los tiempos del loop (o el tempo del proyecto); sin tempo, segundos y milisegundos. Con Alt, libres. Con el imán no se mueven al cruce por cero. |
+| Auto ▾ | Rejilla del imán. La resolución de la rejilla: Auto (según el zoom) o fija, de 4 compases a 1/64 y tresillos. |
+| (sin nombre) | Orden de los trozos (LOOP en Slice): cada casilla es una tecla, desde Primera nota, con el número del trozo que toca. Arrastra una casilla a otro sitio para cambiar el orden; doble clic: el orden del archivo. Las teclas, EXPORTAR MIDI y EXPORTAR AUDIO siguen este orden. |
+| EXPORTAR AUDIO | Graba lo que suena en el plugin, con todo su proceso (motor, envolventes, filtros, efectos, buses, modulación y salida): en Slice, los trozos en el orden de la tira, al tempo del proyecto; en Loop Normal, un loop entero a su tempo; en One shot, la nota con su cola. Elige formato, frecuencia y bits. |
+| EXPORTAR MIDI | Arrastra este botón a una pista MIDI de Ableton (u otro DAW): crea un clip con una nota por trozo, en su sitio y con su duración, que vuelve a tocar el loop entero. Luego reordena, borra o copia sus notas. Clic: guardarlo como archivo .mid. |
+| Normalizar | Normalizar: sube o baja el sample para que su pico llegue a 0 dB. |
+| (sin nombre) | Final: dónde termina el sample (la línea FINAL de EDICIÓN). En el motor A, si tu envolvente pide más, Reanima sigue el sonido desde ahí; en B y D con Sostenido, su fuente de sostenido toma el relevo antes del Final.<br>Motores A, B, C y D (en LOOP, FINAL es el final de la Ventana). |
+| (sin nombre) | Fundido entrada: fundido al empezar la nota, desde el Inicio. Quita el clic de empezar en mitad de un sonido.<br>Motores A, B, C y D. |
+| (sin nombre) | Fundido salida: fundido antes del Final, para que el sample se apague suave en vez de cortarse.<br>Motores A, B, C y D. |
+| (sin nombre) | Ganancia: volumen del sample antes de todo lo demás. |
+| On | Repite la zona entre Inicio bucle y Fin bucle mientras suena la nota, como un sampler clásico. En B y D sustituye a la fuente de sostenido; en C, al punto de sostenido.<br>Motores A, B, C y D (en LOOP manda la Ventana). |
+| (sin nombre) | Inicio bucle: dónde empieza la zona que se repite, dentro de INICIO y FINAL. También se arrastra la línea verde de la forma de onda.<br>Motores A, B, C y D, con Bucle On. |
+| (sin nombre) | Fin bucle: dónde termina la zona que se repite, dentro de INICIO y FINAL. También se arrastra la línea verde de la forma de onda.<br>Motores A, B, C y D, con Bucle On. |
+| (sin nombre) | Cruce: fundido entre el final y el principio del bucle, para que el salto no se oiga. De 30 a 60 ms suele bastar. En LOOP, el cruce de la Ventana al volver de FINAL a INICIO (el asa verde antes de FINAL en EDICIÓN).<br>Motor A con Bucle On (en B, C y D lo funden sus granos), y LOOP Normal con Ventana. |
+| (sin nombre) | Tono de la nota en el tiempo: arranca desplazado y vuelve a su sitio. El punto es el de la última nota que suena. |
+| (sin nombre) | Pitch env.: cuántos semitonos se desplaza el tono al empezar la nota antes de volver a su sitio. Positivo cae como un 808 o un tom; negativo, sube. |
+| (sin nombre) | Tiempo pitch: lo que tarda el tono en volver a su sitio.<br>Con Pitch env. distinto de 0. |
+| On | Enciende el filtro de cada voz. Apagado no gasta CPU. |
+| (sin nombre) | Tipo de filtro.<br>Lowpass deja pasar los graves; Highpass, los agudos; Bandpass y Notch, una banda sí o no.<br>Morph pasa por todos; DJ va de grave a agudo; Comb y Vowel dan resonancias y vocales.<br>Armónico: realza o atenúa los armónicos de la nota tocada sin perder afinación ni cuerpo; también afina ruidos. |
+| (sin nombre) | Pendiente: lo pronunciado del corte. 12 dB suave, 24 dB marcado. |
+| (sin nombre) | Circuito: el carácter del filtro. Clean es limpio; OSR, MS2, SMP y PRD añaden saturación y color analógico. |
+| (sin nombre) | Respuesta real del filtro con los ajustes actuales, sin modulación, de 20 Hz a 20 kHz. Armónico se dibuja sobre una nota La1 (110 Hz). |
+| (sin nombre) | Frecuencia de corte. Con Armónico, el centro de la zona que se trabaja. |
+| (sin nombre) | Resonancia: realce alrededor de la frecuencia de corte. Muy alta llega a silbar. |
+| (sin nombre) | Drive: saturación a la entrada del filtro.<br>Con un Circuito distinto de Clean. |
+| (sin nombre) | Morph/DJ: en Morph pasa entre tipos de filtro; en DJ, de grave a agudo; en Vowel, entre vocales; en Comb cambia el signo de la resonancia.<br>Con Armónico se llama Pares/impares: 0 % sólo los impares (hueco, de clarinete), 50 % todos, 100 % sólo los pares. |
+| (sin nombre) | Realce: cuánto suben (+) o bajan (-) los armónicos de la nota dentro de la Región. La fundamental nunca baja y el volumen se mantiene.<br>Filtro Armónico. |
+| (sin nombre) | Región: anchura de la zona que se trabaja, en octavas alrededor de Frecuencia. Estrecha toca un grupo de armónicos (un formante); ancha, todos.<br>Filtro Armónico. |
+| (sin nombre) | Dry/Wet: mezcla del sonido sin filtrar y filtrado. Por debajo del 100 % filtra en paralelo y conserva cuerpo. |
+| (sin nombre) | Keytrack: el corte sigue a la nota tocada. A 100 %, sube una octava por cada octava. Evita que las notas agudas suenen apagadas. |
+| (sin nombre) | Env 2 →: cuánto mueve ENV 2 el corte en cada nota, hacia arriba (+) o hacia abajo (-). |
+| (sin nombre) | Follower: el propio volumen del sonido mueve el corte; los golpes lo abren (+) o lo cierran (-). |
+| (sin nombre) | Fol. ataque: lo rápido que reacciona el Follower cuando el sonido sube.<br>Con Follower distinto de 0. |
+| (sin nombre) | Fol. release: lo rápido que vuelve el Follower cuando el sonido baja.<br>Con Follower distinto de 0. |
+| (sin nombre) | Arrastra «Env 2» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Forma de la envolvente 2, tal como la hacen las voces. La escala de tiempo es comprimida para que se vean a la vez tiempos cortos y largos. El punto es la envolvente de verdad en la última nota que suena: su etapa y su nivel. |
+| (sin nombre) | Ataque de ENV 2, la envolvente que mueve el filtro (Env 2 →) o lo que conectes en la MATRIZ. |
+| (sin nombre) | Decay de ENV 2. |
+| (sin nombre) | Sustain de ENV 2. |
+| (sin nombre) | Release de ENV 2. |
+| (sin nombre) | Arrastra «LFO 1» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Forma de onda del LFO: dos ciclos, tal como la hacen las voces. El punto es el LFO de verdad: su fase y su valor en la última nota que suena, con una estela que muestra su velocidad. Sin notas, atenuado: la fase libre a la que se une una nota sin Retrig. Deriva, S&H y una Suavidad por encima de 0 dibujan los valores que de verdad toma. |
+| (sin nombre) | Forma de la onda. S&H: un valor al azar en cada ciclo. Deriva: un movimiento lento y aleatorio, distinto en cada nota, como un instrumento real o un analógico (con poca cantidad hacia Tono fino, da vida sin notarse). |
+| (sin nombre) | División: la duración de un ciclo del LFO con Sync encendido. |
+| (sin nombre) | Velocidad del LFO, en hercios. Con Sync, la marca División. |
+| (sin nombre) | Suavidad: redondea esquinas y saltos de la forma; en Deriva, quita el temblor rápido y deja la deriva lenta. A 0 %, la forma tal cual. |
+| Sync | Sync: el LFO sigue el tempo del proyecto y su velocidad la marca División. |
+| Retrig | Retrig: encendido, cada nota reinicia el LFO; apagado, todas siguen el mismo LFO, que no se detiene. |
+| (sin nombre) | Arrastra «LFO 2» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «LFO 3» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Macro 4» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Macro 3» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Macro 2» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Macro 1» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. Se automatiza desde el DAW. |
+| (sin nombre) | Aftertouch: cuánto responde el sonido a la presión de la tecla (también al aftertouch polifónico y al soplo, CC2): apretar abre el brillo, sube el volumen y añade vibrato. |
+| (sin nombre) | Bend: semitonos que mueve la rueda de pitch en su extremo. |
+| (sin nombre) | Vibrato: profundidad del vibrato de la rueda de modulación (y del aftertouch). Al máximo, ±50 cents. |
+| (sin nombre) | Vel. vibrato: velocidad de ese vibrato. |
+| (sin nombre) | El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.<br>Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena. |
+| (sin nombre) | Lo que el teclado envía ahora y lo que hace a la nota: Bend (semitonos que la mueve), la rueda de modulación, la presión (aftertouch, breath o la presión MPE, por el mando Aftertouch) y el vibrato: dónde está dentro de su profundidad, en la última nota que suena. |
+| (sin nombre) | Arrastra «Env Amp» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Velocidad» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Nota» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Mod Wheel» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Aftertouch» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Aleatorio» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Sidechain» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Arrastra «Expresión» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
+| (sin nombre) | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
+| (sin nombre) | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| (sin nombre) | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
+| (sin nombre) | Respuesta: qué sigue la fuente Sidechain. Nivel: el volumen de la pista lateral. Graves, Medios, Agudos: sólo esa zona (un bombo, una voz, unos platos). Brillo: lo brillante que es, sea cual sea su volumen. |
+| (sin nombre) | Lo que da ahora la fuente Sidechain de la matriz, de 0 a 100 %. |
+| (sin nombre) | Sensibilidad: sube o baja la señal lateral antes de seguirla. Con una pista floja, súbela; si la fuente se queda en 100 %, bájala. |
+| (sin nombre) | Ataque: lo rápido que sube la fuente Sidechain cuando sube la señal lateral. |
+| (sin nombre) | Release: lo rápido que baja la fuente Sidechain cuando baja la señal lateral. |
+| (sin nombre) | De dónde sale la tonalidad que siguen el arpegiador, el secuenciador y Ajustar a la escala.<br>A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).<br>Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano. |
+| (sin nombre) | Tónica de la tonalidad.<br>Con Tonalidad de: A mano. |
+| (sin nombre) | Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.<br>Con Tonalidad de: A mano (las estimadas son mayor o menor). |
+| Ajustar a la escala | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>No actúa con Tonalidad de: MIDI. |
+| Fijar | Pasa la tonalidad sugerida a mano (Tonalidad de: A mano), para que no cambie. |
+| Borrar | Vacía la progresión de acordes. |
+| Arp/Seq | Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo. |
+| (sin nombre) | Arp: cada paso toca la siguiente nota del acorde que mantienes.<br>Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). |
+| (sin nombre) | Estilo: el orden del arpegio (arriba, abajo, arriba y abajo, abajo y arriba, como tocas, aleatorio, o el acorde entero en cada paso).<br>Modo Arp. |
+| (sin nombre) | Dirección: cómo recorre Seq sus carriles: adelante, atrás, de ida y vuelta (Péndulo) o al azar.<br>Modo Seq. |
+| (sin nombre) | Ritmo: la duración de cada paso (1/16 = semicorchea; el punto alarga la mitad, T = tresillo). |
+| (sin nombre) | Tempo: DAW sigue el tempo del proyecto (y sus compases con el transporte en marcha). Propio usa BPM propio y empieza al pulsar. |
+| (sin nombre) | Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.<br>Modo Arp. |
+| (sin nombre) | Swing: retrasa los pasos pares; 0 % recto, 100 % tresillo (shuffle). |
+| (sin nombre) | Gate: alarga o acorta todas las notas a la vez, sobre el GATE de cada paso. Más de 100 % une cada nota con la siguiente. |
+| (sin nombre) | BPM propio: el tempo con Tempo en Propio. |
+| (sin nombre) | Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO). |
+| Latch | Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde. |
+| Generar | Un patrón nuevo al azar, en la tonalidad: notas del acorde sobre todo, con la Densidad de pasos encendidos. Las longitudes de los carriles se quedan. |
+| Borrar | El patrón por defecto: 16 pasos encendidos, la nota de la tecla, velocidad 100, gate 50 %. |
+| Guardar... | Guarda el patrón en un archivo (Documentos/Blackpanda/Reanima/Patrones) para usarlo en otros proyectos. |
+| Cargar... | Carga un patrón guardado. |
+| ARRASTRAR MIDI | Arrastra este botón a una pista MIDI de Ableton: crea un clip con lo que tocaría el patrón, desde el compás 1, con el acorde (Arp) o la tecla (Seq) que pulsaste por última vez (si no, Do mayor). Dura hasta que los carriles vuelven a coincidir (de 1 a 8 compases). Clic: guardarlo como archivo .mid. |
+| (sin nombre) | Nivel de la señal que entra en la cadena MAIN. |
+| (sin nombre) | Satura o rompe el sonido, con 16 modos. Trabaja sobremuestreada para no ensuciar los agudos. |
+| On | Enciende o apaga el efecto de esta ranura. |
+| (sin nombre) | Mix: mezcla entre el sonido sin efecto y con efecto. |
+| (sin nombre) | Ecualizador de dos bandas para corregir o dar color. |
+| (sin nombre) | Espacio y cola, con cinco tipos de sala. |
+| (sin nombre) | Elige un efecto para esta ranura. |
+| (sin nombre) | Envío: cuánta señal va en paralelo al BUS 1. |
+| (sin nombre) | Nivel de salida del BUS 1. |
+| → Main | → Main: la salida del BUS 1 pasa después por la cadena MAIN en vez de ir directa a la salida. |
+| (sin nombre) | Repeticiones, libres o a tempo del proyecto. |
+| (sin nombre) | Envío: cuánta señal va en paralelo al BUS 2. |
+| (sin nombre) | Nivel de salida del BUS 2. |
+| → Main | → Main: la salida del BUS 2 pasa después por la cadena MAIN en vez de ir directa a la salida. |
+| (sin nombre) | Tipo de distorsión: cada modo tiene su carácter. |
+| (sin nombre) | Cantidad de distorsión. |
+| (sin nombre) | Desplaza la señal antes de distorsionar, para un carácter asimétrico. |
+| (sin nombre) | Filtro antes o después de la distorsión, o apagado. |
+| (sin nombre) | Tipo del filtro: grave, banda o agudo. |
+| (sin nombre) | Frecuencia del filtro. |
+| (sin nombre) | Resonancia del filtro. |
+| master-valve | La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más naranja cuanto más alta, al rojo vivo al 100 %. El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío. |
+| (sin nombre) | Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. |
+| (sin nombre) | Character: el color de la válvula, con el mismo volumen. Transparent: limpia. Warm: cálida y redonda. Body: además empuja los graves, más cuerpo abajo. |
+| (sin nombre) | Output: ganancia después de la válvula y antes del limitador. 0 dB no cambia nada. |
+| Válvula | Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. |
+| (sin nombre) | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. |
+| Limitador | Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, sin recortar. Por debajo del Techo no actúa. |
+| master-meters | Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).<br>Salida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.<br>Reducción: cuánto baja el limitador ahora.<br>CLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes. |
+| (sin nombre) | Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming. |
+
+## 4. Recorridos
+
+### bienvenida (12 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 |  | Bienvenido a Reanima | Reanima convierte un solo sample en un instrumento. En un minuto: dónde está cada cosa. Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir. |  |  |  |
+| 2 |  | Presets y dado | 250 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar. |  |  |  |
+| 3 |  | Tu sample | Cargar, el explorador de samples (carpeta), Snap a C y Original para comparar con el sample tal cual. |  |  |  |
+| 4 |  | El motor | Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, E · Granular y F · Drone Maker. |  |  |  |
+| 5 |  | SAMPLE | SAMPLE: el motor, el timbre, la envolvente y la voz. Aquí se decide cómo suena. |  |  |  |
+| 6 |  | EDICIÓN | EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original. |  |  |  |
+| 7 |  | FILTRO · MOD | FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado. |  |  |  |
+| 8 |  | MATRIZ | MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover. |  |  |  |
+| 9 |  | ARP · SEQ | ARP · SEQ: la tonalidad, el arpegiador y el secuenciador. |  |  |  |
+| 10 |  | FX | FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador). |  |  |  |
+| 11 |  | SALIDA | Volumen (empieza en -6 dB), su medidor, Pan, Graves mono y Mono. Siempre a la vista. |  |  |  |
+| 12 |  | Cómo seguir | ? abre la Guía rápida (tu primer sonido, haciendo) y el calibrado de tu teclado MIDI; cada ? junto al nombre de una pestaña, su guía. Deshacer recupera cualquier cambio. |  |  |  |
+
+### guia rapida (12 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 |  | Guía rápida: tu primer sonido | Once pasos cortos, cada uno con algo que hacer y lo que vas a oír. Esc la cierra; las flechas avanzan. |  |  |  |
+| 2 |  | 1 · Toca | Reanima empieza con un sample de demostración y el motor A, que lo toca tal cual. | toca unas notas en tu teclado MIDI o en el clip del DAW. | oyes el sample afinado en cada tecla. |  |
+| 3 |  | 2 · Trae tu sample | Cargar abre un archivo; también puedes arrastrarlo sobre la forma de onda o abrir el explorador (carpeta). Reanima detecta su nota, su envolvente y si es un loop. | carga un sonido de una sola nota y activa Snap a C. | el nombre y la nota aparecen junto a Cargar y el teclado queda en tono. |  |
+| 4 |  | 3 · Elige dónde empieza | La línea INICIO marca el punto del sample donde empieza cada nota. | arrastra la pestaña INICIO hasta justo antes del golpe. | la nota arranca sin el silencio ni el ruido del principio. |  |
+| 5 |  | 4 · Elige el motor | Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F). | cambia el motor a D y luego a F y toca la misma nota. | D conserva el golpe y estira el resto; F lo convierte en un drone continuo. |  |
+| 6 |  | 5 · Dale forma | Ataque, Decay, Sustain y Release deciden cómo vive cada nota. | vuelve al motor A, sube Release y toca notas cortas. | las notas se apagan despacio al soltarlas. Detectado lo devuelve al original. |  |
+| 7 |  | 6 · Hazlo real | TIMBRE imita cómo responde un instrumento: más oscuro tocando suave y el gesto de tocar (Mecanismo). | sube Mecanismo al 50 %. | oyes el golpe de tecla o de púa al pulsar y al soltar. |  |
+| 8 |  | 7 · Hazlo grande | Voces y Detune engordan cada nota con copias desafinadas. | sube Voces a 5 y toca un acorde. | el sonido se ensancha como un pad. |  |
+| 9 |  | 8 · Muévelo | En FILTRO · MOD, los LFO y envolventes mueven lo que conectes. Basta con arrastrar. | enciende el filtro (On) y arrastra la etiqueta LFO 1 sobre su mando Frecuencia. | el filtro se abre y se cierra solo; la conexión queda en la MATRIZ. |  |
+| 10 |  | 9 · Dale espacio | FX tiene una cadena MAIN, dos buses en paralelo y la etapa MASTER al final. | elige Reverb en la primera ranura de MAIN. | el sonido gana espacio. |  |
+| 11 |  | 10 · Compara | A y B guardan dos ajustes; con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen. | pulsa B, cambia algo y alterna entre A y B. | oyes los dos ajustes al mismo volumen. |  |
+| 12 |  | 11 · Guarda | Un preset guarda el sonido con tu sample. El proyecto del DAW también guarda el sample: se abre igual en otro ordenador. | pulsa Guardar y ponle un nombre. | tu sonido aparece en TUS PRESETS, en el menú de presets. |  |
+
+### guia SAMPLE (17 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 | Fundamentos | Tu sample | Todo Reanima parte de un solo sample: lo analiza (nota, envolvente, si es un loop) y lo convierte en un instrumento. Una instancia nueva trae uno de demostración para practicar. | pulsa Cargar, o arrastra un WAV, AIFF, FLAC, MP3 u OGG sobre la forma de onda. | el nombre y la nota detectada aparecen junto a Cargar, y la forma de onda se redibuja. | un sonido de una sola nota, sin nada más detrás. |
+| 2 | Fundamentos | La forma de onda | Muestra el sample y lo que haces con él: la línea INICIO, la curva de tu envolvente (naranja) y, mientras tocas, por dónde va cada nota. | arrastra la pestaña INICIO un poco a la derecha y toca una nota. | la nota empieza más tarde dentro del sample, sin su golpe inicial. | deja INICIO justo antes del golpe. |
+| 3 | Fundamentos | El motor | Elige cómo se rehace el sample. Cada motor enseña sólo los mandos que usa, así que el panel MOTOR cambia al elegir otro. | toca una nota con el motor A y luego la misma con el D y con el C. | A suena como el original; D conserva el golpe y estira el resto; C suena más sintético. | A · Reconstrucción. |
+| 4 | Fundamentos | La envolvente | Ataque, Decay, Sustain y Release deciden cómo entra, cae, se mantiene y se apaga cada nota. Empiezan en los valores que Reanima detectó en el sample. | sube Release y toca notas cortas. | cada nota se apaga más despacio al soltar la tecla. Detectado lo devuelve todo al original. | cambia un mando cada vez. |
+| 5 | Fundamentos | Sustain: Natural o Sostenido | Natural deja caer la nota como en el sample (pianos, plucks). Sostenido la mantiene mientras pulsas, como un sintetizador (pads, leads). | elige Sostenido y mantén una tecla. | la nota sigue sonando mientras la mantienes, al nivel de Sustain. |  |
+| 6 | Práctica | Warp: lejos de la nota original | Al tocar lejos de la nota del sample, Re-Pitch acelera y acorta como un sampler clásico; Tonos y Textura mantienen la duración. | elige Tonos y toca una octava por encima de la nota del sample. | la nota dura lo mismo que la original y conserva su timbre, sin efecto ardilla. | Tonos para notas con tono claro; Textura para pads, acordes y ruidos. |
+| 7 | Práctica | Modo ADSR: Remodelar o Sintetizador | Remodelar respeta el carácter del sample y sólo cambia su forma. Sintetizador lo vuelve un tono plano que tu ADSR modela desde cero. | con un sample de piano, cambia a Sintetizador y mantén una nota. | la nota deja de caer y se sostiene plana, como un órgano o un sinte. | Remodelar. |
+| 8 | Práctica | Golpe | En el motor A, un Ataque más rápido que el del sample necesita una pegada que el sample no tiene: Golpe la crea. | con el motor A y un sample suave, baja Ataque al mínimo y sube Golpe. | la nota arranca con un clic de pegada que antes no tenía. |  |
+| 9 | Práctica | TIMBRE: tocar como un instrumento | Brillo y Apagado imitan cómo responde un instrumento real a la fuerza y al soltar. Mecanismo añade el gesto grabado de uno: macillo, púa, arco, tecla o soplo. | sube Mecanismo al 50 % y prueba varios tipos en el menú del título TIMBRE. | oyes el golpe de tecla o de púa al pulsar y al soltar; » marca el que mejor encaja con tu sample. | Piano real para pianos y eléctricos; Piano para plucks y sintes. |
+| 10 | Práctica | Voz y afinación | Poly toca acordes; Mono y Legato, una nota con Glide. Voces y Detune engordan cada nota con copias desafinadas. | sube Voces a 5 y Detune a 25 % y toca un acorde. | el sonido se ensancha y engorda, como un pad de sintetizador. | para un bajo o un lead: Mono con Glide de unos 80 ms. |
+| 11 | Práctica | LOOP y Slice | El botón ONE SHOT / LOOP del título MOTOR cambia entre tocar el sample como nota o como loop. En LOOP, Normal lo sigue a tempo y Slice reparte sus golpes por el teclado. | carga un loop de batería, pon LOOP y Modo loop en Slice, y toca desde Do3 hacia arriba. | cada tecla toca un golpe del loop. | Cortes en Rejilla 1/16 para baterías cuadradas; Transitorios para ritmos sueltos. |
+| 12 | Avanzado | Motores B y D: la parte sostenida | Con Sustain Sostenido, B y D pasan del sample a una parte que lo mantiene vivo: Loop, Granular o Freeze. Fundido gran. y Mezcla gran. deciden cómo entra; Movimiento le da el color cambiante del sample. | con el motor B y Sostenido, mantén una nota y cambia entre Loop, Granular y Freeze. | la cola sostenida cambia de carácter: estable, granulada o congelada. | Granular con Movimiento al 50 % para cuerdas y pianos. |
+| 13 | Avanzado | Motor E: la nube de granos | El motor E deshace el sample en granos. Posición elige de dónde salen; Densidad, Grano y Spray, cómo es la nube; Deriva, si avanza por el sample. | elige el motor E, mantén una nota y mueve Posición. | la textura cambia según la parte del sample de la que salen los granos. | Coherente encendido para bajos y notas limpias. |
+| 14 | Avanzado | Motor F: Drone Maker | El motor F lee el sample muy despacio (Estirar, hasta x1000) y lo vuelve un drone. El panel DRONE MAKER lo esculpe: Armónicos, Tono/ruido, octavas y quinta, y un filtro que se dibuja. | elige el motor F, mantén un acorde y sube -1 oct y Quinta. | un drone continuo con más cuerpo abajo y una quinta encima. | Estirar x8 a x50 para un drone que aún respira. |
+| 15 | Avanzado | Oír todo, nota o golpe | Para ajustar Mecanismo de oído: escucha todo, sólo la nota o sólo el gesto. No se guarda con el proyecto. | púlsalo hasta que diga Oír golpe y toca una nota. | oyes sólo el gesto de Mecanismo, sin la nota. | vuelve a Oír todo antes de seguir. |
+| 16 | Avanzado | Vida en cada nota | Variación hace cada repetición algo distinta; Respiración mueve despacio la nota mantenida; Textura mezcla granos del propio sample. | sube Variación al 20 % y repite la misma nota. | las repeticiones dejan de sonar idénticas. |  |
+| 17 | Avanzado | Color lo-fi | Bits y Muestreo ensucian el sonido como un sampler antiguo. | baja Bits a 8. | aparece un grano digital áspero, sobre todo en las colas. | Bits 12 y Muestreo 2x para un color de sampler clásico. |
+
+### guia EDICIÓN (11 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 | Fundamentos | La vista de edición | Aquí se edita el audio del sample, sin tocar nunca el archivo original. La rueda acerca y aleja; con Mayús se desplaza. | arrastra sobre el principio del sonido. | queda una zona seleccionada, lista para recortar, borrar o copiar. | acerca con la rueda antes de seleccionar con precisión. |
+| 2 | Fundamentos | Cortar y pegar | Las herramientas trabajan sobre la selección, como en un editor de texto, también entre samples distintos. | selecciona el silencio del principio y pulsa Borrar. | la nota empieza antes al tocar: ya no hay hueco. |  |
+| 3 | Fundamentos | Deshacer y Rehacer | Recuperan cualquier cambio: una edición, un mando, un preset o un sample cargado. | pulsa Deshacer. | vuelve lo que borraste. | edita sin miedo. |
+| 4 | Fundamentos | Recorte y nivel | Final y los fundidos recortan el sample sin editarlo (motores A a D; en LOOP, INICIO y FINAL son la Ventana); Ganancia y Normalizar ajustan su nivel antes de todo. | sube Fundido entrada a 5 ms. | desaparece el clic al empezar una nota a mitad de un sonido. |  |
+| 5 | Práctica | Fundidos y nivel de la selección | A diferencia de los mandos de RECORTE Y NIVEL, estas herramientas escriben el cambio en el audio de la selección. | selecciona el final del sonido y pulsa Fundido ↘. | la cola se apaga suave en vez de cortarse. | fundidos cortos en los cortes, largos en las colas. |
+| 6 | Práctica | Bucle | Repite una zona del sample mientras sostienes la nota, como un sampler clásico (motor A). | enciende On, mantén una nota y mueve Fin bucle. | la nota se mantiene repitiendo la zona entre las dos líneas verdes. | una zona estable del sonido y Cruce de 30 a 60 ms. |
+| 7 | Práctica | Envolvente de pitch | Desplaza el tono al empezar la nota y lo devuelve a su sitio: la base de un 808 o de un tom. | pon Pitch env. en +12 st y toca una nota grave. | cada nota cae de tono al principio, como un bombo 808. | +12 st y unos 120 ms. |
+| 8 | Práctica | Orden de los trozos y exportar | Con LOOP en Slice, la tira muestra qué trozo toca cada tecla. EXPORTAR MIDI crea un clip que toca los trozos en ese orden; EXPORTAR AUDIO graba lo que suena, con todo el proceso. | en Slice, arrastra EXPORTAR MIDI a una pista MIDI del DAW. | aparece un clip que toca el loop entero con Reanima. | reordena las casillas antes de exportar para un ritmo nuevo. |
+| 9 | Avanzado | Bucle sin costura | Escribe en el audio el fundido cruzado del bucle, para que el salto no se oiga en ningún motor. | con el bucle activo, púlsalo y escucha una nota larga. | el punto de repetición deja de notarse. | ajusta antes Inicio bucle y Fin bucle a una zona estable. |
+| 10 | Avanzado | Cruces por cero | Mueve los bordes de la selección al cruce por cero más cercano, para que los cortes no hagan clic. | selecciona una zona y púlsalo antes de Borrar o Cortar. | los bordes se desplazan un poco y el corte suena limpio. |  |
+| 11 | Avanzado | Compara con A/B | A y B guardan dos ajustes. Con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen. | pulsa B, cambia algo y alterna entre A y B. | oyes los dos ajustes al mismo volumen. | deja = nivel encendido. |
+
+### guia FILTRO · MOD (12 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 | Fundamentos | El filtro | Cada nota pasa por su propio filtro. Quita o realza frecuencias; la curva de arriba dibuja su respuesta real. | pulsa On y gira Frecuencia hacia la izquierda mientras tocas. | el sonido se oscurece y la curva baja. | Lowpass, 24 dB, Clean. |
+| 2 | Fundamentos | Frecuencia y Resonancia | Frecuencia es el punto de corte; Resonancia realza lo que queda junto a él. | sube Resonancia al 60 % y barre Frecuencia. | un silbido sigue al barrido, el sonido clásico de un sintetizador. | Frecuencia sobre 2 kHz y Resonancia 20 %. |
+| 3 | Fundamentos | ENV 2 | Una segunda envolvente para mover el filtro (con Env 2 →) o cualquier destino de la MATRIZ. | baja el Sustain de ENV 2 y sube Env 2 → en el filtro. | cada nota abre el filtro y lo vuelve a cerrar. | Ataque corto, Decay de unos 300 ms y Sustain bajo. |
+| 4 | Fundamentos | LFO | Tres osciladores lentos que mueven lo que conectes. Solos no hacen nada: hay que conectarlos. | arrastra la etiqueta LFO 1 de su título sobre el mando Frecuencia del filtro. | los mandos que puede mover se marcan en verde; al soltar, el filtro se mueve solo y la conexión aparece en la MATRIZ. |  |
+| 5 | Práctica | Keytrack | Hace que el corte siga a la nota, para que las agudas no suenen apagadas ni las graves chillonas. | con un Lowpass cerrado, sube Keytrack a 100 % y toca en todo el teclado. | las notas agudas suenan igual de abiertas que las graves. | 50 %. |
+| 6 | Práctica | Macros | Cuatro mandos libres para controlar varias cosas con un gesto, desde Reanima o desde un controlador del DAW. | arrastra el número 1 del título MACROS sobre Frecuencia y gira Macro 1. | Macro 1 abre y cierra el filtro. | un macro para el brillo y otro para el espacio. |
+| 7 | Práctica | Expresión MIDI | Lo que tu teclado aporta además de las notas: rueda de pitch, rueda de modulación (vibrato), presión y el pedal de expresión. | mueve la rueda de modulación mientras tocas. | los medidores RUEDA y VIBRATO se mueven y la nota vibra. | Bend 2 st; CC de expresión en CC11 salvo que tu pedal use otro. |
+| 8 | Práctica | Drive y Morph | Drive satura la entrada del filtro (con un Circuito distinto de Clean); Morph/DJ recorre tipos, de grave a agudo o vocales. | elige el tipo Vowel y mueve Morph/DJ. | el sonido pasa de una vocal a otra, como si hablara. | Drive de 3 a 6 dB para dar cuerpo. |
+| 9 | Avanzado | Follower | El propio volumen del sonido mueve el corte: los golpes lo abren y las colas lo cierran. | sube Follower y toca unas notas fuertes y otras suaves. | las fuertes salen más brillantes que las suaves. | Fol. ataque 5 ms y Fol. release 100 ms. |
+| 10 | Avanzado | Armónico | Un filtro que trabaja sobre los armónicos de la nota tocada: los realza o los atenúa sin perder afinación ni volumen. | elige Armónico, Realce +9 dB y mueve Frecuencia mientras tocas. | cambia el color de la nota como si cambiara de instrumento, sin desafinar. | Keytrack 100 %; Pares/impares 0 % para un sonido hueco. |
+| 11 | Avanzado | Dry/Wet | Mezcla el sonido filtrado con el original: por debajo del 100 % filtras en paralelo y conservas cuerpo. | con un Highpass alto, baja Dry/Wet al 50 %. | vuelve el cuerpo del sonido sin perder el brillo añadido. |  |
+| 12 | Avanzado | LFO Deriva | La forma Deriva es un movimiento lento y aleatorio, distinto en cada nota, como la afinación de un instrumento real o un analógico. | pon LFO 1 en Deriva a 0,5 Hz y conéctalo en la MATRIZ a Tono fino con poca Cantidad. | las notas mantenidas se mueven muy poco y suenan menos estáticas. |  |
+
+### guia MATRIZ (10 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 | Fundamentos | La matriz | Ocho conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. También se crean arrastrando una fuente sobre un mando. |  |  | rellena las filas de arriba abajo. |
+| 2 | Fundamentos | Fuente | Lo que mueve: los LFO y envolventes, tu forma de tocar (Velocidad, Nota, ruedas, presión, Expresión), las macros, un valor al azar por nota u otra pista (Sidechain). | elige LFO 1 en la primera fila. | la fila queda lista; falta decir qué mueve. |  |
+| 3 | Fundamentos | Destino y Cantidad | El destino es el parámetro que se mueve; la Cantidad, cuánto y en qué sentido. | elige Tono y sube la Cantidad al 2 %. | la nota vibra al ritmo del LFO 1: un vibrato. | cantidades pequeñas: un 2 % de Tono ya es medio semitono. |
+| 4 | Práctica | Receta: wah | Env 2 → Frecuencia filtro: cada nota abre el filtro y se cierra. Necesita el filtro encendido. | fila 2: Env 2, Frecuencia filtro, Cantidad 30 %. | cada nota hace «uau». | filtro Lowpass con la Frecuencia baja. |
+| 5 | Práctica | Receta: dinámica | Velocidad → Frecuencia filtro: tocar fuerte abre el sonido. | fila 3: Velocidad, Frecuencia filtro, Cantidad 25 %. | las notas fuertes suenan más brillantes que las suaves. |  |
+| 6 | Práctica | Clic derecho | Un clic derecho en un mando enseña sus conexiones (con su cantidad y Quitar); en una fila, su cantidad y Quitar. | haz clic derecho en el mando Frecuencia de FILTRO · MOD. | aparece la lista de lo que lo mueve. |  |
+| 7 | Avanzado | Un macro, varios destinos | La misma fuente en varias filas mueve varias cosas a la vez: un gesto, un cambio grande y controlado. | pon Macro 1 en dos filas: Frecuencia filtro (+) y Volumen (-). | Macro 1 abre el filtro sin que el sonido suba de volumen. |  |
+| 8 | Avanzado | Sidechain | Otra pista del DAW mueve el sonido. Elige la pista en el panel de entrada lateral del DAW; Respuesta decide qué escucha de ella. | pon Sidechain → Volumen con Cantidad -50 % y un bombo en la entrada lateral. | el sonido baja con cada golpe de bombo (bombeo). | Respuesta en Graves para seguir un bombo. |
+| 9 | Avanzado | Aleatorio y Expresión | Aleatorio da un valor nuevo en cada nota; Expresión sigue a tu pedal (o a lo que elijas en CC de expresión). | pon Aleatorio → Pan con Cantidad 30 %. | cada nota sale en un sitio distinto del estéreo. |  |
+| 10 | Avanzado | Modular la modulación | Una fila puede cambiar la velocidad de los LFO 1 y 2. | Mod Wheel → Vel. LFO 1, con LFO 1 → Tono en otra fila. | el vibrato se acelera al subir la rueda. |  |
+
+### guia ARP · SEQ (11 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 | Fundamentos | La tonalidad | Arriba, la tonalidad en uso; debajo, lo que dicen el sample, tus notas y la entrada lateral, con lo seguras que son. El arpegiador, el secuenciador y Ajustar a la escala la siguen. |  |  | mira qué dice de tu sample. |
+| 2 | Fundamentos | De dónde sale | Puedes elegirla a mano o dejar que Reanima la estime del sample, de lo que tocas o de otra pista. | elige Sample con un sample cuyo nombre diga su tonalidad (por ejemplo «_Cm»). | la tonalidad en uso pasa a la del nombre del archivo. | sin tonalidad en el nombre, mejor A mano. |
+| 3 | Fundamentos | El arpegiador | Con Arp/Seq encendido, las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo. | enciende Arp/Seq y mantén Do-Mi-Sol. | las tres notas suenan una tras otra, en el orden de Estilo. | con Latch el acorde sigue al soltar. |
+| 4 | Fundamentos | Los carriles | Cada fila cambia algo de cada paso: si suena, su nota, octava, velocidad, duración, probabilidad y repeticiones. Clic o arrastre sobre las casillas; doble clic vuelve al valor por defecto. | apaga algunos pasos en PASO. | el patrón deja silencios; el recuadro naranja marca el paso que suena. |  |
+| 5 | Práctica | Ajustar a la escala | Con el ARP · SEQ apagado, corrige las notas que tocas a la escala en uso. | con Do mayor a mano, enciéndelo y toca las teclas negras. | suenan como las blancas más cercanas: no hay notas fuera de la escala. |  |
+| 6 | Práctica | Receta: la tonalidad de tu canción | Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa. | elige MIDI y toca unos compases de los acordes de tu tema. | la tonalidad en uso aparece en cuanto la estimación es segura; Fijar la deja quieta. | unas 16 notas bastan. |
+| 7 | Práctica | El acorde y la progresión | Mientras mantienes tres notas o más, ACORDE dice qué acorde es y su grado en la tonalidad. PROGRESIÓN guarda los últimos ocho. | toca Do, Lam, Fa y Sol. | la progresión muestra I – vi – IV – V. |  |
+| 8 | Práctica | Receta: una frase con el secuenciador | En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta. | pon Modo en Seq, pulsa Generar y mantén una tecla. | suena una frase en la tonalidad; otra tecla la transporta. | baja Densidad para frases con más silencios. |
+| 9 | Avanzado | La tonalidad de otra pista | Con Tonalidad de en Audio externo, Reanima estima la tonalidad de la pista que llega por la entrada lateral (en Ableton, el panel Sidechain del dispositivo). Necesita unos 20 s de música con notas. | elige Audio externo y una pista de acordes o bajo como entrada lateral; dale al Play. | tras unos 20 s, la tonalidad estimada pasa a usarse. | las baterías no dicen tonalidad. |
+| 10 | Avanzado | Carriles de distinta longitud | Cada carril tiene su longitud (el menú «16 pasos»): carriles de 5 y 3 pasos tardan 15 en volver a coincidir (polirritmo). El dado de cada carril sólo cambia ese carril. | pon PASO en 5 pasos. | el patrón se desplaza sobre el compás y tarda más en repetirse. |  |
+| 11 | Avanzado | Llevar el patrón al DAW | ARRASTRAR MIDI crea un clip con lo que tocaría el patrón; Guardar... lo guarda para otros proyectos. | arrastra ARRASTRAR MIDI a una pista MIDI. | aparece un clip con la frase, desde el compás 1. |  |
+
+### guia FX (10 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 | Fundamentos | Tres cadenas | MAIN procesa todo el sonido, de arriba abajo. BUS 1 y BUS 2 reciben una copia en paralelo (con su Envío). |  |  | empieza poniendo efectos sólo en MAIN. |
+| 2 | Fundamentos | Elige un efecto | Cada ranura tiene un menú de efectos, un On y una barra Mix. Al pulsarla, sus mandos aparecen debajo. | elige Reverb en la primera ranura de MAIN. | el sonido gana espacio y abajo aparecen los mandos de la reverb. |  |
+| 3 | Fundamentos | MASTER | Lo último por lo que pasa todo: una válvula opcional, Output y un limitador que impide que nada pase del Techo. | toca un acorde fuerte y mira el medidor REDUCCIÓN. | si el sonido llega al Techo, la barra muestra cuánto lo baja el limitador. | Limitador encendido y Techo a -1 dBTP. |
+| 4 | Práctica | Buses en paralelo | Un efecto en un bus suena junto al sonido original, no en su lugar: ideal para ecos y reverbs. | pon un Delay en BUS 1 y sube su Envío. | el eco suena detrás y el sonido sigue delante. | Envío 20-30 %. |
+| 5 | Práctica | Reordenar | El orden cambia el sonido: una distorsión antes de la reverb no suena igual que después. | arrastra la ranura 2 por su asa ⋮⋮ encima de la 1. | los efectos cambian de orden y el sonido cambia con ellos. | Distorsión → EQ → Compresor → Delay → Reverb. |
+| 6 | Práctica | La válvula | Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, densa. El halo del dibujo muestra lo que está haciendo. | haz clic en la válvula y sube Amount al 60 %. | el sonido gana cuerpo y calor; el filamento se calienta. | Suave, Character Warm, Amount 30-40 %. |
+| 7 | Avanzado | Splitters | Dividen la señal en bandas (graves y agudos, tres bandas, o centro y lados) para que los efectos siguientes traten sólo una parte. | pon Splitter L/H y después una Distorsión, con sólo los agudos en Procesar. | los agudos se ensucian y los graves quedan limpios. |  |
+| 8 | Avanzado | Bus → Main | Con → Main, la salida del bus pasa también por MAIN: un compresor en MAIN trata todo junto. | enciéndelo con un Compresor en MAIN. | el eco del bus también se comprime con el resto. |  |
+| 9 | Avanzado | Impronta | Colorea el sonido con el espectro de otra pista (la entrada lateral). Sin entrada lateral, el sonido pasa igual. | pon Impronta en MAIN y lleva una voz a la entrada lateral. | tus notas toman el color de la voz. | Color con Profundidad 50-70 %; Bandas 16. |
+| 10 | Avanzado | Sin exceso | Cada efecto suma volumen y quita claridad. Compara con A/B y = nivel: si el sonido con efectos sólo gana por sonar más fuerte, sobra algo. | apaga un efecto con On. | si no lo echas de menos, quítalo. |  |
+

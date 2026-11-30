@@ -274,6 +274,8 @@ public:
     static void setWelcomeNever (bool never);
     void startTabGuide (int tab);
     GuideOverlay& getGuide() noexcept { return *guide; }
+    void showCalibration (bool show);
+    bool calibrationShown() const noexcept;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -341,14 +343,9 @@ private:
     } browseButton;
     std::unique_ptr<class SampleBrowser> browser;
     void showBrowser (bool show);
-    // The calibration of the MIDI keyboard (29-11-2026), over the tabs while it is open.
-    struct KeyboardButton : juce::Button
-    {
-        KeyboardButton() : juce::Button ("teclado") { setClickingTogglesState (true); }
-        void paintButton (juce::Graphics& g, bool over, bool down) override;
-    } keyboardButton;
+    // The calibration of the MIDI keyboard (29-11-2026), over the tabs while it is open. Opened from the ? menu
+    // (30-11-2026: its icon on the tab row sat against FX's guide; the user chose the menu).
     std::unique_ptr<class CalibrationPanel> calibration;
-    void showCalibration (bool show);
     std::unique_ptr<Toggle> snapToggle;
     juce::TextButton originalButton { "Original" };      // CP9: the notes that start sound as the sample is
     std::unique_ptr<Choice> engineChoice;

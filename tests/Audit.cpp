@@ -9,12 +9,14 @@
 #include "MasterStage.h"
 #include "MasterStageLegacy.h"
 #include <functional>
+#include <tuple>
 #include "SynthEngine.h"
 #include "FxRack.h"
 #include "DspUtil.h"
 #include "HelpText.h"
 #include "EditPage.h"
 #include "SampleBrowser.h"
+#include "SampleLibrary.h"
 #include "FactoryPresets.h"
 #include <atomic>
 #include <cstdio>
@@ -22,6 +24,7 @@
 #include <map>
 #include <cstdlib>
 #include <functional>
+#include <tuple>
 #include <new>
 
 // Counts every allocation, so that a single one during process() fails the audit.
@@ -4526,7 +4529,11 @@ void auditLoopWindow()
         proc.serviceMessageThread();
     };
     for (const auto& [id, v] : { std::pair<const char*, float> { "playMode", 1.0f }, { "loopKind", 0.0f }, { "volume", 0.0f }, { "monoBass", 0.0f },
-                                 { "envLock", 1.0f }, { "ampA", 1.0f }, { "ampS", 1.0f }, { "ampR", 30.0f }, { "loopBeats", 4.0f } })
+                                 { "envLock", 1.0f }, { "ampA", 1.0f }, { "ampS", 1.0f }, { "ampR", 30.0f }, { "loopBeats", 4.0f },
+                                 // 30-11-2026: the Ventana's seam is blended (Cruce, 30 ms by default) with the audio that goes on in
+                                 // the file, a neighbour tone for those ms: here which part is read, so no Cruce (it has its own
+                                 // checks in auditEditRegion)
+                                 { "loopXfade", 0.0f } })
         set (id, v);
     // Which tones sound over the second half of `seconds` held (each window of 20 ms: the loudest tone, if any).
     const auto play = [&] (double seconds, std::function<void (int)> during = nullptr)
@@ -4696,6 +4703,717 @@ void auditLoopWindow()
     }
     proc.setPlayHead (nullptr);
     file.deleteFile();
+}
+
+//==============================================================================
+// EDICIÓN's lines against what is heard (30-11-2026). Before: in LOOP the DSP read neither INICIO nor FIN (the lines
+// moved, the sound did not), and FIN, the fades and BUCLE acted in engine A only. Now: in LOOP Normal INICIO and FINAL
+// are the Ventana, its seam blended by Cruce; in B, C and D FIN, the fades and BUCLE act as in A. Every check listens:
+// where the sound is, and corners (a click is a sample-to-sample corner far above the sound's own).
+namespace EditRegion
+{
+// One note, its parameters changed while it sounds by `during` (block by block), held `held` s.
+Audio play (Sample s, ParamSnapshot p, int note, double rate, double held, double total, double bpm,
+            std::function<void (int, ParamSnapshot&)> during = nullptr, int block = 256)
+{
+    SynthEngine e;
+    e.prepare (rate);
+    e.setSample (s);
+    e.prepareFx (p);
+    const int length = (int) (total * rate), off = (int) (held * rate);
+    Audio out (2, length), buf (2, block);
+    out.clear();
+    for (int pos = 0; pos < length; pos += block)
+    {
+        const int n = std::min (block, length - pos);
+        if (during)
+            during (pos, p);
+        juce::MidiBuffer midi;
+        if (pos == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, note, 1.0f), 0);
+        if (off >= pos && off < pos + n)
+            midi.addEvent (juce::MidiMessage::noteOff (1, note), off - pos);
+        Audio view (buf.getArrayOfWritePointers(), 2, n);
+        e.process (view, midi, p, bpm);
+        out.copyFrom (0, pos, buf, 0, 0, n);
+        out.copyFrom (1, pos, buf, 1, 0, n);
+    }
+    return out;
+}
+
+// The worst corner from `from` to `to` (s), against the sound's own: the 99.5th percentile of the corners of the whole
+// render where it sounds. Over 3, a click.
+double cornerRatio (const Audio& y, double rate, double from, double to)
+{
+    const float* x = y.getReadPointer (0);
+    std::vector<double> all;
+    for (int i = 2; i < y.getNumSamples(); ++i)
+        all.push_back (std::abs ((double) x[i] - 2.0 * x[i - 1] + x[i - 2]));
+    if (all.empty())
+        return 0.0;
+    auto sorted = all;
+    std::nth_element (sorted.begin(), sorted.begin() + (long) (sorted.size() * 995 / 1000), sorted.end());
+    const double own = std::max (1.0e-6, sorted[sorted.size() * 995 / 1000]);
+    double worst = 0.0;
+    int worstAt = 0;
+    for (int i = std::max (2, (int) (from * rate)); i < std::min ((int) all.size() + 2, (int) (to * rate)); ++i)
+        if (all[(size_t) i - 2] > worst)
+        {
+            worst = all[(size_t) i - 2];
+            worstAt = i;
+        }
+    if (std::getenv ("EDICION_DIAG") != nullptr)
+        std::printf ("    esquina mayor %.5f en %.4f s (propia %.5f; x %.5f %.5f %.5f)\n", worst, worstAt / rate, own,
+                     x[std::max (0, worstAt - 2)], x[std::max (0, worstAt - 1)], x[worstAt]);
+    return worst / own;
+}
+
+double rmsAt (const Audio& y, double rate, double from, double seconds)
+{
+    const int a = (int) (from * rate), n = std::min ((int) (seconds * rate), y.getNumSamples() - a);
+    return n > 0 ? rmsOf (y.getReadPointer (0) + a, n) : 0.0;
+}
+
+// How alike `y` from `at` is to the file from `fileAt` (s), 0..1 (normalised correlation over `seconds`).
+double likeness (const Audio& y, double at, const Audio& file, double fileAt, double seconds, double rate)
+{
+    const int a = (int) (at * rate), b = (int) (fileAt * rate), n = (int) (seconds * rate);
+    double xy = 0.0, xx = 0.0, yy = 0.0;
+    for (int i = 0; i < n && a + i < y.getNumSamples() && b + i < file.getNumSamples(); ++i)
+    {
+        const double u = y.getSample (0, a + i), v = file.getSample (0, b + i);
+        xy += u * v;
+        xx += u * u;
+        yy += v * v;
+    }
+    return xy / std::sqrt (std::max (1.0e-12, xx * yy));
+}
+
+Audio readFile (const juce::File& f, double& rate)
+{
+    Audio a;
+    rate = 0.0;
+    SampleAnalysis::loadFile (f, a, rate);
+    return a;
+}
+}
+
+void auditEditRegion()
+{
+    using namespace EditRegion;
+    title ("EDICIÓN: INICIO, FINAL, fundidos y bucle cambian lo que suena (LOOP = Ventana; B, C y D como A)");
+    const double rate = 48000.0;
+
+    // A loop of 4 beats at 120 BPM (2 s): a different tone each half beat (so where it reads can be told), each
+    // tone running on into the next (a cut between them is a corner).
+    constexpr int tones = 8;
+    const double freqs[tones] = { 300.0, 357.0, 424.0, 504.0, 600.0, 713.0, 848.0, 1009.0 };
+    const int half = (int) (0.25 * rate), n = tones * half;
+    Audio loop (2, n);
+    double phase = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        phase += 2.0 * juce::MathConstants<double>::pi * freqs[i / half] / rate;
+        const float v = (float) (0.3 * std::sin (phase));
+        loop.setSample (0, i, v);
+        loop.setSample (1, i, v);
+    }
+    Sample s = SampleAnalysis::analyse (loop, rate, "Tonos loop 120bpm", false, true);
+    auto base = paramsFor (*s);
+    base[P::PlayMode] = (float) P::PlayLoop;
+    base[P::LoopKind] = (float) P::LoopNormal;
+    base[P::LoopWarp] = 0.0f;              // the file read as it is: where it reads is exact
+    base[P::LoopBeats] = 4.0f;
+    base[P::EnvLock] = 1.0f;
+    base[P::AmpA] = 1.0f;
+    base[P::AmpS] = 1.0f;
+    base[P::AmpR] = 30.0f;
+    const auto toneAt = [&] (const Audio& y, double at)
+    {
+        double best = 0.0;
+        int which = -1;
+        for (int k = 0; k < tones; ++k)
+            if (const double amp = toneAmp (y.getReadPointer (0) + (int) (at * rate), (int) (0.03 * rate), freqs[k], rate); amp > best)
+            {
+                best = amp;
+                which = k;
+            }
+        return which;
+    };
+
+    // 1. The fault as it was: Inicio (StartPos) does not move LOOP's reading (it never did: LOOP plays its Ventana).
+    {
+        auto p = base;
+        p[P::StartPos] = 0.0f;
+        const auto a = play (s, p, 60, rate, 1.5, 1.5, 120.0);
+        p[P::StartPos] = 0.5f;
+        const auto b = play (s, p, 60, rate, 1.5, 1.5, 120.0);
+        // (from 5 ms: an Inicio away from the onset gives every note 2 ms of fade in, LOOP's too; where it reads is the same)
+        double diff = 0.0;
+        for (int i = (int) (0.005 * rate); i < a.getNumSamples(); ++i)
+            diff = std::max (diff, (double) std::abs (a.getSample (0, i) - b.getSample (0, i)));
+        check (diff < 1.0e-6, "Reproducido: en LOOP el parámetro Inicio no cambia lo que suena (por eso INICIO pasa a ser la Ventana)",
+               "diferencia máxima tras 5 ms " + juce::String (diff, 8));
+    }
+
+    // 2. INICIO/FINAL = Ventana: a beat from beat 2 (1/4 at Posición 1) reads the 3rd and 4th tones from its first sample.
+    {
+        auto p = base;
+        p[P::LoopWinLen] = 6.0f;           // 1/4
+        p[P::LoopWinPos] = 1.0f;
+        const auto w = SynthEngine::loopWindow (*s, p);
+        const auto y = play (s, p, 60, rate, 1.6, 1.6, 120.0);
+        const double like = likeness (y, 0.01, loop, w.start / rate + 0.01, 0.2, rate);
+        int right = 0;
+        for (double t = 0.05; t < 1.5; t += 0.25)
+            right += toneAt (y, t) == (std::fmod (t, 0.5) < 0.25 ? 2 : 3) ? 1 : 0;
+        check (w.on && w.start == (int) (0.5 * rate) && w.length == (int) (0.5 * rate) && like > 0.99 && right == 6,
+               "LOOP: con INICIO en el tiempo 2 y FINAL en el 3 suena desde ahí y sólo eso (tonos 3 y 4, en bucle)",
+               "inicio " + juce::String (w.start) + ", largo " + juce::String (w.length) + ", parecido al archivo " + juce::String (like, 4)
+                   + ", " + juce::String (right) + "/6 tonos bien");
+    }
+
+    // 3. The seam: a sine of 437 Hz over the whole loop; a beat from beat 2 jumps back half a cycle (218.5 cycles in it).
+    // Cruce 0 ms: the cut, a corner every turn; 30 ms: blended with what follows in the file, none. With each algorithm
+    // at the loop's tempo and at 100, against the same algorithm playing the whole loop (its own corners: Beats starts
+    // each slice in 0.3 ms, a corner on a tone that is not the seam's).
+    {
+        Audio sine (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 437.0 * i / rate));
+            sine.setSample (0, i, v);
+            sine.setSample (1, i, v);
+        }
+        Sample z = SampleAnalysis::analyse (sine, rate, "Seno loop 120bpm", false, true);
+        auto p = base;
+        p[P::LoopWinLen] = 6.0f;
+        p[P::LoopWinPos] = 1.0f;
+        p[P::LoopXfade] = 0.0f;
+        const auto cut = play (z, p, 60, rate, 2.2, 2.2, 120.0);
+        p[P::LoopXfade] = 30.0f;
+        const auto blended = play (z, p, 60, rate, 2.2, 2.2, 120.0);
+        const double cutRatio = cornerRatio (cut, rate, 0.45, 2.1), blendRatio = cornerRatio (blended, rate, 0.45, 2.1);
+        check (cutRatio > 3.0 && blendRatio < 2.0, "LOOP: el Cruce funde la costura de la Ventana (sin él, clic en cada vuelta)",
+               "esquina sin cruce x" + juce::String (cutRatio, 1) + ", con 30 ms x" + juce::String (blendRatio, 2));
+        const char* names[] = { "Auto", "Beats", "Complex", "Complex Pro" };
+        for (const double bpm : { 120.0, 100.0 })
+            for (int algo = 1; algo <= 3; ++algo)
+            {
+                auto q = p;
+                q[P::LoopWarp] = 1.0f;
+                q[P::LoopSync] = 1.0f;
+                q[P::LoopAlgo] = (float) algo;
+                const auto y = play (z, q, 60, rate, 3.0, 3.0, bpm);
+                q[P::LoopWinLen] = 0.0f;
+                const auto whole = play (z, q, 60, rate, 3.0, 3.0, bpm);
+                const double r = cornerRatio (y, rate, 0.6, 2.9), own = cornerRatio (whole, rate, 0.6, 2.9);
+                check (r < std::max (3.0, 1.5 * own), juce::String ("LOOP ") + names[algo] + " a " + juce::String ((int) bpm) + " BPM con Ventana y Cruce: la costura no añade clics",
+                       "esquina x" + juce::String (r, 2) + " (el loop entero x" + juce::String (own, 2) + ")");
+            }
+    }
+
+    // 4. Changed while it sounds: INICIO moved (the Ventana's Posición and length), every 0.3 s; no click, and each time
+    // it then reads where it was put.
+    {
+        auto p = base;
+        p[P::LoopWinLen] = 6.0f;
+        p[P::LoopWinPos] = 0.0f;
+        const float plan[][2] = { { 6.0f, 0.0f }, { 6.0f, 2.0f }, { 4.0f, 0.0f }, { 9.0f, 3.5f }, { 6.0f, 1.0f }, { 0.0f, 0.0f } };
+        int step = 0;
+        const auto y = play (s, p, 60, rate, 2.0, 2.0, 120.0, [&] (int pos, ParamSnapshot& q)
+        {
+            if (pos > 0 && pos % (int) (0.3 * rate) < 256 && step < 5)
+            {
+                ++step;
+                q[P::LoopWinLen] = plan[step][0];
+                q[P::LoopWinPos] = plan[step][1];
+            }
+        });
+        const double r = cornerRatio (y, rate, 0.05, 1.95);
+        check (r < 3.0, "LOOP: mover INICIO/FINAL mientras suena no hace clic", "esquina x" + juce::String (r, 2));
+    }
+
+    // 5. B, C and D: a tone that dies away over 1.5 s (a one shot).
+    const int m = (int) (1.5 * rate);
+    Audio shot (2, m);
+    for (int i = 0; i < m; ++i)
+    {
+        const double t = i / rate;
+        const float v = (float) (0.4 * std::exp (-t / 0.8) * (std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)
+                                                              + 0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)));
+        shot.setSample (0, i, v);
+        shot.setSample (1, i, v);
+    }
+    Sample o = SampleAnalysis::analyse (shot, rate, "Tono A3", false, true);
+    const char* engineNames[] = { "A", "B", "C", "D" };
+    for (const int engine : { (int) P::EngineRebuild, (int) P::EngineReenvelope, (int) P::EngineResynth, (int) P::EngineHybrid })
+    {
+        auto p = paramsFor (*o);
+        p[P::Engine] = (float) engine;
+        const juce::String name = juce::String ("Motor ") + engineNames[engine];
+        const auto plain = play (o, p, SynthEngine::rootKey, rate, 1.2, 1.4, 120.0);
+        // Final at 0.4 (0.6 s) with 20 ms of fade: silent after it, and no click (engine A goes on from it with its bed
+        // when the envelope asks for more: its own design, not checked here)
+        if (engine != P::EngineRebuild)
+        {
+            auto q = p;
+            q[P::EndPos] = 0.4f;
+            q[P::FadeOut] = 20.0f;
+            const auto y = play (o, q, SynthEngine::rootKey, rate, 1.2, 1.4, 120.0);
+            const double before = rmsAt (y, rate, 0.4, 0.1), after = rmsAt (y, rate, 0.66, 0.3), ref = rmsAt (plain, rate, 0.66, 0.3);
+            const double r = cornerRatio (y, rate, 0.5, 0.7);
+            const bool ok = toDb (after / std::max (1.0e-9, before)) < -50.0 && toDb (ref / std::max (1.0e-9, before)) > -20.0 && r < 3.0;
+            check (ok, name + ": FINAL corta donde está (sin clic)",
+                   "tras FINAL " + db (toDb (after / std::max (1.0e-9, before))) + " (sin FINAL " + db (toDb (ref / std::max (1.0e-9, before))) + "), esquina x" + juce::String (r, 2));
+        }
+        // Fundido entrada 40 ms: the first 4 ms 12 dB under 40-60 ms
+        {
+            auto q = p;
+            q[P::FadeIn] = 40.0f;
+            const auto y = play (o, q, SynthEngine::rootKey, rate, 0.5, 0.5, 120.0);
+            const double first = rmsAt (y, rate, 0.0, 0.004), later = rmsAt (y, rate, 0.04, 0.02);
+            const double firstPlain = rmsAt (plain, rate, 0.0, 0.004), laterPlain = rmsAt (plain, rate, 0.04, 0.02);
+            check (toDb (first / later) < -12.0 && toDb (firstPlain / laterPlain) > -9.0, name + ": Fundido entrada sube desde el silencio",
+                   "4 ms frente a 40 ms: " + db (toDb (first / later)) + " (sin fundido " + db (toDb (firstPlain / laterPlain)) + ")");
+        }
+        // Bucle 0.3..0.5 (0.45 s to 0.75 s) held 3 s: still sounding at 2.5 s (the file is over at 1.5 s), no click
+        {
+            auto q = p;
+            q[P::LoopOn] = 1.0f;
+            q[P::LoopStart] = 0.3f;
+            q[P::LoopEnd] = 0.5f;
+            q[P::LoopXfade] = 30.0f;
+            q[P::AmpS] = 1.0f;
+            q[P::AmpFade] = 0.0f;
+            const auto y = play (o, q, SynthEngine::rootKey, rate, 3.0, 3.0, 120.0);
+            const double at = rmsAt (y, rate, 0.5, 0.2), late = rmsAt (y, rate, 2.5, 0.2);
+            const double r = cornerRatio (y, rate, 0.4, 2.9);
+            check (std::abs (toDb (late / std::max (1.0e-9, at))) < 6.0 && r < 3.0, name + ": BUCLE mantiene la nota repitiendo su zona, sin clics",
+                   "a 2.5 s " + db (toDb (late / std::max (1.0e-9, at))) + " frente a 0.5 s, esquina x" + juce::String (r, 2));
+        }
+        // FINAL moved behind the note while it sounds: it fades (no click)
+        if (engine != P::EngineRebuild)
+        {
+            auto q = p;
+            const auto y = play (o, q, SynthEngine::rootKey, rate, 1.2, 1.2, 120.0, [&] (int pos, ParamSnapshot& z)
+            {
+                if (pos >= (int) (0.7 * rate))
+                    z[P::EndPos] = 0.3f;
+            });
+            const double r = cornerRatio (y, rate, 0.65, 0.8), after = rmsAt (y, rate, 0.75, 0.2), before = rmsAt (y, rate, 0.5, 0.1);
+            check (r < 3.0 && toDb (after / std::max (1.0e-9, before)) < -50.0, name + ": mover FINAL por detrás de la nota la apaga sin clic",
+                   "esquina x" + juce::String (r, 2) + ", después " + db (toDb (after / std::max (1.0e-9, before))));
+        }
+        // Lines where a new sound has them: exactly as without EDICIÓN (nothing done)
+        if (engine != P::EngineRebuild)
+        {
+            auto q = p;
+            q[P::EndPos] = 1.0f;
+            q[P::FadeIn] = 0.0f;
+            q[P::FadeOut] = 0.0f;
+            q[P::LoopOn] = 0.0f;
+            q[P::LoopStart] = 0.1f;        // the loop's lines anywhere: off, they do nothing
+            const auto y = play (o, q, SynthEngine::rootKey, rate, 1.2, 1.4, 120.0);
+            double diff = 0.0;
+            for (int i = 0; i < y.getNumSamples(); ++i)
+                diff = std::max (diff, (double) std::abs (y.getSample (0, i) - plain.getSample (0, i)));
+            check (diff == 0.0, name + ": con las líneas en su sitio suena igual, muestra a muestra", "diferencia " + juce::String (diff, 9));
+        }
+    }
+
+    // 6. Real samples (the manual's): a drum loop and two notes, through the same checks of clicks.
+    const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile ("docs/manual/capturas");
+    for (const auto* fileName : { "Drum loop 100 bpm.wav", "Pluck A3.wav", "Cello A2.wav" })
+    {
+        const auto file = folder.getChildFile (fileName);
+        double fr = 0.0;
+        const auto audio = readFile (file, fr);
+        if (audio.getNumSamples() == 0)
+        {
+            std::printf ("  (sin %s: me lo salto)\n", fileName);
+            continue;
+        }
+        Sample r = SampleAnalysis::analyse (audio, fr, file.getFileNameWithoutExtension(), false, true);
+        const bool isLoop = juce::String (fileName).contains ("loop");
+        auto p = paramsFor (*r);
+        if (isLoop)
+        {
+            p[P::PlayMode] = (float) P::PlayLoop;
+            p[P::LoopWinLen] = 6.0f;
+            p[P::LoopWinPos] = 1.0f;
+            int step = 0;
+            const auto y = play (r, p, SynthEngine::rootKey, fr, 4.0, 4.0, 100.0, [&] (int pos, ParamSnapshot& q)
+            {
+                if (pos > 0 && pos % (int) (0.7 * fr) < 256)
+                    q[P::LoopWinPos] = (float) (++step % 4);
+            });
+            const auto w = SynthEngine::loopWindow (*r, p);
+            const auto still = play (r, p, SynthEngine::rootKey, fr, 1.0, 1.0, 100.0);
+            p[P::LoopWinPos] = 0.0f;
+            const auto first = play (r, p, SynthEngine::rootKey, fr, 1.0, 1.0, 100.0);
+            const double change = toDb (rmsOf (still.getReadPointer (0), still.getNumSamples()) / std::max (1.0e-9, rmsOf (first.getReadPointer (0), first.getNumSamples())));
+            double moved = 0.0;
+            for (int i = 0; i < still.getNumSamples(); ++i)
+                moved = std::max (moved, (double) std::abs (still.getSample (0, i) - first.getSample (0, i)));
+            check (w.on && moved > 0.05 && cornerRatio (y, fr, 0.1, 3.9) < 3.5, juce::String ("Real, ") + fileName + ": la Ventana cambia lo que suena y moverla no hace clic",
+                   "inicio " + juce::String (w.start) + ", diferencia " + juce::String (moved, 3) + ", nivel " + db (change)
+                       + ", esquina x" + juce::String (cornerRatio (y, fr, 0.1, 3.9), 2));
+        }
+        else
+            for (const int engine : { (int) P::EngineReenvelope, (int) P::EngineResynth, (int) P::EngineHybrid })
+            {
+                auto q = p;
+                q[P::Engine] = (float) engine;
+                q[P::EndPos] = 0.5f;
+                q[P::FadeIn] = 10.0f;
+                q[P::FadeOut] = 30.0f;
+                const double len = r->length / fr;
+                const auto y = play (r, q, SynthEngine::rootKey, fr, len, len + 0.5, 120.0);
+                const double endAt = 0.5 * len;
+                const double before = rmsAt (y, fr, std::max (0.0, endAt - 0.15), 0.1), after = rmsAt (y, fr, endAt + 0.05, 0.3);
+                const double cr = cornerRatio (y, fr, 0.0, len);
+                check (toDb (after / std::max (1.0e-9, before)) < -45.0 && cr < 3.5,
+                       juce::String ("Real, ") + fileName + ", motor " + engineNames[engine] + ": FINAL y fundidos se oyen, sin clics",
+                       "tras FINAL " + db (toDb (after / std::max (1.0e-9, before))) + ", esquina x" + juce::String (cr, 2));
+            }
+    }
+}
+
+//==============================================================================
+// The browser's catalogue (30-11-2026): a small library made here (with and without metadata, a duplicate, a broken
+// file), read and analysed; what each field says and where it came from; the filters; the catalogue kept on disk and
+// checked against the folders again (new, changed, deleted, moved files); and how long it takes.
+namespace CatalogTest
+{
+void writeWav (const juce::File& f, const Audio& a, double rate, const std::unordered_map<juce::String, juce::String>& meta = {})
+{
+    f.getParentDirectory().createDirectory();
+    f.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (f);
+    juce::WavAudioFormat wav;
+    auto opts = juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (a.getNumChannels()).withBitsPerSample (24);
+    if (meta.size() > 0)
+        opts = opts.withMetadataValues (meta);
+    if (auto w = wav.createWriterFor (stream, opts))
+        w->writeFromAudioSampleBuffer (a, 0, a.getNumSamples());
+}
+
+Audio tone (double rate, double seconds, std::initializer_list<double> hz, double decay, int channels = 2)
+{
+    const int n = (int) (seconds * rate);
+    Audio a (channels, n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / rate;
+        double v = 0.0;
+        for (const double f : hz)
+            v += std::sin (2.0 * juce::MathConstants<double>::pi * f * t);
+        v *= 0.25 * (decay > 0.0 ? std::exp (-t / decay) : 1.0) * std::min (1.0, t / 0.005);
+        for (int c = 0; c < channels; ++c)
+            a.setSample (c, i, (float) v);
+    }
+    return a;
+}
+
+Audio drumLoop (double rate, double bpm, int beats)
+{
+    const int n = (int) std::lround (beats * 60.0 / bpm * rate);
+    Audio a (2, n);
+    juce::Random rng (5);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / rate, beat = std::fmod (t, 60.0 / bpm), half = std::fmod (t + 30.0 / bpm, 60.0 / bpm);
+        const double noise = rng.nextFloat() * 2.0 - 1.0;
+        const double v = 0.6 * std::exp (-beat / 0.08) * std::sin (2.0 * juce::MathConstants<double>::pi * 60.0 * beat)
+                       + 0.3 * std::exp (-beat / 0.002) * noise + 0.25 * std::exp (-half / 0.02) * noise;
+        a.setSample (0, i, (float) v);
+        a.setSample (1, i, (float) v);
+    }
+    return a;
+}
+
+const Catalog::Entry* byName (const std::vector<Catalog::Entry>& all, const juce::String& name)
+{
+    for (const auto& e : all)
+        if (e.name == name)
+            return &e;
+    return nullptr;
+}
+}
+
+void auditCatalogue()
+{
+    using namespace CatalogTest;
+    title ("Explorador: catálogo de bibliotecas (análisis, origen de cada dato, filtros, caché, cambios, duplicados)");
+    const double rate = 44100.0;
+    const auto base = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima catalogo prueba");
+    base.deleteRecursively();
+    const auto lib = base.getChildFile ("Mi biblioteca"), cache = base.getChildFile ("cache");
+
+    writeWav (lib.getChildFile ("Drums/Kicks/Hard 01.wav"), drumLoop (rate, 120.0, 1), rate);
+    writeWav (lib.getChildFile ("Keys/Piano_A3.wav"), tone (rate, 2.0, { 220.0, 440.0, 660.0 }, 0.8), rate);
+    writeWav (lib.getChildFile ("Loops/Drum Loop 120bpm.wav"), drumLoop (rate, 120.0, 8), rate);
+    writeWav (lib.getChildFile ("Pads/Warm Pad Am chord.wav"), tone (rate, 4.0, { 220.0, 261.63, 329.63 }, 0.0), rate);
+    writeWav (lib.getChildFile ("Varios/x17.wav"), tone (rate, 1.5, { 82.41, 164.82 }, 0.6), rate);       // nothing in its name: E2
+    {
+        std::unordered_map<juce::String, juce::String> meta;     // a loop that says so itself (ACID): 4 beats at 95, root note C3 (48)
+        meta[juce::WavAudioFormat::acidOneShot] = "0";
+        meta[juce::WavAudioFormat::acidTempo] = "95";
+        meta[juce::WavAudioFormat::acidBeats] = "4";
+        meta[juce::WavAudioFormat::acidRootSet] = "1";
+        meta[juce::WavAudioFormat::acidRootNote] = "48";
+        writeWav (lib.getChildFile ("Varios/sin nombre util.wav"), drumLoop (rate, 95.0, 4), rate, meta);
+    }
+    lib.getChildFile ("Copias").createDirectory();
+    lib.getChildFile ("Keys/Piano_A3.wav").copyFileTo (lib.getChildFile ("Copias/otra copia.wav"));           // the same audio
+    lib.getChildFile ("Varios/roto.wav").replaceWithText ("esto no es audio");                                 // broken
+
+    std::vector<Catalog::Entry> all;
+    {
+        Catalog::Catalogue c;
+        c.setCacheFolder (cache);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        c.addLibrary (lib, "Mi biblioteca", false);
+        c.setActive (true);
+        const bool done = c.waitUntilDone (120000);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        all = c.query ({});
+        const auto libs = c.libraries();
+        check (done && all.size() == 8 && libs.size() == 1 && libs[0].analysed == 8 && libs[0].failed == 1,
+               "Catálogo: lee la biblioteca con sus subcarpetas y analiza cada archivo (uno roto queda con su error)",
+               juce::String ((int) all.size()) + " archivos, " + juce::String (libs.empty() ? 0 : libs[0].failed) + " con error, "
+                   + juce::String (ms, 0) + " ms; " + (libs.empty() ? juce::String() : libs[0].stateText()));
+        const auto* kick = byName (all, "Hard 01");
+        const auto* piano = byName (all, "Piano_A3");
+        const auto* loop = byName (all, "Drum Loop 120bpm");
+        const auto* pad = byName (all, "Warm Pad Am chord");
+        const auto* anon = byName (all, "x17");
+        const auto* meta = byName (all, "sin nombre util");
+        const auto* broken = byName (all, "roto");
+        check (kick != nullptr && kick->instrument == Catalog::Drums && kick->instFrom == Catalog::From::Folder && kick->kind == Catalog::OneShot,
+               "Hard 01 (sin instrumento en el nombre): batería por su carpeta «Kicks», one-shot",
+               kick == nullptr ? juce::String ("no está") : juce::String::fromUTF8 (Catalog::instrumentName (kick->instrument)) + " (" + Catalog::fromText (kick->instFrom) + "), "
+                   + Catalog::kindName (kick->kind) + " (" + Catalog::fromText (kick->kindFrom) + ")");
+        check (piano != nullptr && piano->instrument == Catalog::Piano && piano->instFrom == Catalog::From::Name && piano->noteClass == 9
+                   && piano->noteFrom == Catalog::From::Analysis && std::abs (piano->noteMidi - 57.0f) < 0.6f && piano->tonal == 1,
+               "Piano_A3: piano por su nombre; nota La2 (MIDI 57) por el análisis; tonal",
+               piano == nullptr ? juce::String ("no está") : Catalog::noteText (piano->noteClass, piano->noteMidi) + " (" + Catalog::fromText (piano->noteFrom)
+                   + " " + juce::String (piano->noteSure, 2) + ")");
+        check (loop != nullptr && loop->kind == Catalog::Loop && std::abs (loop->bpm - 120.0f) < 0.6f && loop->bpmFrom == Catalog::From::Name
+                   && loop->instrument == Catalog::Drums,
+               "Drum Loop 120bpm: loop a 120 (del nombre), batería",
+               loop == nullptr ? juce::String ("no está") : juce::String (loop->bpm, 1) + " BPM (" + Catalog::fromText (loop->bpmFrom) + ")");
+        check (pad != nullptr && pad->harmony == Catalog::Chord && pad->keyRoot == 9 && pad->keyMinor && pad->keyFrom == Catalog::From::Name
+                   && pad->instrument == Catalog::Pad,
+               "Warm Pad Am chord: pad, acorde, La menor (del nombre)",
+               pad == nullptr ? juce::String ("no está") : juce::String (pad->keyRoot) + (pad->keyMinor ? "m " : " ") + Catalog::harmonyName (pad->harmony));
+        check (anon != nullptr && anon->instrument < 0 && anon->instFrom == Catalog::From::Unknown && anon->noteFrom == Catalog::From::Analysis
+                   && std::abs (anon->noteMidi - 40.0f) < 0.6f && anon->registerBand == 1,
+               "x17 (nada en el nombre): instrumento desconocido (no se inventa); nota Mi1 del análisis, registro grave",
+               anon == nullptr ? juce::String ("no está") : Catalog::noteText (anon->noteClass, anon->noteMidi) + ", instrumento «"
+                   + Catalog::instrumentName (anon->instrument) + "»");
+        check (meta != nullptr && meta->kind == Catalog::Loop && meta->kindFrom == Catalog::From::Metadata && std::abs (meta->bpm - 95.0f) < 0.01f
+                   && meta->bpmFrom == Catalog::From::Metadata && meta->noteFrom == Catalog::From::Metadata && juce::roundToInt (meta->noteMidi) == 48,
+               "Con metadatos ACID: loop, 95 BPM y nota de los metadatos (por encima del análisis)",
+               meta == nullptr ? juce::String ("no está") : juce::String (meta->bpm, 1) + " BPM (" + Catalog::fromText (meta->bpmFrom) + "), tipo "
+                   + Catalog::fromText (meta->kindFrom));
+        check (broken != nullptr && broken->error.isNotEmpty() && c.failures (0).size() == 1, "El archivo roto aparece en «con error», con el motivo",
+               broken == nullptr ? juce::String ("no está") : broken->error);
+        const auto* copy = byName (all, "otra copia");
+        check (copy != nullptr && piano != nullptr && copy->duplicateOf >= 0 && piano->duplicateOf >= 0, "Duplicados: el mismo audio con otro nombre se marca (los dos)",
+               copy == nullptr ? juce::String() : juce::String (copy->duplicateOf));
+
+        // filters
+        Catalog::Filter f;
+        f.instruments = 1u << Catalog::Piano;
+        const auto pianos = c.query (f);
+        Catalog::Filter g;
+        g.kinds = 1u << Catalog::Loop;
+        g.bpmMin = g.bpmMax = 120.0f;
+        const auto loops120 = c.query (g);
+        g.bpmMin = g.bpmMax = 60.0f;
+        g.halfDouble = true;
+        const auto loopsHalf = c.query (g);
+        Catalog::Filter k;
+        k.keyRoot = 9;
+        k.keyMode = 2;
+        const auto aMinor = c.query (k);
+        Catalog::Filter h;
+        h.harmony = 2;
+        const auto chords = c.query (h);
+        Catalog::Filter d;
+        d.library = 0;
+        d.folder = "Drums";
+        const auto inDrums = c.query (d);
+        Catalog::Filter t;
+        t.text = "pad warm";
+        const auto text = c.query (t);
+        check (pianos.size() == 1 && loops120.size() == 1 && loopsHalf.size() == 1 && aMinor.size() == 1 && chords.size() == 1 && inDrums.size() == 1 && text.size() == 1,
+               "Filtros: pianos, loops a 120, a 60 con ½×/2×, La menor, acordes, carpeta Drums (con subcarpetas), texto",
+               juce::String ((int) pianos.size()) + " " + juce::String ((int) loops120.size()) + " " + juce::String ((int) loopsHalf.size()) + " "
+                   + juce::String ((int) aMinor.size()) + " " + juce::String ((int) chords.size()) + " " + juce::String ((int) inDrums.size()) + " "
+                   + juce::String ((int) text.size()));
+    }
+    // The same folder written another way (Live rewrites its Library.cfg: the drive letter, the slashes): the cache is
+    // still its own. And a catalogue closed before it read a library does not write that library empty.
+    {
+        Catalog::Catalogue c;
+        c.setCacheFolder (cache);
+        auto other = lib.getFullPathName();
+        other = (juce::CharacterFunctions::isUpperCase (other[0]) ? other.substring (0, 1).toLowerCase() : other.substring (0, 1).toUpperCase())
+              + other.substring (1).replaceCharacter ('\\', '/');
+        c.addLibrary (juce::File (other), "Mi biblioteca", false);
+        for (int k = 0; k < 250 && c.totalFiles() == 0; ++k)
+            juce::Thread::sleep (20);
+        check (c.totalFiles() == 8, "Caché: la misma carpeta escrita de otra forma (mayúsculas, barras) recupera su catálogo",
+               juce::String (c.totalFiles()) + " archivos (" + other + ")");
+    }
+    {
+        const auto file = cache.findChildFiles (juce::File::findFiles, false, "*.cat");
+        juce::int64 sizeBefore = 0;
+        for (const auto& f : file)
+            sizeBefore += f.getSize();
+        {
+            Catalog::Catalogue c;
+            c.setCacheFolder (cache);
+            c.addLibrary (lib, "Mi biblioteca", false);
+        }       // closed at once
+        juce::int64 sizeAfter = 0;
+        for (const auto& f : cache.findChildFiles (juce::File::findFiles, false, "*.cat"))
+            sizeAfter += f.getSize();
+        check (sizeAfter == sizeBefore, "Caché: cerrar el catálogo antes de leerlo no la vacía", juce::String (sizeBefore) + " -> " + juce::String (sizeAfter) + " bytes");
+    }
+    // Kept on disk: a new catalogue knows it all before reading anything (and reads no audio again)
+    {
+        Catalog::Catalogue c;
+        c.setCacheFolder (cache);
+        c.addLibrary (lib, "Mi biblioteca", false);
+        for (int k = 0; k < 250 && c.totalFiles() == 0; ++k)      // read from disk by the worker, off the message thread
+            juce::Thread::sleep (20);
+        const auto kept = c.query ({});
+        int analysed = 0;
+        for (const auto& e : kept)
+            analysed += e.stage == 2 ? 1 : 0;
+        check (kept.size() == 8 && analysed == 8, "Caché: al reabrir, la biblioteca está entera y analizada sin leer nada", juce::String (analysed) + " de " + juce::String ((int) kept.size()));
+
+        // the folders change while it is closed: one moved and renamed, one deleted, one new, one changed
+        lib.getChildFile ("Otra carpeta").createDirectory();
+        lib.getChildFile ("Keys/Piano_A3.wav").moveFileTo (lib.getChildFile ("Otra carpeta/Piano renombrado.wav"));
+        lib.getChildFile ("Drums/Kicks/Hard 01.wav").deleteFile();
+        writeWav (lib.getChildFile ("Nuevos/Bass C2.wav"), tone (rate, 1.0, { 65.41, 130.81 }, 0.5), rate);
+        juce::Thread::sleep (1100);
+        writeWav (lib.getChildFile ("Pads/Warm Pad Am chord.wav"), tone (rate, 3.0, { 220.0, 261.63, 329.63 }, 0.0), rate);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        c.setActive (true);
+        c.refreshAll();
+        c.waitUntilDone (60000);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        const auto libs = c.libraries();
+        const auto now = c.query ({});
+        const auto* moved = byName (now, "Piano renombrado");
+        const auto* bass = byName (now, "Bass C2");
+        check (! libs.empty() && libs[0].added == 1 && libs[0].removed == 1 && libs[0].moved == 1 && libs[0].changed == 1 && now.size() == 8
+                   && moved != nullptr && moved->moved && moved->noteFrom == Catalog::From::Analysis && moved->folder == "Otra carpeta"
+                   && bass != nullptr && bass->stage == 2 && byName (now, "Hard 01") == nullptr,
+               "Reescaneo: detecta 1 nuevo, 1 cambiado, 1 borrado y 1 movido (renombrado; conserva su análisis)",
+               libs.empty() ? juce::String() : juce::String (libs[0].added) + " nuevos, " + juce::String (libs[0].changed) + " cambiados, "
+                   + juce::String (libs[0].removed) + " borrados, " + juce::String (libs[0].moved) + " movidos; " + juce::String (ms, 0) + " ms");
+    }
+    // a large library made here: how fast the light pass and the analysis go
+    {
+        const auto big = base.getChildFile ("Grande");
+        constexpr int files = 300;
+        const char* names[] = { "Kick", "Snare", "Piano_C4", "Bass_E1", "Pad Am chord", "Loop 100bpm", "Vox", "Pluck" };
+        for (int i = 0; i < files; ++i)
+            writeWav (big.getChildFile (juce::String ("Carpeta ") + juce::String (i % 12) + "/" + names[i % 8] + " " + juce::String (i) + ".wav"),
+                      tone (rate, 0.5 + (i % 5) * 0.5, { 110.0 * (1 + i % 4), 220.0 * (1 + i % 3) }, 0.4, 1 + i % 2), rate);
+        Catalog::Catalogue c;
+        c.setCacheFolder (base.getChildFile ("cache2"));
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        c.addLibrary (big, "Grande", false);
+        c.setActive (true);
+        double light = 0.0;
+        while (juce::Time::getMillisecondCounterHiRes() - t0 < 120000.0)
+        {
+            const auto l = c.libraries();
+            if (light <= 0.0 && ! l.empty() && l[0].state != Catalog::Library::Scanning && l[0].state != Catalog::Library::Waiting && l[0].files == files)
+                light = juce::Time::getMillisecondCounterHiRes() - t0;
+            if (! l.empty() && l[0].state == Catalog::Library::UpToDate)
+                break;
+            juce::Thread::sleep (10);
+        }
+        const double total = juce::Time::getMillisecondCounterHiRes() - t0;
+        check (c.totalFiles() == files && light > 0.0, "Biblioteca de " + juce::String (files) + " archivos: pasada ligera y análisis en segundo plano",
+               juce::String::formatted ("ligera %.0f ms (%.1f ms/archivo), todo %.0f ms (%.1f ms/archivo)", light, light / files, total, total / files));
+        // cancel: closing the browser (inactive) stops it at once
+        c.rescan (0);
+        juce::Thread::sleep (30);
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        c.setActive (false);
+        while (c.busy() && juce::Time::getMillisecondCounterHiRes() - t1 < 5000.0)
+            juce::Thread::sleep (5);
+        check (! c.busy(), "Cerrar el explorador pausa el análisis enseguida", juce::String (juce::Time::getMillisecondCounterHiRes() - t1, 0) + " ms");
+    }
+    base.deleteRecursively();
+}
+
+// biblioteca <carpeta>: a real library read and analysed (only read: nothing is written in it), with times and what is known.
+void catalogueReport (const juce::File& folder)
+{
+    title ("Catálogo de una biblioteca real");
+    const auto cache = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima catalogo real");
+    cache.deleteRecursively();
+    Catalog::Catalogue c;
+    c.setCacheFolder (cache);
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    c.addLibrary (folder, folder.getFileName(), false);
+    c.setActive (true);
+    double light = 0.0;
+    while (true)
+    {
+        const auto l = c.libraries();
+        if (light <= 0.0 && ! l.empty() && l[0].state == Catalog::Library::Analysing)
+        {
+            light = juce::Time::getMillisecondCounterHiRes() - t0;
+            std::printf ("pasada ligera: %d archivos en %.1f s\n", l[0].files, light / 1000.0);
+        }
+        if (! l.empty() && l[0].state == Catalog::Library::UpToDate)
+            break;
+        juce::Thread::sleep (200);
+    }
+    const double total = juce::Time::getMillisecondCounterHiRes() - t0;
+    const auto all = c.query ({}, 1000000);
+    std::printf ("todo: %d archivos en %.1f s (%.1f ms/archivo)\n", (int) all.size(), total / 1000.0, total / std::max<size_t> (1, all.size()));
+    int inst[6] {}, kind[6] {}, bpm[6] {}, key[6] {}, note[6] {}, errors = 0, dups = 0;
+    for (const auto& e : all)
+    {
+        ++inst[(int) e.instFrom]; ++kind[(int) e.kindFrom]; ++bpm[(int) e.bpmFrom]; ++key[(int) e.keyFrom]; ++note[(int) e.noteFrom];
+        errors += e.error.isNotEmpty() ? 1 : 0;
+        dups += e.duplicateOf >= 0 ? 1 : 0;
+    }
+    const auto row = [] (const char* what, const int* v)
+    {
+        std::printf ("%-12s desconocido %5d  metadatos %5d  nombre %5d  carpeta %5d  analisis %5d  estimado %5d\n", what, v[0], v[1], v[2], v[3], v[4], v[5]);
+    };
+    row ("instrumento", inst); row ("tipo", kind); row ("bpm", bpm); row ("tonalidad", key); row ("nota", note);
+    std::printf ("con error %d, duplicados %d\n", errors, dups);
+    for (const auto& e : c.failures (0))
+        std::printf ("  error: %s: %s\n", e.path.toRawUTF8(), e.error.toRawUTF8());
+    // reopened: from the cache, and checked against the folders (nothing changed)
+    {
+        Catalog::Catalogue again;
+        again.setCacheFolder (cache);
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        again.addLibrary (folder, folder.getFileName(), false);
+        const double loadMs = juce::Time::getMillisecondCounterHiRes() - t1;
+        again.setActive (true);
+        again.waitUntilDone (600000);
+        const auto l = again.libraries();
+        std::printf ("reabrir: caché %.0f ms, comprobar las carpetas %.1f s; %d nuevos %d cambiados %d borrados %d movidos\n", loadMs,
+                     (juce::Time::getMillisecondCounterHiRes() - t1) / 1000.0, l[0].added, l[0].changed, l[0].removed, l[0].moved);
+    }
+    std::printf ("cache: %s\n", cache.getFullPathName().toRawUTF8());
 }
 
 //==============================================================================
@@ -4871,6 +5589,9 @@ void auditBrowser()
     proc.prepareToPlay (rate, 256);
     const auto* before = proc.getSample().get();
     const bool sent = proc.previewFile (tone);
+    // read on a thread of its own (30-11-2026): here it is waited for
+    const auto ready = [&] { for (int k = 0; k < 500 && proc.isPreviewDecoding(); ++k) juce::Thread::sleep (2); };
+    ready();
     Audio buf (2, 256);
     juce::MidiBuffer none;
     double heard = 0.0;
@@ -4896,12 +5617,14 @@ void auditBrowser()
            "pico " + juce::String (heard, 3) + ", tras parar " + juce::String (after, 6));
     // Another while one plays: the new one takes over (no pile-up), and the old one is freed on the next.
     proc.previewFile (tone);
+    ready();
     for (int b = 0; b < 5; ++b)
     {
         buf.clear();
         proc.processBlock (buf, none);
     }
     proc.previewFile (tone);
+    ready();
     for (int b = 0; b < 5; ++b)
     {
         buf.clear();
@@ -4909,6 +5632,29 @@ void auditBrowser()
     }
     check (proc.isPreviewing(), "Escucha previa: un archivo tras otro, sin cortes ni acumulación", "");
     proc.stopPreview();
+    // Many rows in a row (the arrow keys held), then a stop while the last is still being read: nothing sounds after it,
+    // and the message thread never waits for a file.
+    {
+        double worstCall = 0.0;
+        for (int k = 0; k < 30; ++k)
+        {
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            proc.previewFile (tone);
+            worstCall = std::max (worstCall, juce::Time::getMillisecondCounterHiRes() - t0);
+        }
+        proc.stopPreview();
+        ready();
+        double late = 0.0;
+        for (int b = 0; b < 30; ++b)
+        {
+            buf.clear();
+            proc.processBlock (buf, none);
+            if (b >= 5)
+                late = std::max (late, (double) buf.getMagnitude (0, 0, 256));
+        }
+        check (late < 1.0e-6 && worstCall < 5.0, "Escucha previa: se lee fuera del hilo de la interfaz; parar con lecturas pendientes no deja nada sonando",
+               "llamada más lenta " + juce::String (worstCall, 2) + " ms, después " + juce::String (late, 6));
+    }
     dir.deleteRecursively();
 }
 
@@ -7804,6 +8550,16 @@ void auditAudit18()
         const auto cc11Ignored = play (viaCc4, { { 0.0, cc (11, 32) }, { 0.0, on (57) } }, 1.5);
         check (std::abs (rmsAt (cc4.out, 0.8, 0.4) - rmsAt (low.out, 0.8, 0.4)) < 0.2 && std::abs (rmsAt (cc11Ignored.out, 0.8, 0.4) - rmsAt (full.out, 0.8, 0.4)) < 0.05,
                "CC de expresión = CC4: el pedal en CC4 actúa y CC11 deja de hacerlo", "");
+        // 30-11-2026: CC1 (the wheel) and CC2 (breath) as expression: they reach it (before, the wheel and the breath
+        // took those messages first and the expression never moved).
+        for (const auto& [index, number, what] : { std::tuple<float, int, const char*> { 3.0f, 1, "CC1 (rueda)" }, { 4.0f, 2, "CC2 (soplo)" } })
+        {
+            auto via = q;
+            via[P::ExprCC] = index;
+            const auto moved = play (via, { { 0.0, cc (number, 32) }, { 0.0, on (57) } }, 1.5);
+            check (std::abs (rmsAt (moved.out, 0.8, 0.4) - rmsAt (low.out, 0.8, 0.4)) < 0.2,
+                   P::u8 ("CC de expresión = ") + P::u8 (what) + P::u8 (": mueve la expresión como el pedal"), db (rmsAt (moved.out, 0.8, 0.4) - rmsAt (low.out, 0.8, 0.4)));
+        }
     }
 
     // 4. Remodelar / Sintetizador: switching moves no control, as many times as it is switched (the processor).
@@ -8574,6 +9330,117 @@ int main (int argc, char* argv[])
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
+    if (argc > 1 && juce::String (argv[1]) == "catalogo")
+    {
+        auditCatalogue();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "dado")
+    {
+        // The intermittent "Deshacer recupera el sonido de antes del dado" (UiSnapshot): the same steps as that check,
+        // many times, with what the processor is doing at the moment of the undo.
+        ReanimaProcessor p;
+        p.prepareToPlay (48000.0, 512);
+        p.loadSampleNow (juce::File (juce::String::fromUTF8 (argv[2])));
+        int refused = 0, refusedLoading = 0, refusedEmpty = 0, wrong = 0, rounds = 60;
+        for (int k = 0; k < rounds; ++k)
+        {
+            const bool analysedBefore = p.getSample() != nullptr && p.getSample()->forAllEngines;
+            p.randomize();
+            std::vector<float> before;
+            for (int i = 0; i < P::FxSlotBase; ++i)
+                before.push_back (p.paramValue (i));
+            p.randomize();          // two quick rolls, as the check does: the second is undone alone
+            for (int w = 0; w < 600 && p.isLoading(); ++w)
+            {
+                juce::Thread::sleep (10);
+                p.serviceMessageThread();
+            }
+            const bool loadingAfterWait = p.isLoading();
+            // the check plays 3 s of audio here, then services the message thread and waits 400 ms
+            juce::AudioBuffer<float> b (2, 512);
+            juce::MidiBuffer none;
+            for (int blk = 0; blk < 280; ++blk)
+                p.processBlock (b, none);
+            p.serviceMessageThread();
+            const bool loadingAtService = p.isLoading();
+            juce::Thread::sleep (400);
+            p.serviceMessageThread();
+            const bool loadingAtUndo = p.isLoading();
+            const int engine = (int) p.paramValue (P::Engine);
+            const bool reverse = p.paramValue (P::Reverse) > 0.5f;
+            const bool done = p.undo();
+            const auto sameAsBefore = [&]
+            {
+                for (int i = 0; i < P::FxSlotBase; ++i)
+                    if (std::abs (p.paramValue (i) - before[(size_t) i]) > 1.0e-4f * std::max (1.0f, std::abs (before[(size_t) i])))
+                        return false;
+                return true;
+            };
+            const bool restoredNow = done && sameAsBefore();
+            for (int w = 0; w < 600 && p.isLoading(); ++w)
+            {
+                juce::Thread::sleep (10);
+                p.serviceMessageThread();
+            }
+            p.serviceMessageThread();
+            const bool restoredAfterLoad = done && sameAsBefore();
+            if (done && ! (restoredNow && restoredAfterLoad))
+                ++wrong;
+            if (! done)
+            {
+                ++refused;
+                refusedLoading += loadingAtUndo ? 1 : 0;
+                refusedEmpty += loadingAtUndo ? 0 : 1;
+            }
+            std::printf ("ronda %2d: motor %c%s, analizado para todos antes %d, cargando tras esperar %d / al atender %d / al deshacer %d -> deshacer %s, valores %s / tras el analisis %s\n",
+                         k, 'A' + engine, reverse ? " Reverse" : "", (int) analysedBefore, (int) loadingAfterWait, (int) loadingAtService,
+                         (int) loadingAtUndo, done ? "hecho" : "NO", restoredNow ? "iguales" : "DISTINTOS", restoredAfterLoad ? "iguales" : "DISTINTOS");
+            for (int w = 0; w < 600 && p.isLoading(); ++w)
+            {
+                juce::Thread::sleep (10);
+                p.serviceMessageThread();
+            }
+            p.redo();
+            // back to engine A with a sample analysed only for it, sometimes (as a new sample would be)
+            if (k % 3 == 2)
+            {
+                p.loadSampleNow (juce::File (juce::String::fromUTF8 (argv[2])));
+                for (int w = 0; w < 600 && p.isLoading(); ++w)
+                {
+                    juce::Thread::sleep (10);
+                    p.serviceMessageThread();
+                }
+            }
+        }
+        std::printf ("deshacer rechazado %d de %d: %d con un analisis en marcha, %d sin paso en el historial; deshecho con valores distintos %d\n",
+                     refused, rounds, refusedLoading, refusedEmpty, wrong);
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "cachereal")
+    {
+        // the catalogue of this computer (its own cache folder): is a library's file read back?
+        Catalog::Catalogue c;
+        const juce::File dir (juce::String::fromUTF8 (argv[2]));
+        std::printf ("cache %s\n", c.cacheFolder().getFullPathName().toRawUTF8());
+        c.addLibrary (dir, dir.getFileName(), true);
+        for (int k = 0; k < 500 && c.totalFiles() == 0; ++k)
+            juce::Thread::sleep (20);
+        std::printf ("%d archivos leidos de la cache\n", c.totalFiles());
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "biblioteca")
+    {
+        catalogueReport (juce::File (juce::String::fromUTF8 (argv[2])));
+        return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "edicion")
+    {
+        auditEditRegion();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "ventana")
     {
         auditLoopWindow();
@@ -8654,8 +9521,10 @@ int main (int argc, char* argv[])
     auditMagnet();
     auditTimbreHits();
     auditLoopWindow();
+    auditEditRegion();
     auditModRings();
     auditBrowser();
+    auditCatalogue();
     auditKey();
     auditChords();
     auditArp();

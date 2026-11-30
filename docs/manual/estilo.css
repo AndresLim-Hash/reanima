@@ -1,0 +1,159 @@
+/* Reanima · manuales (Guía rápida y Guía completa)
+   La identidad del plugin (Source/Look.h y docs/colores_modulos.md): fondo #0c0e12, paneles #151820, texto #e6eaf1,
+   acentos por módulo. En papel claro, los acentos se usan como filetes y fondos; para texto, su versión oscura
+   (contraste 4,5:1 o más sobre blanco, comprobado en construir.py). Tipografía: Segoe UI, la del plugin. */
+
+:root {
+  --bg: #0c0e12; --panel: #151820; --panel-top: #1c2029; --edge: #2b313d; --well: #08090c;
+  --text-dark: #e6eaf1; --dim-dark: #8b94a6;
+  --ink: #1a1d24; --ink-soft: #5b6475; --paper: #ffffff; --paper-2: #f4f6f9; --rule: #dde2ea;
+  /* acentos del plugin */
+  --azul: #3fc8ff; --verde: #7be08a; --naranja: #ff9a3c; --violeta: #b79bff;
+  --turquesa: #4fd8c4; --amarillo: #ffd257; --rosa: #ff86b4; --plata: #c3cddd; --rojo: #ff4d4d;
+  /* sus versiones para texto sobre papel */
+  --azul-t: #00739e; --verde-t: #1f7a33; --naranja-t: #b45309; --violeta-t: #6a46c9;
+  --turquesa-t: #0f766e; --amarillo-t: #8a6100; --rosa-t: #b8326a; --plata-t: #4b5566;
+  --acento: var(--azul); --acento-t: var(--azul-t);
+}
+
+@page {
+  size: A4;
+  margin: 19mm 17mm 20mm 17mm;
+  @bottom-center { content: counter(page); font: 600 8.5pt "Segoe UI", sans-serif; color: #5b6475; }
+  @bottom-right { content: "Blackpanda · Reanima 2.1"; font: 7pt "Segoe UI", sans-serif; color: #a3abb9; }
+}
+@page portada { margin: 0; @bottom-center { content: none } @bottom-right { content: none } }
+@page oscura  { margin: 0; @bottom-center { content: none } @bottom-right { content: none } }
+
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  margin: 0; font-family: "Segoe UI", "Segoe UI Variable", system-ui, sans-serif; font-size: 9.6pt; line-height: 1.5;
+  color: var(--ink); background: var(--paper); hyphens: auto; -webkit-hyphens: auto;
+}
+/* La cabecera de cada página (documento a la izquierda, capítulo a la derecha) la pone construir.py, que sabe en qué
+   capítulo cae cada página; Chrome no admite string-set. */
+
+/* ---------- portada y separadores (oscuros, como el plugin) ---------- */
+.portada, .separador {
+  page: portada; width: 210mm; height: 296.6mm; box-sizing: border-box; background: var(--bg); color: var(--text-dark);
+  position: relative; overflow: hidden; break-after: page;
+}
+.separador { page: oscura; break-before: page; }
+.portada .marco { position: absolute; inset: 14mm; border: 1px solid var(--edge); border-radius: 6px; }
+.portada .logo { position: absolute; left: 24mm; top: 30mm; width: 92mm; }
+.portada .sello { position: absolute; left: 24mm; top: 24mm; font: 600 8pt "Segoe UI"; letter-spacing: .3em; color: var(--dim-dark); }
+.portada h1 { position: absolute; left: 24mm; top: 70mm; margin: 0; font-size: 34pt; font-weight: 300; line-height: 1.1; color: #fff; }
+.portada h1 b { font-weight: 700; display: block; }
+.portada .bajada { position: absolute; left: 24mm; top: 112mm; width: 120mm; font-size: 11.5pt; color: var(--dim-dark); line-height: 1.55; }
+.portada .captura { position: absolute; left: 24mm; right: 24mm; bottom: 42mm; border-radius: 6px; border: 1px solid var(--edge);
+  box-shadow: 0 10px 40px rgba(0,0,0,.6); width: calc(100% - 48mm); }
+.portada .pie { position: absolute; left: 24mm; bottom: 22mm; right: 24mm; display: flex; justify-content: space-between;
+  font-size: 8pt; color: var(--dim-dark); letter-spacing: .05em; }
+.portada .franja { position: absolute; left: 0; top: 0; bottom: 0; width: 6mm;
+  background: linear-gradient(180deg, var(--azul), var(--verde) 25%, var(--naranja) 50%, var(--violeta) 75%, var(--turquesa)); }
+
+.separador .num { position: absolute; left: 24mm; top: 80mm; font-size: 90pt; font-weight: 200; color: var(--acento); line-height: 1; }
+.separador h1 { position: absolute; left: 24mm; top: 128mm; margin: 0; font-size: 30pt; font-weight: 300; color: #fff; }
+.separador p { position: absolute; left: 24mm; top: 150mm; width: 140mm; color: var(--dim-dark); font-size: 11pt; }
+.separador .lista { position: absolute; left: 24mm; top: 182mm; width: 160mm; columns: 2; column-gap: 10mm; color: var(--text-dark); font-size: 9.5pt; }
+.separador .lista div { break-inside: avoid; padding: 1.2mm 0; border-bottom: 1px solid var(--edge); }
+.separador .barra { position: absolute; left: 24mm; top: 120mm; width: 30mm; height: 2px; background: var(--acento); }
+.nivel-basico { --acento: var(--verde); --acento-t: var(--verde-t); }
+.nivel-intermedio { --acento: var(--azul); --acento-t: var(--azul-t); }
+.nivel-avanzado { --acento: var(--naranja); --acento-t: var(--naranja-t); }
+.nivel-apendice { --acento: var(--plata); --acento-t: var(--plata-t); }
+
+/* ---------- índice ---------- */
+.indice { break-after: page; }
+.indice h2 { border: 0; margin-top: 0; }
+.indice ol { list-style: none; padding: 0; margin: 0; }
+.indice li a { display: flex; align-items: baseline; color: var(--ink); text-decoration: none; padding: .55mm 0; font-size: 9pt; }
+.indice li a .t { flex: none; max-width: 85%; }
+.indice li a .puntos { flex: 1; border-bottom: 1px dotted #b8c0cc; margin: 0 2mm; transform: translateY(-1mm); }
+.indice li a .pg { flex: none; min-width: 7mm; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-soft); font-weight: 600; }
+.indice li.parte > a { margin-top: 2.5mm; font-weight: 700; font-size: 10.5pt; color: var(--ink); border-top: 2px solid var(--rule); padding-top: 2mm; }
+.indice li.parte > a .num { color: var(--acento-t); margin-right: 2mm; }
+.indice li.cap a { padding-left: 6mm; }
+.indice li.sub a { padding-left: 12mm; font-size: 8.8pt; color: var(--ink-soft); }
+
+/* ---------- títulos ---------- */
+h1, h2, h3, h4 { font-weight: 600; line-height: 1.25; color: var(--ink); break-after: avoid; }
+h2 { font-size: 17pt; margin: 0 0 4mm; padding-top: 1mm; }
+h2.cap { break-before: page; }
+h2 .n { color: var(--acento-t); font-weight: 300; margin-right: 2.5mm; }
+h2::after { content: ""; display: block; width: 16mm; height: 2px; margin-top: 2.5mm; background: var(--acento); }
+h3 { font-size: 12pt; margin: 6mm 0 2mm; }
+h3 .mod { display: inline-block; width: 3mm; height: 3mm; border-radius: 50%; margin-right: 2mm; transform: translateY(-.3mm); }
+h4 { font-size: 10pt; margin: 4mm 0 1mm; color: var(--ink); }
+p { margin: 0 0 2.4mm; orphans: 3; widows: 3; }
+.entradilla { font-size: 11pt; color: var(--ink-soft); line-height: 1.55; margin-bottom: 5mm; }
+a { color: var(--azul-t); }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5mm; }
+li { margin-bottom: .8mm; }
+strong { font-weight: 600; }
+.ctl { font-weight: 600; white-space: nowrap; }                 /* nombre de un control, tal como se ve */
+.tab { font-weight: 700; font-size: .86em; letter-spacing: .05em; }  /* nombre de una pestaña o panel */
+kbd { font: 600 8pt "Segoe UI"; border: 1px solid #c8cfda; border-bottom-width: 2px; border-radius: 3px; padding: 0 1.3mm; background: var(--paper-2); }
+
+/* ---------- recuadros ---------- */
+.caja { break-inside: avoid; border-radius: 4px; padding: 2.6mm 3.4mm 2.2mm 4mm; margin: 3mm 0 3.6mm; background: var(--paper-2);
+  border-left: 3px solid var(--azul); }
+.caja .et { display: block; font-size: 7.4pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .8mm; }
+.caja p:last-child, .caja ul:last-child { margin-bottom: 0; }
+.consejo { border-left-color: var(--verde); } .consejo .et { color: var(--verde-t); }
+.prueba { border-left-color: var(--azul); } .prueba .et { color: var(--azul-t); }
+.atencion { border-left-color: var(--naranja); background: #fff6ec; } .atencion .et { color: var(--naranja-t); }
+.limite { border-left-color: var(--plata); } .limite .et { color: var(--plata-t); }
+
+/* ---------- pasos numerados ---------- */
+ol.pasos { counter-reset: paso; list-style: none; padding: 0; }
+ol.pasos > li { counter-increment: paso; position: relative; padding: 0 0 2.4mm 10mm; break-inside: avoid; }
+ol.pasos > li::before { content: counter(paso); position: absolute; left: 0; top: -.4mm; width: 6.6mm; height: 6.6mm; border-radius: 50%;
+  background: var(--bg); color: var(--azul); font-weight: 700; font-size: 9pt; text-align: center; line-height: 6.6mm; }
+ol.pasos .res { display: block; color: var(--ink-soft); }
+ol.pasos .res::before { content: "→ "; color: var(--azul-t); font-weight: 700; }
+
+/* ---------- tablas ---------- */
+table { width: 100%; border-collapse: collapse; margin: 2.5mm 0 4mm; font-size: 8.7pt; line-height: 1.4; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th { text-align: left; font-weight: 600; font-size: 7.8pt; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft);
+  border-bottom: 1.5px solid var(--ink); padding: 1.4mm 2mm; }
+td { border-bottom: 1px solid var(--rule); padding: 1.5mm 2mm; vertical-align: top; }
+tbody tr:nth-child(even) td { background: #f8f9fb; }
+td.m { font-weight: 700; white-space: nowrap; }
+.si { color: var(--verde-t); font-weight: 700; } .no { color: #a3abb9; }
+table.ref td:first-child { font-weight: 600; width: 27%; }
+table.ref td.donde { color: var(--ink-soft); width: 18%; font-size: 8pt; }
+
+/* ---------- figuras ---------- */
+figure { margin: 3mm 0 4.5mm; break-inside: avoid; }
+figure img { display: block; width: 100%; border-radius: 4px; border: 1px solid #c8cfda; }
+figure img.oscura { border-color: var(--edge); }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { font-size: 8pt; color: var(--ink-soft); margin-top: 1.4mm; }
+figcaption b { color: var(--ink); }
+.anotada { position: relative; }
+.anotada .marca { position: absolute; width: 5.6mm; height: 5.6mm; margin: -2.8mm 0 0 -2.8mm; border-radius: 50%; background: var(--azul);
+  color: #07121a; font-weight: 800; font-size: 8pt; text-align: center; line-height: 5.6mm; box-shadow: 0 0 0 1.5px #07121a; }
+.leyenda { columns: 2; column-gap: 7mm; font-size: 8.6pt; margin: 0 0 3mm; padding: 0; list-style: none; }
+.leyenda li { break-inside: avoid; padding-left: 7mm; position: relative; margin-bottom: 1.4mm; }
+.leyenda li b.k { position: absolute; left: 0; top: .2mm; width: 4.6mm; height: 4.6mm; border-radius: 50%; background: var(--bg); color: var(--azul);
+  font-size: 7.4pt; text-align: center; line-height: 4.6mm; }
+
+/* ---------- composición ---------- */
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+.dos > * { min-width: 0; }
+.lado { display: grid; grid-template-columns: 58% 1fr; gap: 5mm; align-items: start; }
+.lado > * { min-width: 0; }
+.salto { break-before: page; }
+.junto { break-inside: avoid; }
+.tarjetas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin: 3mm 0 4mm; }
+.tarjeta { break-inside: avoid; background: var(--bg); color: var(--text-dark); border-radius: 5px; padding: 3mm 3.2mm; border-top: 3px solid var(--azul); }
+.tarjeta h4 { color: #fff; margin: 0 0 1mm; font-size: 10pt; }
+.tarjeta h4 .l { color: var(--azul); font-weight: 800; margin-right: 1.5mm; }
+.tarjeta p { color: var(--dim-dark); font-size: 8.3pt; margin: 0 0 1.2mm; line-height: 1.42; }
+.tarjeta .uso { color: var(--text-dark); font-size: 8pt; }
+.pildora { display: inline-block; font-size: 7pt; font-weight: 700; letter-spacing: .06em; border-radius: 10px; padding: .2mm 2mm;
+  background: var(--paper-2); color: var(--ink-soft); border: 1px solid var(--rule); }
+.nivel { display: inline-block; font-size: 7pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--acento-t); margin-bottom: 1mm; }

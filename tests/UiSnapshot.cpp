@@ -11,6 +11,7 @@
 #include "FxRack.h"
 #include "FactoryPresets.h"
 #include "SampleBrowser.h"
+#include "HelpText.h"
 #include <thread>
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -1674,6 +1675,307 @@ void checkLoading (const juce::File& sampleFile)
     check (p.takeLoadError().isNotEmpty(), "un archivo dañado da un aviso");
     broken.deleteFile();
 }
+
+// manual (30-11-2026): the pictures of the manuals (docs/manual), twice the size of the window, and where each panel is
+// (secciones.json), so the manuals can cut out a panel. ReanimaSnapshot <carpeta> manual [sample]
+int shootManual (const juce::File& out, const juce::File& sampleFile)
+{
+    ReanimaEditor::offerWelcome = false;
+    ReanimaProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    // the whole analysis done (the header says "Analizando..." until then)
+    const auto settle = [&p]
+    {
+        waitFor ([&p] { p.serviceMessageThread(); return ! p.isLoading() && p.getSample() != nullptr && p.getSample()->forAllEngines; }, 60000);
+        wait (300);
+        p.serviceMessageThread();
+    };
+    p.loadSampleNow (sampleFile);
+    settle();
+
+    const auto set = [&p] (int index, float value)
+    {
+        if (auto* param = p.apvts.getParameter (P::defs()[(size_t) index].id))
+            param->setValueNotifyingHost (param->convertTo0to1 (value));
+    };
+    const auto play = [&p] (int note, int blocks)
+    {
+        juce::AudioBuffer<float> buf (2, 512);
+        for (int b = 0; b < blocks; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0 && note >= 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+            p.processBlock (buf, midi);
+        }
+    };
+
+    // the effects before the window: the FX page only refreshes its slots while it is on screen
+    p.setFxSlotType (0, Fx::Distortion);
+    p.setFxSlotType (1, Fx::EQ);
+    p.setFxSlotType (2, Fx::Reverb);
+    p.setFxSlotType (P::fxMainSlots, Fx::Delay);
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->setVisible (true);
+    auto* tabs = findChild<juce::TabbedComponent> (*editor);
+    auto* reanima = dynamic_cast<ReanimaEditor*> (editor.get());
+    if (tabs == nullptr || reanima == nullptr)
+        return 1;
+
+    juce::DynamicObject::Ptr places = new juce::DynamicObject();
+    const auto shot = [&] (const juce::String& name)
+    {
+        wait (250);
+        const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
+        auto file = out.getChildFile (name + ".png");
+        file.deleteFile();
+        {
+            juce::FileOutputStream os (file);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        // the visible panels of this picture, in the window's own units (twice that in the picture)
+        juce::DynamicObject::Ptr panels = new juce::DynamicObject();
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (! ch->isVisible())      // the walk only goes into what is visible, so this is visible on the page
+                    continue;
+                const auto id = ch->getComponentID();
+                if (id.startsWith ("s:") || id.startsWith ("fxslot:") || id.startsWith ("mrow:") || id == "fx-editor" || id == "edit-toolbar"
+                    || id == "master-valve" || id == "master-meters" || id.startsWith ("p:"))
+                {
+                    const auto r = editor->getLocalArea (ch, ch->getLocalBounds());
+                    juce::Array<juce::var> box { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
+                    panels->setProperty (id, box);
+                }
+                else if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && dynamic_cast<juce::TabBarButton*> (ch) == nullptr
+                         && dynamic_cast<juce::TabBarButton*> (ch->getParentComponent()) == nullptr)     // not the ? of a tab
+                {
+                    const auto key = "b:" + (b->getButtonText().isNotEmpty() ? b->getButtonText() : b->getName());
+                    const auto r = editor->getLocalArea (ch, ch->getLocalBounds());
+                    if (key != "b:" && ! panels->hasProperty (key))
+                        panels->setProperty (key, juce::Array<juce::var> { r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+                }
+                else if (dynamic_cast<juce::TabbedButtonBar*> (ch) != nullptr)
+                {
+                    const auto r = editor->getLocalArea (ch, ch->getLocalBounds());
+                    panels->setProperty ("tabs-bar", juce::Array<juce::var> { r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+                }
+                walk (*ch);
+            }
+        };
+        walk (*editor);
+        places->setProperty (name, juce::var (panels.get()));
+        std::printf ("  %s\n", name.toRawUTF8());
+    };
+
+    // SAMPLE with each engine, a note sounding
+    const char* engines[] = { "a", "b", "c", "d", "e", "f" };
+    tabs->setCurrentTabIndex (TabGuides::TabSample);
+    for (int e = 0; e < 6; ++e)
+    {
+        set (P::Engine, (float) e);
+        set (P::SustainType, (float) (e == 1 || e == 3 ? P::SustainHold : P::SustainNatural));
+        wait (400);
+        settle();
+        play (57, 40);
+        shot (juce::String ("sample_motor_") + engines[e]);
+    }
+    set (P::Engine, 0.0f);
+    set (P::SustainType, (float) P::SustainNatural);
+    set (P::RelNoise, 0.5f);
+    wait (300);
+    play (57, 30);
+    shot ("sample_mecanismo");
+    set (P::RelNoise, 0.0f);
+
+    // EDICIÓN, with the loop on
+    set (P::LoopOn, 1.0f);
+    tabs->setCurrentTabIndex (TabGuides::TabEdit);
+    shot ("edicion");
+    set (P::LoopOn, 0.0f);
+
+    // FILTRO · MOD: the filter on and moved by ENV 2
+    set (P::FltOn, 1.0f);
+    set (P::FltFreq, 1200.0f);
+    set (P::FltRes, 0.45f);
+    set (P::FltEnvAmt, 0.4f);
+    tabs->setCurrentTabIndex (TabGuides::TabFilter);
+    play (57, 30);
+    shot ("filtro_mod");
+
+    // MATRIZ: the recipes of its guide
+    set (P::M1Src, (float) P::SrcLfo1);       set (P::M1Dst, (float) P::DstPitch);  set (P::M1Amt, 0.02f);
+    set (P::M2Src, (float) P::SrcEnv2);       set (P::M2Dst, (float) P::DstCutoff); set (P::M2Amt, 0.3f);
+    set (P::M3Src, (float) P::SrcVelocity);   set (P::M3Dst, (float) P::DstCutoff); set (P::M3Amt, 0.25f);
+    set (P::M4Src, (float) P::SrcExpression); set (P::M4Dst, (float) P::DstVolume); set (P::M4Amt, 0.5f);
+    tabs->setCurrentTabIndex (TabGuides::TabMatrix);
+    shot ("matriz");
+
+    // ARP · SEQ
+    set (P::ArpOn, 1.0f);
+    set (P::KeySource, 0.0f);
+    set (P::KeyRoot, 9.0f);
+    set (P::KeyScale, 1.0f);
+    tabs->setCurrentTabIndex (TabGuides::TabArp);
+    shot ("arp_seq");
+    set (P::ArpOn, 0.0f);
+
+    // FX: a chain, a bus and MASTER with the valve on
+    set (P::FxBus1Send, 0.25f);
+    set (P::MstValveOn, 1.0f);
+    set (P::MstAmount, 45.0f);
+    tabs->setCurrentTabIndex (TabGuides::TabFx);
+    play (57, 40);
+    shot ("fx");
+
+    // LOOP Normal and Slice, with a drum loop made here
+    tabs->setCurrentTabIndex (TabGuides::TabSample);
+    const auto loopFile = out.getChildFile ("Drum loop 100 bpm.wav");
+    {
+        constexpr double sr = 48000.0, bpm = 100.0;
+        const int n = (int) std::lround (8 * 60.0 / bpm * sr);
+        juce::AudioBuffer<float> b (2, n);
+        juce::Random rng (5);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / sr, beat = std::fmod (t, 60.0 / bpm), half = std::fmod (t + 30.0 / bpm, 60.0 / bpm);
+            const float v = (float) (0.6 * std::exp (-beat / 0.08) * std::sin (2.0 * juce::MathConstants<double>::pi * 60.0 * beat)
+                                     + 0.25 * std::exp (-half / 0.02) * (rng.nextFloat() * 2.0 - 1.0));
+            b.setSample (0, i, v);
+            b.setSample (1, i, v);
+        }
+        loopFile.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (loopFile);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (2).withBitsPerSample (24)))
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+    }
+    p.loadSample (loopFile);
+    waitFor ([&] { return ! p.isLoading() && p.getSample() != nullptr && p.getSample()->name == "Drum loop 100 bpm"; });
+    settle();
+    set (P::PlayMode, (float) P::PlayLoop);
+    set (P::LoopKind, (float) P::LoopNormal);
+    shot ("loop_normal");
+    set (P::LoopKind, (float) P::LoopSlice);
+    set (P::SliceBy, (float) P::SliceGrid);
+    shot ("loop_slice");
+    tabs->setCurrentTabIndex (TabGuides::TabEdit);
+    shot ("edicion_slice");
+
+    // back to the note, for the calibration and the guides
+    p.loadSampleNow (sampleFile);
+    settle();
+    set (P::PlayMode, (float) P::PlayOneShot);
+    tabs->setCurrentTabIndex (TabGuides::TabSample);
+    wait (300);
+    reanima->showCalibration (true);        // from the ? menu (30-11-2026)
+    shot ("calibrar_teclado");
+    reanima->showCalibration (false);
+    reanima->startTabGuide (TabGuides::TabSample);
+    reanima->getGuide().showStep (1);
+    shot ("guia_pestana");
+    reanima->getGuide().stop();
+    reanima->startQuickGuide();
+    reanima->getGuide().showStep (4);
+    shot ("guia_rapida");
+    reanima->getGuide().stop();
+    reanima->startWelcome();
+    reanima->getGuide().showStep (0);
+    shot ("bienvenida");
+    reanima->getGuide().stop();
+
+    // Every text of the help, for docs/manual/extraer_ayuda.py: the tooltips of the parameters and effects, and the tours.
+    {
+        juce::DynamicObject::Ptr help = new juce::DynamicObject();
+        juce::Array<juce::var> params;
+        for (int i = 0; i < P::FxSlotBase; ++i)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("id", P::defs()[(size_t) i].id);
+            o->setProperty ("nombre", P::u8 (P::defs()[(size_t) i].name));
+            o->setProperty ("opciones", P::u8 (P::defs()[(size_t) i].choices));
+            o->setProperty ("ayuda", Help::forParam (i));
+            params.add (juce::var (o.get()));
+        }
+        help->setProperty ("parametros", params);
+        juce::Array<juce::var> fx;
+        for (int type = 1; type < Fx::NumTypes; ++type)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("nombre", juce::String::fromUTF8 (Fx::spec (type).name));
+            o->setProperty ("ayuda", Help::forFxType (type));
+            juce::Array<juce::var> ps;
+            for (int k = 0; k < (int) Fx::spec (type).params.size(); ++k)
+                ps.add (juce::Array<juce::var> { juce::String::fromUTF8 (Fx::spec (type).params[(size_t) k].name), Help::forFxParam (type, k) });
+            o->setProperty ("parametros", ps);
+            fx.add (juce::var (o.get()));
+        }
+        help->setProperty ("efectos", fx);
+        const auto tour = [&] (const juce::String& name)
+        {
+            auto& g = reanima->getGuide();
+            juce::Array<juce::var> steps;
+            for (int s = 0; s < g.stepCount(); ++s)
+            {
+                const auto& st = g.stepAt (s);
+                juce::DynamicObject::Ptr o = new juce::DynamicObject();
+                o->setProperty ("titulo", st.title);
+                o->setProperty ("texto", st.text);
+                o->setProperty ("nivel", st.level);
+                o->setProperty ("pruebalo", st.action);
+                o->setProperty ("resultado", st.expect);
+                o->setProperty ("para_empezar", st.tip);
+                steps.add (juce::var (o.get()));
+            }
+            help->setProperty (name, steps);
+            g.stop();
+        };
+        reanima->startWelcome();
+        tour ("bienvenida");
+        reanima->startQuickGuide();
+        tour ("guia_rapida");
+        for (int t = 0; t < TabGuides::numTabs; ++t)
+        {
+            reanima->startTabGuide (t);
+            tour ("guia_" + TabGuides::tabName (t));
+        }
+        // the other tooltips of the window (buttons, drawings, meters), with the component's ID or text
+        juce::Array<juce::var> others;
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* t = dynamic_cast<juce::TooltipClient*> (ch))
+                {
+                    const auto tip = t->getTooltip();
+                    if (tip.isNotEmpty() && ! ch->getComponentID().startsWith ("p:"))
+                    {
+                        auto* b = dynamic_cast<juce::Button*> (ch);
+                        others.add (juce::Array<juce::var> { b != nullptr && b->getButtonText().isNotEmpty() ? b->getButtonText()
+                                                                                                             : ch->getComponentID().isNotEmpty() ? ch->getComponentID() : ch->getName(),
+                                                             tip });
+                    }
+                }
+                walk (*ch);
+            }
+        };
+        for (int t = 0; t < TabGuides::numTabs; ++t)
+        {
+            tabs->setCurrentTabIndex (t);
+            wait (100);
+            walk (*editor);
+        }
+        help->setProperty ("otros", others);
+        out.getChildFile ("ayuda.json").replaceWithText (juce::JSON::toString (juce::var (help.get())));
+    }
+    out.getChildFile ("secciones.json").replaceWithText (juce::JSON::toString (juce::var (places.get())));
+    editor.reset();
+    return 0;
+}
 }
 
 #include "UiLiveChecks.h"
@@ -1878,6 +2180,9 @@ int main (int argc, char* argv[])
     }
 
     // vivo: only the checks of 29-11 (FAVS and the live drawings).
+    if (argc > 2 && juce::String (argv[2]) == "manual")
+        return shootManual (out, argc > 3 ? juce::File (juce::String::fromUTF8 (argv[3])) : sampleFile);
+
     if (argc > 2 && juce::String (argv[2]) == "vivo")
     {
         live_checks::checkPresetUsage (out);
@@ -1933,28 +2238,19 @@ int main (int argc, char* argv[])
         wait (100);
         shot (names[t]);
     }
-    // 29-11-2026: the keyboard calibration, opened by its icon
+    // 29-11-2026: the keyboard calibration; 30-11-2026 opened from the ? menu (no icon on the tab row any more)
     {
-        juce::Button* icon = nullptr;
-        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
-        {
-            for (auto* ch : c.getChildren())
-            {
-                if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getName() == "teclado")
-                    icon = b;
-                find (*ch);
-            }
-        };
-        find (*editor);
-        check (icon != nullptr, "el icono de calibrar teclado existe");
-        if (icon != nullptr)
-        {
-            icon->triggerClick();
-            wait (200);
-            shot ("9_calibrar_teclado");
-            icon->triggerClick();
-            wait (100);
-        }
+        auto* reanima = dynamic_cast<ReanimaEditor*> (editor.get());
+        check (reanima != nullptr, "el editor es el de Reanima");
+        if (reanima != nullptr)
+            reanima->showCalibration (true);
+        wait (200);
+        check (reanima != nullptr && reanima->calibrationShown(), "el calibrado del teclado se abre (menú ?)");
+        shot ("9_calibrar_teclado");
+        if (reanima != nullptr)
+            reanima->showCalibration (false);
+        wait (100);
+        check (reanima != nullptr && ! reanima->calibrationShown(), "el calibrado del teclado se cierra");
     }
     // 29-11-2026: the logo with its halo, three times larger (as a window scaled up draws it)
     {
@@ -1972,6 +2268,212 @@ int main (int argc, char* argv[])
     shot ("3_filtro_mod_arrastrando");
     ModDrag::dragging = -1;
     editor->repaint();
+
+    // cachelive: as in a host, a new process opens the editor and clicks the folder: how many files the catalogue
+    // knows, every 250 ms, from its cache on this computer (the first open in Live once showed none).
+    if (argc > 2 && juce::String (argv[2]) == "cachelive")
+    {
+        ReanimaEditor::offerWelcome = false;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
+        ed->setVisible (true);
+        wait (300);
+        juce::Button* folderButton = nullptr;
+        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getName() == "explorar")
+                    folderButton = b;
+                find (*ch);
+            }
+        };
+        find (*ed);
+        if (folderButton == nullptr)
+            return 1;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        folderButton->triggerClick();
+        for (int k = 0; k < 60; ++k)
+        {
+            wait (250);
+            if (auto* sb = findChild<SampleBrowser> (*ed))
+            {
+                const auto libs = sb->catalogueForTests().libraries();
+                juce::String states;
+                for (const auto& l : libs)
+                    states << l.name << "=" << l.files << "(" << (int) l.state << ") ";
+                std::printf ("%6.0f ms: %d en el catalogo; %s\n", juce::Time::getMillisecondCounterHiRes() - t0,
+                             sb->catalogueForTests().totalFiles(), states.toRawUTF8());
+            }
+        }
+        return 0;
+    }
+
+    // catalogo <carpeta>: the browser of 30-11-2026 (three columns) over a library catalogued here: the folder view, a
+    // search across all libraries with filters, a file selected (its card), and the files with errors.
+    if (argc > 3 && juce::String (argv[2]) == "catalogo")
+    {
+        const juce::File lib (juce::String::fromUTF8 (argv[3]));
+        SampleBrowser sb (proc);
+        sb.setSize (1156, 600);
+        sb.setVisible (true);
+        auto& cat = sb.catalogueForTests();
+        cat.addLibrary (lib, lib.getFileName(), false);
+        cat.setActive (true);
+        for (int k = 0; k < 600 && ! cat.waitUntilDone (100); ++k)
+            wait (50);
+        wait (300);
+        const auto snap = [&] (const char* name)
+        {
+            const auto img = sb.createComponentSnapshot (sb.getLocalBounds(), true, 2.0f);
+            auto file = out.getChildFile (juce::String (name) + ".png");
+            file.deleteFile();
+            juce::FileOutputStream os (file);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        };
+        sb.openFolder (lib);
+        wait (300);
+        snap ("explorador_1_carpeta");
+        auto* scope = findChild<juce::ComboBox> (sb);
+        if (scope != nullptr)
+            scope->setSelectedItemIndex (2, juce::sendNotificationSync);
+        sb.filterForTests().kinds = 1u << Catalog::Loop;
+        sb.applyFiltersForTests();
+        wait (300);
+        std::printf ("loops en todas: %d\n", sb.entryCount());
+        if (auto* table = findChild<juce::TableListBox> (sb))
+            table->selectRow (0);
+        wait (300);
+        snap ("explorador_2_loops_todas");
+        sb.filterForTests().kinds = 0;
+        sb.filterForTests().instruments = (1u << Catalog::Piano) | (1u << Catalog::Keys);
+        sb.applyFiltersForTests();
+        wait (300);
+        if (auto* table = findChild<juce::TableListBox> (sb))
+            table->selectRow (0);
+        wait (300);
+        std::printf ("pianos y teclados: %d\n", sb.entryCount());
+        snap ("explorador_3_pianos");
+        cat.setActive (false);
+        return 0;
+    }
+
+    // edicion <loop.wav>: EDICIÓN in LOOP (30-11-2026): INICIO and FINAL dragged are the Ventana, and what then sounds is
+    // that part of the file; the page at 60, 100 and 200 %, and in a one shot (labels at mid-height).
+    if (argc > 3 && juce::String (argv[2]) == "edicion")
+    {
+        const juce::File loopFile (juce::String::fromUTF8 (argv[3]));
+        proc.loadSampleNow (loopFile);
+        for (int k = 0; k < 600 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (10);
+            proc.serviceMessageThread();
+        }
+        proc.serviceMessageThread();
+        const auto setP = [&] (const char* id, float v)
+        {
+            if (auto* p = proc.apvts.getParameter (id))
+                p->setValueNotifyingHost (p->convertTo0to1 (v));
+        };
+        setP ("playMode", 1.0f);
+        setP ("loopWarp", 0.0f);
+        setP ("envLock", 1.0f);
+        setP ("ampA", 1.0f);
+        setP ("ampS", 1.0f);
+        setP ("monoBass", 0.0f);         // Graves mono turns the lows' phase on purpose: the file itself, to compare
+        wait (300);
+        tabs->setCurrentTabIndex (1);
+        wait (300);
+        auto* view = findChild<EditView> (*editor);
+        auto s = proc.getSample();
+        if (view == nullptr || s == nullptr)
+        {
+            std::printf ("sin vista o sin sample\n");
+            return 1;
+        }
+        const int full = s->loopInfo.length > 0 ? std::min (s->loopInfo.length, s->length) : s->length;
+        const double beats = proc.loopBeatsNow(), beat = full / std::max (1.0, beats);
+        std::printf ("loop: %d muestras, %.2f tiempos\n", full, beats);
+        shot ("edicion_loop_1_completo");
+        // INICIO to beat 2 (the second beat's start, 1.0 beats in): FINAL stays at the end
+        view->dragEdgeForTests (true, (2.0 * beat) / s->length, false, 12);       // a step at a time, as the mouse goes
+        wait (200);
+        ParamSnapshot q {};
+        for (int i = 0; i < P::Count; ++i)
+            q[(size_t) i] = proc.paramValue (i);
+        auto w = SynthEngine::loopWindow (*s, q);
+        check (w.on && std::abs (w.start - 2.0 * beat) < 2.0 && std::abs (w.start + w.length - (2.0 * beat + 4.0 * beat)) < 2.0,
+               "EDICIÓN/LOOP: INICIO arrastrado (en 12 pasos) al tiempo 3 lleva la Ventana ahí; FINAL, lo más cerca de donde estaba (un compás)",
+               juce::String (w.start) + " a " + juce::String (w.start + w.length) + " de " + juce::String (full));
+        shot ("edicion_loop_2_inicio");
+        // FINAL to beat 3.5: a beat and a half? no: the nearest length from INICIO (2 beats in): 1/4. (1.5 beats) or 1/4 (1)
+        view->dragEdgeForTests (false, (3.0 * beat) / s->length);
+        wait (200);
+        for (int i = 0; i < P::Count; ++i)
+            q[(size_t) i] = proc.paramValue (i);
+        w = SynthEngine::loopWindow (*s, q);
+        check (w.on && std::abs (w.start - 2.0 * beat) < 2.0 && std::abs (w.length - beat) < 2.0, "EDICIÓN/LOOP: FINAL arrastrado al tiempo 4 deja un tiempo, desde el 3",
+               juce::String (w.start) + " a " + juce::String (w.start + w.length));
+        shot ("edicion_loop_3_final");
+        // What sounds: the file from beat 3, a beat, round and round
+        {
+            const double rate = s->sampleRate;
+            proc.setPlayConfigDetails (0, 2, rate, 256);
+            proc.prepareToPlay (rate, 256);
+            juce::AudioBuffer<float> buf (2, 256), out (2, (int) (1.5 * rate));
+            out.clear();
+            for (int pos = 0; pos < out.getNumSamples(); pos += 256)
+            {
+                juce::MidiBuffer midi;
+                if (pos == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 1.0f), 0);
+                buf.clear();
+                proc.processBlock (buf, midi);
+                out.copyFrom (0, pos, buf, 0, 0, std::min (256, out.getNumSamples() - pos));
+            }
+            juce::MidiBuffer off;
+            off.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+            buf.clear();
+            proc.processBlock (buf, off);
+            const auto& src = s->loopAudio.getNumSamples() >= s->length ? s->loopAudio : s->audio;
+            const auto like = [&] (int at, int from)
+            {
+                double xy = 0.0, xx = 0.0, yy = 0.0;
+                for (int i = 0; i < (int) (0.1 * rate); ++i)
+                {
+                    const double u = out.getSample (0, at + i), v = src.getSample (0, from + i);
+                    xy += u * v;
+                    xx += u * u;
+                    yy += v * v;
+                }
+                return xy / std::sqrt (std::max (1.0e-12, xx * yy));
+            };
+            const int lat = proc.getLatencySamples();
+            const double first = like (lat + (int) (0.02 * rate), w.start + (int) (0.02 * rate));
+            const double again = like (lat + w.length + (int) (0.02 * rate), w.start + (int) (0.02 * rate));
+            check (first > 0.9 && again > 0.9, "EDICIÓN/LOOP: suena el archivo desde INICIO, y vuelve a INICIO al llegar a FINAL",
+                   "parecido " + juce::String (first, 3) + " y en la 2.ª vuelta " + juce::String (again, 3));
+        }
+        editor->setSize (juce::roundToInt (ReanimaEditor::designW * 0.6), juce::roundToInt (ReanimaEditor::designH * 0.6));
+        wait (250);
+        shot ("edicion_loop_4_60");
+        editor->setSize (ReanimaEditor::designW * 2, ReanimaEditor::designH * 2);
+        wait (250);
+        shot ("edicion_loop_5_200");
+        editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        setP ("playMode", 0.0f);
+        setP ("endPos", 0.8f);
+        setP ("fadeIn", 0.0f);
+        setP ("fadeOut", 0.0f);
+        wait (300);
+        shot ("edicion_clasico_etiquetas");
+        setP ("engine", (float) P::EngineGranular);
+        wait (300);
+        shot ("edicion_motor_e_atenuado");
+        std::printf ("\n%d fallos\n", failures);
+        return failures == 0 ? 0 : 1;
+    }
 
     // iman <loop.wav>: a loop in LOOP with a hit turned off and one added (SAMPLE), and EDICIÓN with the magnet on, at
     // 100 % and 75 %.

@@ -171,8 +171,11 @@ public:
     // The sample browser's preview: a file heard as it is (its first 15 s, at -6 dB), mixed into the output
     // after the instrument, without touching the loaded sample. Message thread; nothing allocated or freed on the
     // audio thread (the clip goes in through a mailbox, the one it replaces comes back through another).
+    // The file is read on a thread of its own (30-11-2026: up to 15 s were decoded on the message thread at each row
+    // chosen); a request made after it, or stopPreview, makes it come to nothing. True if the file exists.
     bool previewFile (const juce::File& file);
-    void stopPreview() noexcept { previewStop.store (true, std::memory_order_release); }
+    void stopPreview() noexcept { ++previewRequest; previewStop.store (true, std::memory_order_release); }
+    bool isPreviewDecoding() const noexcept { return previewDecoding.load() > 0; }
     bool isPreviewing() const noexcept { return previewOn.load (std::memory_order_acquire); }
 
     // The key (message thread). What the sample says (its name, else its sound: worked out in the background
@@ -428,6 +431,8 @@ private:
     double previewPos = 0.0;
     float previewGain = 0.0f;
     std::atomic<bool> previewStop { false }, previewOn { false };
+    std::atomic<int> previewRequest { 0 }, previewDecoding { 0 };
+    juce::ThreadPool previewPool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima preview") };
     void mixPreview (juce::AudioBuffer<float>& buffer) noexcept;
     void updateSlices();
     int knownEnvMode = P::EnvReshape;   // to tell a switch of the ADSR mode from a restored state
@@ -451,6 +456,10 @@ private:
                                                          .withDesiredThreadPriority (juce::Thread::Priority::low) };
     std::atomic<int> latestLoad { 0 };
     std::atomic<bool> loading { false };
+    // The load running only adds the other engines' analysis of the sample that sounds (an engine left A, after the
+    // dice for one): it changes no knob and no step of the history, so undo and redo need not wait for it (30-11-2026:
+    // Deshacer right after a roll of the dice was ignored while it ran).
+    std::atomic<bool> analysisOnlyLoad { false };
     bool wantedReverse = false;
     juce::CriticalSection finishedLock;
     std::unique_ptr<Load> finished;

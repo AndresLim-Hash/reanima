@@ -1,194 +1,365 @@
 #include "HelpText.h"
 #include "FxRack.h"
 
+// The tooltips (30-11-2026 review). One voice for all of them:
+// - what the control does, what it changes in the sound and, where it helps, when to use it; two or three sentences;
+// - the names as they are on screen (Sustain Sostenido, Ataque, Gan. trans....);
+// - where a control only acts in some engines or modes, the last line says so ("Motores B y D, con Sustain
+//   Sostenido."), always in those words;
+// - nothing the code does not do. The manuals (docs/manual) go deeper and cite these texts; the map of which text
+//   belongs to which control is docs/manual/ayuda_integrada.md (made by docs/manual/extraer_ayuda.py).
 namespace
 {
-const char* const onlyLegacy = " Sólo motores B, C y D.";
-const char* const onlyGrainEngines = " Sólo motores B y D.";
-const char* const onlyResynth = " Sólo motor C.";
-
 const char* controlHelp (int index)
 {
     using namespace P;
 
     switch (index)
     {
-        case Engine:        return "Cómo se genera el sonido.\nA · Reconstrucción: toca el sample tal cual y, cuando tu ADSR pide más de lo que el sample tiene, lo completa con audio reconstruido. Es el más realista.\nB · Reenvolvente: estira el sample con granos.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: igual que B, pero conserva el transitorio original.\nE · Granular: una nube de granos.\nF · Drone Maker: estira el sample hasta mil veces y lo convierte en un drone.";
-        case SustainMode:   return "Qué mantiene viva la nota en los motores B y D.\nLoop: bucle sin costuras.\nGranular: granos del sample.\nFreeze: sonido congelado que respira.\nActúa con Sustain Sostenido (o el modo Sintetizador): en Natural la nota cae como el sample y no llega a usarlo.";
-        case SustainType:   return "Natural: la nota cae como el sample, igual que con el pedal de un piano.\nSostenido: se mantiene mientras pulsas la tecla, como un sintetizador. En este modo no se aplica Caída sus.";
-        case Stretch:       return "Estira o comprime el sample para que ataque y decay duren lo que marcan los mandos, sin cambiar la afinación. Apagado, sólo cambia el volumen.";
-        case Flatten:       return "Quita los altibajos de volumen del sample antes de aplicar tu envolvente. A 0 % respeta su forma; a 100 % queda plano.";
-        case GrainMs:       return "Duración de cada grano. Corto suena más granulado; largo, más suave. Motores B, D y E.";
-        case Spray:         return "Cuánto se dispersan los granos alrededor de su posición. Más spray, sonido más difuso. Motores B, D y E.";
-        case GranSpeed:     return "Hacia dónde y a qué velocidad avanzan los granos mientras la nota se sostiene. A 0 se quedan en su sitio (congelado); a +100 % avanzan a la velocidad del sample.";
-        case Breath:        return "Movimiento lento de volumen y afinación mientras la nota se sostiene, como un arco o el aliento. Sólo actúa en modo Sostenido.";
-        case TransientMs:   return "Duración del golpe original que se conserva al principio de la nota.";
-        case TransientGain: return "Volumen de ese golpe original. Súbelo para más pegada, bájalo para suavizar la entrada.";
-        case StartPos:      return "Punto del archivo donde empieza la nota, en porcentaje. También puedes arrastrar la línea INICIO sobre la forma de onda.";
-        case Reverse:       return "Toca el sample al revés. Reanaliza el sonido y pone los mandos en los valores detectados.";
-        case Transpose:     return "Sube o baja el tono en semitonos.";
-        case Fine:          return "Afinación fina en centésimas de semitono.";
-        case SnapC:         return "Apagado: Do3 toca el sample tal cual. Encendido: el sample se transporta al Do más cercano a su nota (un La2 sube a Do3) y todo el teclado queda afinado. Si no se le encuentra nota y su nombre la lleva («Kick_F», «Piano_C4»), se usa la del nombre (samples cargados desde la versión 0.9.6).";
-        case Bits:          return "Resolución del sonido. A 24 no hace nada; cuanto más baja, más sucio y digital.";
-        case Downsample:    return "Reduce la frecuencia de muestreo para un sonido lo-fi. A 1 no hace nada. Suena igual a cualquier frecuencia del proyecto.";
-        case Variation:     return "Hace cada nota un poco distinta en afinación, volumen y brillo, para que las repeticiones no suenen a metralleta. No toca el ataque ni la envolvente.";
+        // MOTOR
+        case Engine:        return "Cómo rehace Reanima tu sample.\n"
+                                   "A · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\n"
+                                   "B · Reenvolvente: lo estira con granos para que siga tu envolvente.\n"
+                                   "C · Resíntesis: lo rehace con senos y ruido.\n"
+                                   "D · Híbrido: como B, pero conserva el golpe original.\n"
+                                   "E · Granular: una nube de granos.\n"
+                                   "F · Drone Maker: lo estira hasta mil veces y lo vuelve un drone.";
+        case SustainType:   return "Natural: la nota cae como en el sample, como un piano con el pedal pisado.\n"
+                                   "Sostenido: la nota se mantiene mientras pulsas la tecla, como un sintetizador (Caída sus. no actúa).\n"
+                                   "Motores A, B, C y D.";
+        case SustainMode:   return "Con qué se mantiene la nota cuando el sample ya no da más.\n"
+                                   "Loop: un bucle sin costuras. Granular: granos del sample que se mueven. Freeze: un instante congelado que respira.\n"
+                                   "Motores B y D, con Sustain Sostenido o Modo ADSR Sintetizador (en Natural no se llega a oír).";
+        case Stretch:       return "Estira o encoge el sample para que el ataque y el decay duren lo que marcan Ataque y Decay, sin cambiar la afinación. "
+                                   "Apagado, la envolvente sólo cambia el volumen. Sólo se nota si tu envolvente es distinta de la detectada.\n"
+                                   "Motores B, C y D.";
+        case Flatten:       return "Quita los altibajos de volumen del sample antes de aplicar tu envolvente: a 0 % respeta su forma, a 100 % queda plano. "
+                                   "Súbelo si el sample tiene trémolo o golpes que no quieres repetir.\n"
+                                   "Motores B, C y D.";
+        case GrainMs:       return "Duración de cada grano. Corto suena más granulado; largo, más suave.\n"
+                                   "Motores B, D y E (en B y D se nota sobre todo con Sustain Sostenido).";
+        case Spray:         return "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\n"
+                                   "Motor E; en B y D, con Modo sustain Granular.";
+        case GranSpeed:     return "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), "
+                                   "a +100 % avanzan como el sample, en negativo retroceden.\n"
+                                   "Motor E; en B y D, con Modo sustain Granular.";
+        case Breath:        return "Un vaivén lento de volumen y afinación en la nota mantenida, como el arco o el aliento de un músico.\n"
+                                   "Motores A, B, C y D, con Sustain Sostenido o Modo ADSR Sintetizador.";
+        case TransientMs:   return "Cuánto dura el golpe original que se conserva al principio de la nota, antes de los senos.\n"
+                                   "Motor C.";
+        case TransientGain: return "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\n"
+                                   "Motores C y D.";
+        case StartPos:      return "Dónde empieza a sonar la nota dentro del sample. También se arrastra la línea INICIO de la forma de onda. "
+                                   "Pásalo del golpe para quitarle el ataque a un sonido.";
+        case Reverse:       return "Toca el sample al revés. Reanima vuelve a analizarlo y pone la envolvente en los valores detectados.";
+        case Transpose:     return "Sube o baja la afinación en semitonos (±48).";
+        case Fine:          return "Afinación fina, en centésimas de semitono (±100).";
+        case SnapC:         return "Afina el sample al Do más cercano a su nota (un La2 sube a Do3), para que el teclado quede en tono. "
+                                   "Si no se detecta la nota, usa la del nombre del archivo («Piano_C4»). "
+                                   "Es tu preferencia: se queda aunque cambies de preset o uses el dado.";
+        case Bits:          return "Resolución del sonido. A 24 no cambia nada; cuanto más baja, más sucio y digital. Prueba 12 para un sampler de los 80.";
+        case Downsample:    return "Muestreo: baja la frecuencia de muestreo para un color lo-fi (1x no cambia nada). "
+                                   "Suena igual a cualquier frecuencia del proyecto.";
+        case Variation:     return "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. "
+                                   "No toca el ataque ni la envolvente.\n"
+                                   "Motores A, B, C y D.";
+        case GrainMix:      return "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\n"
+                                   "Motores A, B, C y D.";
+        case GrainFade:     return "Cuánto tarda la nota en pasar del sample a su parte sostenida (Loop, Granular o Freeze), con un fundido de potencia constante.\n"
+                                   "Motores B y D.";
+        case GrainBlend:    return "Cuánta parte sostenida hay al final de ese fundido. Por debajo del 100 % sigue sonando también el sample.\n"
+                                   "Motores B y D.";
+        case SustainMotion: return "La nota mantenida cambia de color como lo hacía el sample en ese momento (un piano que se oscurece, una cuerda que se abre) "
+                                   "en vez de quedarse en un color fijo. Sólo cambia el timbre, nunca el volumen. A 0, color fijo.\n"
+                                   "Motores B y D, con Sustain Sostenido.";
+        case Partials:      return "Cuántos senos rehacen el sonido. Menos suena más simple y gasta menos CPU.\n"
+                                   "Motor C.";
+        case NoiseLevel:    return "Volumen de la parte de ruido del sonido: aire, roce, soplido.\n"
+                                   "Motor C.";
+        case WarpMode:      return "Qué pasa al tocar lejos de la nota del sample.\n"
+                                   "Re-Pitch: sampler clásico; más agudo, más rápido y más corto.\n"
+                                   "Tonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). "
+                                   "Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\n"
+                                   "Textura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\n"
+                                   "En el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0).";
 
-        case Bow:           return "Cuanto más lento es el ataque, más oscuro empieza el sonido y se abre al llegar arriba, como un arco o un soplido. Con el motor A actúa si alargas el ataque.";
-        case RelDark:       return "Los agudos se apagan antes que los graves, como en una cuerda o un piano: al soltar la tecla y, en la parte que Reanima sostiene, mientras la mantienes.";
-        case VelBright:     return "Cuanto más suave tocas, más oscura suena la nota, como en un instrumento real. A 0 todas suenan igual de brillantes.";
-        case RelNoise:      return "Volumen del gesto del instrumento (elige el tipo en el menú de TIMBRE): un golpe al pulsar y otro al soltar y, con Arco y Soplo, su roce o aire mientras suena. A un cuarto apenas se oye; al máximo queda unos 9 dB bajo el sample. Entrada y Salida ajustan cada golpe; On/Off lo apaga para comparar.";
-        case MechType:      return "Qué gesto real acompaña a la nota (grabaciones de instrumentos). El menú marca con » el que mejor encaja con este sample; puedes elegir cualquiera.\nPiano: tecla y macillo, apagador y pedal (CC64). Va mejor con sintes y plucks.\nPiano real: macillo de pianos de verdad. Para pianos, Rhodes, Wurlitzer y clavinet.\nPúa / Púa guitarra: la púa al atacar y los dedos al parar.\nPulsado real: dedo sobre cuerda (arpa, pizzicato).\nArco / Arco real: el arco al morder, su roce mientras suena y al dejarlo.\nTecla: contacto de órgano o martinete de clave.\nSoplo / Soplo real: lengua y aire al empezar, aire mientras suena.\nDel sample: el propio ataque del sample, a la altura de la nota.\nLas versiones «real» suelen ir mejor con instrumentos grabados. Un Ataque lento suaviza los golpes.";
-        case MechAdapt:     return "Cuánto se funde el gesto con el sample: cae en el primer pico del ataque, con su polaridad, toma su color y resuena en la nota que suena. A 0, la grabación tal cual.";
-        case MechDown:      return "Volumen del golpe de entrada: lo que suena al pulsar la tecla (el macillo, la púa, la mordida del arco, la lengua del soplo, el pedal al pisarlo), en dB sobre lo que marca Mecanismo. A -60 dB no suena.";
-        case MechUp:        return "Volumen del golpe de salida: lo que suena al soltar la tecla (el apagador, los dedos parando la cuerda, el arco al dejarla, el aire al terminar, el pedal al soltarlo), en dB sobre lo que marca Mecanismo. A -60 dB no suena.";
-        case MechOn:        return "Enciende o apaga el Mecanismo sin tocar sus ajustes, para comparar el sample solo con el sample y su gesto.";
-        case WarpMode:      return "Qué pasa con la duración y el timbre al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo es más rápido y más corto.\nTonos: misma duración y mismo timbre (formantes). Para notas sueltas con tono claro: voces, vientos, cuerdas, bajos, teclas. Si al cargar el sample Reanima ve que es un acorde o no tiene un tono estable, usa Textura y el menú lo indica («Tonos → Textura»).\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEl ataque siempre suena entero. En el motor E, la nube avanza a su velocidad sea cual sea la nota.";
-        case Partials:      return "Número de senos usados para rehacer el sonido. Menos suena más simple y gasta menos.";
-        case NoiseLevel:    return "Volumen de la parte de ruido del sonido: aire, roce, soplido.";
+        // Engine E
+        case GrainPos:      return "De qué punto del sample salen los granos (motor E) o desde dónde lee el drone (motor F), sin contar los silencios del "
+                                   "principio y del final. La zona GRANULAR o DRONE de la forma de onda lo muestra.\n"
+                                   "Motores E y F.";
+        case GrainDensity:  return "Granos que nacen por segundo. Pocos suenan a partículas sueltas; muchos, a una nube continua.\n"
+                                   "Motor E.";
+        case GrainPitch:    return "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\n"
+                                   "Motor E.";
+        case GrainReverse:  return "Al revés: qué parte de los granos suena al revés.\n"
+                                   "Motor E.";
+        case GrainWidth:    return "Ancho granos: cuánto se reparten los granos por el estéreo.\n"
+                                   "Motor E.";
+        case GrainCoherent: return "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia "
+                                   "(un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\n"
+                                   "Motor E.";
+        case GrainSync:     return "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. "
+                                   "Libre: según la Densidad, con algo de azar.\n"
+                                   "Motor E.";
 
-        case AmpA:          return "Tiempo hasta el máximo volumen. Empieza en el valor detectado en el sample; más largo crea una entrada progresiva.";
-        case AmpCurve:      return "Forma del ataque. Por debajo de 1 sube rápido al principio; por encima, arranca lento y acelera.";
-        case AmpD:          return "Tiempo que tarda en caer desde el máximo hasta el nivel de Sustain.";
-        case AmpS:          return "Nivel que se mantiene mientras la tecla sigue pulsada. Si es mayor que el del sample, el motor A completa lo que falta.";
-        case AmpFade:       return "Cuántos dB por segundo cae el sustain, como una nota de piano que se apaga. A 0 no cae. No se aplica en modo Sostenido.";
-        case AmpR:          return "Tiempo que tarda en apagarse la nota al soltar la tecla. Con el motor A, si has cambiado la envolvente nunca baja de 60 ms, para que el final no golpee.";
-        case VelAmp:        return "Cuánto influye la fuerza de la nota en el volumen. A 0 todas suenan igual.";
+        // Engine F
+        case DroneStretch:  return "Cuántas veces más despacio se lee el sample: a x1 avanza a su velocidad; a x1000, un segundo dura más de un cuarto de hora. "
+                                   "No actúa con Congelar.\n"
+                                   "Motor F.";
+        case DroneFreeze:   return "Detiene la lectura: el drone se queda en un solo instante del sonido.\n"
+                                   "Motor F.";
+        case DroneSize:     return "Tamaño de cada trozo que analiza el drone. Pequeño conserva movimiento y suena más áspero; grande, más liso y difuminado. "
+                                   "A 96 kHz o más, el mayor se limita a 0,7 s.\n"
+                                   "Motor F.";
+        case DroneWidth:    return "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\n"
+                                   "Motor F.";
+        case DroneHarm:     return "Deja sólo los armónicos de la nota del sample (si tiene una nota clara): convierte ruidos y texturas en un drone afinado.\n"
+                                   "Motor F.";
+        case DroneHarmWidth: return "Ancho arm.: anchura de cada armónico que deja Armónicos, en cents. Estrecho suena puro y cristalino; ancho, más natural.\n"
+                                    "Motor F, con Armónicos por encima de 0.";
+        case DroneTonal:    return "Tono/ruido: hacia la derecha deja sólo lo tonal; hacia la izquierda, sólo el ruido. En el centro no cambia nada.\n"
+                                   "Motor F.";
+        case DroneSpread:   return "Ensancha cada pico del espectro: el drone se vuelve más difuso, como un coro o el viento.\n"
+                                   "Motor F.";
+        case DroneSub2:     return "Añade una copia dos octavas por debajo. El volumen total se mantiene.\nMotor F.";
+        case DroneSub1:     return "Añade una copia una octava por debajo. El volumen total se mantiene.\nMotor F.";
+        case DroneFifth:    return "Añade una copia una quinta por encima. El volumen total se mantiene.\nMotor F.";
+        case DroneUp1:      return "Añade una copia una octava por encima (con +2 oct, el efecto shimmer). El volumen total se mantiene.\nMotor F.";
+        case DroneUp2:      return "Añade una copia dos octavas por encima. El volumen total se mantiene.\nMotor F.";
+        case DroneShift:    return "Desplazar: mueve todas las frecuencias los mismos hercios. Rompe la relación entre armónicos: suena metálico e inarmónico.\n"
+                                   "Motor F.";
+        case DroneFollow:   return "Seguir: el color del drone cambia como cambiaba el del sample (un piano que se oscurece, una voz que abre y cierra), "
+                                   "despacio, para que respire sin perder la calma. Se suma al filtro dibujado. A 0, color fijo.\n"
+                                   "Motor F.";
+        case DroneCurveOn:  return "Enciende el filtro dibujado: dibuja con el ratón cuánto suena cada frecuencia en el panel DRONE MAKER.\n"
+                                   "Motor F.";
 
-        case PolyMode:      return "Poly: varias notas a la vez.\nMono: una sola nota.\nLegato: una sola nota que no vuelve a atacar si la anterior sigue pulsada.";
-        case Glide:         return "Tiempo que tarda el tono en deslizarse de una nota a la siguiente.";
-        case Unison:        return "Voces de Unison, como en Serum: copias de cada nota sonando a la vez, de 1 a 16. Dan cuerpo y anchura; cada voz gasta CPU.";
-        case UniDetune:     return "Cuánto se separan en afinación las voces de Unison. Fino al principio y amplio al final: a 100 % las exteriores quedan a ±50 cents.";
-        case UniBlend:      return "Volumen de las copias exteriores de Unison respecto a la central.";
-        case UniWidth:      return "Separación estéreo de las copias de Unison.";
-        case Volume:        return "Volumen general, antes de la etapa de salida. De serie a -6 dB para que quepan acordes y efectos. En el medidor de SALIDA: hasta 0 dB, limpio; de 0 a +6 dB, saturación suave y progresiva; la salida nunca pasa de 0 dBFS. La expresión (CC11) también lo baja.";
+        // LOOP (One shot / Loop)
+        case PlayMode:      return "ONE SHOT: el sample suena como una nota, con el motor elegido.\n"
+                                   "LOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). "
+                                   "Al cargar un sample se elige solo cuando está claro que es un loop.";
+        case LoopKind:      return "Normal: el loop entero en bucle, ajustado al tempo; las teclas sólo cambian su tono (Do3 = tono original).\n"
+                                   "Slice: el loop cortado en trozos; cada tecla desde Primera nota toca uno, a su velocidad original.";
+        case LoopWarp:      return "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. "
+                                   "Apagado, como un sampler clásico: más agudo, más rápido.";
+        case LoopSync:      return "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\n"
+                                   "Con Warp encendido.";
+        case LoopBeats:     return "Duración musical del loop. Auto usa la detectada (por el nombre, la duración o el ritmo). "
+                                   "Corrígela si el loop va al doble o a la mitad de tempo.";
+        case LoopBpm:       return "BPM original del loop. En 0 (Auto) usa el detectado. Escríbelo si el loop no sigue bien el tempo del proyecto.";
+        case LoopAlgo:      return "Calidad: cómo se estira el loop con Warp (en su tono y tempo originales suena igual con todas).\n"
+                                   "Auto: Beats si es rítmico, Complex si no.\n"
+                                   "Beats: cada golpe intacto en su sitio. Baterías.\n"
+                                   "Complex: melodías, acordes y mezclas, con poca CPU.\n"
+                                   "Complex Pro: conserva los formantes al transponer (voces); en bajos, mejor Complex.\n"
+                                   "Rubber Band: más pegada en golpes y guitarras; tarda un segundo o dos en prepararse y mientras suena Complex.";
+        case LoopPlay:      return "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. "
+                                   "Apagado, suena mientras mantienes una tecla.\n"
+                                   "LOOP Normal.";
+        case LoopWinLen:    return "Ventana: toca sólo una parte del loop, de 1/32 a 4 compases, en bucle y a tempo. Completo: el loop entero. "
+                                   "Arrastra la ventana sobre la forma de onda para moverla; en EDICIÓN, sus bordes son INICIO y FINAL.\n"
+                                   "LOOP Normal.";
+        case LoopWinPos:    return "Dónde empieza la Ventana, en tiempos desde el principio del loop. Al arrastrarla se pega a semicorcheas (Alt: libre).\n"
+                                   "LOOP Normal, con una Ventana elegida.";
+        case LoopHitEnv:    return "Por golpe: la ENVOLVENTE, ENV 2 y TIMBRE vuelven a empezar en cada golpe del loop (Normal) o en cada trozo (Slice), "
+                                   "así dan forma a cada golpe en vez de al loop entero. Los golpes son los cortes que marca Sensibilidad.";
+        case SliceBy:       return "Cortes: dónde se corta el loop en Slice.\n"
+                                   "Transitorios: en cada golpe detectado (Sensibilidad decide cuántos).\n"
+                                   "Rejilla: en partes iguales (División).\n"
+                                   "A mano: tus marcadores (doble clic en la onda añade o quita; arrastra para mover).";
+        case SliceDivision: return "Tamaño de cada trozo con Cortes en Rejilla: 1/16 da cuatro trozos por tiempo. Cada corte se adelanta al golpe más cercano "
+                                   "para no partir un ataque.";
+        case SliceSensitivity: return "Más alto corta también en los golpes suaves (más trozos); más bajo, sólo en los fuertes.\n"
+                                      "Con Cortes en Transitorios.";
+        case SliceStart:    return "La tecla del primer trozo (Do3 de serie); los siguientes van en las teclas de arriba.\nLOOP Slice.";
+        case SliceThru:     return "Thru: cada tecla toca desde su trozo hasta el final del sample, en vez de parar en el corte siguiente.\nLOOP Slice.";
+        case SliceFade:     return "Fundido antes del final de cada trozo, para que un corte en mitad de un sonido no haga clic. "
+                                   "2 ms no se oye; súbelo si oyes un clic al final de los trozos largos.\nLOOP Slice.";
+
+        // TIMBRE
+        case VelBright:     return "Brillo (fuerza → brillo): cuanto más suave tocas, más oscura suena la nota, como en un instrumento real. "
+                                   "A 0, todas igual de brillantes.";
+        case Bow:           return "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. "
+                                   "En el motor A actúa cuando alargas el Ataque bastante más que el del sample.";
+        case RelDark:       return "Apagado: los agudos se apagan antes que los graves, como en una cuerda o un piano, al soltar la tecla y mientras la nota cae.";
+        case RelNoise:      return "Mecanismo: volumen del gesto de un instrumento real que acompaña a la nota (elige el tipo en el menú del título TIMBRE): "
+                                   "un golpe al pulsar, otro al soltar y, con Arco y Soplo, su roce o aire mientras suena. A 0, apagado.";
+        case MechType:      return "Qué gesto real acompaña a la nota. » marca el que mejor encaja con este sample.\n"
+                                   "Piano: tecla, macillo, apagador y pedal (sintes y plucks). Piano real: pianos, Rhodes, Wurlitzer y clavinet.\n"
+                                   "Púa / Púa guitarra / Pulsado real: púa o dedo sobre cuerda.\n"
+                                   "Arco / Arco real: mordida, roce y salida del arco.\n"
+                                   "Tecla: órgano o clave. Soplo / Soplo real: lengua y aire.\n"
+                                   "Del sample: el propio ataque del sample, a la altura de la nota.";
+        case MechAdapt:     return "Adaptar: cuánto se funde el gesto con el sample (cae en su primer pico, toma su color y resuena en la nota). "
+                                   "A 0, la grabación del gesto tal cual. No actúa con Del sample.";
+        case MechDown:      return "Entrada: volumen del golpe al pulsar la tecla (macillo, púa, mordida del arco, lengua, pedal al pisarlo), sobre Mecanismo. "
+                                   "A -60 dB no suena.";
+        case MechUp:        return "Salida: volumen del golpe al soltar la tecla (apagador, dedos parando la cuerda, arco al dejarla, pedal al soltarlo), sobre Mecanismo. "
+                                   "A -60 dB no suena.";
+        case MechOn:        return "Enciende o apaga Mecanismo sin tocar sus ajustes, para comparar el sample con y sin su gesto.";
+        case MechPerHit:    return "Por golpe: Mecanismo da su golpe de tecla en cada golpe del loop, más fuerte en los fuertes. "
+                                   "Apagado, sólo al pulsar y soltar la tecla.\nEn LOOP con Por golpe.";
+
+        // ENVOLVENTE
+        case EnvMode:       return "Remodelar: tu ADSR cambia la forma del sample y conserva su carácter; con los valores detectados suena como el original.\n"
+                                   "Sintetizador: el sample se vuelve un tono continuo y plano y tu ADSR lo modela desde cero, como en un sintetizador clásico.\n"
+                                   "Cambiar de modo no mueve ningún mando. Motores A, B, C y D, en ONE SHOT.";
+        case EnvLock:       return "Candado cerrado: al cargar otro sample, la envolvente se queda como está. Abierto: toma los valores detectados en el sample nuevo.";
+        case AmpA:          return "Ataque: tiempo hasta el máximo volumen. Empieza en el valor detectado en el sample; más largo, entrada progresiva.";
+        case AmpCurve:      return "Curva: la forma del Ataque. Por debajo de 1 sube rápido al principio; por encima, arranca lento y acelera.";
+        case AmpD:          return "Decay: tiempo que tarda en caer del máximo al nivel de Sustain.";
+        case AmpS:          return "Sustain: el nivel que se mantiene mientras sigue pulsada la tecla. En el motor A, si es mayor que el del sample, "
+                                   "Reanima completa lo que falta.";
+        case AmpFade:       return "Caída sus.: cuántos dB por segundo cae el Sustain, como una nota de piano que se apaga. A 0 no cae.\n"
+                                   "Con Sustain Natural.";
+        case AmpR:          return "Release: tiempo que tarda la nota en apagarse al soltar la tecla. En el motor A, con la envolvente cambiada, "
+                                   "nunca baja de 60 ms para que el final no golpee.";
+        case VelAmp:        return "Vel → Amp: cuánto cambia el volumen con la fuerza de la nota. A 0, todas suenan igual de fuertes.";
+        case VelAttack:     return "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). "
+                                   "Para cuerdas y vientos que entran despacio. A 0 no cambia nada.";
+        case Punch:         return "Golpe: si pones un Ataque más rápido que el del sample, crea la pegada que le falta con los agudos del propio sonido.\n"
+                                   "Motor A, con un Ataque más corto que el detectado.";
+
+        // VOZ · AFINACIÓN
+        case PolyMode:      return "Poly: varias notas a la vez (hasta 32).\nMono: una sola nota.\nLegato: una sola nota, que no vuelve a atacar si la anterior sigue pulsada.";
+        case Glide:         return "Tiempo que tarda el tono en deslizarse de una nota a la siguiente. Para bajos y leads, con Mono o Legato.";
+        case Unison:        return "Voces: copias de cada nota sonando a la vez (de 1 a 16), para dar cuerpo y anchura. Cada voz gasta CPU.\nEn ONE SHOT.";
+        case UniDetune:     return "Detune: cuánto se separan en afinación las Voces. Fino al principio, amplio al final (al 100 %, ±50 cents las exteriores).\n"
+                                   "Con Voces por encima de 1.";
+        case UniBlend:      return "Blend: volumen de las Voces exteriores respecto a la central.\nCon Voces por encima de 1.";
+        case UniWidth:      return "Ancho: separación estéreo de las Voces.\nCon Voces por encima de 1.";
+
+        // SALIDA
+        case Volume:        return "Volumen general, después de los efectos y antes de MASTER (pestaña FX). Empieza en -6 dB para dejar sitio a acordes y efectos. "
+                                   "El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar.";
         case Pan:           return "Posición en el estéreo.";
-        case MonoBass:      return "Por debajo de esta frecuencia el sonido sale en mono: los graves suenan sólidos y no se cancelan al sumar a mono. Sólo se quita la diferencia entre los canales en los graves; lo común no se toca. 0 lo desactiva.";
-        case GrainFade:     return "Motores B y D: cuánto tarda el sample en pasar a su parte granular (o al bucle o al congelado), con un fundido de potencia constante.";
-        case PlayMode:      return "One shot: el sample suena como una nota, con su ataque, su caída y el motor elegido.\nLoop: el sample como loop, en Normal (en bucle mientras mantienes la tecla, o solo con Play del DAW) o Slice (un trozo por tecla). Al cargar un sample se elige solo cuando está claro que es un loop; si hay duda queda en One shot.";
-        case LoopWarp:      return "Loop con Warp: la duración la marca el tempo y el tono lo marca la tecla, cada uno por su lado. Apagado, como un sampler clásico: más agudo es más rápido.";
-        case LoopSync:      return "El loop se estira o se encoge para durar lo mismo en tiempos al tempo del proyecto. Apagado, conserva su tempo original (y las teclas siguen cambiando sólo el tono).";
-        case LoopBeats:     return "La duración musical del loop. Auto usa la detectada (el nombre, la duración exacta o el ritmo). Corrígela si el loop va al doble o a la mitad del tempo, o si la detección no la encontró.";
-        case LoopAlgo:      return "Cómo se estira el loop con Warp. En su tono y tempo originales suena tal cual con cualquier opción.\nAuto: Beats si el loop es rítmico, Complex si no.\nBeats: cada golpe intacto en su sitio; más lento, la cola se alarga sin huecos. Baterías y ritmos.\nComplex: alta calidad para melodías, acordes y mezclas, con poca CPU.\nComplex Pro: conserva los formantes al transponer (voces). Puede quedar 1-3 dB más bajo; en bajos, mejor Complex.\nRubber Band: más pegada en golpes y guitarras. Se calcula en segundo plano en un segundo o dos; mientras, suena Complex.";
-        case LoopKind:      return "Normal: el loop entero suena en bucle mientras mantienes la tecla, ajustado al tempo con Warp; Do3 lo toca en su tono original y las demás teclas sólo cambian el tono.\nSlice: el loop se corta en trozos y cada tecla, desde Primera nota (Do3), toca uno entero, a su velocidad original.";
-        case LoopBpm:       return "El tempo original del loop. En 0 (Auto) usa el detectado (por el nombre, la duración o el ritmo). Escríbelo si el loop sigue mal el tempo del proyecto.";
-        case SliceBy:       return "Cómo se corta el loop en Slice.\nTransitorios: en cada golpe que se detecta (Sensibilidad decide cuántos).\nRejilla: en partes iguales del compás (División).\nA mano: los marcadores que pongas en la forma de onda (doble clic añade o quita, arrastra para mover).";
-        case SliceDivision: return "Slice con Rejilla: el tamaño de cada trozo. 1/16 da cuatro trozos por tiempo. Cada corte se adelanta hasta el golpe que empiece justo antes, para no partir un ataque.";
-        case SliceSensitivity: return "Slice con Transitorios: más alto corta también en los golpes suaves (más trozos); más bajo, sólo en los fuertes.";
-        case SliceStart:    return "La tecla que toca el primer trozo en Slice (Do3 de serie). Los siguientes van en las teclas consecutivas hacia arriba.";
-        case LoopPlay:      return "Normal: el loop suena solo con el Play del DAW, alineado al compás (su principio en el compás 1), y se para al parar. Sigue los saltos y cambios de tempo. Mientras suena, las teclas solo cambian su tono, sin reiniciarlo. Apagado, suena mientras mantienes una tecla.";
-        case SliceThru:     return "Slice: cada tecla toca desde su trozo hasta el final del sample, en vez de pararse en el corte siguiente (como poner la aguja en ese punto del disco). Varias teclas siguen sonando a la vez; repetir una tecla la reinicia.";
-        case SliceFade:     return "Slice: el fundido antes del final de cada trozo (con Thru, antes del final del sample), para que un trozo cortado en mitad de un sonido no chasquee. De serie 2 ms: no se oye y no toca los golpes. Súbelo si oyes un clic al final de trozos largos; en 0 no hay fundido.";
-        case LoopHitEnv:    return "Envolvente, Env 2 (pestaña FILTRO) y TIMBRE por golpe.\nNormal: vuelven a empezar en cada golpe del loop (sin cortes), así Ataque, Decay y Sustain dan forma a cada golpe y el filtro se abre con cada uno. En TIMBRE, Arco oscurece el Ataque de cada golpe, Apagado oscurece cada golpe según cae y Brillo deja más oscuros los golpes más flojos. Los golpes son los cortes de Slice; Sensibilidad decide cuántos, y en la forma de onda puedes apagar o añadir golpes.\nSlice: cada trozo lleva su envolvente entera y suelta con Release al levantar la tecla.\nApagado: la envolvente actúa sobre el loop entero.";
-        case LoopWinLen:    return "LOOP Normal: toca sólo una parte del loop, de 1/32 a 4 compases (con tresillos y puntillos), en bucle y a tempo. Completo: el loop entero. Posición dice dónde empieza; también puedes arrastrar la ventana sobre la forma de onda.";
-        case LoopWinPos:    return "Dónde empieza la Ventana, en tiempos desde el principio del loop. Arrastrando la ventana en la forma de onda se pega a semicorcheas (con Alt, libre).";
-        case FltHarmGain:   return "Filtro Armónico: cuánto sube (+) o baja (-) los armónicos de la nota dentro de la región. La fundamental nunca baja, lo que hay entre armónicos (ruido, golpe) pasa igual y el volumen se mantiene. La matriz lo mueve con «Drive filtro».";
-        case FltHarmRegion: return "Filtro Armónico: anchura de la zona que se trabaja, en octavas alrededor de Frecuencia. Estrecha toca un grupo de armónicos (un formante, un brillo); ancha, todos. Frecuencia mueve la zona y sigue a Keytrack, Env 2 y el follower.";
-        case SustainMotion: return "Motores B y D con Sostenido: la nota mantenida cambia de color como lo hacía el sample en ese momento (un piano que se oscurece, una cuerda que se abre), en lugar de quedarse en un color fijo. Sólo cambia el timbre, nunca el volumen. A 0 suena como antes.";
-        case ScSens:        return "Sube o baja la señal lateral antes de seguirla. Con una pista floja, súbela; si la fuente se queda en 100 %, bájala.";
-        case ScAttack:      return "Rapidez con la que la fuente Sidechain sube cuando la señal lateral sube.";
-        case ScRelease:     return "Rapidez con la que la fuente Sidechain baja cuando la señal lateral baja.";
-        case ScResponse:    return "Qué sigue la fuente Sidechain de la matriz.\nNivel: el volumen de la pista lateral.\nGraves, Medios, Agudos: sólo esa zona (un bombo, una voz, unos platos).\nBrillo: lo brillante que es el sonido, sea cual sea su volumen.";
-        case GrainCoherent: return "Motor E: coloca cada grano a un número entero de periodos de la nota y a intervalos regulares, para que los granos se sumen en fase. La nota suena entera y limpia (en un bajo, la nube se queda en ruido sin esto) a cambio de menos «nube». Sólo con samples que tienen nota, y en los granos sin Pitch aleat. ni Al revés.";
-        case ArpOn:       return "Enciende el arpegiador / secuenciador: las teclas que pulsas ya no suenan tal cual; los pasos tocan notas con ellas, a ritmo.";
-        case ArpMode:     return "Arp: cada paso toca la siguiente nota del acorde que mantienes (según Estilo y Octavas). Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad, contada desde la tecla que pulsas (la tecla transporta la frase).";
-        case ArpStyle:    return "El orden del arpegio: hacia arriba, hacia abajo, arriba y abajo, abajo y arriba, en el orden en que pulsaste, al azar, o el acorde entero en cada paso.";
-        case SeqDir:      return "Cómo recorre Seq sus carriles: adelante, hacia atrás, de ida y vuelta, o un paso al azar cada vez.";
-        case ArpRate:     return "La duración de cada paso, en figuras: 1/16 es una semicorchea. El punto alarga la mitad; la T es de tresillo.";
-        case ArpOctaves:  return "Arp: el acorde se repite en esta cantidad de octavas hacia arriba.";
-        case ArpSwing:    return "Retrasa los pasos pares: 0 % recto, 100 % tresillo (shuffle).";
-        case ArpGate:     return "Alarga o acorta todas las notas a la vez, sobre el GATE de cada paso. Más de 100 % solapa una nota con la siguiente.";
-        case ArpLatch:    return "Las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde.";
-        case ArpSync:     return "DAW: los pasos van al tempo del proyecto y, con el transporte en marcha, cuadrados con sus compases. Propio: al BPM propio de abajo, empezando al pulsar la tecla.";
-        case ArpBpm:      return "El tempo cuando Tempo está en Propio.";
-        case ArpDensity:  return "Cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO).";
-        case KeySource:     return "De dónde sale la tonalidad que usan el arpegiador y el secuenciador. A mano: la que elijas. Sample: la estimada del sample cargado (por su nombre si lo dice, si no por su sonido). MIDI: la estimada de las notas que tocas. Audio externo: la estimada del audio que le llega a Reanima por su entrada lateral (en Ableton, el panel Sidechain del dispositivo: elige ahí la pista); necesita unos 20 s de música con notas. Una estimación por debajo del 60 % de confianza no se aplica sola: se queda la anterior y la verás como dudosa; con Fijar la pasas a mano.";
-        case KeyRoot:       return "La tónica de la tonalidad a mano.";
-        case KeyScale:      return "La escala de la tonalidad a mano (43): mayor, menor natural, los modos griegos, menor armónica y melódica y sus modos (frigia dominante, lidia dominante, alterada...), mayor armónica, pentatónicas, blues, escalas de Europa del Este, Oriente Medio y Japón, simétricas (tonos enteros, disminuidas, aumentada), bebop y cromática. Lo que genera el arpegiador o el secuenciador queda siempre dentro de ella. Estimada (Sample, MIDI, Audio externo), es mayor o menor.";
-        case KeySnap:       return "Ajusta a la escala las notas que tocas cuando el arpegiador y el secuenciador están apagados: una nota de la escala suena tal cual; una de fuera, como la de la escala más cercana en su misma octava (a medio camino entre dos, la que pertenece al acorde de la tónica; si ninguna o las dos, la de abajo). Dos teclas que caen en la misma nota suenan una vez. Con «Tonalidad de: MIDI» no actúa: la tonalidad saldría de las mismas notas que corrige.";
-        case ExprCC:        return "El controlador MIDI que envía tu pedal de expresión: CC11 (lo habitual), CC4 (pedal de pie), CC7, CC1 o CC2. La expresión baja el volumen y el brillo de lo que suena, antes de los efectos (sus colas siguen), y está en la MATRIZ como fuente.";
-        case MstCircuit:    return "El carácter de la válvula. Suave: el circuito cálido de siempre. Intenso: más armónicos, más cuerpo y densidad, con los mismos Amount y Character.";
-        case MechPerHit:    return "Con Por golpe en un loop: Mecanismo da también su golpe de tecla en cada golpe del loop, más fuerte en los golpes fuertes. Apagado, suena sólo al pulsar y soltar la tecla.";
-        case GrainBlend:    return "Motores B y D: cuánta parte granular hay al final del fundido. Por debajo del 100 % sigue sonando también el sample original.";
-        case EnvLock:       return "Candado cerrado: al cargar otro sample, la envolvente se queda como la tienes. Abierto: toma los valores detectados en el sample nuevo.";
-        case EnvMode:       return "Remodelar: tu ADSR cambia la forma del sample y conserva sus altibajos; con los valores detectados suena igual que el original.\nSintetizador: el sample se vuelve un tono continuo y plano, y la ADSR lo modela desde cero, como en un Minimoog o un Prophet. Cambiar de modo no mueve ningún mando: cada modo interpreta los mismos valores a su manera.\nLa forma de onda dibuja el resultado. Motores A a D.";
-        case Punch:         return "Si pones un ataque más rápido que el del sample, crea el golpe que le falta con los agudos del propio sonido. Sólo motor A.";
-        case AtAmount:      return "Cuánto responde el sonido al aftertouch (también al poli aftertouch y al soplo, CC2): apretar la tecla lo abre, lo sube de volumen y añade vibrato.";
-        case VibDepth:      return "Profundidad del vibrato que hace la rueda de modulación (y el aftertouch). Al máximo, ±50 cents.";
-        case VibRate:       return "Velocidad del vibrato.";
-        case BendRange:     return "Semitonos que sube o baja la rueda de pitch bend en su extremo.";
-        case GrainPos:      return "Motores E y F: punto de la parte que suena del sample (sin el silencio del principio ni del final) del que salen los granos o desde el que lee el drone. La zona GRANULAR o DRONE de la forma de onda lo muestra.";
-        case DroneStretch:  return "Motor F: cuántas veces más despacio se lee el sample. A x1 avanza a su velocidad; a x1000 un segundo dura más de un cuarto de hora.";
-        case DroneFreeze:   return "Motor F: detiene la lectura. El drone se queda en un solo instante del sonido.";
-        case DroneSize:     return "Motor F: duración de cada trozo que analiza el drone. Pequeño conserva algo de movimiento y suena más áspero; grande es más liso y difuminado. Los tiempos son a 48 kHz; a 96 kHz o más el mayor se limita a 0,7 s.";
-        case DroneHarm:     return "Motor F: deja sólo los armónicos de la nota del sample, si tiene una nota clara. Convierte ruidos y texturas en un drone afinado.";
-        case DroneHarmWidth: return "Motor F: ancho de cada armónico que deja Armónicos, en cents. Estrecho suena puro y cristalino; ancho, más natural.";
-        case DroneTonal:    return "Motor F: hacia la derecha deja sólo lo tonal (los picos del espectro); hacia la izquierda, sólo el ruido. En el centro no cambia nada.";
-        case DroneSpread:   return "Motor F: ensancha cada pico del espectro. El drone se vuelve más difuso, como un coro o el viento.";
-        case DroneSub2:     return "Motor F: añade una copia dos octavas por debajo. El volumen total se mantiene.";
-        case DroneSub1:     return "Motor F: añade una copia una octava por debajo. El volumen total se mantiene.";
-        case DroneFifth:    return "Motor F: añade una copia una quinta por encima. El volumen total se mantiene.";
-        case DroneUp1:      return "Motor F: añade una copia una octava por encima. Con +2 oct da el efecto shimmer.";
-        case DroneUp2:      return "Motor F: añade una copia dos octavas por encima. El volumen total se mantiene.";
-        case DroneShift:    return "Motor F: desplaza todas las frecuencias los mismos hercios. Rompe la relación entre armónicos: suena metálico e inarmónico.";
-        case DroneWidth:    return "Motor F: separación estéreo. A 0 los dos canales comparten fases y suena igual en mono; a 100 % son independientes y muy anchos.";
-        case VelAttack:     return "Cuanto más suave tocas, más tarda la nota en subir: hasta cuatro veces el Ataque con la velocidad más baja, como un arco o un soplo que empiezan despacio. A 0 la velocidad no toca el Ataque.";
-        case MstValveOn:    return "Enciende la válvula del MASTER (también con clic en el dibujo). Se funde en 30 ms: sin clics. Apagada, el sonido pasa limpio, exactamente como antes.";
-        case MstAmount:     return "Cuánta válvula: armónicos (sobre todo el 2.º, cálido), cuerpo y algo de redondez en los picos. Crece poco a poco: hasta un tercio es sutil, al máximo se nota sin llegar a distorsión dura. También actúa más cuanto más alto entra el sonido (Volumen).";
-        case MstCharacter:  return "El color de la válvula, con el mismo volumen.\nTransparent: limpia, apenas armónicos.\nWarm: el 2.º armónico, cálido y redondo, con los agudos de lo que añade suavizados.\nBody: además empuja más los graves contra la válvula: más cuerpo abajo.";
-        case MstOutput:     return "Ganancia después de la válvula y antes del limitador. 0 dB = sin cambio. No cambia nada de lo que hace la válvula: sólo el volumen que sale (y lo que el limitador tiene que bajar).";
-        case MstLimiterOn:  return "El limitador del final: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad (nunca recorta). Por debajo del techo no toca nada.";
-        case MstCeiling:    return "Lo más alto que sale, en dBTP (pico real entre muestras). -1 dBTP es lo recomendado para que nada recorte al convertir o comprimir (MP3, AAC, streaming).";
-        case GrainSync:     return "Motor E: los granos nacen al ritmo del tempo del DAW (negras, corcheas, tresillos...) en lugar de a la Densidad, a intervalos exactos. Libre: como siempre, a la Densidad y con algo de azar.";
-        case DroneFollow:   return "Motor F: el color del drone cambia como cambiaba el del sample al sonar (un piano que se apaga y se oscurece, una voz que abre y cierra), en 16 bandas y con un movimiento lento, para que el drone respire sin perder la calma. Se suma al filtro dibujado. A 0 suena como antes.";
-        case DroneCurveOn:  return "Motor F: enciende el filtro dibujado. Dibuja la curva con el ratón en el panel DRONE MAKER.";
-        case GrainDensity:  return "Motor E: granos que nacen por segundo. Pocos suena a partículas sueltas; muchos, a una nube continua.";
-        case GrainPitch:    return "Motor E: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.";
-        case GrainReverse:  return "Motor E: parte de los granos que suenan al revés.";
-        case GrainWidth:    return "Motor E: cuánto se reparten los granos por el estéreo.";
-        case GrainMix:      return "Mezcla una nube de granos del propio sample en el sonido de los motores A, B, C y D: el toque granular sin cambiar de motor. Sigue a la nota y a tu envolvente.";
-        case EndPos:        return "Punto del archivo donde termina el sample. Con el motor A, si tu envolvente pide más, Reanima sigue el sonido desde ahí.";
-        case FadeIn:        return "Fundido al empezar la nota, desde el Inicio. Quita clics al empezar a mitad de un sonido.";
-        case FadeOut:       return "Fundido antes del Fin. Sin bucle, el sample se apaga suave en vez de cortarse.";
-        case LoopOn:        return "Repite la zona del bucle mientras suena la nota, como un sampler clásico. Sólo motor A.";
-        case LoopStart:     return "Dónde empieza la zona que se repite. Arrastra la línea verde de la forma de onda.";
-        case LoopEnd:       return "Dónde termina la zona que se repite. Arrastra la línea verde de la forma de onda.";
-        case LoopXfade:     return "Fundido cruzado entre el final y el principio del bucle, para que el salto no se oiga.";
-        case SampleGain:    return "Volumen del sample antes de todo lo demás.";
-        case Normalize:     return "Sube o baja el sample para que su pico llegue a 0 dB.";
-        case PitchEnvAmt:   return "Cuántos semitonos cambia el tono al empezar la nota antes de volver a su sitio: con valores positivos cae como un 808 o un tom; con negativos, sube.";
-        case PitchEnvTime:  return "Tiempo que tarda el tono en volver a su sitio.";
-        case MonoOut:       return "Suma los dos canales en uno, después de los efectos. Apagado, el estéreo queda tal cual. Sirve para comprobar cómo suena en mono o para que ocupe el centro.";
+        case MonoBass:      return "Graves mono: por debajo de esta frecuencia el sonido sale en mono, para que los graves suenen sólidos y no se cancelen en mono. "
+                                   "0 lo desactiva.";
+        case MonoOut:       return "Mono: suma los dos canales en uno, después de los efectos. Para comprobar cómo suena en mono o centrar el sonido.";
 
-        case FltOn:         return "Enciende el filtro de cada voz.";
-        case FltType:       return "Tipo de filtro.\nLowpass: deja pasar los graves.\nHighpass: deja pasar los agudos.\nBandpass y Notch: una banda sí o no.\nMorph: pasa por todos.\nDJ: grave a un lado, agudo al otro.\nComb y Vowel: resonancias y vocales.\nArmónico: resonancias en los armónicos de la nota tocada: realza, atenúa o cambia su equilibrio sin perder afinación ni cuerpo. También afina ruidos y texturas.";
-        case FltSlope:      return "Lo pronunciado que es el corte: 12 dB suave, 24 dB marcado.";
-        case FltCircuit:    return "Carácter del filtro. Clean es limpio; los demás añaden saturación y color analógico.";
-        case FltFreq:       return "Frecuencia de corte del filtro.";
-        case FltRes:        return "Realce alrededor de la frecuencia de corte. Muy alta llega a silbar.";
-        case FltDrive:      return "Saturación a la entrada del filtro. No actúa con el circuito Clean.";
-        case FltMorph:      return "En Morph mueve entre tipos de filtro; en DJ, entre grave y agudo; en Vowel, entre vocales; en Comb cambia el signo de la resonancia. En Armónico es Pares/impares: a 0 % sólo trabaja los impares (sonido hueco, de clarinete), a 50 % todos y a 100 % sólo los pares.";
-        case FltKey:        return "Hace que el corte siga la nota tocada. A 100 % sube una octava por octava.";
-        case FltEnvAmt:     return "Cuánto mueve Env 2 la frecuencia de corte, hacia arriba o hacia abajo.";
-        case FltFollow:     return "Cuánto mueve el corte el propio volumen del sonido.";
-        case FltFolAtk:     return "Rapidez con la que el seguidor reacciona cuando el sonido sube.";
-        case FltFolRel:     return "Rapidez con la que el seguidor vuelve cuando el sonido baja.";
-        case FltMix:        return "Mezcla entre el sonido sin filtrar y el filtrado.";
+        // EDICIÓN
+        case EndPos:        return "Final: dónde termina el sample (la línea FINAL de EDICIÓN). En el motor A, si tu envolvente pide más, Reanima sigue "
+                                   "el sonido desde ahí; en B y D con Sostenido, su fuente de sostenido toma el relevo antes del Final.\n"
+                                   "Motores A, B, C y D (en LOOP, FINAL es el final de la Ventana).";
+        case FadeIn:        return "Fundido entrada: fundido al empezar la nota, desde el Inicio. Quita el clic de empezar en mitad de un sonido.\nMotores A, B, C y D.";
+        case FadeOut:       return "Fundido salida: fundido antes del Final, para que el sample se apague suave en vez de cortarse.\nMotores A, B, C y D.";
+        case LoopOn:        return "Repite la zona entre Inicio bucle y Fin bucle mientras suena la nota, como un sampler clásico. En B y D sustituye "
+                                   "a la fuente de sostenido; en C, al punto de sostenido.\nMotores A, B, C y D (en LOOP manda la Ventana).";
+        case LoopStart:     return "Inicio bucle: dónde empieza la zona que se repite, dentro de INICIO y FINAL. También se arrastra la línea verde de la forma de onda.\n"
+                                   "Motores A, B, C y D, con Bucle On.";
+        case LoopEnd:       return "Fin bucle: dónde termina la zona que se repite, dentro de INICIO y FINAL. También se arrastra la línea verde de la forma de onda.\n"
+                                   "Motores A, B, C y D, con Bucle On.";
+        case LoopXfade:     return "Cruce: fundido entre el final y el principio del bucle, para que el salto no se oiga. De 30 a 60 ms suele bastar. "
+                                   "En LOOP, el cruce de la Ventana al volver de FINAL a INICIO (el asa verde antes de FINAL en EDICIÓN).\n"
+                                   "Motor A con Bucle On (en B, C y D lo funden sus granos), y LOOP Normal con Ventana.";
+        case SampleGain:    return "Ganancia: volumen del sample antes de todo lo demás.";
+        case Normalize:     return "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.";
+        case PitchEnvAmt:   return "Pitch env.: cuántos semitonos se desplaza el tono al empezar la nota antes de volver a su sitio. "
+                                   "Positivo cae como un 808 o un tom; negativo, sube.";
+        case PitchEnvTime:  return "Tiempo pitch: lo que tarda el tono en volver a su sitio.\nCon Pitch env. distinto de 0.";
 
-        case E2A:           return "Ataque de la envolvente 2, que se usa para modular el filtro u otros destinos.";
-        case E2D:           return "Decay de la envolvente 2.";
-        case E2S:           return "Sustain de la envolvente 2.";
-        case E2R:           return "Release de la envolvente 2.";
+        // FILTRO
+        case FltOn:         return "Enciende el filtro de cada voz. Apagado no gasta CPU.";
+        case FltType:       return "Tipo de filtro.\n"
+                                   "Lowpass deja pasar los graves; Highpass, los agudos; Bandpass y Notch, una banda sí o no.\n"
+                                   "Morph pasa por todos; DJ va de grave a agudo; Comb y Vowel dan resonancias y vocales.\n"
+                                   "Armónico: realza o atenúa los armónicos de la nota tocada sin perder afinación ni cuerpo; también afina ruidos.";
+        case FltSlope:      return "Pendiente: lo pronunciado del corte. 12 dB suave, 24 dB marcado.";
+        case FltCircuit:    return "Circuito: el carácter del filtro. Clean es limpio; OSR, MS2, SMP y PRD añaden saturación y color analógico.";
+        case FltFreq:       return "Frecuencia de corte. Con Armónico, el centro de la zona que se trabaja.";
+        case FltRes:        return "Resonancia: realce alrededor de la frecuencia de corte. Muy alta llega a silbar.";
+        case FltDrive:      return "Drive: saturación a la entrada del filtro.\nCon un Circuito distinto de Clean.";
+        case FltMorph:      return "Morph/DJ: en Morph pasa entre tipos de filtro; en DJ, de grave a agudo; en Vowel, entre vocales; en Comb cambia el signo de la resonancia.\n"
+                                   "Con Armónico se llama Pares/impares: 0 % sólo los impares (hueco, de clarinete), 50 % todos, 100 % sólo los pares.";
+        case FltHarmGain:   return "Realce: cuánto suben (+) o bajan (-) los armónicos de la nota dentro de la Región. La fundamental nunca baja y el volumen se mantiene.\n"
+                                   "Filtro Armónico.";
+        case FltHarmRegion: return "Región: anchura de la zona que se trabaja, en octavas alrededor de Frecuencia. Estrecha toca un grupo de armónicos (un formante); "
+                                   "ancha, todos.\nFiltro Armónico.";
+        case FltKey:        return "Keytrack: el corte sigue a la nota tocada. A 100 %, sube una octava por cada octava. Evita que las notas agudas suenen apagadas.";
+        case FltEnvAmt:     return "Env 2 →: cuánto mueve ENV 2 el corte en cada nota, hacia arriba (+) o hacia abajo (-).";
+        case FltFollow:     return "Follower: el propio volumen del sonido mueve el corte; los golpes lo abren (+) o lo cierran (-).";
+        case FltFolAtk:     return "Fol. ataque: lo rápido que reacciona el Follower cuando el sonido sube.\nCon Follower distinto de 0.";
+        case FltFolRel:     return "Fol. release: lo rápido que vuelve el Follower cuando el sonido baja.\nCon Follower distinto de 0.";
+        case FltMix:        return "Dry/Wet: mezcla del sonido sin filtrar y filtrado. Por debajo del 100 % filtra en paralelo y conserva cuerpo.";
+
+        case E2A:           return "Ataque de ENV 2, la envolvente que mueve el filtro (Env 2 →) o lo que conectes en la MATRIZ.";
+        case E2D:           return "Decay de ENV 2.";
+        case E2S:           return "Sustain de ENV 2.";
+        case E2R:           return "Release de ENV 2.";
 
         case Macro1: case Macro2: case Macro3: case Macro4:
-            return "Mando libre. Asígnalo en la matriz para controlar varios destinos a la vez.";
+            return "Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. "
+                   "Se automatiza desde el DAW.";
 
-        case FxMainLevel:   return "Nivel de la señal que entra en la cadena Main.";
-        case FxBus1Send:    return "Cuánta señal se manda en paralelo al Bus 1.";
-        case FxBus2Send:    return "Cuánta señal se manda en paralelo al Bus 2.";
-        case FxBus1Level:   return "Nivel de salida del Bus 1.";
-        case FxBus2Level:   return "Nivel de salida del Bus 2.";
-        case FxBus1ToMain:  return "Pasa el Bus 1 por la cadena Main en lugar de ir directo a la salida.";
-        case FxBus2ToMain:  return "Pasa el Bus 2 por la cadena Main en lugar de ir directo a la salida.";
+        // EXPRESIÓN MIDI
+        case AtAmount:      return "Aftertouch: cuánto responde el sonido a la presión de la tecla (también al aftertouch polifónico y al soplo, CC2): "
+                                   "apretar abre el brillo, sube el volumen y añade vibrato.";
+        case VibDepth:      return "Vibrato: profundidad del vibrato de la rueda de modulación (y del aftertouch). Al máximo, ±50 cents.";
+        case VibRate:       return "Vel. vibrato: velocidad de ese vibrato.";
+        case BendRange:     return "Bend: semitonos que mueve la rueda de pitch en su extremo.";
+        case ExprCC:        return "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación "
+                                   "o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) "
+                                   "y es una fuente de la MATRIZ.\n"
+                                   "Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.";
+
+        // TONALIDAD
+        case KeySource:     return "De dónde sale la tonalidad que siguen el arpegiador, el secuenciador y Ajustar a la escala.\n"
+                                   "A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. "
+                                   "Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\n"
+                                   "Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano.";
+        case KeyRoot:       return "Tónica de la tonalidad.\nCon Tonalidad de: A mano.";
+        case KeyScale:      return "Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, "
+                                   "escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.\n"
+                                   "Con Tonalidad de: A mano (las estimadas son mayor o menor).";
+        case KeySnap:       return "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. "
+                                   "Para improvisar sin notas falsas.\n"
+                                   "No actúa con Tonalidad de: MIDI.";
+
+        // ARP · SEQ
+        case ArpOn:         return "Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo.";
+        case ArpMode:       return "Arp: cada paso toca la siguiente nota del acorde que mantienes.\n"
+                                   "Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase).";
+        case ArpStyle:      return "Estilo: el orden del arpegio (arriba, abajo, arriba y abajo, abajo y arriba, como tocas, aleatorio, o el acorde entero en cada paso).\n"
+                                   "Modo Arp.";
+        case SeqDir:        return "Dirección: cómo recorre Seq sus carriles: adelante, atrás, de ida y vuelta (Péndulo) o al azar.\nModo Seq.";
+        case ArpRate:       return "Ritmo: la duración de cada paso (1/16 = semicorchea; el punto alarga la mitad, T = tresillo).";
+        case ArpOctaves:    return "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp.";
+        case ArpSwing:      return "Swing: retrasa los pasos pares; 0 % recto, 100 % tresillo (shuffle).";
+        case ArpGate:       return "Gate: alarga o acorta todas las notas a la vez, sobre el GATE de cada paso. Más de 100 % une cada nota con la siguiente.";
+        case ArpLatch:      return "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde.";
+        case ArpSync:       return "Tempo: DAW sigue el tempo del proyecto (y sus compases con el transporte en marcha). Propio usa BPM propio y empieza al pulsar.";
+        case ArpBpm:        return "BPM propio: el tempo con Tempo en Propio.";
+        case ArpDensity:    return "Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO).";
+
+        // MATRIZ: Sidechain
+        case ScSens:        return "Sensibilidad: sube o baja la señal lateral antes de seguirla. Con una pista floja, súbela; si la fuente se queda en 100 %, bájala.";
+        case ScAttack:      return "Ataque: lo rápido que sube la fuente Sidechain cuando sube la señal lateral.";
+        case ScRelease:     return "Release: lo rápido que baja la fuente Sidechain cuando baja la señal lateral.";
+        case ScResponse:    return "Respuesta: qué sigue la fuente Sidechain. Nivel: el volumen de la pista lateral. Graves, Medios, Agudos: sólo esa zona "
+                                   "(un bombo, una voz, unos platos). Brillo: lo brillante que es, sea cual sea su volumen.";
+
+        // FX: routing
+        case FxMainLevel:   return "Nivel de la señal que entra en la cadena MAIN.";
+        case FxBus1Send:    return "Envío: cuánta señal va en paralelo al BUS 1.";
+        case FxBus2Send:    return "Envío: cuánta señal va en paralelo al BUS 2.";
+        case FxBus1Level:   return "Nivel de salida del BUS 1.";
+        case FxBus2Level:   return "Nivel de salida del BUS 2.";
+        case FxBus1ToMain:  return "→ Main: la salida del BUS 1 pasa después por la cadena MAIN en vez de ir directa a la salida.";
+        case FxBus2ToMain:  return "→ Main: la salida del BUS 2 pasa después por la cadena MAIN en vez de ir directa a la salida.";
+
+        // FX: MASTER
+        case MstValveOn:    return "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; "
+                                   "apagada, el sonido pasa limpio.";
+        case MstCircuit:    return "Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; "
+                                   "respeta los ataques.";
+        case MstAmount:     return "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. "
+                                   "Actúa más cuanto más alto entra el sonido.";
+        case MstCharacter:  return "Character: el color de la válvula, con el mismo volumen. Transparent: limpia. Warm: cálida y redonda. "
+                                   "Body: además empuja los graves, más cuerpo abajo.";
+        case MstOutput:     return "Output: ganancia después de la válvula y antes del limitador. 0 dB no cambia nada.";
+        case MstLimiterOn:  return "Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, "
+                                   "sin recortar. Por debajo del Techo no actúa.";
+        case MstCeiling:    return "Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming.";
         default:            return "";
     }
 }
@@ -197,12 +368,13 @@ const char* lfoHelp (int part)
 {
     switch (part)
     {
-        case 0:  return "Velocidad del LFO en hercios.";
-        case 1:  return "Sincroniza el LFO con el tempo del proyecto. La velocidad pasa a marcarla División.";
-        case 2:  return "Duración de un ciclo del LFO cuando Sync está encendido.";
-        case 3:  return "Forma de la onda del LFO. S&H da un valor aleatorio en cada ciclo. Deriva da un movimiento lento y aleatorio, distinto en cada nota, como la afinación de un instrumento real, una cinta o un sintetizador analógico: con poca cantidad en «Tono fino» o en el filtro, da vida sin notarse.";
-        case 4:  return "Encendido, cada nota reinicia el LFO. Apagado, todas las notas siguen un LFO que no se detiene.";
-        default: return "Suaviza el LFO. En Deriva quita el temblor rápido y deja sólo la deriva lenta. En las demás formas redondea esquinas y saltos (a 0 % la forma queda como siempre).";
+        case 0:  return "Velocidad del LFO, en hercios. Con Sync, la marca División.";
+        case 1:  return "Sync: el LFO sigue el tempo del proyecto y su velocidad la marca División.";
+        case 2:  return "División: la duración de un ciclo del LFO con Sync encendido.";
+        case 3:  return "Forma de la onda. S&H: un valor al azar en cada ciclo. Deriva: un movimiento lento y aleatorio, distinto en cada nota, "
+                        "como un instrumento real o un analógico (con poca cantidad hacia Tono fino, da vida sin notarse).";
+        case 4:  return "Retrig: encendido, cada nota reinicia el LFO; apagado, todas siguen el mismo LFO, que no se detiene.";
+        default: return "Suavidad: redondea esquinas y saltos de la forma; en Deriva, quita el temblor rápido y deja la deriva lenta. A 0 %, la forma tal cual.";
     }
 }
 
@@ -210,27 +382,10 @@ const char* matrixHelp (int part)
 {
     switch (part)
     {
-        case 0:  return "Qué modula: un LFO, una envolvente, la fuerza de la nota, la nota tocada, la rueda de modulación, el aftertouch, una macro, un valor aleatorio por nota o la señal lateral (Sidechain, ajustes a la derecha).";
-        case 1:  return "Qué se modula. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents (para derivas sutiles).";
-        default: return "Cuánta modulación se aplica y en qué sentido. A 0 no hay ninguna.";
-    }
-}
-
-const char* suffixFor (int index)
-{
-    using namespace P;
-    switch (index)
-    {
-        case Stretch: case Flatten:
-            return onlyLegacy;
-        case SustainMode: case GrainMs: case Spray: case GranSpeed:
-            return onlyGrainEngines;
-        case TransientMs: case TransientGain:
-            return " Sólo motores C y D.";
-        case Partials: case NoiseLevel:
-            return onlyResynth;
-        default:
-            return "";
+        case 0:  return "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), "
+                        "Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal).";
+        case 1:  return "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles.";
+        default: return "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada.";
     }
 }
 } // namespace
@@ -245,9 +400,9 @@ juce::String forParam (int index)
     {
         switch ((index - FxSlotBase) % fxSlotStride)
         {
-            case 0:  return u8 ("Efecto de esta ranura.");
+            case 0:  return u8 ("El efecto de esta ranura.");
             case 1:  return u8 ("Enciende o apaga el efecto de esta ranura.");
-            case 2:  return u8 ("Mezcla entre el sonido sin efecto y con efecto.");
+            case 2:  return u8 ("Mix: mezcla entre el sonido sin efecto y con efecto.");
             default: return {};
         }
     }
@@ -258,29 +413,30 @@ juce::String forParam (int index)
     if (index >= M1Src && index < FxMainLevel)
         return u8 (matrixHelp ((index - M1Src) % slotStride));
 
-    return u8 (controlHelp (index)) + u8 (suffixFor (index));
+    return u8 (controlHelp (index));
 }
 
 juce::String forFxType (int type)
 {
     switch (type)
     {
-        case Fx::HyperDim:   return P::u8 ("Hyper añade voces desafinadas y Dimension abre el estéreo. Da anchura y cuerpo.");
-        case Fx::Distortion: return P::u8 ("Satura o rompe el sonido, con 16 modos. Trabaja con sobremuestreo para no ensuciar los agudos.");
+        case Fx::HyperDim:   return P::u8 ("Hyper añade voces desafinadas y Dimension abre el estéreo: anchura y cuerpo.");
+        case Fx::Distortion: return P::u8 ("Satura o rompe el sonido, con 16 modos. Trabaja sobremuestreada para no ensuciar los agudos.");
         case Fx::Flanger:    return P::u8 ("Barrido metálico de un retardo muy corto.");
         case Fx::Phaser:     return P::u8 ("Barrido suave de muescas en el espectro.");
-        case Fx::Chorus:     return P::u8 ("Dobla el sonido con pequeñas variaciones de tono. Da anchura y movimiento.");
-        case Fx::Delay:      return P::u8 ("Repeticiones, libres o al tempo del proyecto.");
+        case Fx::Chorus:     return P::u8 ("Dobla el sonido con pequeñas variaciones de tono: anchura y movimiento.");
+        case Fx::Delay:      return P::u8 ("Repeticiones, libres o a tempo del proyecto.");
         case Fx::Compressor: return P::u8 ("Iguala el volumen. En multibanda trabaja por separado graves, medios y agudos.");
         case Fx::Reverb:     return P::u8 ("Espacio y cola, con cinco tipos de sala.");
-        case Fx::EQ:         return P::u8 ("Dos bandas para corregir o dar color al sonido.");
-        case Fx::Filter:     return P::u8 ("El filtro del plugin, aplicado a toda la mezcla en lugar de a cada voz.");
-        case Fx::Bode:       return P::u8 ("Desplaza todas las frecuencias la misma cantidad de hercios. Crea sonidos metálicos e inarmónicos.");
+        case Fx::EQ:         return P::u8 ("Ecualizador de dos bandas para corregir o dar color.");
+        case Fx::Filter:     return P::u8 ("El filtro de Reanima aplicado a toda la mezcla en vez de a cada voz.");
+        case Fx::Bode:       return P::u8 ("Desplaza todas las frecuencias los mismos hercios: sonidos metálicos e inarmónicos.");
         case Fx::Utility:    return P::u8 ("Ganancia, pan, anchura estéreo, graves en mono e inversión de polaridad.");
-        case Fx::SplitLH:    return P::u8 ("Divide el sonido en graves y agudos. Los efectos siguientes sólo procesan las bandas marcadas.");
-        case Fx::SplitLMH:   return P::u8 ("Divide el sonido en graves, medios y agudos. Los efectos siguientes sólo procesan las bandas marcadas.");
-        case Fx::SplitMS:    return P::u8 ("Divide el sonido en centro y lados. Los efectos siguientes sólo procesan lo marcado.");
-        case Fx::Impronta:   return P::u8 ("Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, medios y agudos moldean el timbre de Reanima. Sin señal lateral el sonido pasa igual. Usa Profundidad en vez de la mezcla.");
+        case Fx::SplitLH:    return P::u8 ("Divide en graves y agudos. Los efectos siguientes sólo procesan las bandas marcadas como Procesar.");
+        case Fx::SplitLMH:   return P::u8 ("Divide en graves, medios y agudos. Los efectos siguientes sólo procesan las bandas marcadas como Procesar.");
+        case Fx::SplitMS:    return P::u8 ("Divide en centro y lados. Los efectos siguientes sólo procesan lo marcado como Procesar.");
+        case Fx::Impronta:   return P::u8 ("Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, medios y agudos moldean el timbre. "
+                                           "Sin señal lateral pasa igual. Usa Profundidad en vez de Mix.");
         default:             return P::u8 ("Elige un efecto para esta ranura.");
     }
 }
@@ -292,48 +448,48 @@ juce::String forFxParam (int type, int k)
         std::vector<std::vector<const char*>> t ((size_t) Fx::NumTypes);
 
         t[Fx::HyperDim] = { "Velocidad del movimiento de las voces.", "Cuánto se desafinan las voces.", "Número de voces de Hyper.",
-                            "Nivel de las voces Hyper.", "Tamaño del espacio de Dimension.", "Nivel de Dimension. No cambia la suma en mono." };
+                            "Nivel de las voces de Hyper.", "Tamaño del espacio de Dimension.", "Nivel de Dimension. No cambia la suma en mono." };
 
-        t[Fx::Distortion] = { "Tipo de distorsión. Cada modo tiene un carácter distinto.", "Cantidad de distorsión.",
+        t[Fx::Distortion] = { "Tipo de distorsión: cada modo tiene su carácter.", "Cantidad de distorsión.",
                               "Desplaza la señal antes de distorsionar, para un carácter asimétrico.",
                               "Filtro antes o después de la distorsión, o apagado.", "Tipo del filtro: grave, banda o agudo.",
                               "Frecuencia del filtro.", "Resonancia del filtro." };
 
-        t[Fx::Flanger] = { "Velocidad del barrido.", "Amplitud del barrido.", "Realimentación: más metálico y resonante. Negativa cambia el color.",
+        t[Fx::Flanger] = { "Velocidad del barrido.", "Amplitud del barrido.", "Realimentación: más metálico y resonante; negativa cambia el color.",
                            "Desfase del barrido entre izquierda y derecha." };
 
         t[Fx::Phaser] = { "Velocidad del barrido.", "Amplitud del barrido.", "Frecuencia central del barrido.",
                           "Realimentación: más marcado y resonante.", "Desfase del barrido entre izquierda y derecha.",
-                          "Número de etapas. Más etapas, más muescas." };
+                          "Número de etapas: más etapas, más muescas." };
 
         t[Fx::Chorus] = { "Velocidad de la modulación.", "Retardo de la primera voz.", "Retardo de la segunda voz.",
                           "Cuánto varía el tono de las voces.", "Realimentación de las voces.", "Quita agudos del sonido procesado." };
 
-        t[Fx::Delay] = { "Sigue el tempo del proyecto.", "Tiempo del canal izquierdo sin Sync.", "Tiempo del canal derecho sin Sync y sin Link.",
-                         "Tiempo del canal izquierdo con Sync.", "Tiempo del canal derecho con Sync y sin Link.",
-                         "Usa el tiempo izquierdo en los dos canales.", "Cuántas repeticiones suenan.",
+        t[Fx::Delay] = { "Sigue el tempo del proyecto.", "Tiempo del canal izquierdo, sin Sync.", "Tiempo del canal derecho, sin Sync ni Link.",
+                         "Tiempo del canal izquierdo, con Sync.", "Tiempo del canal derecho, con Sync y sin Link.",
+                         "Usa el tiempo izquierdo en los dos canales.", "Cuántas repeticiones suenan (realimentación).",
                          "Normal: cada canal repite por su lado. Ping-Pong: las repeticiones saltan de lado. Tap→Delay: añade un retardo previo.",
-                         "Frecuencia central del filtro de las repeticiones.", "Ancho de ese filtro en octavas. Más ancho, más limpio." };
+                         "Frecuencia central del filtro de las repeticiones.", "Ancho de ese filtro, en octavas: más ancho, más limpio." };
 
-        t[Fx::Compressor] = { "Nivel a partir del cual empieza a comprimir.", "Cuánto reduce lo que supera el Threshold.",
-                              "Rapidez con la que empieza a comprimir.", "Rapidez con la que deja de comprimir.", "Sube el nivel de salida.",
+        t[Fx::Compressor] = { "Nivel a partir del cual empieza a comprimir.", "Cuánto reduce lo que pasa del Threshold.",
+                              "Lo rápido que empieza a comprimir.", "Lo rápido que deja de comprimir.", "Sube el nivel de salida.",
                               "Comprime por separado graves, medios y agudos.", "En multibanda, cuánto sube lo que queda por debajo del Threshold." };
 
-        t[Fx::Reverb] = { "Carácter de la sala.", "Tamaño del espacio.", "Tiempo que tarda en apagarse la cola.",
+        t[Fx::Reverb] = { "Carácter de la sala.", "Tamaño del espacio.", "Lo que tarda en apagarse la cola.",
                           "Tiempo antes de que empiece la reverb.", "Cuánto se apagan los agudos en la cola.",
                           "Quita graves de la reverb.", "Quita agudos de la reverb.", "Anchura estéreo de la reverb." };
 
         t[Fx::EQ] = { "Forma de la banda grave.", "Frecuencia de la banda grave.", "Ganancia de la banda grave.", "Anchura de la banda grave.",
                       "Forma de la banda aguda.", "Frecuencia de la banda aguda.", "Ganancia de la banda aguda.", "Anchura de la banda aguda." };
 
-        t[Fx::Filter] = { "Tipo de filtro.", "Lo pronunciado que es el corte.", "Carácter del filtro. Clean es limpio.", "Frecuencia de corte.",
-                          "Realce alrededor del corte.", "Saturación a la entrada. No actúa en Clean.", "Mueve entre tipos, entre grave y agudo, o entre vocales." };
+        t[Fx::Filter] = { "Tipo de filtro.", "Lo pronunciado del corte.", "Carácter del filtro; Clean es limpio.", "Frecuencia de corte.",
+                          "Realce alrededor del corte.", "Saturación a la entrada; no actúa en Clean.", "Pasa entre tipos, de grave a agudo o entre vocales." };
 
         t[Fx::Bode] = { "Cuántos hercios se desplaza el sonido, hacia arriba o hacia abajo.",
-                        "Desplaza izquierda y derecha en sentidos distintos.", "Vuelve a desplazar lo ya desplazado, creando una escalera." };
+                        "Desplaza izquierda y derecha en sentidos opuestos.", "Vuelve a desplazar lo ya desplazado, como una escalera." };
 
-        t[Fx::Utility] = { "Ganancia.", "Posición en el estéreo.", "Anchura estéreo. 0 es mono, 1 lo deja igual y 2 es el doble de ancho.",
-                           "Por debajo de esta frecuencia el sonido queda en mono. A 0 no actúa.",
+        t[Fx::Utility] = { "Ganancia.", "Posición en el estéreo.", "Anchura estéreo: 0 mono, 1 igual, 2 el doble de ancho.",
+                           "Por debajo de esta frecuencia el sonido queda en mono; a 0 no actúa.",
                            "Invierte la polaridad del canal izquierdo.", "Invierte la polaridad del canal derecho." };
 
         t[Fx::SplitLH] = { "Frecuencia que separa graves y agudos.", "Nivel de los graves.", "Nivel de los agudos.",
@@ -345,12 +501,12 @@ juce::String forFxParam (int type, int k)
 
         t[Fx::SplitMS] = { "Nivel del centro.", "Nivel de los lados.", "Los efectos siguientes procesan el centro.", "Los efectos siguientes procesan los lados." };
 
-        t[Fx::Impronta] = { "Color: sólo el timbre sigue a la pista lateral, el volumen no cambia. Vocoder: también el volumen. Invertido: suena la pista lateral, con el timbre y el volumen de tus notas.",
-                            "Cuánto se marca el color de la pista lateral.", "Sube o baja la pista lateral antes de escucharla.",
-                            "Rapidez con la que el color sigue a la pista cuando sube.", "Rapidez con la que el color vuelve cuando la pista baja.",
-                            "Número de bandas: más bandas, más detalle (vocal, formantes); menos, un color más amplio.",
+        t[Fx::Impronta] = { "Color: sólo el timbre sigue a la pista lateral. Vocoder: también el volumen. Invertido: suena la pista lateral con el timbre y el volumen de tus notas.",
+                            "Profundidad: cuánto se marca el color de la pista lateral.", "Sube o baja la pista lateral antes de escucharla.",
+                            "Lo rápido que el color sigue a la pista cuando sube.", "Lo rápido que el color vuelve cuando la pista baja.",
+                            "Número de bandas: más, más detalle (voces, formantes); menos, un color más amplio.",
                             "Inclina el color hacia los graves (-) o los agudos (+).",
-                            "Desplaza el color hacia arriba o hacia abajo respecto al sonido (formantes más agudos o más graves).",
+                            "Desplaza el color hacia arriba o hacia abajo (formantes más agudos o más graves).",
                             "Frecuencia de la banda más grave.", "Frecuencia de la banda más aguda." };
 
         return t;

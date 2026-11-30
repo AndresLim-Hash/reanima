@@ -50,6 +50,20 @@ public:
     void setViewForTests (double firstFraction, double shownFraction) { first = firstFraction; shown = shownFraction; }
     double selectionStartForTests() const { return selectionStart; }
     double selectionEndForTests() const { return selectionEnd; }
+    // INICIO (true) or FINAL dragged to a fraction of the file, as the mouse does (Alt: `free`).
+    void dragEdgeForTests (bool start, double fraction, bool free = false, int steps = 1)
+    {
+        const int m = start ? Start : End;
+        gesture (m, true);
+        const auto w = loopWindowNow();
+        dragOtherEdge = mode() == ModeLoop ? (start ? (double) w.start + w.length : (double) w.start) : -1.0;
+        const double from = markerFraction (m);
+        freeDrag = free;
+        for (int k = 1; k <= steps; ++k)      // as the mouse goes: a step at a time
+            setFraction (m, from + (fraction - from) * k / steps);
+        dragOtherEdge = -1.0;
+        gesture (m, false);
+    }
     std::function<void()> onMagnetChanged;      // the toolbar's button follows the G key
 
 private:
@@ -64,6 +78,8 @@ private:
     double place (double fraction, const juce::MouseEvent& e) const;    // snapped unless Alt (or the magnet is off)
 
     juce::Rectangle<float> area() const;
+    // The tab of INICIO or FINAL (mid-height, on the inside of the region): drawn there, and taken there too.
+    juce::Rectangle<float> labelRect (int m) const;
     float xFor (double fraction) const;
     double fractionFor (float x) const;
     double markerFraction (int m) const;
@@ -71,6 +87,21 @@ private:
     void setHover (int m);
     void setFraction (int m, double fraction);
     void setValue (int index, float value);
+
+    // What the lines mean now (30-11-2026). Classic: INICIO, FINAL, fades and BUCLE of a note. LOOP Normal: INICIO and
+    // FINAL are the Ventana (the part of the loop that plays, in its lengths), the handle before FINAL its Cruce.
+    // SLICE: none of them is used (each note plays its cut): drawn faint and not taken.
+    enum Mode { ModeClassic, ModeLoop, ModeSlice };
+    int mode() const;
+    bool edgesUnused() const;           // engines E and F outside LOOP: they read from Posición, not from these lines
+    SynthEngine::LoopWindow loopWindowNow() const;
+    ParamSnapshot loopParams() const;
+    double loopSeamSamples (bool effective) const;
+    void setWindowEdge (bool startEdge, double fraction, bool free);
+    void gesture (int m, bool starting);
+    std::vector<int> tied;              // lines on the same spot as the one taken: the first move picks among them
+    bool freeDrag = false;
+    double dragOtherEdge = -1.0;        // LOOP: the Ventana's other end when the drag began (samples): it stays put all along
     void buildOverview();
     double zeroCrossingNear (double fraction) const;
 

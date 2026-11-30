@@ -1,0 +1,9 @@
+# Etiquetas que se ven en la ventana y no son el nombre de un parámetro (extraer_ayuda.py las admite).
+Envío
+Mix
+LOOP
+ONE SHOT
+Muestreo
+Brillo
+Pares/impares
+Calibrar teclado MIDI...

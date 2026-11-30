@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(REANIMA VERSION 2.1.0)
+project(REANIMA VERSION 2.2.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,6 +81,7 @@ target_sources(Reanima
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -165,6 +166,7 @@ target_sources(ReanimaSnapshot
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -209,6 +211,7 @@ target_sources(ReanimaRtCheck
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -253,6 +256,7 @@ target_sources(ReanimaCpuBench
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -297,6 +301,7 @@ target_sources(ReanimaPresetRender
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -341,6 +346,7 @@ target_sources(ReanimaClickCheck
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -478,6 +484,7 @@ target_sources(ReanimaAudit
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -523,6 +530,7 @@ target_sources(ReanimaMasterLab
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -568,6 +576,7 @@ target_sources(ReanimaEngineALab
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -639,6 +648,7 @@ target_sources(ReanimaResizeCheck
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp

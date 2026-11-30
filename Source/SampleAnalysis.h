@@ -311,4 +311,9 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
                                      const juce::String& name, bool reverse, bool forAllEngines = true);
 
 juce::String midiNoteName (float midi);   // Ableton naming: 60 = C3
+
+// The note of a sound (MIDI, fractional) as analyse finds it (YIN along the note, the pitch that sounds longest and
+// loudest), on a mono signal, without the rest of the analysis: for the sample browser's catalogue. -1 when no pitch
+// holds (a sweep, a noise, a drum); `sure`: the share of the readings that agree (0..1).
+float quickNote (const float* mono, int numSamples, double sampleRate, float& sure);
 }
