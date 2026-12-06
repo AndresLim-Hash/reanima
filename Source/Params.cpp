@@ -231,13 +231,19 @@ std::array<Def, Count> buildDefs()
     f (MstCeiling, "mstCeiling", "Techo", -12, -0.1f, -1, 0, "dBTP");
     b (KeySnap, "keySnap", "Ajustar a la escala", false);
     c (ExprCC, "exprCC", "CC de expresión", "CC11|CC4|CC7|CC1|CC2");
-    c (MstCircuit, "mstCircuit", "Circuito", "Suave|Intenso");
+    c (MstCircuit, "mstCircuit", "Circuito", "Suave|Intenso|Denso");
+    c (MstColour, "mstColour", "Color", "Graves|Plano|Agudos", 1);
+    b (StepFxOn, "stepFxOn", "STEP FX", false);
+    c (StepFxStart, "stepFxStart", "Inicio", "Transporte|Cada nota|Libre");
+    b (SecFilterMod, "secFilterMod", "FILTRO · MOD", true);
+    b (SecMatrix, "secMatrix", "MATRIZ", true);
+    b (SecFx, "secFx", "FX", true);
 
     // Slot ids and names must outlive the defs, so they live in static storage.
     static std::vector<std::string> strings;
     strings.reserve ((size_t) numFxSlots * fxSlotStride * 2);
     auto keep = [] (std::string str) { strings.push_back (std::move (str)); return strings.back().c_str(); };
-    static const char* types = "—|Hyper/Dimension|Distorsión|Flanger|Phaser|Chorus|Delay|Compresor|Reverb|EQ|Filtro|Bode|Utility|Splitter L/H|Splitter L/M/H|Splitter M/S|Impronta";
+    static const char* types = "—|Hyper/Dimension|Distorsión|Flanger|Phaser|Chorus|Delay|Compresor|Reverb|EQ|Filtro|Bode|Utility|Splitter L/H|Splitter L/M/H|Splitter M/S|Impronta|Phase Distortion";
 
     for (int slot = 0; slot < numFxSlots; ++slot)
     {

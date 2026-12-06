@@ -17,6 +17,7 @@ enum Type
     Empty, HyperDim, Distortion, Flanger, Phaser, Chorus, Delay, Compressor, Reverb, EQ, Filter, Bode, Utility,
     SplitLH, SplitLMH, SplitMS,
     Impronta,       // after the splitters: the menu's order is the order saved in projects
+    PhaseDist,      // 06-12-2026
     NumTypes
 };
 
@@ -86,6 +87,9 @@ public:
     // Message thread (or offline): creates the modules the current slot types need.
     void ensureModules (const ParamSnapshot& p);
 
+    // Before playing (prepareToPlay): the FX switch where the parameter is, without a fade.
+    void settleSection (bool on) noexcept { sectionMix = on ? 1.0f : 0.0f; }
+
     // Audio thread.
     void process (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm);
     // Audio thread, before process(): the sidechain for that block (null: none), for Impronta.
@@ -108,9 +112,12 @@ private:
         std::vector<std::unique_ptr<Fx::Module>> owned;
         std::array<juce::dsp::LinkwitzRileyFilter<float>, 3> xover;   // splitters
         float mix = 1.0f;       // value at the end of the last block, to ramp from
+        bool rawDry = false;    // Phase Distortion at Mix 0: the signal as it came (not its aligned, delayed dry)
         int running = neverRan;     // the effect that was sounding in the last block
     };
 
+    void processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm);
+    void silenceModules() noexcept;
     void processBlock (float* L, float* R, int n, const ParamSnapshot& p, double bpm, const bool* busOn, bool mainOn);
     void processChain (int chain, float* L, float* R, int n, const ParamSnapshot& p, double bpm);
     void split (Slot& slot, int type, const float* norm, float* L, float* R, int n);
@@ -118,6 +125,10 @@ private:
 
     std::array<Slot, P::numFxSlots> slots;
     juce::AudioBuffer<float> dry, bus1, bus2, scratch, bypass;
+    // The FX tab's on/off switch: 1 the rack as it is, 0 the signal as it came; it glides in sectionFadeSeconds.
+    juce::AudioBuffer<float> sectionDry;
+    float sectionMix = 1.0f;
+    static constexpr double sectionFadeSeconds = 0.03;
     double sampleRate = 48000.0;
     float mainLevel = 1.0f, sendLevel[2] { 0.0f, 0.0f }, busLevel[2] { 1.0f, 1.0f };
     int silentSamples = 0;

@@ -313,11 +313,83 @@ EnvelopeShape::Layout EnvelopeShape::layout() const
 void EnvelopeShape::paint (juce::Graphics& g)
 {
     still.paint (g, getLocalBounds(), [this] (juce::Graphics& sg) { paintStill (sg); });
-    if (dotOn)
+    const auto l = layout();
+    const auto colour = moduleColour (*this, Theme::accent2);
+
+    // A D S R under the curve; the newest note's stage lit, on the curve and in its letter.
+    if (dotOn && lit >= 0)
     {
-        trail.draw (g, moduleColour (*this, Theme::accent2).brighter (0.3f), 0.8f, layout().area.getWidth() * 0.5f);
-        drawLiveDot (g, dot, moduleColour (*this, Theme::accent2), false);
+        g.setColour (colour.brighter (0.4f));
+        g.strokePath (segment (l, lit), juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
+    const float xs[] = { l.area.getX(), l.xPeak, l.xSustain, l.xRelease, l.area.getRight() };
+    const char* letters[] = { "A", "D", "S", "R" };
+    g.setFont (Theme::font (10.0f, true));
+    for (int s = 0; s < 4; ++s)
+    {
+        const bool on = dotOn && lit == s;
+        g.setColour (on ? colour.brighter (0.4f) : Theme::dim.withAlpha (0.8f));
+        g.drawText (letters[s], juce::Rectangle<float> (xs[s], l.area.getBottom() + 1.0f, std::max (8.0f, xs[s + 1] - xs[s]), 11.0f),
+                    juce::Justification::centred, false);
+    }
+    if (! dotOn)
+        return;
+
+    // released notes that let go away from Sustain: their own release, from where it started
+    for (int i = 0; i < dots.count; ++i)
+        if (ghostFrom[(size_t) i] >= 0.0f)
+        {
+            g.setColour (NoteDots::colourFor (dots.dots[(size_t) i].order).withAlpha (0.55f * dots.dots[(size_t) i].alpha));
+            juce::Path dashed;
+            const float dash[] = { 3.0f, 3.0f };
+            juce::PathStrokeType (1.3f).createDashedStroke (dashed, releaseFrom (l, ghostFrom[(size_t) i]), dash, 2);
+            g.fillPath (dashed);
+        }
+    trail.draw (g, NoteDots::colourFor (dots.dots[0].order).brighter (0.3f), 0.8f, l.area.getWidth() * 0.5f);
+    dots.draw (g, getLocalBounds().toFloat().reduced (4.0f));
+}
+
+juce::Path EnvelopeShape::segment (const Layout& l, int stage) const
+{
+    const auto& area = l.area;
+    const float sustain = value (P::E2S);
+    const auto yFor = [&area] (float level) { return area.getBottom() - level * area.getHeight(); };
+    juce::Path p;
+    if (stage == 0)
+    {
+        p.startNewSubPath (area.getX(), area.getBottom());
+        p.lineTo (l.xPeak, area.getY());
+    }
+    else if (stage == 1)
+    {
+        p.startNewSubPath (l.xPeak, area.getY());
+        for (int i = 1; i <= 40; ++i)
+        {
+            const float u = (float) i / 40.0f;
+            p.lineTo (l.xPeak + u * (l.xSustain - l.xPeak), yFor (sustain + (1.0f - sustain) * std::exp (-5.0f * u)));
+        }
+    }
+    else if (stage == 2)
+    {
+        p.startNewSubPath (l.xSustain, l.ySustain);
+        p.lineTo (l.xRelease, l.ySustain);
+    }
+    else
+        p = releaseFrom (l, sustain);
+    return p;
+}
+
+juce::Path EnvelopeShape::releaseFrom (const Layout& l, float from) const
+{
+    const auto& area = l.area;
+    juce::Path p;
+    p.startNewSubPath (l.xRelease, area.getBottom() - from * area.getHeight());
+    for (int i = 1; i <= 40; ++i)
+    {
+        const float u = (float) i / 40.0f;
+        p.lineTo (l.xRelease + u * (area.getRight() - l.xRelease), area.getBottom() - from * std::exp (-6.9f * u) * area.getHeight());
+    }
+    return p;
 }
 
 void EnvelopeShape::paintStill (juce::Graphics& g)
@@ -352,38 +424,94 @@ void EnvelopeShape::paintStill (juce::Graphics& g)
         g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (point));
 }
 
+// On the curve as it is drawn, always (01-12-2026). Before, the dot stopped at the corner of Sustain for as long as
+// the key was held, jumped to the end of the decay with Sustain near the top, and a note let go before reaching
+// Sustain fell beside the release drawn (which starts at Sustain).
+juce::Point<float> EnvelopeShape::placeOf (const LiveTelemetry::Frame::Note& n, float age, const Layout& l, int& stage) const
+{
+    const auto& area = l.area;
+    const auto yFor = [&area] (float level) { return area.getBottom() - juce::jlimit (0.0f, 1.0f, level) * area.getHeight(); };
+    const float sustain = value (P::E2S);
+    const float attack = std::max (1.0e-3f, value (P::E2A) * 0.001f), decay = std::max (1.0e-3f, value (P::E2D) * 0.001f);
+    const float level = juce::jlimit (0.0f, 1.0f, n.e2Level);
+    if (n.released != 0)
+    {
+        stage = 3;
+        const float u = juce::jlimit (0.0f, 1.0f, (n.releaseSeconds + age) / std::max (1.0e-3f, value (P::E2R) * 0.001f));
+        return { l.xRelease + u * (area.getRight() - l.xRelease), yFor (n.e2From * std::exp (-6.9f * u)) };
+    }
+    if (n.e2Stage == 0)
+    {
+        stage = 0;
+        return { area.getX() + level * (l.xPeak - area.getX()), yFor (level) };     // the rise is straight in level
+    }
+    // Falling to Sustain: where on the fall this level is (level = S + (1 - S) exp(-5 u)); with Sustain at the top,
+    // the time in it. Once there, it goes along the held part, slower and slower, without reaching the release.
+    const float since = n.noteSeconds + age - attack;
+    float u = since / decay;
+    if (sustain < 0.995f)
+    {
+        const float above = (level - sustain) / (1.0f - sustain);
+        u = above > 0.01f ? -std::log (above) / 5.0f : std::max (1.0f, u);
+    }
+    if (u < 1.0f)
+    {
+        stage = 1;
+        u = juce::jlimit (0.0f, 1.0f, u);
+        return { l.xPeak + u * (l.xSustain - l.xPeak), yFor (sustain + (1.0f - sustain) * std::exp (-5.0f * u)) };
+    }
+    stage = 2;
+    const float held = std::max (0.0f, since - decay);
+    return { l.xSustain + (1.0f - std::exp (-held / 1.5f)) * 0.92f * (l.xRelease - l.xSustain), l.ySustain };
+}
+
 void EnvelopeShape::live (const LiveFrame& f)
 {
     const bool was = dotOn;
-    const auto before = dot;
-    dotOn = f.sounding;
+    const auto before = dots;
+    const int litBefore = lit;
+    dotOn = f.sounding && f.t.notes > 0;
+    const float age = (float) f.age;
     if (dotOn)
     {
         const auto l = layout();
-        const float level = juce::jlimit (0.0f, 1.0f, f.t.e2Level), sustain = value (P::E2S);
-        float x = l.xPeak;
-        if (f.t.e2Stage == 0)
-            x = l.area.getX() + level * (l.xPeak - l.area.getX());          // the rise is straight in level
-        else if (f.t.e2Stage == 1)
+        const float sustain = value (P::E2S);
+        dots.count = f.t.notes;
+        for (int i = 0; i < f.t.notes; ++i)
         {
-            // where on the fall to Sustain this level is: level = S + (1 - S) exp(-5 u)
-            const float above = sustain < 0.999f ? (level - sustain) / (1.0f - sustain) : 0.0f;
-            const float u = above > 0.0f ? juce::jlimit (0.0f, 1.0f, -std::log (std::max (above, 1.0e-4f)) / 5.0f) : 1.0f;
-            x = l.xPeak + u * (l.xSustain - l.xPeak);
+            const auto& n = f.t.note[(size_t) i];
+            int stage = 0;
+            auto& d = dots.dots[(size_t) i];
+            d.at = placeOf (n, age, l, stage);
+            d.key = n.key;
+            d.order = n.order;
+            d.released = n.released != 0;
+            d.alpha = d.released ? juce::jlimit (0.25f, 1.0f, 0.25f + n.e2Level * 3.0f) : 1.0f;
+            ghostFrom[(size_t) i] = d.released && std::abs (n.e2From - sustain) > 0.02f ? n.e2From : -1.0f;
+            if (i == 0)
+            {
+                lit = stage;
+                // a new note, or a jump to the release (a key let go during the attack): the trail starts again
+                if (! was || n.order != trailOrder || (stage != trailStage && stage == 3))
+                    trail.clear();
+                trailOrder = n.order;
+                trailStage = stage;
+                dot = d.at;
+            }
         }
-        else
-        {
-            const float seconds = std::max (1.0e-3f, value (P::E2R) * 0.001f);
-            x = l.xRelease + juce::jlimit (0.0f, 1.0f, f.releaseSeconds / seconds) * (l.area.getRight() - l.xRelease);
-        }
-        dot = { x, l.area.getBottom() - level * l.area.getHeight() };
-        if (! was)
-            trail.clear();
         trail.add (dot);
     }
     else
+    {
         trail.clear();
-    if (dotOn != was || (dotOn && dot.getDistanceFrom (before) > 0.25f))
+        dots.count = 0;
+        lit = -1;
+    }
+    bool moved = dots.count != before.count || lit != litBefore;
+    for (int i = 0; i < dots.count && ! moved; ++i)
+        moved = dots.dots[(size_t) i].at.getDistanceFrom (before.dots[(size_t) i].at) > 0.25f || dots.dots[(size_t) i].order != before.dots[(size_t) i].order
+             || std::abs (dots.dots[(size_t) i].alpha - before.dots[(size_t) i].alpha) > 0.02f;
+    if (dotOn != was || moved)
         repaint();
 }
 
@@ -1182,12 +1310,12 @@ public:
     {
         const float rowH = std::min (24.0f, (float) getHeight() / 3.0f);
         const float labelW = 70.0f, valueW = 64.0f;
-        auto rows = getLocalBounds().toFloat();
-        rows = rows.withSizeKeepingCentre (rows.getWidth(), rowH * 3.0f);
+        auto band = getLocalBounds().toFloat();
+        band = band.withSizeKeepingCentre (band.getWidth(), rowH * 3.0f);
         const auto bar = [&] (int i, const juce::String& name, float value, float lo, float hi, juce::Colour c, bool fromRight, float mark,
                               const juce::String& text)
         {
-            auto r = rows.withY (rows.getY() + rowH * (float) i).withHeight (rowH);
+            auto r = band.withY (band.getY() + rowH * (float) i).withHeight (rowH);
             g.setColour (Theme::dim);
             g.setFont (Theme::caps (9.5f));
             g.drawText (name, r.removeFromLeft (labelW), juce::Justification::centredLeft);
@@ -1217,7 +1345,7 @@ public:
              ! limiting ? P::u8 ("apagado") : grDb < 0.05f ? juce::String ("0.0 dB") : "-" + juce::String (grDb, 1) + " dB");
         if (clip)
         {
-            const auto led = juce::Rectangle<float> (30.0f, 13.0f).withPosition (labelW - 34.0f, rows.getY() + rowH + (rowH - 13.0f) * 0.5f);
+            const auto led = juce::Rectangle<float> (30.0f, 13.0f).withPosition (labelW - 34.0f, band.getY() + rowH + (rowH - 13.0f) * 0.5f);
             g.setColour (Theme::danger);
             g.fillRoundedRectangle (led, 3.0f);
             g.setColour (Theme::bg);
@@ -1244,8 +1372,8 @@ MasterPanel::MasterPanel (ReanimaProcessor& p) : Section ("MASTER", Theme::silve
     add (std::make_unique<Knob> (st, P::MstOutput));
     row (26);
     add (std::make_unique<Toggle> (st, P::MstValveOn), 0.8f);
-    add (std::make_unique<Choice> (st, P::MstCircuit, false), 1.2f);     // Suave / Intenso (29-11-2026)
-    add (std::make_unique<juce::Component>(), 0.8f);
+    add (std::make_unique<Choice> (st, P::MstCircuit, false), 1.2f);     // Suave / Intenso (29-11-2026) / Denso (06-12-2026)
+    add (std::make_unique<Choice> (st, P::MstColour, false), 0.8f);      // Denso's colour
     add (std::make_unique<Toggle> (st, P::MstLimiterOn), 1.0f);
     row();
     meters = &add (std::make_unique<Meters>(), 2.8f);

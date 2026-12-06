@@ -17,7 +17,11 @@
 #include "EditPage.h"
 #include "SampleBrowser.h"
 #include "SampleLibrary.h"
+#include "TonalAnalysis.h"
+#include "KeyDetect.h"
 #include "FactoryPresets.h"
+#include "StepFx.h"
+#include "PatternPresets.h"
 #include <atomic>
 #include <cstdio>
 #include <set>
@@ -1700,10 +1704,17 @@ void auditParameters()
             return true;
         // 29-11-2026: Ajustar a la escala moves notes out of the key, CC de expresión answers the pedal and Circuito is
         // MASTER's (auditAudit18).
-        if (id == P::KeySnap || id == P::ExprCC || id == P::MstCircuit)
+        if (id == P::KeySnap || id == P::ExprCC || id == P::MstCircuit || id == P::MstColour)       // (Color: 06-12-2026)
+            return true;
+        // 06-12-2026: STEP FX's lanes start neutral (on, it changes nothing until they are drawn: ReanimaTests checks it).
+        if (id == P::StepFxOn || id == P::StepFxStart)
             return true;
         // ARP · SEQ: it acts on the notes played, not on a held note (auditArp).
         if (id >= P::ArpOn && id <= P::ArpDensity)
+            return true;
+        // 06-12-2026: the tabs' switches only take out what their section holds (an empty matrix, an empty rack):
+        // auditSectionBypass.
+        if (id == P::SecFilterMod || id == P::SecMatrix || id == P::SecFx)
             return true;
         // The hand-over to the granular sustain of engines B and D.
         if ((id == P::GrainFade || id == P::GrainBlend) && engineMode != P::EngineReenvelope && engineMode != P::EngineHybrid)
@@ -1739,7 +1750,10 @@ void auditParameters()
     {
         const ParamSnapshot bases[2] = { context (engineMode, P::SustainHold), context (engineMode, P::SustainNatural) };
         const Audio references[2] = { phrase (s, bases[0], rate), phrase (s, bases[1], rate) };
-        check (difference (references[0], phrase (s, bases[0], rate)) < -120.0, "motor " + juce::String (engineMode) + ": mismo render dos veces (determinista)", "");
+        {
+            const double again = difference (references[0], phrase (s, bases[0], rate));
+            check (again < -120.0, "motor " + juce::String (engineMode) + ": mismo render dos veces (determinista)", juce::String (again, 1) + " dB");
+        }
 
         juce::String dead, unexpected;
         for (int id = 0; id < P::FxSlotBase; ++id)
@@ -5142,6 +5156,110 @@ const Catalog::Entry* byName (const std::vector<Catalog::Entry>& all, const juce
 }
 }
 
+//==============================================================================
+// The analysis of pitch of the browser (01-12-2026, Tonal): a note is a note, a chord a chord, a phrase has a key, a
+// drum loop none; and in the catalogue a bare note letter in a one-shot's name is its note, not a key.
+void auditTonal()
+{
+    using namespace CatalogTest;
+    title ("Explorador: nota, acorde, tonalidad o nada (análisis de altura, niveles)");
+    const double rate = 44100.0;
+    // a saw-like tone (10 harmonics, 1/k) for each note, from `at` for `length` seconds
+    const auto saws = [rate] (Audio& a, std::initializer_list<double> midis, double at, double length)
+    {
+        for (const double m : midis)
+        {
+            const double hz = 440.0 * std::pow (2.0, (m - 69.0) / 12.0);
+            for (int i = (int) (at * rate); i < std::min (a.getNumSamples(), (int) ((at + length) * rate)); ++i)
+            {
+                const double t = i / rate - at;
+                double v = 0.0;
+                for (int k = 1; k <= 10 && hz * k < rate * 0.45; ++k)
+                    v += std::sin (2.0 * juce::MathConstants<double>::pi * hz * k * t) / k;
+                const double env = std::min (1.0, t / 0.01) * std::min (1.0, (length - t) / 0.02);
+                for (int c = 0; c < a.getNumChannels(); ++c)
+                    a.addSample (c, i, (float) (0.12 * v * env));
+            }
+        }
+    };
+    const auto judge = [] (const Audio& a, double r)
+    {
+        const auto key = KeyDetect::fromAudio (a, r);
+        return Tonal::decide (Tonal::analyse (a, a.getNumSamples(), r), key.root, key.minor);
+    };
+
+    Audio note (2, (int) (2.0 * rate));
+    note.clear();
+    saws (note, { 57.0 }, 0.0, 2.0);
+    const auto n = judge (note, rate);
+    check (n.what == Tonal::What::Note && n.level == Tonal::Level::High && std::abs (n.noteMidi - 57.0f) < 0.5f,
+           "Una nota (La2 con sus armónicos): nota, nivel alto, no una tonalidad", juce::String ((int) n.what) + " " + juce::String (n.noteMidi, 2));
+
+    Audio chord (2, (int) (3.0 * rate));
+    chord.clear();
+    saws (chord, { 48.0, 52.0, 55.0, 60.0 }, 0.0, 3.0);         // C E G C
+    const auto c = judge (chord, rate);
+    check (c.what == Tonal::What::Chord && c.chordRoot == 0 && c.chordKind == 0 && c.level >= Tonal::Level::Medium,
+           "Un acorde de Do mayor sostenido: acorde «Do», no una nota ni una tonalidad",
+           juce::String ((int) c.what) + " raíz " + juce::String (c.chordRoot) + " tipo " + juce::String (c.chordKind));
+
+    Audio phrase (2, (int) (8.0 * rate));
+    phrase.clear();
+    const std::vector<std::vector<double>> prog { { 45, 57, 60, 64 }, { 50, 62, 65, 69 }, { 52, 64, 67, 71 }, { 45, 57, 60, 64 } };   // Am Dm Em Am
+    for (size_t i = 0; i < prog.size(); ++i)
+        for (const double m : prog[i])
+            saws (phrase, { m }, 2.0 * (double) i, 2.0);
+    const auto k = judge (phrase, rate);
+    check (k.what == Tonal::What::Key && k.keyRoot == 9 && k.keyMinor && k.level >= Tonal::Level::Medium,
+           "Una progresión Lam-Rem-Mim-Lam: tonalidad La menor (empieza y acaba en Lam)",
+           juce::String ((int) k.what) + " " + juce::String (k.keyRoot) + (k.keyMinor ? "m" : "") + " nivel " + juce::String ((int) k.level));
+
+    const auto d = judge (drumLoop (rate, 120.0, 8), rate);
+    // (its kick is a 60 Hz tone: «ambiguous, few notes» is as true as «not tonal»; never a key, a chord or a note)
+    check (d.what == Tonal::What::NotTonal || d.what == Tonal::What::Ambiguous, "Un loop de batería: no tonal o ambiguo, nunca una tonalidad, un acorde o una nota inventados",
+           juce::String ((int) d.what) + " " + d.why);
+
+    Audio tiny (2, 2400);
+    tiny.clear();
+    saws (tiny, { 69.0 }, 0.0, 0.03);
+    const auto t = judge (tiny, rate);
+    check (t.what == Tonal::What::Unknown || t.what == Tonal::What::Note, "Casi nada de sonido: sin información suficiente (o su nota)", juce::String ((int) t.what) + " " + t.why);
+
+    // in the catalogue
+    const auto base = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima tonal prueba");
+    base.deleteRecursively();
+    const auto lib = base.getChildFile ("Lib");
+    Audio bass (2, (int) (1.5 * rate));
+    bass.clear();
+    saws (bass, { 36.0 }, 0.0, 1.5);
+    writeWav (lib.getChildFile ("Bass_C.wav"), bass, rate);
+    writeWav (lib.getChildFile ("Keys loop 120bpm.wav"), phrase, rate);
+    Catalog::Catalogue cat;
+    cat.setCacheFolder (base.getChildFile ("cache"));
+    cat.addLibrary (lib, "Lib", false);
+    cat.setActive (true);
+    cat.waitUntilDone (120000);
+    const auto all = cat.query ({});
+    const auto* b = byName (all, "Bass_C");
+    const auto* l = byName (all, "Keys loop 120bpm");
+    check (b != nullptr && b->keyRoot < 0 && b->noteClass == 0 && b->harmony == Catalog::SingleNote,
+           "Bass_C (una nota): «C» es su nota, Do; sin tonalidad",
+           b == nullptr ? juce::String ("no está") : "tonalidad " + juce::String (b->keyRoot) + ", nota " + Catalog::noteText (b->noteClass, b->noteMidi));
+    check (l != nullptr && l->keyRoot == 9 && l->keyMinor && l->keyFrom == Catalog::From::Analysis && l->keyLevel >= 2,
+           "Un loop sin tonalidad en el nombre: La menor por el análisis, con su nivel",
+           l == nullptr ? juce::String ("no está") : juce::String (l->keyRoot) + (l->keyMinor ? "m" : "") + " nivel " + juce::String ((int) l->keyLevel));
+    Catalog::Filter sure, est;
+    sure.keyRoot = 9;
+    sure.keyMode = 2;
+    est = sure;
+    est.reliability = 1;
+    const bool high = l != nullptr && l->keyLevel == 3;
+    check ((int) cat.query (sure).size() == (high ? 1 : 0) && cat.query (est).size() == 1,
+           "Filtro de fiabilidad: una estimación solo sale si se piden estimaciones",
+           juce::String ((int) cat.query (sure).size()) + " / " + juce::String ((int) cat.query (est).size()));
+    base.deleteRecursively();
+}
+
 void auditCatalogue()
 {
     using namespace CatalogTest;
@@ -7640,6 +7758,1191 @@ void auditColorPlay()
 }
 
 //==============================================================================
+// Note-on to sound, per engine (integral audit, 01-12-2026): a note placed at sample N sounds from N in every engine,
+// rate and block size (the engines add no latency of their own; the plug-in's only one is the output stage's, declared
+// to the host and checked in «tecnica»). Engine A is checked sample-exact in auditPlayback; here B to F, which build
+// their sound (B-D models, E grains, F spectral frames with its immediate start): how far after N the first sample is,
+// and how far the first moment at -20 dB of the note's loudest.
+void auditEngineLatency()
+{
+    title ("Latencia de nota por motor (B-F), a 44,1/48/88,2/96 kHz y bloques de 64/128/256");
+    for (const double rate : rates)
+    {
+        Sample s = SampleAnalysis::analyse (pluck (220.0, 1.5, rate), rate, "lat", false, true);
+        for (int engine = 1; engine <= 5; ++engine)
+        {
+            auto p = paramsFor (*s);
+            p[P::Engine] = (float) engine;
+            int worstFirst = 0, worstLoud = 0;
+            bool early = false;
+            for (const int block : { 64, 128, 256 })
+            {
+                const int at = 1000 + block / 3;
+                const auto y = render (s, p, SynthEngine::rootKey, rate, 0.4, 0.5, block, at);
+                int first = -1;
+                float peak = 0.0f;
+                for (int i = 0; i < y.getNumSamples(); ++i)
+                {
+                    const float v = std::abs (y.getSample (0, i)) + std::abs (y.getSample (1, i));
+                    if (first < 0 && v > 0.0f)
+                        first = i;
+                    peak = std::max (peak, v);
+                }
+                int loud = -1;
+                for (int i = 0; i < y.getNumSamples() && loud < 0; ++i)
+                    if (std::abs (y.getSample (0, i)) + std::abs (y.getSample (1, i)) >= 0.1f * peak)
+                        loud = i;
+                early = early || (first >= 0 && first < at);
+                worstFirst = std::max (worstFirst, first - at);
+                worstLoud = std::max (worstLoud, loud - at);
+            }
+            const double firstMs = 1000.0 * worstFirst / rate, loudMs = 1000.0 * worstLoud / rate;
+            // the sample itself reaches -20 dB of its loudest within its attack (a pluck: under 1 ms)
+            // (E and F build the note from grains or frames: their first sample is at the note too, and they reach the
+            // sample's level over their grain's fade, some 10 ms; measured 9.5-12 ms on a pluck with no attack of its own)
+            check (! early && firstMs <= 0.1 && loudMs <= (engine >= P::EngineGranular ? 20.0 : 5.0),
+                   juce::String ("Motor ") + "ABCDEF"[engine] + " a " + juce::String (rate / 1000.0, 1) + " kHz: suena desde la nota, sin retardo",
+                   "primera muestra +" + juce::String (firstMs, 2) + " ms, a -20 dB +" + juce::String (loudMs, 2) + " ms");
+        }
+    }
+}
+
+//==============================================================================
+// MIDI that must never leave a note sounding (integral audit, 01-12-2026): the sustain pedal down, a note played and
+// let go, then Reset All Controllers (CC 121) or All Notes Off (CC 123) or All Sound Off (CC 120): the note ends; the
+// pedal no longer holds the next notes. And the same pedal down without any of them: the note goes on (the pedal works).
+void auditMidiReset()
+{
+    title ("MIDI: Reset All Controllers, All Notes Off y All Sound Off apagan lo que el pedal retenía");
+    const double rate = 48000.0;
+    Sample s = SampleAnalysis::analyse (tone (220.0, 4.0, rate), rate, "pedal", false, true);
+    auto p = paramsFor (*s);
+    p[P::SustainType] = (float) P::SustainHold;
+    p[P::AmpS] = 1.0f;
+    p[P::AmpR] = 100.0f;
+    const auto run = [&] (int cc, bool secondNote)
+    {
+        // pedal down at 0, note on at 0, note off at 0.3 s, the controller at 0.6 s; a second note 0.8-1.0 s (key up at
+        // 1.0 s); the level from 1.6 to 1.8 s
+        SynthEngine e;
+        e.prepare (rate);
+        e.setSample (s);
+        e.prepareFx (p);
+        const int block = 128, length = (int) (1.8 * rate);
+        double tail = 0.0;
+        Audio buf (2, block);
+        for (int pos = 0; pos < length; pos += block)
+        {
+            juce::MidiBuffer midi;
+            const auto at = [&] (double t, const juce::MidiMessage& m) { const int i = (int) (t * rate); if (i >= pos && i < pos + block) midi.addEvent (m, i - pos); };
+            at (0.0, juce::MidiMessage::controllerEvent (1, 64, 127));
+            at (0.0, juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 0.8f));
+            at (0.3, juce::MidiMessage::noteOff (1, SynthEngine::rootKey));
+            if (cc >= 0)
+                at (0.6, juce::MidiMessage::controllerEvent (1, cc, 0));
+            if (secondNote)
+            {
+                at (0.8, juce::MidiMessage::noteOn (1, SynthEngine::rootKey + 4, 0.8f));
+                at (1.0, juce::MidiMessage::noteOff (1, SynthEngine::rootKey + 4));
+            }
+            e.process (buf, midi, p, 120.0);
+            if (pos >= (int) (1.6 * rate))
+                for (int i = 0; i < block; ++i)
+                    tail = std::max (tail, (double) std::abs (buf.getSample (0, i)));
+        }
+        return tail;
+    };
+    const double held = run (-1, false);
+    check (held > 0.01, "Pedal pisado sin nada más: la nota sigue sonando (el pedal funciona)", db (toDb (held)));
+    for (const int cc : { 121, 123, 120 })
+    {
+        const double after = run (cc, cc == 121);
+        check (after < 1.0e-5, "CC " + juce::String (cc) + " con el pedal pisado: la nota acaba"
+                                   + (cc == 121 ? juce::String (", y la siguiente ya no queda retenida") : juce::String()),
+               db (toDb (std::max (after, 1.0e-12))));
+    }
+}
+
+//==============================================================================
+// The output never carries a sample that is not a number (integral audit, 01-12-2026): a NaN put into a block just
+// before the output check is caught, the block goes out silent, and the next notes sound as before.
+void auditNonFiniteGuard()
+{
+    title ("Salida: nunca un valor no numérico (NaN o infinito) hacia el host");
+    const double rate = 48000.0;
+    ReanimaProcessor proc;
+    proc.setPlayConfigDetails (0, 2, rate, 256);
+    proc.prepareToPlay (rate, 256);
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima nan tono.wav");
+    {
+        Audio t (2, (int) rate);
+        for (int i = 0; i < t.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                t.setSample (c, i, (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * i / rate)));
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+            w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+    }
+    proc.loadSampleNow (file);
+    for (int k = 0; k < 600 && proc.isLoading(); ++k)
+    {
+        juce::Thread::sleep (10);
+        proc.serviceMessageThread();
+    }
+    Audio buf (2, 256);
+    const auto play = [&] (int count, bool noteFirst)
+    {
+        bool finite = true;
+        double peak = 0.0;
+        for (int b = 0; b < count; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0 && noteFirst)
+                midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 0.8f), 0);
+            buf.clear();
+            proc.processBlock (buf, midi);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < 256; ++i)
+                {
+                    finite = finite && std::isfinite (buf.getSample (c, i));
+                    peak = std::max (peak, (double) std::abs (buf.getSample (c, i)));
+                }
+        }
+        return std::make_pair (finite, peak);
+    };
+    play (20, true);
+    ReanimaProcessor::injectNonFiniteForTests = true;
+    const auto hit = play (1, false);
+    const auto after = play (40, true);
+    check (hit.first && proc.nonFiniteBlocks.load() == 1 && after.first && after.second > 0.01,
+           "Un NaN en la salida: el bloque sale en silencio, el motor empieza limpio y la nota siguiente suena",
+           juce::String (proc.nonFiniteBlocks.load()) + " bloque(s); después pico " + juce::String (after.second, 3));
+    file.deleteFile();
+}
+
+//==============================================================================
+// Silence (integral audit, 01-12-2026), through the whole processor as a host plays it (MASTER on, the preset as a
+// new instance has it): with no note, the output is exactly zero; after a note has been let go and its release and the
+// effects' tails have ended, exactly zero again; and while a note sounds, no DC (its mean against its level).
+void auditSilence()
+{
+    title ("Silencio digital y DC por el procesador completo (MASTER encendido)");
+    for (const double rate : { 44100.0, 96000.0 })
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 256);
+        proc.prepareToPlay (rate, 256);
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima silencio.wav");
+        {
+            Audio t (2, (int) (2.0 * rate));
+            for (int i = 0; i < t.getNumSamples(); ++i)
+                for (int c = 0; c < 2; ++c)
+                    t.setSample (c, i, (float) (0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 300.0 * i / rate)));      // 300 Hz: a whole number of samples per cycle at 44.1 and 96 kHz
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+            juce::WavAudioFormat wav;
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+        }
+        proc.loadSampleNow (file);
+        for (int k = 0; k < 600 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (10);
+            proc.serviceMessageThread();
+        }
+        Audio buf (2, 256);
+        std::vector<double> kept;
+        const auto run = [&] (double seconds, int noteOnBlock, int noteOffBlock, double& peak, double& sum, double& sumSq, long& count)
+        {
+            peak = sum = sumSq = 0.0;
+            count = 0;
+            kept.clear();
+            const int blocks = (int) (seconds * rate / 256.0);
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == noteOnBlock)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 0.8f), 0);
+                if (b == noteOffBlock)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, SynthEngine::rootKey), 0);
+                buf.clear();
+                proc.processBlock (buf, midi);
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        const double v = buf.getSample (c, i);
+                        peak = std::max (peak, std::abs (v));
+                        sum += v;
+                        sumSq += v * v;
+                        ++count;
+                    }
+                for (int i = 0; i < 256; ++i)
+                    kept.push_back (0.5 * (buf.getSample (0, i) + buf.getSample (1, i)));
+            }
+        };
+        double peak, sum, sumSq;
+        long count;
+        const juce::String tag = juce::String (rate / 1000.0, 1) + " kHz: ";
+        run (3.0, -1, -1, peak, sum, sumSq, count);
+        check (peak == 0.0, tag + "sin notas, la salida es cero exacto", juce::String (peak));
+        // a note held: its DC once it is steady (0.5 s after it starts, 0.5 s long: a whole number of the tone's cycles)
+        run (0.5, 0, -1, peak, sum, sumSq, count);
+        run (0.5, -1, -1, peak, sum, sumSq, count);
+        // the mean over whole cycles of the tone (a part of a cycle has a mean of its own, which is not DC)
+        const int period = (int) std::lround (rate / 300.0), whole = (int) kept.size() / period * period;
+        double m = 0.0;
+        for (int i = 0; i < whole; ++i)
+            m += kept[(size_t) i];
+        const double mean = std::abs (m / std::max (1, whole)), rms = std::sqrt (sumSq / (double) count);
+        check (rms > 1.0e-3 && mean < rms * 1.0e-3, tag + "mientras suena una nota, sin DC (media por debajo de -60 dB de su nivel)",
+               "media " + juce::String (mean, 8) + ", nivel " + juce::String (rms, 4));
+        // let go; its release and every tail end; then silence for good
+        run (12.0, -1, 0, peak, sum, sumSq, count);
+        run (2.0, -1, -1, peak, sum, sumSq, count);
+        check (peak < 1.0e-7, tag + "12 s después de soltar, silencio (por debajo de -140 dBFS)", juce::String (peak, 10));
+        file.deleteFile();
+    }
+}
+
+//==============================================================================
+// PLAY <-> LOOP while a note sounds (integral audit, 01-12-2026): the voice was set up for the mode it started in, and the
+// render reads the mode of each block. What comes out at the change: finite, no jump far over the note's own steps.
+void auditPlayModeSwitch()
+{
+    title ("PLAY <-> LOOP con una nota sonando: sin saltos ni valores no finitos");
+    const double rate = 48000.0;
+    Sample s = SampleAnalysis::analyse (tone (220.0, 4.0, rate), rate, "modo", false, true);
+    // 0: PLAY -> LOOP, 1: LOOP -> PLAY, 2: LOOP Normal -> Slice, 3: LOOP Slice -> Normal
+    for (const int kind : { 0, 1, 2, 3 })
+    {
+        const bool toLoop = kind == 0;
+        auto p = paramsFor (*s);
+        p[P::SustainType] = (float) P::SustainHold;
+        p[P::AmpS] = 1.0f;
+        p[P::PlayMode] = (float) (toLoop ? P::PlayOneShot : P::PlayLoop);
+        p[P::LoopKind] = (float) (kind == 3 ? P::LoopSlice : P::LoopNormal);
+        SynthEngine e;
+        e.prepare (rate);
+        e.setSample (s);
+        e.prepareFx (p);
+        Audio buf (2, 128);
+        double stepBefore = 0.0, stepAfter = 0.0, peakAfter = 0.0;
+        bool finite = true;
+        float last = 0.0f;
+        const int change = (int) (0.6 * rate / 128);
+        for (int b = 0; b < (int) (1.2 * rate / 128); ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 0.8f), 0);
+            if (b == change && kind <= 1)
+                p[P::PlayMode] = (float) (toLoop ? P::PlayLoop : P::PlayOneShot);
+            if (b == change && kind >= 2)
+                p[P::LoopKind] = (float) (kind == 2 ? P::LoopSlice : P::LoopNormal);
+            e.process (buf, midi, p, 120.0);
+            for (int i = 0; i < 128; ++i)
+            {
+                const float v = buf.getSample (0, i);
+                finite = finite && std::isfinite (v);
+                const double step = std::abs (v - last);
+                last = v;
+                if (b > 50 && b < change)
+                    stepBefore = std::max (stepBefore, step);
+                else if (b >= change && b < change + 40)
+                {
+                    stepAfter = std::max (stepAfter, step);
+                    peakAfter = std::max (peakAfter, (double) std::abs (v));
+                }
+            }
+        }
+        check (finite && stepAfter <= 2.0 * stepBefore + 1.0e-6,
+               juce::String (kind == 0 ? "PLAY -> LOOP" : kind == 1 ? "LOOP -> PLAY" : kind == 2 ? "LOOP Normal -> Slice" : "LOOP Slice -> Normal")
+                   + " a mitad de nota: sin salto (clic) en el cambio",
+               "salto mayor x" + juce::String (stepAfter / std::max (1.0e-9, stepBefore), 2) + " del de la nota, pico después " + juce::String (peakAfter, 3));
+    }
+}
+
+//==============================================================================
+// Presets with their sample or with the settings only (06-12-2026): what each brings back, the same sound after a round
+// trip, the presets of before, a sample that is gone.
+// 06-12-2026: the factory presets of STEP FX and ARP · SEQ (50 each, PatternPresets.h): all there, none twice, each set
+// and found again (also through the project's state), each STEP FX one heard different from the dry sound and from
+// the others, each ARP · SEQ one playing in the key (two keys) and on the DAW's beat; and the preset saved as two
+// versions (settings only / with the sample), either or both, each a file of its own.
+//==============================================================================
+// The on/off switches on the tabs (06-12-2026): FILTRO · MOD, MATRIZ, FX, STEP FX and ARP · SEQ. Off from the
+// start sounds like the section's own settings turned off; switched off and on during a chord it fades (no click
+// more than without switching) and, once faded, sounds like it was off; on, nothing changes. ARP · SEQ hands the
+// keys held over: switched off, the chord plays as it came; switched on again, no note hangs.
+void auditSectionBypass()
+{
+    title ("Interruptores de las pestañas: bypass de FILTRO · MOD, MATRIZ, FX, STEP FX y ARP · SEQ");
+    const double rate = 48000.0;
+    const int block = 512, total = (int) (4.0 * rate);
+    const auto setP = [] (ReanimaProcessor& p, int index, float v)
+    {
+        if (auto* q = p.apvts.getParameter (P::defs()[(size_t) index].id))
+            q->setValueNotifyingHost (q->convertTo0to1 (v));
+    };
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_bypass_tone.wav");
+    {
+        Audio tone (2, (int) (3.0 * rate));
+        for (int i = 0; i < tone.getNumSamples(); ++i)
+        {
+            const double t = i / rate;
+            const double v = 0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t) + 0.15 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)
+                           + 0.08 * std::sin (2.0 * juce::MathConstants<double>::pi * 1320.0 * t);
+            tone.setSample (0, i, (float) v);
+            tone.setSample (1, i, (float) v);
+        }
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)))
+            w->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples());
+    }
+    // A chord held from 0 to 2.5 s through everything at once: the filter moved by LFO 1, Velocidad to Pan (a
+    // MATRIZ row of its own), a delay and a chorus, a STEP FX preset. `change` runs before each block.
+    const auto render = [&] (const std::function<void (ReanimaProcessor&)>& setup, const std::function<void (ReanimaProcessor&, int)>& change)
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, block);
+        proc.prepareToPlay (rate, block);
+        proc.loadSampleNow (file);
+        for (int k = 0; k < 400 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (10);
+            proc.serviceMessageThread();
+        }
+        setP (proc, P::MonoBass, 0.0f);
+        setP (proc, P::AmpR, 40.0f);
+        setP (proc, P::FltOn, 1.0f);
+        setP (proc, P::FltFreq, 700.0f);
+        setP (proc, P::FltRes, 0.5f);
+        setP (proc, P::M1Src, (float) P::SrcLfo1);
+        setP (proc, P::M1Dst, (float) P::DstCutoff);
+        setP (proc, P::M1Amt, 0.6f);
+        setP (proc, P::M2Src, (float) P::SrcVelocity);
+        setP (proc, P::M2Dst, (float) P::DstPan);
+        setP (proc, P::M2Amt, 0.7f);
+        setP (proc, P::fxType (0), (float) Fx::Delay);
+        setP (proc, P::fxOn (0), 1.0f);
+        setP (proc, P::fxType (1), (float) Fx::Chorus);
+        setP (proc, P::fxOn (1), 1.0f);
+        proc.applyStepFxPreset (0);
+        if (setup)
+            setup (proc);
+        proc.serviceMessageThread();
+        proc.prepareToPlay (rate, block);       // the switches where they are (as a project opens)
+        Audio out (2, total), buf (2, block);
+        for (int pos = 0; pos < total; pos += block)
+        {
+            if (change)
+                change (proc, pos);
+            juce::MidiBuffer m;
+            if (pos == 0)
+                for (const int n : { 48, 55, 64 })
+                    m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+            if (pos <= (int) (2.5 * rate) && pos + block > (int) (2.5 * rate))
+                for (const int n : { 48, 55, 64 })
+                    m.addEvent (juce::MidiMessage::noteOff (1, n), (int) (2.5 * rate) - pos);
+            buf.clear();
+            proc.processBlock (buf, m);
+            out.copyFrom (0, pos, buf, 0, 0, block);
+            out.copyFrom (1, pos, buf, 1, 0, block);
+            if (pos % (block * 40) == 0)
+                proc.serviceMessageThread();
+        }
+        return out;
+    };
+    const auto diffDb = [] (const Audio& a, const Audio& b, double from, double to, double r)
+    {
+        double d = 0.0, e = 0.0;
+        for (int c = 0; c < 2; ++c)
+            for (int i = (int) (from * r); i < (int) (to * r); ++i)
+            {
+                const double x = a.getSample (c, i), y = b.getSample (c, i);
+                d += (x - y) * (x - y);
+                e += y * y;
+            }
+        return e <= 0.0 ? (d <= 0.0 ? -300.0 : 300.0) : 10.0 * std::log10 (std::max (1.0e-30, d / e));
+    };
+    const Audio on = render ({}, {});
+
+    struct Section { const char* name; int param; std::function<void (ReanimaProcessor&)> manualOff; bool upstream = false; };
+    const std::vector<Section> sections {
+        { "FILTRO · MOD", P::SecFilterMod, [&] (ReanimaProcessor& p) { setP (p, P::FltOn, 0.0f); setP (p, P::M1Amt, 0.0f); }, true },
+        { "MATRIZ", P::SecMatrix, [&] (ReanimaProcessor& p) { setP (p, P::M1Amt, 0.0f); setP (p, P::M2Amt, 0.0f); }, true },
+        { "FX", P::SecFx, [&] (ReanimaProcessor& p) { setP (p, P::fxOn (0), 0.0f); setP (p, P::fxOn (1), 0.0f); } },
+        { "STEP FX", P::StepFxOn, [&] (ReanimaProcessor& p) { setP (p, P::StepFxOn, 0.0f); } },
+    };
+    for (const auto& sec : sections)
+    {
+        // before FX and STEP FX: compared without them (their tails keep what came before the switch)
+        const auto dryRack = [&] (ReanimaProcessor& p)
+        {
+            if (sec.upstream)
+                setP (p, P::SecFx, 0.0f);
+            if (sec.param != P::StepFxOn)
+                setP (p, P::StepFxOn, 0.0f);
+        };
+        const Audio onHere = sec.param != P::StepFxOn ? render (dryRack, {}) : on;
+        const Audio off = render ([&] (ReanimaProcessor& p) { dryRack (p); setP (p, sec.param, 0.0f); }, {});
+        const Audio manual = render ([&] (ReanimaProcessor& p) { dryRack (p); sec.manualOff (p); }, {});
+        const Audio toggled = render (dryRack, [&] (ReanimaProcessor& p, int pos)
+        {
+            if (pos == 32 * block)
+                setP (p, sec.param, 0.0f);          // 0.34 s
+            if (pos == 160 * block)
+                setP (p, sec.param, 1.0f);          // 1.71 s
+        });
+        const double offVsManual = diffDb (off, manual, 0.0, 3.5, rate);
+        const double offVsOn = diffDb (off, onHere, 0.05, 2.4, rate);
+        const double fadedVsOff = diffDb (toggled, off, 0.8, 1.7, rate);
+        const double backVsOn = diffDb (toggled, onHere, 0.05, 0.34, rate);
+        const int clicks = clicksIn (toggled, (int) (0.2 * rate));
+        const int clicksOn = std::max (clicksIn (onHere, (int) (0.2 * rate)), clicksIn (off, (int) (0.2 * rate)));
+        if (clicks > clicksOn)
+        {
+            // where: the second difference far above its surroundings (as clicksIn), left channel
+            const float* x = toggled.getReadPointer (0);
+            juce::String at;
+            int shown = 0;
+            for (int i = (int) (0.2 * rate); i + 480 < total && shown < 12; ++i)
+            {
+                const double d2 = std::abs ((double) x[i] - 2.0 * x[i - 1] + x[i - 2]);
+                double around = 0.0;
+                for (int k = i - 480; k < i + 480; k += 8)
+                    around += std::abs ((double) x[k] - 2.0 * x[k - 1] + x[k - 2]);
+                around /= 120.0;
+                if (d2 > 12.0 * around + 1.0e-4)
+                {
+                    at << juce::String (i / rate, 4) << " s ";
+                    ++shown;
+                    i += 480;
+                }
+            }
+            std::printf ("   clics de %s en: %s%c", sec.name, at.toRawUTF8(), 10);
+        }
+        check (offVsManual < -120.0, juce::String (P::u8 (sec.name)) + " apagada desde el principio suena como sus propios ajustes apagados",
+               "diferencia " + db (offVsManual));
+        check (offVsOn > -30.0, juce::String (P::u8 (sec.name)) + ": el interruptor cambia el sonido", "apagada frente a encendida " + db (offVsOn));
+        check (fadedVsOff < -25.0 && backVsOn < -120.0, juce::String (P::u8 (sec.name)) + ": apagada a mitad de acorde, tras el fundido suena como apagada",
+               "frente a apagada " + db (fadedVsOff) + "; antes de apagarla, igual a encendida " + db (backVsOn));
+        // and the sharpest jump right at the two switches (60 ms from each), next to the same moments on and off
+        const auto sharpest = [&] (const Audio& a)
+        {
+            double worst = 0.0;
+            for (const double at : { 32.0 * block / rate, 160.0 * block / rate })
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float* x = a.getReadPointer (c);
+                    for (int i = (int) (at * rate) - 64; i < (int) ((at + 0.06) * rate); ++i)
+                        worst = std::max (worst, std::abs ((double) x[i] - 2.0 * x[i - 1] + x[i - 2]));
+                }
+            return worst;
+        };
+        const double jump = sharpest (toggled), jumpRef = std::max (sharpest (onHere), sharpest (off));
+        check (jump <= 1.25 * jumpRef, juce::String (P::u8 (sec.name)) + ": en el momento de pulsar el interruptor no hay salto",
+               "salto " + juce::String (jump, 5) + ", encendida o apagada sin tocarlo " + juce::String (jumpRef, 5));
+        check (clicks <= clicksOn, juce::String (P::u8 (sec.name)) + ": apagar y encender a mitad de acorde no hace clics",
+               juce::String (clicks) + " clics (sin tocar el interruptor, encendida o apagada: " + juce::String (clicksOn) + ")");
+    }
+
+    // ARP · SEQ: with the chord held, switched off at 1 s (the chord plays as it came) and on at 1.7 s; keys up at
+    // 2.5 s: silence after (nothing hangs).
+    {
+        // without FX and STEP FX, whose tails would last past the keys
+        const auto arpOn = [&] (ReanimaProcessor& p) { p.applyArpPreset (0); setP (p, P::ArpSync, 0.0f); setP (p, P::SecFx, 0.0f); setP (p, P::StepFxOn, 0.0f); };
+        const Audio direct = render ([&] (ReanimaProcessor& p) { setP (p, P::SecFx, 0.0f); setP (p, P::StepFxOn, 0.0f); }, {});
+        const Audio toggled = render (arpOn, [&] (ReanimaProcessor& p, int pos)
+        {
+            if (pos == 94 * block)
+                setP (p, P::ArpOn, 0.0f);           // 1.0 s
+            if (pos == 160 * block)
+                setP (p, P::ArpOn, 1.0f);           // 1.71 s
+        });
+        // the chord again, from its notes (not the same phases as one held from 0): the level of the chord as it came
+        const double asItCame = toDb (rmsOf (toggled.getReadPointer (0) + (int) (1.3 * rate), (int) (0.4 * rate))
+                                      / std::max (1.0e-9, rmsOf (direct.getReadPointer (0) + (int) (1.3 * rate), (int) (0.4 * rate))));
+        const double tail = toDb (rmsOf (toggled.getReadPointer (0) + (int) (3.6 * rate), (int) (0.35 * rate)));
+        const double during = toDb (rmsOf (toggled.getReadPointer (0) + (int) (1.9 * rate), (int) (0.5 * rate)));
+        check (std::abs (asItCame) < 3.0, "ARP · SEQ apagado con el acorde pulsado: el acorde sigue sonando tal cual se tocó",
+               "nivel frente al acorde sin arpegiador " + db (asItCame));
+        check (during > -50.0 && tail < -90.0, "ARP · SEQ encendido de nuevo: arpegia el acorde y al soltar no queda ninguna nota colgada",
+               "con el acorde " + db (during) + ", tras soltar " + db (tail));
+    }
+    file.deleteFile();
+}
+
+void auditPatternPresets()
+{
+    title ("Presets de STEP FX y ARP · SEQ (50 + 50) y guardado en dos versiones");
+    const double rate = 48000.0;
+    const auto setP = [] (ReanimaProcessor& p, int index, float v)
+    {
+        if (auto* q = p.apvts.getParameter (P::defs()[(size_t) index].id))
+            q->setValueNotifyingHost (q->convertTo0to1 (v));
+    };
+    const auto& fxList = PatternPresets::stepFx();
+    const auto& arpList = PatternPresets::arp();
+
+    // --- counts, names and patterns: none twice
+    {
+        juce::StringArray names, patterns, categories;
+        for (const auto& p : fxList)
+        {
+            names.addIfNotAlreadyThere (p.name);
+            patterns.addIfNotAlreadyThere (p.pattern.toString());
+            categories.addIfNotAlreadyThere (p.category);
+        }
+        bool neutral = false;
+        for (const auto& p : fxList)
+            neutral = neutral || p.pattern == StepFx::Pattern();
+        check (fxList.size() == 50 && names.size() == 50 && patterns.size() == 50 && ! neutral,
+               "STEP FX: 50 presets, nombres y patrones distintos, ninguno neutro",
+               juce::String ((int) fxList.size()) + " presets, " + juce::String (names.size()) + " nombres, " + juce::String (patterns.size())
+                   + " patrones, " + juce::String (categories.size()) + " categorías");
+    }
+    {
+        juce::StringArray names, sets, categories;
+        for (const auto& a : arpList)
+        {
+            names.addIfNotAlreadyThere (a.name);
+            sets.addIfNotAlreadyThere (a.pattern.toString() + "/" + juce::String (a.mode) + "/" + juce::String (a.mode == 1 ? a.direction : a.style) + "/"
+                                       + juce::String (a.rate) + "/" + juce::String (a.mode == 1 ? 1 : a.octaves) + "/" + juce::String (a.swing) + "/" + juce::String (a.gate));
+            categories.addIfNotAlreadyThere (a.category);
+        }
+        int rates = 0;
+        for (int r = 0; r < 12; ++r)
+            for (const auto& a : arpList)
+                if (a.rate == r)
+                {
+                    ++rates;
+                    break;
+                }
+        check (arpList.size() == 50 && names.size() == 50 && sets.size() == 50,
+               "ARP · SEQ: 50 presets, nombres y ajustes distintos",
+               juce::String ((int) arpList.size()) + " presets, " + juce::String (names.size()) + " nombres, " + juce::String (sets.size()) + " distintos, "
+                   + juce::String (categories.size()) + " categorías, " + juce::String (rates) + " de 12 ritmos");
+    }
+
+    // --- set and found again, also after the project's state goes to another instance
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 256);
+        proc.prepareToPlay (rate, 256);
+        int found = 0, back = 0, on = 0;
+        for (int i = 0; i < (int) fxList.size(); ++i)
+        {
+            setP (proc, P::StepFxOn, 0.0f);
+            proc.applyStepFxPreset (i);
+            found += proc.currentStepFxPreset() == i ? 1 : 0;
+            on += proc.paramValue (P::StepFxOn) > 0.5f ? 1 : 0;
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            ReanimaProcessor other;
+            other.setStateInformation (state.getData(), (int) state.getSize());
+            back += other.currentStepFxPreset() == i && other.stepFxPattern() == fxList[(size_t) i].pattern && other.paramValue (P::StepFxOn) > 0.5f ? 1 : 0;
+        }
+        check (found == 50 && on == 50 && back == 50, "STEP FX: cada preset se aplica (enciende STEP FX), se reconoce en el menú y vuelve igual con el proyecto",
+               juce::String (found) + "/50 reconocidos, " + juce::String (on) + "/50 encendidos, " + juce::String (back) + "/50 iguales en otra instancia");
+
+        found = back = on = 0;
+        int keyKept = 0;
+        setP (proc, P::KeySource, 0.0f);
+        setP (proc, P::KeyRoot, 2.0f);
+        setP (proc, P::KeyScale, (float) StepSeq::ScaleDorian);
+        setP (proc, P::ArpSync, 0.0f);
+        for (int i = 0; i < (int) arpList.size(); ++i)
+        {
+            setP (proc, P::ArpOn, 0.0f);
+            proc.applyArpPreset (i);
+            found += proc.currentArpPreset() == i ? 1 : 0;
+            on += proc.paramValue (P::ArpOn) > 0.5f ? 1 : 0;
+            keyKept += (int) proc.paramValue (P::KeyRoot) == 2 && (int) proc.paramValue (P::KeyScale) == StepSeq::ScaleDorian && proc.paramValue (P::ArpSync) < 0.5f ? 1 : 0;
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            ReanimaProcessor other;
+            other.setStateInformation (state.getData(), (int) state.getSize());
+            back += other.currentArpPreset() == i && other.seqPattern() == arpList[(size_t) i].pattern ? 1 : 0;
+        }
+        check (found == 50 && on == 50 && back == 50, "ARP · SEQ: cada preset se aplica (enciende el módulo), se reconoce en el menú y vuelve igual con el proyecto",
+               juce::String (found) + "/50 reconocidos, " + juce::String (on) + "/50 encendidos, " + juce::String (back) + "/50 iguales en otra instancia");
+        check (keyKept == 50, "ARP · SEQ: un preset no toca la tonalidad ni Sync", juce::String (keyKept) + "/50");
+        // a step changed by hand: no preset is shown any more
+        auto changed = proc.seqPattern();
+        changed.value[StepSeq::Velocity][0] = 33.0f;
+        proc.setSeqPattern (changed);
+        auto fxChanged = proc.stepFxPattern();
+        fxChanged.lane[0].value[0] = 0.123f;
+        proc.setStepFxPattern (fxChanged);
+        check (proc.currentArpPreset() < 0 && proc.currentStepFxPreset() < 0, "Cambiado a mano: el menú dice Personalizado", "");
+    }
+
+    // --- STEP FX heard: a pad chord through each preset, 2 bars at 120 from bar 1 (Transporte)
+    {
+        const int n = (int) (4.0 * rate), block = 256;
+        Audio dry (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            double v = 0.0;
+            for (const double hz : { 130.81, 164.81, 196.0, 261.63 })
+                v += 0.12 * (2.0 * std::fmod (hz * i / rate + hz * 0.001, 1.0) - 1.0);
+            dry.setSample (0, i, (float) v);
+            dry.setSample (1, i, (float) (v * 0.98));
+        }
+        const auto energy = [] (const Audio& a)
+        {
+            double e = 0.0;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < a.getNumSamples(); ++i)
+                    e += (double) a.getSample (c, i) * a.getSample (c, i);
+            return e;
+        };
+        const auto distance = [] (const Audio& a, const Audio& b)
+        {
+            double d = 0.0, e = 0.0;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < a.getNumSamples(); ++i)
+                {
+                    const double x = (double) a.getSample (c, i) - b.getSample (c, i);
+                    d += x * x;
+                    e += (double) b.getSample (c, i) * b.getSample (c, i);
+                }
+            return 10.0 * std::log10 ((d + 1.0e-30) / (e + 1.0e-30));
+        };
+        std::vector<Audio> outs;
+        bool finite = true;
+        double leastFromDry = 0.0, loudest = -200.0;
+        juce::String leastName;
+        for (const auto& preset : fxList)
+        {
+            StepFx::Processor fx;
+            fx.prepare (rate);
+            Audio y (dry);
+            for (int pos = 0; pos < n; pos += block)
+            {
+                const int len = std::min (block, n - pos);
+                StepFx::Clock clock;
+                clock.playing = true;
+                clock.bpm = 120.0;
+                clock.ppq = pos / rate * 2.0;
+                fx.process (y.getWritePointer (0, pos), y.getWritePointer (1, pos), len, true, StepFx::Transport, clock, preset.pattern);
+            }
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i)
+                    finite = finite && std::isfinite (y.getSample (c, i)) && std::abs (y.getSample (c, i)) < 8.0f;
+            const double d = distance (y, dry);
+            if (outs.empty() || d < leastFromDry)
+            {
+                leastFromDry = d;
+                leastName = preset.name;
+            }
+            loudest = std::max (loudest, 10.0 * std::log10 (energy (y) / energy (dry)));
+            outs.push_back (y);
+        }
+        double closest = 0.0;
+        juce::String pair;
+        for (size_t a = 0; a < outs.size(); ++a)
+            for (size_t b = a + 1; b < outs.size(); ++b)
+            {
+                const double d = distance (outs[a], outs[b]);
+                if ((a == 0 && b == 1) || d < closest)
+                {
+                    closest = d;
+                    pair = fxList[a].name + " / " + fxList[b].name;
+                }
+            }
+        check (finite && leastFromDry > -40.0, "STEP FX: cada preset cambia el sonido (la diferencia con la señal seca, sin valores raros)",
+               P::u8 ("el más cercano a la seca: ") + leastName + " " + juce::String (leastFromDry, 1) + " dB; el que más sube el nivel: "
+                   + juce::String (loudest, 1) + " dB");
+        check (closest > -20.0, "STEP FX: los 50 presets suenan distintos entre sí", P::u8 ("los dos más parecidos: ") + pair + " " + juce::String (closest, 1) + " dB");
+    }
+
+    // --- ARP · SEQ played: 2 bars at 120 with the DAW from bar 1, in C major (C-E-G held) and D dorian (D-F-A held)
+    {
+        struct Key { int root, scale; std::vector<int> chord; };
+        const Key keys[] = { { 0, StepSeq::ScaleMajor, { 60, 64, 67 } }, { 2, StepSeq::ScaleDorian, { 62, 65, 69 } } };
+        int inKey = 0, sounding = 0, onBeat = 0, firstOn = 0, freeSounding = 0;
+        juce::StringArray takes;
+        juce::String outName;
+        for (int i = 0; i < (int) arpList.size(); ++i)
+        {
+            const auto& a = arpList[(size_t) i];
+            bool allIn = true, beat = true;
+            for (int k = 0; k < 2; ++k)
+            {
+                for (const bool host : { true, false })
+                {
+                    StepSeq::Settings s;
+                    s.on = true;
+                    s.seq = a.mode == 1;
+                    s.style = a.style;
+                    s.direction = a.direction;
+                    s.octaves = a.octaves;
+                    s.stepBeats = StepSeq::rateBeats (a.rate);
+                    s.swing = a.swing / 100.0f;
+                    s.gate = a.gate / 100.0f;
+                    s.sync = true;
+                    s.keyRoot = keys[k].root;
+                    s.keyScale = keys[k].scale;
+                    StepSeq::Player player;
+                    player.prepare (rate);
+                    player.setSeed (7);
+                    const int block = 512, n = (int) (4.0 * rate);
+                    juce::String take;
+                    int notes = 0, first = -1;
+                    for (int pos = 0; pos < n; pos += block)
+                    {
+                        juce::MidiBuffer in, out;
+                        if (pos == 0)
+                            for (const int note : (s.seq ? std::vector<int> { keys[k].chord[0] } : keys[k].chord))
+                                in.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0);
+                        player.process (in, out, block, s, a.pattern, host, host ? pos / rate * 2.0 : -1.0, 120.0);
+                        for (const auto m : out)
+                        {
+                            const auto msg = m.getMessage();
+                            if (msg.isNoteOff() && k == 0 && host)
+                                take << "-" << msg.getNoteNumber() << "@" << (pos + m.samplePosition) / 240 << " ";
+                            if (! msg.isNoteOn())
+                                continue;
+                            ++notes;
+                            if (first < 0)
+                                first = pos + m.samplePosition;
+                            allIn = allIn && StepSeq::inScale (msg.getNoteNumber(), keys[k].root, keys[k].scale);
+                            if (k == 0 && host)
+                                take << msg.getNoteNumber() << "@" << (pos + m.samplePosition) / 240 << "v" << (int) msg.getVelocity() << " ";
+                        }
+                    }
+                    if (host && k == 0)
+                    {
+                        sounding += notes > 0 ? 1 : 0;
+                        takes.add (take);
+                        // the first step on and sure: the first note on bar 1's downbeat
+                        if (a.pattern.at (StepSeq::On, 0) > 0.5f && a.pattern.at (StepSeq::Chance, 0) >= 1.0f)
+                        {
+                            ++firstOn;
+                            beat = first >= 0 && first < (int) (0.001 * rate);
+                            onBeat += beat ? 1 : 0;
+                        }
+                    }
+                    if (! host && k == 0)
+                        freeSounding += notes > 0 ? 1 : 0;
+                }
+            }
+            inKey += allIn ? 1 : 0;
+            if (! allIn && outName.isEmpty())
+                outName = a.name;
+        }
+        juce::StringArray distinct, twins;
+        for (int t = 0; t < takes.size(); ++t)
+        {
+            const int at = distinct.indexOf (takes[t]);
+            if (at >= 0)
+                for (int u = 0; u < t; ++u)
+                    if (takes[u] == takes[t])
+                    {
+                        twins.add (arpList[(size_t) u].name + " = " + arpList[(size_t) t].name);
+                        break;
+                    }
+            distinct.addIfNotAlreadyThere (takes[t]);
+        }
+        check (sounding == 50 && freeSounding == 50, "ARP · SEQ: cada preset toca, con el DAW en marcha y con su propio reloj",
+               juce::String (sounding) + "/50 con el DAW, " + juce::String (freeSounding) + "/50 sin él");
+        check (inKey == 50, "ARP · SEQ: todas las notas de cada preset en la tonalidad (Do mayor y Re dórico)", juce::String (inKey) + "/50" + (outName.isEmpty() ? juce::String() : ", fuera: " + outName));
+        check (onBeat == firstOn && firstOn > 0, "ARP · SEQ: con el DAW, la primera nota cae en el compás 1 (menos de 1 ms)", juce::String (onBeat) + "/" + juce::String (firstOn));
+        check (distinct.size() == 50, "ARP · SEQ: los 50 presets tocan distinto (notas, momentos, velocidades y duraciones)", juce::String (distinct.size()) + " tomas distintas de 50" + (twins.isEmpty() ? juce::String() : ": " + twins.joinIntoString ("; ")));
+    }
+
+    // --- the preset saved in two versions
+    {
+        const auto base = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima dos versiones prueba");
+        base.deleteRecursively();
+        const auto folder = base.getChildFile ("presets");
+        const auto writeTone = [&] (const juce::File& f, double hz)
+        {
+            Audio t (2, (int) rate);
+            for (int i = 0; i < t.getNumSamples(); ++i)
+                for (int c = 0; c < 2; ++c)
+                    t.setSample (c, i, (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / rate) * std::exp (-2.0 * i / rate)));
+            f.getParentDirectory().createDirectory();
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (f);
+            juce::WavAudioFormat wav;
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+        };
+        const auto fileA = base.getChildFile ("muestras/tono A.wav"), fileB = base.getChildFile ("muestras/tono B.wav");
+        writeTone (fileA, 220.0);
+        writeTone (fileB, 330.0);
+        const auto fresh = [&] (const juce::File& sample)
+        {
+            auto p = std::make_unique<ReanimaProcessor>();
+            p->setPlayConfigDetails (0, 2, rate, 256);
+            p->prepareToPlay (rate, 256);
+            p->setPresetFolder (folder);
+            if (sample != juce::File())
+            {
+                p->loadSampleNow (sample);
+                for (int k = 0; k < 600 && p->isLoading(); ++k)
+                {
+                    p->serviceMessageThread();
+                    juce::Thread::sleep (10);
+                }
+                p->serviceMessageThread();
+            }
+            return p;
+        };
+        auto a = fresh (fileA);
+        setP (*a, P::Engine, (float) P::EngineResynth);
+        setP (*a, P::FltFreq, 1234.0f);
+        a->applyStepFxPreset (3);
+        a->applyArpPreset (5);
+
+        const auto settingsName = P::u8 ("Mi sonido — Parámetros"), sampleName = P::u8 ("Mi sonido — Parámetros + Sample");
+        const auto fileOf = [&] (const juce::String& name) { return folder.getChildFile (name + ReanimaProcessor::presetExtension); };
+        juce::StringArray written;
+        const bool both = a->savePresetVersions ("Mi sonido", true, true, &written);
+        check (both && written.size() == 2 && fileOf (settingsName).existsAsFile() && fileOf (sampleName).existsAsFile()
+                   && ReanimaProcessor::presetKindOf (fileOf (settingsName)) == ReanimaProcessor::PresetKind::Settings
+                   && ReanimaProcessor::presetKindOf (fileOf (sampleName)) == ReanimaProcessor::PresetKind::WithSample,
+               "Las dos casillas: dos presets, «— Parámetros» (solo ajustes) y «— Parámetros + Sample» (con el sample)", written.joinIntoString (", "));
+        const auto settingsText = fileOf (settingsName).loadFileAsString();
+        check (! settingsText.contains ("sampleAudio=\"") && ! settingsText.contains ("samplePath=\"") && fileOf (sampleName).loadFileAsString().contains ("sampleAudio=\""),
+               "Son dos archivos distintos: el de parámetros no lleva ni nombra el sample, el otro lleva su audio",
+               juce::String (fileOf (settingsName).getSize()) + " / " + juce::String (fileOf (sampleName).getSize()) + " bytes");
+
+        // one box only: only its version
+        a->savePresetVersions ("Solo ajustes", true, false);
+        a->savePresetVersions ("Solo sonido", false, true);
+        check (fileOf (P::u8 ("Solo ajustes — Parámetros")).existsAsFile() && ! fileOf (P::u8 ("Solo ajustes — Parámetros + Sample")).existsAsFile()
+                   && fileOf (P::u8 ("Solo sonido — Parámetros + Sample")).existsAsFile() && ! fileOf (P::u8 ("Solo sonido — Parámetros")).existsAsFile(),
+               "Una sola casilla: solo su versión", "");
+        // saving a loaded version again: the same base, never a suffix on a suffix; neither writes over the other
+        check (ReanimaProcessor::presetBaseName (sampleName) == "Mi sonido" && ReanimaProcessor::presetBaseName (settingsName) == "Mi sonido"
+                   && ReanimaProcessor::presetVersionName (sampleName, false) == settingsName,
+               "El nombre base se recupera de una versión (sin sufijos dobles)", ReanimaProcessor::presetVersionName (sampleName, false));
+        a->savePresetVersions (sampleName, false, true);
+        check (fileOf (settingsName).loadFileAsString() == settingsText, "Guardar la versión con sample no toca la de parámetros", "");
+
+        // each loaded on its own, in an instance with sample B
+        auto b = fresh (fileB);
+        b->loadPreset (fileOf (settingsName));
+        for (int k = 0; k < 600 && b->isLoading(); ++k) { b->serviceMessageThread(); juce::Thread::sleep (10); }
+        b->serviceMessageThread();
+        const bool keptB = b->sampleFileName() == "tono B.wav";
+        const bool settingsIn = (int) b->paramValue (P::Engine) == P::EngineResynth && std::abs (b->paramValue (P::FltFreq) - 1234.0f) < 1.0f
+                                && b->currentStepFxPreset() == 3 && b->currentArpPreset() == 5;
+        check (keptB && settingsIn, "La versión de parámetros: pone los ajustes (STEP FX y ARP incluidos) y deja el sample que había",
+               "sample " + b->sampleFileName() + (settingsIn ? ", ajustes bien" : ", ajustes MAL"));
+        b->loadPreset (fileOf (sampleName));
+        for (int k = 0; k < 600 && b->isLoading(); ++k) { b->serviceMessageThread(); juce::Thread::sleep (10); }
+        b->serviceMessageThread();
+        check (b->sampleFileName() == "tono A.wav" && (int) b->paramValue (P::Engine) == P::EngineResynth && b->currentStepFxPreset() == 3 && b->currentArpPreset() == 5,
+               "La versión con sample: recupera el sample original y toda la configuración", "sample " + b->sampleFileName());
+
+        // no sample loaded: the version with the sample is not written (its name would lie)
+        auto empty = fresh ({});
+        const bool refused = ! empty->savePresetVersions ("Sin sample", false, true);
+        check (refused && ! fileOf (P::u8 ("Sin sample — Parámetros + Sample")).existsAsFile(), "Sin sample cargado, la versión con sample no se guarda", "");
+
+        // presets saved before: one file, its name as it was, loaded as before
+        a->savePreset ("Antiguo", true);
+        auto c = fresh (fileB);
+        c->loadPreset (fileOf ("Antiguo"));
+        for (int k = 0; k < 600 && c->isLoading(); ++k) { c->serviceMessageThread(); juce::Thread::sleep (10); }
+        c->serviceMessageThread();
+        check (c->sampleFileName() == "tono A.wav" && (int) c->paramValue (P::Engine) == P::EngineResynth, "Los presets de antes se siguen cargando igual", "");
+        base.deleteRecursively();
+    }
+}
+
+void auditPresetsWithSample()
+{
+    title ("Presets: con el sample (el sonido completo) o solo los ajustes");
+    const double rate = 48000.0;
+    const auto base = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima presets prueba");
+    base.deleteRecursively();
+    const auto folder = base.getChildFile ("presets");
+    const auto writeTone = [&] (const juce::File& f, double hz, double seconds)
+    {
+        Audio t (2, (int) (seconds * rate));
+        for (int i = 0; i < t.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c)
+                t.setSample (c, i, (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / rate) * std::exp (-1.0 * i / rate)
+                                            + 0.1 * std::sin (2.0 * juce::MathConstants<double>::pi * hz * 3.0 * i / rate)));
+        f.getParentDirectory().createDirectory();
+        f.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (f);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+            w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+    };
+    const auto fileA = base.getChildFile ("muestras/tono A.wav"), fileB = base.getChildFile ("muestras/tono B.wav");
+    writeTone (fileA, 220.0, 2.0);
+    writeTone (fileB, 330.0, 1.5);
+    const auto settle = [] (ReanimaProcessor& p)
+    {
+        for (int k = 0; k < 600; ++k)
+        {
+            p.serviceMessageThread();
+            if (! p.isLoading())
+                break;
+            juce::Thread::sleep (10);
+        }
+        p.serviceMessageThread();
+    };
+    const auto fresh = [&] (const juce::File& sample)
+    {
+        auto p = std::make_unique<ReanimaProcessor>();
+        p->setPlayConfigDetails (0, 2, rate, 256);
+        p->prepareToPlay (rate, 256);
+        p->setPresetFolder (folder);
+        p->loadSampleNow (sample);
+        settle (*p);
+        return p;
+    };
+    const auto play = [&] (ReanimaProcessor& p)
+    {
+        Audio out (2, (int) (1.5 * rate)), buf (2, 256);
+        out.clear();
+        for (int pos = 0; pos + 256 <= out.getNumSamples(); pos += 256)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey + 3, 0.8f), 10);
+            if (pos == 256 * 120)
+                midi.addEvent (juce::MidiMessage::noteOff (1, SynthEngine::rootKey + 3), 0);
+            buf.clear();
+            p.processBlock (buf, midi);
+            out.copyFrom (0, pos, buf, 0, 0, 256);
+            out.copyFrom (1, pos, buf, 1, 0, 256);
+        }
+        return out;
+    };
+    const auto set = [] (ReanimaProcessor& p, const char* id, float v)
+    {
+        if (auto* param = p.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+
+    // A sound made on sample A: engine C, the filter on, a matrix row, an effect, the start moved.
+    auto a = fresh (fileA);
+    set (*a, "engine", (float) P::EngineResynth);
+    set (*a, "fltOn", 1.0f);
+    set (*a, "fltFreq", 1500.0f);
+    set (*a, "m1Src", (float) P::SrcVelocity);
+    set (*a, "m1Dst", (float) P::DstCutoff);
+    set (*a, "m1Amt", 0.4f);
+    set (*a, "fx0Type", (float) Fx::Chorus);
+    set (*a, "startPos", 0.05f);
+    // 06-12-2026: STEP FX on with drawn lanes (it travels in both kinds of preset)
+    StepFx::Pattern lanes;
+    {
+        juce::Random rng (4);
+        lanes.lane[2].target = StepFx::DelaySend;
+        for (int k = 0; k < StepFx::numLanes; ++k)
+            StepFx::generate (lanes, k, rng);
+        for (auto& l : lanes.lane)
+            for (auto& v : l.value)
+                v = std::round (v * 1000.0f) / 1000.0f;
+        a->setStepFxPattern (lanes);
+        set (*a, "stepFxOn", 1.0f);
+        set (*a, "stepFxStart", 1.0f);
+    }
+    settle (*a);
+    a->prepareToPlay (rate, 256);       // the switches where they are (STEP FX just turned on would fade in 30 ms)
+    const auto before = play (*a);
+    a->prepareToPlay (rate, 256);
+    const bool savedS = a->savePreset ("Sonido con sample", true), savedA = a->savePreset ("Sonido solo ajustes", false);
+    const auto withFile = folder.getChildFile ("Sonido con sample.reanimapreset"), settingsFile = folder.getChildFile ("Sonido solo ajustes.reanimapreset");
+    check (savedS && savedA && ReanimaProcessor::presetKindOf (withFile) == ReanimaProcessor::PresetKind::WithSample
+               && ReanimaProcessor::presetKindOf (settingsFile) == ReanimaProcessor::PresetKind::Settings
+               && withFile.getSize() > settingsFile.getSize() * 4,
+           "Guardar: los dos tipos, y el que lleva el sample lo lleva dentro",
+           juce::String (withFile.getSize()) + " / " + juce::String (settingsFile.getSize()) + " bytes");
+
+    // On another instance with sample B: the settings-only preset keeps B and its start; the other brings A back.
+    auto b = fresh (fileB);
+    set (*b, "startPos", 0.12f);
+    settle (*b);
+    ReanimaProcessor::PresetLoad r1;
+    b->loadPreset (settingsFile, &r1);
+    settle (*b);
+    const bool keptB = b->sampleFileName() == fileB.getFileName() && std::abs (b->paramValue (P::StartPos) - 0.12f) < 1.0e-4f
+                    && (int) b->paramValue (P::Engine) == P::EngineResynth && b->paramValue (P::FltOn) > 0.5f
+                    && (int) b->paramValue (P::M1Dst) == P::DstCutoff && (int) b->paramValue (P::fxType (0)) == Fx::Chorus;
+    check (r1.ok && ! r1.sampleMissing && keptB, "Solo ajustes: el sample cargado se queda (y su inicio); motor, filtro, matriz y efectos del preset",
+           b->sampleFileName() + ", inicio " + juce::String (b->paramValue (P::StartPos), 3));
+    check (b->stepFxPattern() == lanes && b->paramValue (P::StepFxOn) > 0.5f && (int) b->paramValue (P::StepFxStart) == 1,
+           "Solo ajustes: STEP FX viene con el preset (carriles, encendido, Inicio)", "");
+
+    auto c = fresh (fileB);
+    ReanimaProcessor::PresetLoad r2;
+    c->loadPreset (withFile, &r2);
+    settle (*c);
+    check (c->stepFxPattern() == lanes && c->paramValue (P::StepFxOn) > 0.5f, "Con sample: STEP FX viene con el preset", "");
+    {
+        juce::MemoryBlock state;
+        c->getStateInformation (state);
+        ReanimaProcessor reopened;
+        reopened.setStateInformation (state.getData(), (int) state.getSize());
+        check (reopened.stepFxPattern() == lanes, "STEP FX: los carriles se guardan con el proyecto", "");
+    }
+    c->prepareToPlay (rate, 256);
+    const auto after = play (*c);
+    double diff = 0.0, level = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < before.getNumSamples(); ++i)
+        {
+            diff = std::max (diff, (double) std::abs (before.getSample (ch, i) - after.getSample (ch, i)));
+            level = std::max (level, (double) std::abs (before.getSample (ch, i)));
+        }
+    check (r2.ok && ! r2.sampleMissing && c->sampleFileName() == fileA.getFileName() && level > 1.0e-3 && diff < level * 1.0e-4,
+           "Con sample: en otra instancia con otro sample, vuelve el sample guardado y suena igual que al guardarlo",
+           c->sampleFileName() + ", diferencia " + db (toDb (std::max (diff, 1.0e-12) / std::max (level, 1.0e-12))));
+
+    // Every engine, and a real loop in LOOP: saved with its sample, opened on another instance with another sample.
+    {
+        juce::String worst;
+        bool all = true;
+        const auto roundTrip = [&] (const juce::File& sample, std::function<void (ReanimaProcessor&)> setup, const juce::String& tag,
+                                    juce::File other = {})
+        {
+            auto x = fresh (sample);
+            setup (*x);
+            settle (*x);
+            const auto one = play (*x);
+            x->prepareToPlay (rate, 256);
+            x->savePreset ("ida y vuelta", true);
+            auto y = fresh (other != juce::File() ? other : fileB);
+            y->loadPreset (folder.getChildFile ("ida y vuelta.reanimapreset"));
+            settle (*y);
+            y->prepareToPlay (rate, 256);
+            const auto two = play (*y);
+            double d = 0.0, l = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < one.getNumSamples(); ++i)
+                {
+                    d = std::max (d, (double) std::abs (one.getSample (ch, i) - two.getSample (ch, i)));
+                    l = std::max (l, (double) std::abs (one.getSample (ch, i)));
+                }
+            const double rel = toDb (std::max (d, 1.0e-12) / std::max (l, 1.0e-12));
+            // LOOP: the first note of an instance just restored starts while LOOP's stretchers are made (the sampler
+            // plays those first milliseconds); from 50 ms on it is the same to the bit.
+            double after50 = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = (int) (0.05 * rate); i < one.getNumSamples(); ++i)
+                    after50 = std::max (after50, (double) std::abs (one.getSample (ch, i) - two.getSample (ch, i)));
+            const double relAfter = toDb (std::max (after50, 1.0e-12) / std::max (l, 1.0e-12));
+            const bool loopTag = tag.startsWith ("loop");
+            all = all && l > 1.0e-4 && (loopTag ? rel < -70.0 && relAfter < -120.0 : rel < -120.0);
+            worst << tag << " " << juce::String (rel, 0) << " dB" << (loopTag ? " (desde 50 ms: " + juce::String (relAfter, 0) + " dB)" : juce::String()) << "; ";
+        };
+        for (int engine = 0; engine < 6; ++engine)
+            roundTrip (fileA, [engine, &set] (ReanimaProcessor& p) { set (p, "engine", (float) engine); set (p, "fx1Type", (float) Fx::Delay); },
+                       juce::String::charToString ("ABCDEF"[engine]));
+        const juce::File loop ("H:/Proyectos de IA/Reanima/samples_prueba/all samples/GIO_OP_89_drum_loop_groove.wav");
+        if (loop.existsAsFile())
+        {
+            roundTrip (loop, [&set] (ReanimaProcessor& p) { set (p, "playMode", (float) P::PlayLoop); }, "loop");
+            roundTrip (loop, [&set] (ReanimaProcessor& p) { set (p, "playMode", (float) P::PlayLoop); }, "loop sobre si mismo", loop);
+        }
+        // (the same loop played twice on two fresh instances, no preset: what LOOP itself varies from one time to the next)
+        if (loop.existsAsFile())
+        {
+            auto p1 = fresh (loop), p2 = fresh (loop);
+            set (*p1, "playMode", (float) P::PlayLoop);
+            set (*p2, "playMode", (float) P::PlayLoop);
+            settle (*p1);
+            settle (*p2);
+            const auto o1 = play (*p1), o2 = play (*p2);
+            double d = 0.0, l = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < o1.getNumSamples(); ++i)
+                {
+                    d = std::max (d, (double) std::abs (o1.getSample (ch, i) - o2.getSample (ch, i)));
+                    l = std::max (l, (double) std::abs (o1.getSample (ch, i)));
+                }
+            worst << "(el loop dos veces sin preset: " << juce::String (toDb (std::max (d, 1.0e-12) / std::max (l, 1.0e-12)), 0) << " dB)";
+        }
+        if (loop.existsAsFile())
+        {
+            Audio raw, back;
+            double r1 = 0.0, r2 = 0.0;
+            SampleAnalysis::loadFile (loop, raw, r1);
+            {
+                // what the preset and the project keep: 24-bit FLAC of the audio (as ReanimaProcessor::encodeAudio)
+                juce::MemoryBlock block;
+                {
+                    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream> (block, false);
+                    juce::FlacAudioFormat flac;
+                    if (auto w = flac.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (r1).withNumChannels (raw.getNumChannels()).withBitsPerSample (24)))
+                    {
+                        std::vector<std::vector<int>> ints ((size_t) raw.getNumChannels(), std::vector<int> ((size_t) raw.getNumSamples()));
+                        std::vector<const int*> ptr ((size_t) raw.getNumChannels() + 1, nullptr);
+                        for (int c = 0; c < raw.getNumChannels(); ++c)
+                        {
+                            for (int i = 0; i < raw.getNumSamples(); ++i)
+                                ints[(size_t) c][(size_t) i] = juce::jlimit (-8388607, 8388607, juce::roundToInt ((double) raw.getSample (c, i) * 8388608.0)) * 256;
+                            ptr[(size_t) c] = ints[(size_t) c].data();
+                        }
+                        w->write (ptr.data(), raw.getNumSamples());
+                    }
+                }
+                juce::FlacAudioFormat flac;
+                std::unique_ptr<juce::AudioFormatReader> rd (flac.createReaderFor (new juce::MemoryInputStream (block, false), true));
+                back.setSize ((int) rd->numChannels, (int) rd->lengthInSamples);
+                rd->read (&back, 0, back.getNumSamples(), 0, true, true);
+                r2 = rd->sampleRate;
+            }
+            double e = 0.0;
+            for (int ch = 0; ch < raw.getNumChannels(); ++ch)
+                for (int i = 0; i < raw.getNumSamples(); ++i)
+                    e = std::max (e, (double) std::abs (raw.getSample (ch, i) - back.getSample (ch, i)));
+            worst << "[codificar y decodificar el loop: " << juce::String (e, 12) << ", canales " << raw.getNumChannels() << "|" << back.getNumChannels()
+                  << ", muestras " << raw.getNumSamples() << "|" << back.getNumSamples() << "]";
+        }
+        check (all, "Con sample, ida y vuelta: los 6 motores y un loop en LOOP suenan igual en otra instancia", worst);
+    }
+
+    // A preset of before (no kind written, its sample inside) is one with its sample.
+    {
+        auto xml = juce::XmlDocument::parse (withFile);
+        xml->removeAttribute ("presetKind");
+        xml->removeAttribute ("samplePrint");
+        const auto old = folder.getChildFile ("Antiguo.reanimapreset");
+        xml->writeTo (old);
+        check (ReanimaProcessor::presetKindOf (old) == ReanimaProcessor::PresetKind::WithSample, "Un preset de antes (con su sample dentro) es «con sample»");
+    }
+
+    // A preset naming a sample that is gone, with no audio of its own: said, and the loaded sample stays.
+    {
+        auto xml = juce::XmlDocument::parse (withFile);
+        xml->removeAttribute ("sampleAudio");
+        xml->setAttribute ("samplePath", base.getChildFile ("ya no existe/tono A.wav").getFullPathName());
+        const auto gone = folder.getChildFile ("Sin su sample.reanimapreset");
+        xml->writeTo (gone);
+        auto d = fresh (fileB);
+        ReanimaProcessor::PresetLoad r3;
+        d->loadPreset (gone, &r3);
+        settle (*d);
+        check (r3.ok && r3.sampleMissing && r3.samplePrint != 0 && d->sampleFileName() == fileB.getFileName()
+                   && (int) d->paramValue (P::Engine) == P::EngineResynth,
+               "Sample que ya no existe: se avisa, el sample cargado se queda y se aplican los ajustes",
+               d->sampleFileName() + (r3.sampleMissing ? juce::String (", aviso") : juce::String (", SIN aviso")));
+        // found again (by hand or in the libraries): the preset with that file
+        const bool again = d->loadPresetWithSample (gone, fileA);
+        settle (*d);
+        check (again && d->sampleFileName() == fileA.getFileName() && Catalog::printOfFile (fileA) == r3.samplePrint,
+               "El sample encontrado (misma huella): el preset vuelve a sonar con él", d->sampleFileName());
+    }
+    base.deleteRecursively();
+}
+
+//==============================================================================
 // The technical audit of 23-11 (docs/auditoria_tecnica_2026-11-23.md): what its fixes promise.
 void auditTechnical()
 {
@@ -8862,6 +10165,451 @@ int main (int argc, char* argv[])
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
 
+    if (argc > 4 && juce::String (argv[1]) == "fx")
+    {
+        // fx <type> <in.wav> <out.wav> [k=value ...] [mix=0..1] [block=64]: a file through one effect module (06-12-2026),
+        // k the effect's parameter index and value in its own units; the dry blended by Mix as the rack does.
+        const int type = juce::String (argv[2]).getIntValue();
+        const juce::File in (juce::String::fromUTF8 (argv[3])), out (juce::String::fromUTF8 (argv[4]));
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (in));
+        if (r == nullptr)
+            return 1;
+        const double rate = r->sampleRate;
+        Audio a (2, (int) r->lengthInSamples);
+        r->read (&a, 0, a.getNumSamples(), 0, true, true);
+        if (r->numChannels == 1)
+            a.copyFrom (1, 0, a, 0, 0, a.getNumSamples());
+        const auto& spec = Fx::spec (type);
+        std::vector<float> norm (P::fxParamsPerSlot, 0.0f);
+        for (size_t k = 0; k < spec.params.size(); ++k)
+            norm[k] = Fx::toNorm (spec.params[k], spec.params[k].def);
+        float mix = 1.0f;
+        int block = 64;
+        for (int i = 5; i < argc; ++i)
+        {
+            const juce::String sarg (argv[i]);
+            const auto key = sarg.upToFirstOccurrenceOf ("=", false, false);
+            const float v = sarg.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+            if (key == "mix") mix = v;
+            else if (key == "block") block = (int) v;
+            else if (key.containsOnly ("0123456789") && key.getIntValue() < (int) spec.params.size())
+                norm[(size_t) key.getIntValue()] = Fx::toNorm (spec.params[(size_t) key.getIntValue()], v);
+        }
+        auto module = Fx::create (type);
+        if (module == nullptr)
+            return 1;
+        module->prepare (rate, block);
+        Audio dry (2, block);
+        double worst = 0.0, total = 0.0;
+        for (int pos = 0; pos < a.getNumSamples(); pos += block)
+        {
+            const int n = std::min (block, a.getNumSamples() - pos);
+            float* L = a.getWritePointer (0) + pos;
+            float* R = a.getWritePointer (1) + pos;
+            dry.copyFrom (0, 0, L, n);
+            dry.copyFrom (1, 0, R, n);
+            const auto t0 = juce::Time::getHighResolutionTicks();
+            module->process (L, R, n, norm.data(), 120.0);
+            module->alignDry (dry.getWritePointer (0), dry.getWritePointer (1), n);
+            const double took = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+            worst = std::max (worst, took);
+            total += took;
+            for (int i = 0; i < n; ++i)
+            {
+                L[i] = dry.getSample (0, i) + mix * (L[i] - dry.getSample (0, i));
+                R[i] = dry.getSample (1, i) + mix * (R[i] - dry.getSample (1, i));
+            }
+        }
+        out.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (out);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)
+                                                      .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint)))
+            w->writeFromAudioSampleBuffer (a, 0, a.getNumSamples());
+        std::printf ("cpu media %.2f %% peor bloque %.1f %%\n", 100.0 * total / (a.getNumSamples() / rate), 100.0 * worst / (block / rate));
+        return 0;
+    }
+    if (argc > 3 && juce::String (argv[1]) == "stepfx")
+    {
+        // stepfx <sample> <out.wav> [pattern=name] [start=0|1|2] [bpm=120] [notes=chord|pulse] [seconds=8]: STEP FX
+        // through the whole processor (a song playing from bar 1 at that tempo), for listening. Patterns: off, filtro,
+        // puerta, pan, distorsion, delay, reverb, tono, combo.
+        const juce::File in (juce::String::fromUTF8 (argv[2]));
+        const juce::File out (juce::String::fromUTF8 (argv[3]));
+        juce::String name = "combo", notes = "chord";
+        int start = 0;
+        double bpm = 120.0, seconds = 8.0;
+        for (int a = 4; a < argc; ++a)
+        {
+            const juce::String s (argv[a]);
+            const auto key = s.upToFirstOccurrenceOf ("=", false, false);
+            const auto value = s.fromFirstOccurrenceOf ("=", false, false);
+            if (key == "pattern") name = value;
+            else if (key == "start") start = value.getIntValue();
+            else if (key == "bpm") bpm = value.getDoubleValue();
+            else if (key == "notes") notes = value;
+            else if (key == "seconds") seconds = value.getDoubleValue();
+        }
+        struct Head : juce::AudioPlayHead
+        {
+            double bpm = 120.0, ppq = 0.0;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo info;
+                info.setBpm (bpm);
+                info.setIsPlaying (true);
+                info.setPpqPosition (ppq);
+                return info;
+            }
+        } head;
+        head.bpm = bpm;
+        const double rate = 48000.0;
+        const int block = 256;
+        ReanimaProcessor proc;
+        proc.engine.keySeeds.store (true);
+        proc.setPlayHead (&head);
+        proc.setPlayConfigDetails (0, 2, rate, block);
+        proc.prepareToPlay (rate, block);
+        proc.loadSampleNow (in);
+        for (int k = 0; k < 1500 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (10);
+            proc.serviceMessageThread();
+        }
+        proc.serviceMessageThread();
+        const auto set = [&] (const char* id, float v)
+        {
+            if (auto* param = proc.apvts.getParameter (id))
+                param->setValueNotifyingHost (param->convertTo0to1 (v));
+        };
+        StepFx::Pattern pattern;
+        auto& l = pattern.lane;
+        const auto fill = [] (StepFx::Lane& lane, std::initializer_list<float> values)
+        {
+            int i = 0;
+            for (int k = 0; k < StepFx::maxSteps; ++k)
+                lane.value[(size_t) k] = *(values.begin() + (k % (int) values.size()));
+            juce::ignoreUnused (i);
+        };
+        l[1].target = StepFx::Off;
+        if (name == "off")
+            l[0].target = StepFx::Off;
+        else if (name == "filtro")
+        {
+            fill (l[0], { 0.95f, 0.45f, 0.6f, 0.35f, 0.8f, 0.4f, 0.55f, 0.3f, 0.9f, 0.5f, 0.7f, 0.35f, 0.65f, 0.45f, 0.5f, 0.3f });
+            l[0].glide = 0.4f;
+        }
+        else if (name == "puerta")
+        {
+            l[0].target = StepFx::Volume;
+            fill (l[0], { 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0.4f });
+        }
+        else if (name == "pan")
+        {
+            l[0].target = StepFx::Pan;
+            fill (l[0], { 0.0f, 1.0f, 0.25f, 0.75f, 0.5f, 0.1f, 0.9f, 0.5f });
+            l[0].rate = 3;
+            l[0].glide = 0.6f;
+        }
+        else if (name == "distorsion")
+        {
+            l[0].target = StepFx::Drive;
+            fill (l[0], { 0, 0, 0.8f, 0, 0, 0.5f, 0, 1.0f });
+        }
+        else if (name == "delay")
+        {
+            l[0].target = StepFx::DelaySend;
+            fill (l[0], { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 });
+        }
+        else if (name == "reverb")
+        {
+            l[0].target = StepFx::ReverbSend;
+            fill (l[0], { 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1 });
+        }
+        else if (name == "tono")
+        {
+            l[0].target = StepFx::Pitch;
+            fill (l[0], { 0.5f, 0.5f, 0.5f + 12 / 24.0f, 0.5f, 0.5f + 7 / 24.0f, 0.5f, 0.5f - 12 / 24.0f, 0.5f + 5 / 24.0f });
+            l[0].rate = 3;
+        }
+        else    // combo: filter (16 steps), a gate of 12 against it, delay throws
+        {
+            fill (l[0], { 0.95f, 0.45f, 0.6f, 0.35f, 0.8f, 0.4f, 0.55f, 0.3f, 0.9f, 0.5f, 0.7f, 0.35f, 0.65f, 0.45f, 0.5f, 0.3f });
+            l[0].glide = 0.3f;
+            l[1].target = StepFx::Volume;
+            l[1].length = 12;
+            fill (l[1], { 1, 1, 0.3f, 1, 0, 1, 1, 0.3f, 1, 0, 1, 0.6f });
+            l[2].target = StepFx::DelaySend;
+            fill (l[2], { 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0 });
+        }
+        proc.setStepFxPattern (pattern);
+        set ("stepFxOn", name == "off" ? 0.0f : 1.0f);
+        set ("stepFxStart", (float) start);
+        for (int k = 0; k < 40; ++k)
+        {
+            proc.serviceMessageThread();
+            juce::Thread::sleep (2);
+        }
+        const int total = (int) (seconds * rate);
+        juce::AudioBuffer<float> all (2, total + (int) (2.0 * rate));
+        all.clear();
+        juce::AudioBuffer<float> buf (2, block);
+        const int chord[] = { 60, 64, 67 };
+        const int pulse = (int) (60.0 / bpm * 1.5 * rate);      // a note every dotted quarter, off the grid of the steps
+        for (int pos = 0; pos < all.getNumSamples(); pos += block)
+        {
+            const int n = std::min (block, all.getNumSamples() - pos);
+            juce::MidiBuffer m;
+            if (notes == "chord")
+            {
+                for (const int note : chord)
+                {
+                    if (pos == 0)
+                        m.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+                    if (total >= pos && total < pos + n)
+                        m.addEvent (juce::MidiMessage::noteOff (1, note), total - pos);
+                }
+            }
+            else
+                for (int at = 0; at < total; at += pulse)
+                    if (at >= pos && at < pos + n)
+                    {
+                        const int note = chord[(at / pulse) % 3];
+                        m.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), at - pos);
+                        m.addEvent (juce::MidiMessage::noteOff (1, note), std::min (n - 1, at - pos + n / 2));
+                    }
+            head.ppq = pos * bpm / 60.0 / rate;
+            buf.setSize (2, n, false, false, true);
+            buf.clear();
+            proc.processBlock (buf, m);
+            all.copyFrom (0, pos, buf, 0, 0, n);
+            all.copyFrom (1, pos, buf, 1, 0, n);
+        }
+        out.deleteFile();
+        {
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (out);
+            juce::WavAudioFormat wav;
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                w->writeFromAudioSampleBuffer (all, 0, all.getNumSamples());
+        }
+        std::printf ("%s: peak %.2f dBFS\n", out.getFileName().toRawUTF8(),
+                     juce::Decibels::gainToDecibels (all.getMagnitude (0, all.getNumSamples())));
+        proc.setPlayHead (nullptr);
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "polifonia")
+    {
+        // polifonia <file> [step=1] [block=64] [vel=0.8] [volume=-6] [valve=0|1] [csv=path]: every factory preset (1 of
+        // each step) on that sample, chords of 1, 3 and 6 notes held 1.5 s through the whole processor at the user's
+        // settings: how high each enters the output stage (meter scale: 0 dB = -4 dBFS) and what the limiter takes.
+        const juce::File in (juce::String::fromUTF8 (argv[2]));
+        int step = 1, block = 64;
+        float vel = 0.8f, volume = -6.0f;
+        bool valve = false, linear = false, skipMaster = false;
+        juce::String csv;
+        for (int a = 3; a < argc; ++a)
+        {
+            const juce::String s (argv[a]);
+            const auto key = s.upToFirstOccurrenceOf ("=", false, false);
+            const auto value = s.fromFirstOccurrenceOf ("=", false, false);
+            if (key == "step") step = std::max (1, value.getIntValue());
+            else if (key == "block") block = value.getIntValue();
+            else if (key == "vel") vel = value.getFloatValue();
+            else if (key == "volume") volume = value.getFloatValue();
+            else if (key == "valve") valve = value.getIntValue() != 0;
+            else if (key == "csv") csv = juce::String::fromUTF8 (value.toRawUTF8());
+            else if (key == "lineal") linear = value.getIntValue() != 0;
+            else if (key == "master") skipMaster = value.getIntValue() == 0;
+        }
+        const double rate = 48000.0;
+        ReanimaProcessor proc;
+        proc.engine.keySeeds.store (true);
+        proc.setPlayConfigDetails (0, 2, rate, block);
+        proc.prepareToPlay (rate, block);
+        proc.loadSampleNow (in);
+        for (int k = 0; k < 1500 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (10);
+            proc.serviceMessageThread();
+        }
+        proc.serviceMessageThread();
+        const auto set = [&] (const char* id, float v)
+        {
+            if (auto* param = proc.apvts.getParameter (id))
+                param->setValueNotifyingHost (param->convertTo0to1 (v));
+        };
+        const int chord[] = { 60, 64, 67, 72, 76, 79 };
+        juce::String table = "preset;nombre;motor;pico1;pico3;pico6;gr1;gr3;gr6;ms_gr1dB_6;voces6;cpu_media6;cpu_peor6;bloques_sobre_70;residuo6;residuo6_50ms\n";
+        ReanimaProcessor::skipMasterStageForTests = skipMaster;
+        std::printf ("%s\n", in.getFileName().toRawUTF8());
+        for (int index = 0; index < (int) Factory::presets().size(); index += step)
+        {
+            proc.applyFactoryPreset (index);
+            set ("volume", volume);
+            set ("mstValveOn", valve ? 1.0f : 0.0f);
+            for (int k = 0; k < 40; ++k)
+            {
+                proc.serviceMessageThread();
+                juce::Thread::sleep (2);
+            }
+            juce::String line = juce::String (index) + ";" + proc.factoryPresetName (index).fromFirstOccurrenceOf (" · ", false, false)
+                              + ";" + juce::String::charToString ((juce::juce_wchar) ('A' + (int) proc.paramValue (P::Engine)));
+            double cpuSum = 0.0, cpuWorst = 0.0;
+            int cpuBlocks = 0, cpuOver = 0;
+            const double budget = block / rate;
+            float peaks[3] {}, grs[3] {};
+            double msOver = 0.0;
+            int voices6 = 0;
+            int c = 0;
+            for (int size : { 1, 3, 6 })
+            {
+                auto& tel = proc.masterTelemetry();
+                float peak = 0.0f, gr = 1.0f;
+                const int total = (int) (2.6 * rate), offAt = (int) (1.5 * rate);
+                juce::AudioBuffer<float> buf (2, block);
+                for (int pos = 0; pos < total; pos += block)
+                {
+                    juce::MidiBuffer m;
+                    for (int k = 0; k < size; ++k)
+                    {
+                        if (pos == 0)
+                            m.addEvent (juce::MidiMessage::noteOn (1, chord[k], vel), 0);
+                        if (offAt >= pos && offAt < pos + block)
+                            m.addEvent (juce::MidiMessage::noteOff (1, chord[k]), offAt - pos);
+                    }
+                    buf.clear();
+                    tel.inPeak.store (0.0f);
+                    tel.reduction.store (1.0f);
+                    const auto t0 = juce::Time::getHighResolutionTicks();
+                    proc.processBlock (buf, m);
+                    const double took = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) / budget;
+                    if (size == 6)
+                    {
+                        cpuSum += took;
+                        cpuWorst = std::max (cpuWorst, took);
+                        cpuOver += took > 0.7 ? 1 : 0;
+                        ++cpuBlocks;
+                    }
+                    peak = std::max (peak, tel.inPeak.load());
+                    const float g = tel.reduction.load();
+                    gr = std::min (gr, g);
+                    if (size == 6)
+                    {
+                        if (g < 0.891f)
+                            msOver += 1000.0 * block / rate;
+                        int count = 0;
+                        for (auto& ph : proc.engine.playheads)
+                            count += ph.load() >= 0.0f ? 1 : 0;
+                        voices6 = std::max (voices6, count);
+                    }
+                }
+                for (int k = 0; k < (int) (2.0 * rate) / block; ++k)
+                {
+                    juce::MidiBuffer m;
+                    buf.clear();
+                    proc.processBlock (buf, m);
+                }
+                peaks[c] = peak;
+                grs[c] = gr;
+                ++c;
+            }
+            // the chord against the sum of its notes, each from the same start (prepareToPlay: effects and LFOs from 0)
+            juce::String residual = ";;";
+            if (linear)
+            {
+                const int total = (int) (2.6 * rate), offAt = (int) (1.5 * rate);
+                const auto renderNotes = [&] (int first, int count, juce::AudioBuffer<float>& out)
+                {
+                    proc.prepareToPlay (rate, block);
+                    out.setSize (2, total);
+                    out.clear();
+                    juce::AudioBuffer<float> buf (2, block);
+                    for (int pos = 0; pos < total; pos += block)
+                    {
+                        const int n = std::min (block, total - pos);
+                        juce::MidiBuffer m;
+                        for (int k = first; k < first + count; ++k)
+                        {
+                            if (pos == 0)
+                                m.addEvent (juce::MidiMessage::noteOn (1, chord[k], vel), 0);
+                            if (offAt >= pos && offAt < pos + n)
+                                m.addEvent (juce::MidiMessage::noteOff (1, chord[k]), offAt - pos);
+                        }
+                        buf.setSize (2, n, false, false, true);
+                        buf.clear();
+                        proc.processBlock (buf, m);
+                        out.copyFrom (0, pos, buf, 0, 0, n);
+                        out.copyFrom (1, pos, buf, 1, 0, n);
+                    }
+                };
+                juce::AudioBuffer<float> all, one, sum (2, total);
+                sum.clear();
+                renderNotes (0, 6, all);
+                for (int k = 0; k < 6; ++k)
+                {
+                    renderNotes (k, 1, one);
+                    for (int ch = 0; ch < 2; ++ch)
+                        sum.addFrom (ch, 0, one, ch, 0, total);
+                }
+                double ref = 0.0, res = 0.0, ref50 = 0.0, res50 = 0.0;
+                const int from50 = (int) (0.05 * rate);
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < total; ++i)
+                    {
+                        const double a = sum.getSample (ch, i), d = all.getSample (ch, i) - a;
+                        ref += a * a;
+                        res += d * d;
+                        if (i >= from50)
+                        {
+                            ref50 += a * a;
+                            res50 += d * d;
+                        }
+                    }
+                // the chord again: what is chance and not the sum
+                juce::AudioBuffer<float> again;
+                renderNotes (0, 6, again);
+                double resAgain = 0.0, refAll = 0.0;
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < total; ++i)
+                    {
+                        const double d = again.getSample (ch, i) - all.getSample (ch, i);
+                        resAgain += d * d;
+                        refAll += (double) all.getSample (ch, i) * all.getSample (ch, i);
+                    }
+                // one note alone against the same note in the chord's place: the chord's first note rendered twice
+                juce::AudioBuffer<float> n1, n2;
+                renderNotes (0, 1, n1);
+                renderNotes (0, 1, n2);
+                double resOne = 0.0, refOne = 0.0;
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < total; ++i)
+                    {
+                        const double d = n1.getSample (ch, i) - n2.getSample (ch, i);
+                        resOne += d * d;
+                        refOne += (double) n1.getSample (ch, i) * n1.getSample (ch, i);
+                    }
+                residual = ";" + juce::String (10.0 * std::log10 ((res + 1.0e-30) / (ref + 1.0e-30)), 1)
+                         + ";" + juce::String (10.0 * std::log10 ((res50 + 1.0e-30) / (ref50 + 1.0e-30)), 1)
+                         + ";acorde2 " + juce::String (10.0 * std::log10 ((resAgain + 1.0e-30) / (refAll + 1.0e-30)), 1)
+                         + ";nota2 " + juce::String (10.0 * std::log10 ((resOne + 1.0e-30) / (refOne + 1.0e-30)), 1);
+                proc.prepareToPlay (rate, block);
+            }
+            for (auto v : peaks)
+                line << ";" << juce::String (juce::Decibels::gainToDecibels (v, -120.0f), 1);
+            for (auto v : grs)
+                line << ";" << juce::String (juce::Decibels::gainToDecibels (v, -120.0f), 1);
+            line << ";" << juce::String ((int) msOver) << ";" << voices6 << ";" << juce::String (100.0 * cpuSum / std::max (1, cpuBlocks), 0)
+                 << ";" << juce::String (100.0 * cpuWorst, 0) << ";" << cpuOver << residual;
+            std::printf ("%s\n", line.toRawUTF8());
+            std::fflush (stdout);
+            table << line << "\n";
+        }
+        if (csv.isNotEmpty())
+            juce::File (csv).replaceWithText (table);
+        return 0;
+    }
     if (argc > 3 && juce::String (argv[1]) == "estres")
     {
         // estres <file> <out prefix> [id=value ...] [notes=N] [gap=ms] [held=s] [block=64] [rate=48000] [spread=12] [wav=1]:
@@ -8870,9 +10618,17 @@ int main (int argc, char* argv[])
         // sum in dB, the voices sounding, and the time each block took against its real-time budget.
         const juce::File in (juce::String::fromUTF8 (argv[2]));
         const juce::String prefix = juce::String::fromUTF8 (argv[3]);
-        int notes = 24, block = 64, spread = 12, firstKey = 0;
+        int notes = 24, block = 64, spread = 12, firstKey = 0, preset = -1;
+        // the limiter's settings to try (06-12-2026): LIM_LOOK, LIM_HOLD, LIM_REL in ms
+        if (const char* v = std::getenv ("LIM_LOOK")) TruePeakLimiter::lookaheadMs = (float) std::atof (v);
+        if (const char* v = std::getenv ("LIM_HOLD")) TruePeakLimiter::holdMs = (float) std::atof (v);
+        if (const char* v = std::getenv ("LIM_REL")) TruePeakLimiter::releaseFastMs = (float) std::atof (v);
+        if (std::getenv ("SIN_TECHO_VOZ") != nullptr) SynthEngine::voiceCeilingForTests = false;
+        if (std::getenv ("TECHO_ANTES") != nullptr) SynthEngine::voiceCeilingRoundForTests = true;
+        if (const char* v = std::getenv ("RIDER_DB")) SynthEngine::voiceRiderOver = juce::Decibels::decibelsToGain ((float) std::atof (v));
         double gapMs = 40.0, held = 0.6, rate = 48000.0;
-        bool writeWav = false, fresh = false;
+        bool writeWav = false, fresh = false, alone = true;
+        juce::File presetFile;
         std::vector<std::pair<juce::String, float>> sets { { "volume", -24.0f }, { "variation", 0.0f }, { "monoBass", 0.0f } };
         for (int a = 4; a < argc; ++a)
         {
@@ -8888,6 +10644,14 @@ int main (int argc, char* argv[])
             else if (key == "key") firstKey = value.getIntValue();
             else if (key == "wav") writeWav = value.getIntValue() != 0;
             else if (key == "fresh") fresh = value.getIntValue() != 0;
+            else if (key == "preset") preset = value.getIntValue();
+            else if (key == "presetfile")
+            {
+                // a user preset as it is (its sample, its volume): only Variación to 0, so that the notes repeat
+                presetFile = juce::File (juce::String::fromUTF8 (value.toRawUTF8()));
+                sets = { { "variation", 0.0f } };
+            }
+            else if (key == "sola") alone = value.getIntValue() == 0;     // sola=1: the notes together only
             else sets.push_back ({ key, value.getFloatValue() });
         }
         std::vector<int> pitch ((size_t) notes);
@@ -8920,6 +10684,18 @@ int main (int argc, char* argv[])
                 proc.serviceMessageThread();
             }
             proc.serviceMessageThread();
+            if (preset >= 0)
+                proc.applyFactoryPreset (preset);
+            if (presetFile.existsAsFile())
+            {
+                proc.loadPreset (presetFile);
+                for (int k = 0; k < 1500 && proc.isLoading(); ++k)
+                {
+                    juce::Thread::sleep (10);
+                    proc.serviceMessageThread();
+                }
+                proc.serviceMessageThread();
+            }
             for (const auto& [id, v] : sets)
             {
                 if (auto* param = proc.apvts.getParameter (id))
@@ -8985,7 +10761,7 @@ int main (int argc, char* argv[])
         sum.clear();
         std::vector<double> times;
         std::vector<int> voices;
-        for (int k = 0; k < notes; ++k)
+        for (int k = 0; k < (alone ? notes : 0); ++k)
         {
             if (fresh)
             {
@@ -9288,9 +11064,23 @@ int main (int argc, char* argv[])
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
+    if (argc > 1 && juce::String (argv[1]) == "secciones")
+    {
+        auditSectionBypass();
+        std::printf ("%c%d comprobaciones, %d fallos%c", 10, checks, failures, 10);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "patrones")
+    {
+        auditPatternPresets();
+        std::printf ("%c%d comprobaciones, %d fallos%c", 10, checks, failures, 10);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "presets")
     {
         auditFactoryPresets();
+        auditPresetsWithSample();
+        auditPatternPresets();
         std::printf ("%c%d comprobaciones, %d fallos%c", 10, checks, failures, 10);
         return failures == 0 ? 0 : 1;
     }
@@ -9330,9 +11120,27 @@ int main (int argc, char* argv[])
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
+    if (argc > 1 && juce::String (argv[1]) == "latencia")
+    {
+        auditEngineLatency();
+        auditMidiReset();
+        auditNonFiniteGuard();
+        auditSilence();
+        auditPlayModeSwitch();
+        auditTechnical();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "parametros")
+    {
+        auditParameters();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "catalogo")
     {
         auditCatalogue();
+        auditTonal();
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
@@ -9495,6 +11303,14 @@ int main (int argc, char* argv[])
     auditRealTime();
     auditDelayLine();
     auditPlayback();
+    auditEngineLatency();
+    auditMidiReset();
+    auditNonFiniteGuard();
+    auditSilence();
+    auditPlayModeSwitch();
+    auditPresetsWithSample();
+    auditPatternPresets();
+    auditSectionBypass();
     auditStereo();
     auditEnvelope();
     auditRelease();
@@ -9525,6 +11341,7 @@ int main (int argc, char* argv[])
     auditModRings();
     auditBrowser();
     auditCatalogue();
+    auditTonal();
     auditKey();
     auditChords();
     auditArp();

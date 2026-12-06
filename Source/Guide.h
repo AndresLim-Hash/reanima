@@ -4,7 +4,7 @@
 #include <functional>
 
 // Guided tours over the real window: the quick guide of the whole plugin (header "?") and one guide per
-// tab (the "?" beside each tab's name, see TabGuides). Each step dims everything except the control it
+// tab (from the general "?" menu, see TabGuides). Each step dims everything except the control it
 // talks about, outlines it with a slow pulse and explains it in a bubble placed beside it. The control
 // stays usable: clicks inside the outline reach it, so one learns by doing while the guide goes on. The
 // guide never changes a parameter itself. Esc closes it, the arrows move through it.
@@ -80,24 +80,3 @@ private:
     static constexpr float bubbleWidth = 392.0f;
 };
 
-// The small "?" beside the name of each tab: opens the guide of that tab.
-class GuideDot : public juce::Button
-{
-public:
-    GuideDot() : juce::Button ("?") { setSize (18, 18); }
-
-    void paintButton (juce::Graphics& g, bool over, bool down) override
-    {
-        // Quiet: a fine ring in grey, the accent only under the mouse (the click area stays 18 px).
-        const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (13.0f, 13.0f);
-        if (over || down)
-        {
-            g.setColour (Theme::accent.withAlpha (down ? 0.45f : 0.22f));
-            g.fillEllipse (r);
-        }
-        g.setColour (over || down ? Theme::accent : Theme::dim.withAlpha (0.8f));
-        g.drawEllipse (r.reduced (0.5f), 1.0f);
-        g.setFont (Theme::font (9.5f, true));
-        g.drawText ("?", r.translated (0.0f, -0.5f), juce::Justification::centred);
-    }
-};

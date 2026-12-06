@@ -12,6 +12,8 @@
 #include "FactoryPresets.h"
 #include "SampleBrowser.h"
 #include "HelpText.h"
+#include "StepFx.h"
+#include "PatternPresets.h"
 #include <thread>
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -224,6 +226,24 @@ void checkLayout (ReanimaProcessor& proc, juce::AudioProcessorEditor& editor, ju
     tabs.setCurrentTabIndex (0);
     wait (100);
     check (faults.isEmpty(), "ningún control se sale de su panel ni se solapa", faults.joinIntoString (", "));
+
+    // 06-12-2026: the seven tabs fit before A/B (they share the row)
+    const auto& bar = tabs.getTabbedButtonBar();
+    const auto* last = bar.getTabButton (bar.getNumTabs() - 1);
+    int abLeft = 1 << 20;
+    std::function<void (juce::Component&)> findA = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (auto* b = dynamic_cast<juce::TextButton*> (ch); b != nullptr && b->getButtonText() == "A" && b->isVisible())
+                abLeft = std::min (abLeft, b->getScreenX());
+            findA (*ch);
+        }
+    };
+    findA (editor);
+    const int tabsRight = last != nullptr ? last->getScreenBounds().getRight() : 0;
+    check (last != nullptr && tabsRight + 4 <= abLeft, "las pestañas caben antes de A/B",
+           juce::String (tabsRight) + " / " + juce::String (abLeft));
 }
 
 void checkMeter (ReanimaProcessor& proc, juce::AudioProcessorEditor& editor)
@@ -428,7 +448,12 @@ void checkFactory (const juce::File& sampleFile)
         wait (30);
         // A preset that needs the sample analysed again (another engine, or the other way round) is played
         // once that is done, as one does after choosing it.
-        waitFor ([&] { return ! p.isLoading(); });
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        if (! waitFor ([&] { return ! p.isLoading(); }))
+            std::printf ("   fabrica %d (%s): sigue cargando tras 15 s\n", i, Factory::presets()[(size_t) i].name);
+        if (i % 25 == 0)
+            std::printf ("   fabrica %d/%d (%.1f s esperando)\n", i, count, (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0);
+        std::fflush (stdout);
         wait (30);
         juce::AudioBuffer<float> buf (2, 512);
         float peak = 0.0f;
@@ -1832,6 +1857,107 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     play (57, 40);
     shot ("fx");
 
+    // STEP FX (06-12-2026): its lanes drawn (dice), on, a note playing (the playheads)
+    {
+        StepFx::Pattern pattern;
+        juce::Random rng (11);
+        pattern.lane[2].target = StepFx::DelaySend;
+        pattern.lane[1].length = 12;
+        pattern.lane[0].glide = 0.3f;
+        for (int k = 0; k < StepFx::numLanes; ++k)
+            StepFx::generate (pattern, k, rng);
+        p.setStepFxPattern (pattern);
+        set (P::StepFxOn, 1.0f);
+        tabs->setCurrentTabIndex (TabGuides::TabStepFx);
+        play (57, 30);
+        shot ("step_fx");
+        set (P::StepFxOn, 0.0f);
+        p.setStepFxPattern (StepFx::Pattern());
+    }
+
+    // 06-12-2026: the presets' menus on the title lines (a preset chosen), and the save dialog with its two boxes
+    {
+        const auto presetMenu = [&] (const char* tip) -> juce::ComboBox*
+        {
+            juce::ComboBox* found = nullptr;
+            std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+            {
+                for (auto* ch : c.getChildren())
+                {
+                    if (! ch->isVisible())          // only into what is visible: the page shown
+                        continue;
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (ch); box != nullptr && box->getTooltip().startsWith (juce::String::fromUTF8 (tip)))
+                        found = box;
+                    walk (*ch);
+                }
+            };
+            walk (*editor);
+            return found;
+        };
+        p.applyStepFxPreset (12);
+        tabs->setCurrentTabIndex (TabGuides::TabStepFx);
+        play (57, 30);
+        shot ("step_fx_preset");
+        {
+            auto* menu = presetMenu ("Presets de STEP FX");
+            check (menu != nullptr && menu->getText() == PatternPresets::stepFx()[12].name && menu->getNumItems() == 50,
+                   P::u8 ("STEP FX: el menú de presets está en su pestaña y muestra el elegido"), menu != nullptr ? menu->getText() + ", " + juce::String (menu->getNumItems()) + " presets" : "no está");
+        }
+        set (P::StepFxOn, 0.0f);
+        p.setStepFxPattern (StepFx::Pattern());
+        p.applyArpPreset (21);
+        tabs->setCurrentTabIndex (TabGuides::TabArp);
+        shot ("arp_seq_preset");
+        {
+            auto* menu = presetMenu ("Presets de ARP");
+            check (menu != nullptr && menu->getText() == PatternPresets::arp()[21].name && menu->getNumItems() == 50,
+                   P::u8 ("ARP · SEQ: el menú de presets está en su pestaña y muestra el elegido"), menu != nullptr ? menu->getText() + ", " + juce::String (menu->getNumItems()) + " presets" : "no está");
+        }
+        set (P::ArpOn, 0.0f);
+        p.setSeqPattern (StepSeq::Pattern());
+
+        juce::TextButton* saveButton = nullptr;
+        std::function<void (juce::Component&)> findSave = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::TextButton*> (ch); b != nullptr && b->getTooltip().startsWith ("Guarda el sonido actual"))
+                    saveButton = b;
+                findSave (*ch);
+            }
+        };
+        findSave (*editor);
+        if (saveButton != nullptr && saveButton->onClick)
+        {
+            saveButton->onClick();
+            wait (300);
+            if (auto* dialog = juce::ModalComponentManager::getInstance()->getModalComponent (0))
+            {
+                const auto img = dialog->createComponentSnapshot (dialog->getLocalBounds(), true, 2.0f);
+                auto file = out.getChildFile ("guardar_preset.png");
+                file.deleteFile();
+                juce::FileOutputStream os (file);
+                juce::PNGImageFormat().writeImageToStream (img, os);
+                int boxes = 0;
+                std::function<void (juce::Component&)> count = [&] (juce::Component& c)
+                {
+                    for (auto* ch : c.getChildren())
+                    {
+                        if (dynamic_cast<juce::ToggleButton*> (ch) != nullptr && ch->isVisible())
+                            ++boxes;
+                        if (dynamic_cast<juce::ComboBox*> (ch) != nullptr && ch->isVisible())
+                            boxes -= 100;
+                        count (*ch);
+                    }
+                };
+                count (*dialog);
+                check (boxes == 2, P::u8 ("Guardar preset: dos casillas y ningún desplegable"), juce::String (boxes) + " casillas");
+                dialog->exitModalState (0);
+                wait (200);
+            }
+        }
+    }
+
     // LOOP Normal and Slice, with a drum loop made here
     tabs->setCurrentTabIndex (TabGuides::TabSample);
     const auto loopFile = out.getChildFile ("Drum loop 100 bpm.wav");
@@ -2221,7 +2347,7 @@ int main (int argc, char* argv[])
     editor->setVisible (true);
 
     auto* tabs = findChild<juce::TabbedComponent> (*editor);
-    const char* names[] = { "1_sample", "2_edicion", "3_filtro_mod", "4_matriz", "5_arp_seq", "6_fx" };
+    const char* names[] = { "1_sample", "2_edicion", "3_filtro_mod", "4_matriz", "5_arp_seq", "6_fx", "7_step_fx" };
     auto shot = [&] (const juce::String& name)
     {
         const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
@@ -2738,7 +2864,7 @@ int main (int argc, char* argv[])
 
     if (auto* reanima = dynamic_cast<ReanimaEditor*> (editor.get()))
     {
-        // The guide of each tab: its "?" opens it, every step finds its real control on screen, the bubble
+        // The guide of each tab (from the general "?" menu): it opens on its tab, every step finds its real control on screen, the bubble
         // stays inside the window and off the control, the control takes its own clicks, the three levels
         // are there, and nothing in the sound changes.
         auto& guide = reanima->getGuide();
@@ -2769,8 +2895,7 @@ int main (int argc, char* argv[])
                         continue;
                     const bool control = child->getComponentID().startsWith ("p:") || dynamic_cast<juce::Slider*> (child) != nullptr
                                       || dynamic_cast<juce::ComboBox*> (child) != nullptr || dynamic_cast<juce::Button*> (child) != nullptr;
-                    if (control && dynamic_cast<juce::TabBarButton*> (child) == nullptr && child->getComponentID() != "tabguide:0"
-                        && ! child->getComponentID().startsWith ("tabguide:"))
+                    if (control && dynamic_cast<juce::TabBarButton*> (child) == nullptr && ! child->getComponentID().startsWith ("sec:"))
                     {
                         const auto r = surface->getLocalArea (child, child->getLocalBounds());
                         if (r.intersects (target) && ! target.contains (r))
@@ -2792,25 +2917,37 @@ int main (int argc, char* argv[])
         };
         for (int t = 0; t < TabGuides::numTabs; ++t)
         {
-            juce::Button* dot = nullptr;
-            std::function<void (juce::Component&)> findDot = [&] (juce::Component& c)
+            // The tab's on/off switch (06-12-2026, in place of its "?"): FILTRO · MOD, MATRIZ, ARP · SEQ, FX and STEP FX
+            // have one, bound to their section's parameter; SAMPLE and EDICIÓN none. No "?" is left on any tab.
+            const int powerParam = t == 2 ? P::SecFilterMod : t == 3 ? P::SecMatrix : t == 4 ? P::ArpOn : t == 5 ? P::SecFx : t == 6 ? P::StepFxOn : -1;
+            auto* tabButton = tabs->getTabbedButtonBar().getTabButton (t);
+            auto* power = tabButton != nullptr ? dynamic_cast<juce::Button*> (tabButton->getExtraComponent()) : nullptr;
+            if (powerParam < 0)
+                check (tabButton != nullptr && tabButton->getExtraComponent() == nullptr, "la pestaña " + TabGuides::tabName (t) + " no lleva interruptor ni ?");
+            else
             {
-                if (c.getComponentID() == "tabguide:" + juce::String (t))
-                    dot = dynamic_cast<juce::Button*> (&c);
-                for (auto* child : c.getChildren())
-                    findDot (*child);
-            };
-            findDot (*editor);
-            check (dot != nullptr && dot->isVisible() && dot->getWidth() > 10, "la pestaña " + TabGuides::tabName (t) + " tiene su ?");
-            if (dot == nullptr)
-                continue;
+                check (power != nullptr && power->isVisible() && power->getWidth() > 10 && power->getComponentID() == "sec:" + juce::String (powerParam),
+                       "la pestaña " + TabGuides::tabName (t) + " tiene su interruptor");
+                if (power != nullptr)
+                {
+                    const float before = proc.paramValue (powerParam);
+                    power->triggerClick();
+                    wait (30);
+                    const float flipped = proc.paramValue (powerParam);
+                    const bool shownFlipped = power->getToggleState() == (flipped > 0.5f);
+                    power->triggerClick();
+                    wait (30);
+                    check ((before > 0.5f) != (flipped > 0.5f) && shownFlipped && (proc.paramValue (powerParam) > 0.5f) == (before > 0.5f),
+                           "el interruptor de " + TabGuides::tabName (t) + " enciende y apaga su sección");
+                }
+            }
             if (t > 0)
                 tabs->setCurrentTabIndex (0);
-            dot->triggerClick();
+            reanima->startTabGuide (t);
             wait (60);
             wait (60);
             check (guide.isRunning() && guide.tourName() == TabGuides::tabName (t) && tabs->getCurrentTabIndex() == t,
-                   "el ? de " + TabGuides::tabName (t) + " abre su guía en su pestaña");
+                   "la guía de " + TabGuides::tabName (t) + " se abre en su pestaña");
 
             bool levels[4] {};
             juce::String bad;
@@ -2861,17 +2998,12 @@ int main (int argc, char* argv[])
             check (levels[1] && levels[2] && levels[3], "guía de " + TabGuides::tabName (t) + ": Fundamentos, Práctica y Avanzado");
             check (! guide.isRunning(), "Terminar en el último paso cierra la guía de " + TabGuides::tabName (t));
 
-            // Back, and close with the dot again and with Esc.
-            dot->triggerClick();
+            // Back, and close with Esc.
+            reanima->startTabGuide (t);
             wait (60);
             guide.showStep (2);
             guide.keyPressed (juce::KeyPress (juce::KeyPress::leftKey));
             check (guide.currentStep() == 1, "Anterior vuelve un paso");
-            dot->triggerClick();
-            wait (60);
-            check (! guide.isRunning(), "el ? de la pestaña cierra su guía");
-            dot->triggerClick();
-            wait (60);
             guide.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
             check (! guide.isRunning(), "Esc cierra la guía de la pestaña");
         }
@@ -2915,7 +3047,7 @@ int main (int argc, char* argv[])
                             continue;
                         const bool control = child->getComponentID().startsWith ("p:") || dynamic_cast<juce::Slider*> (child) != nullptr
                                           || dynamic_cast<juce::ComboBox*> (child) != nullptr || (dynamic_cast<juce::Button*> (child) != nullptr
-                                              && dynamic_cast<juce::TabBarButton*> (child) == nullptr && ! child->getComponentID().startsWith ("tabguide:"));
+                                              && dynamic_cast<juce::TabBarButton*> (child) == nullptr && ! child->getComponentID().startsWith ("sec:"));
                         if (control && ! target.isEmpty())
                         {
                             const auto r = surface->getLocalArea (child, child->getLocalBounds());

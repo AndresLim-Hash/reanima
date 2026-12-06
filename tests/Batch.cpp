@@ -587,8 +587,16 @@ int main (int argc, char* argv[])
         SynthEngine::setDroneHitAsIs (std::atoi (hit) != 0);
     if (const char* lock = std::getenv ("DRONE_TRUE"))     // DRONE_TRUE=0: engine F as PaulStretch, a random phase per bin (A/B)
         Drone::setTrueFrequency (std::atoi (lock) != 0);
+    if (const char* thread = std::getenv ("DRONE_THREAD")) // DRONE_THREAD=0: engine F all on the audio thread (A/B)
+        SynthEngine::setDroneThread (std::atoi (thread) != 0);
     if (const char* half = std::getenv ("HALF_RATE"))     // HALF_RATE=0: engine F at the full rate (A/B)
         SynthEngine::setHalfRateDrone (std::atoi (half) != 0);
+    if (std::getenv ("SIN_TECHO_VOZ") != nullptr)         // SIN_TECHO_VOZ=1: no soft ceiling per voice (A/B, 06-12-2026)
+        SynthEngine::voiceCeilingForTests = false;
+    if (std::getenv ("TECHO_ANTES") != nullptr)          // TECHO_ANTES=1: E and F rounded off as before 06-12-2026 (A/B)
+        SynthEngine::voiceCeilingRoundForTests = true;
+    if (const char* v = std::getenv ("RIDER_DB"))         // RIDER_DB=6: E and F turned down only 6 dB over the sample's peak (A/B)
+        SynthEngine::voiceRiderOver = juce::Decibels::decibelsToGain ((float) std::atof (v));
     if (argc < 3)
         return 1;
     // GRAIN_IN_TUNE=1: the granular sustain of B and D in tune (audit 23-11, for its A/B).

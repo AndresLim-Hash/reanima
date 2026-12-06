@@ -101,6 +101,14 @@ enum Id : int
     // 29-11-2026: the notes played straight to the engine moved to the key (off: as played); the controller the
     // expression pedal sends; the valve's circuit (Suave: the one of 24-11, Intenso: a denser one).
     KeySnap, ExprCC, MstCircuit,
+    // 06-12-2026: Denso's colour (what its parallel path saturates: the lows, all of it, the highs).
+    MstColour,
+    // 06-12-2026: STEP FX on, and where its steps start (the song's bars, each note, a clock of their own).
+    StepFxOn, StepFxStart,
+    // 06-12-2026: each tab's on/off on the tab itself (the "?" went to the general help): FILTRO · MOD (the filter and
+    // the modulation of ENV 2, the LFOs and the macros), MATRIZ (every row) and FX (the whole rack) let through untouched.
+    // ARP · SEQ and STEP FX use their own ArpOn and StepFxOn.
+    SecFilterMod, SecMatrix, SecFx,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase

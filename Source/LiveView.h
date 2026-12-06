@@ -1,6 +1,8 @@
 #pragma once
 
 #include "SynthEngine.h"
+#include "KeyDetect.h"
+#include "Look.h"
 #include <cmath>
 
 // The live drawings (29-11-2026): like the outer rings of the knobs, they show what the DSP does now, not an animation.
@@ -194,3 +196,99 @@ struct StillLayer
     }
 };
 
+
+// One dot per note sounding on the drawing of an envelope (01-12-2026), each in its own colour for the whole of its
+// life and named (Do3, Mi3...); a released note dims as it fades. Notes that sit together (a chord held) share one
+// label. The newest note keeps the bright centre and the trail.
+struct NoteDots
+{
+    static constexpr int maxNotes = LiveTelemetry::Frame::maxNotes;
+    struct Dot
+    {
+        juce::Point<float> at;
+        int key = 60;
+        std::uint32_t order = 0;
+        bool released = false;
+        float alpha = 1.0f;
+    };
+    std::array<Dot, maxNotes> dots {};     // the newest first
+    int count = 0;
+
+    static juce::Colour colourFor (std::uint32_t order) noexcept
+    {
+        // none orange: the curves they run on are (white first, as the single dot was since 29-11-2026)
+        static const juce::Colour colours[] = { juce::Colour (0xfff4f7fb), Theme::accent, Theme::good, juce::Colour (0xffd38bff),
+                                                Theme::warning, juce::Colour (0xffff6f91), juce::Colour (0xff6fe3d2), juce::Colour (0xffb0b8ff) };
+        return colours[order % std::size (colours)];
+    }
+    static juce::String nameOf (int key)
+    {
+        return P::u8 (KeyDetect::noteName (((key % 12) + 12) % 12)) + juce::String (key / 12 - 2);
+    }
+
+    // Where the labels go: above their dot (below it when there is no room), one per group of dots that touch.
+    template <typename Visit>
+    void forEachLabel (juce::Rectangle<float> area, Visit&& visit) const
+    {
+        std::array<bool, maxNotes> done {};
+        const auto font = Theme::font (10.0f);
+        for (int i = 0; i < count; ++i)
+        {
+            if (done[(size_t) i])
+                continue;
+            juce::String text;
+            auto top = dots[(size_t) i].at;
+            float alpha = 0.0f;
+            for (int j = i; j < count; ++j)
+                if (! done[(size_t) j] && dots[(size_t) j].at.getDistanceFrom (dots[(size_t) i].at) < 9.0f)
+                {
+                    done[(size_t) j] = true;
+                    text << (text.isEmpty() ? "" : " ") << nameOf (dots[(size_t) j].key);
+                    top.y = std::min (top.y, dots[(size_t) j].at.y);
+                    alpha = std::max (alpha, dots[(size_t) j].alpha);
+                }
+            const float w = juce::GlyphArrangement::getStringWidth (font, text) + 6.0f;
+            auto box = juce::Rectangle<float> (w, 12.0f).withCentre ({ top.x, top.y - 14.0f });
+            if (box.getY() < area.getY() - 6.0f)
+                box.setCentre (top.x, dots[(size_t) i].at.y + 14.0f);
+            box.setX (juce::jlimit (area.getX() - 6.0f, std::max (area.getX() - 6.0f, area.getRight() + 6.0f - w), box.getX()));
+            visit (box, text, colourFor (dots[(size_t) i].order), alpha);
+        }
+    }
+
+    // The part of the component they cover (dots and labels), to repaint only that.
+    juce::Rectangle<float> covered (juce::Rectangle<float> area) const
+    {
+        juce::Rectangle<float> r;
+        for (int i = 0; i < count; ++i)
+            r = r.isEmpty() ? juce::Rectangle<float> (dots[(size_t) i].at, dots[(size_t) i].at) : r.getUnion (juce::Rectangle<float> (dots[(size_t) i].at, dots[(size_t) i].at));
+        forEachLabel (area, [&r] (juce::Rectangle<float> box, const juce::String&, juce::Colour, float) { r = r.getUnion (box); });
+        return r.expanded (10.0f);
+    }
+
+    void draw (juce::Graphics& g, juce::Rectangle<float> area) const
+    {
+        for (int i = count - 1; i >= 0; --i)        // the newest on top
+        {
+            const auto& d = dots[(size_t) i];
+            const auto c = colourFor (d.order);
+            if (i == 0)
+                drawLiveDot (g, d.at, c, false);
+            else
+            {
+                g.setColour (c.withAlpha (0.22f * d.alpha));
+                g.fillEllipse (juce::Rectangle<float> (13.0f, 13.0f).withCentre (d.at));
+                g.setColour (c.withAlpha (0.95f * d.alpha));
+                g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (d.at));
+            }
+        }
+        g.setFont (Theme::font (10.0f));
+        forEachLabel (area, [&g] (juce::Rectangle<float> box, const juce::String& text, juce::Colour c, float alpha)
+        {
+            g.setColour (juce::Colour (0xff10141a).withAlpha (0.7f * alpha));
+            g.fillRoundedRectangle (box, 3.0f);
+            g.setColour (c.withAlpha (std::max (0.5f, alpha)));
+            g.drawText (text, box, juce::Justification::centred, false);
+        });
+    }
+};

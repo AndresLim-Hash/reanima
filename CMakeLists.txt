@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(REANIMA VERSION 2.2.0)
+project(REANIMA VERSION 2.3.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -82,6 +82,7 @@ target_sources(Reanima
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -94,6 +95,8 @@ target_sources(Reanima
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -134,6 +137,8 @@ target_sources(ReanimaTests
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp)
@@ -167,6 +172,7 @@ target_sources(ReanimaSnapshot
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -179,6 +185,8 @@ target_sources(ReanimaSnapshot
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -212,6 +220,7 @@ target_sources(ReanimaRtCheck
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -224,6 +233,8 @@ target_sources(ReanimaRtCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -257,6 +268,7 @@ target_sources(ReanimaCpuBench
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -269,6 +281,8 @@ target_sources(ReanimaCpuBench
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -302,6 +316,7 @@ target_sources(ReanimaPresetRender
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -314,6 +329,8 @@ target_sources(ReanimaPresetRender
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -347,6 +364,7 @@ target_sources(ReanimaClickCheck
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -359,6 +377,8 @@ target_sources(ReanimaClickCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -390,6 +410,8 @@ target_sources(ReanimaDemos
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp)
@@ -421,6 +443,8 @@ target_sources(ReanimaBatch
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp)
@@ -430,6 +454,38 @@ target_compile_options(ReanimaBatch PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_compile_definitions(ReanimaBatch PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 
 target_link_libraries(ReanimaBatch
+    PRIVATE
+        ReanimaMechanism
+        signalsmith_stretch
+        juce::juce_audio_processors
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# Key and note lab: the sample browser's analysis of pitch, present and new, over whole libraries (research only).
+juce_add_console_app(ReanimaKeyLab PRODUCT_NAME "ReanimaKeyLab")
+target_sources(ReanimaKeyLab
+    PRIVATE
+        tests/KeyLab.cpp
+        Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
+        Source/Params.cpp
+        Source/FxRack.cpp
+        Source/Reconstruct.cpp
+        Source/SampleAnalysis.cpp
+        Source/KeyDetect.cpp
+        Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
+        Source/SynthEngine.cpp
+        Source/Mechanism.cpp
+        Source/DroneStretch.cpp)
+target_include_directories(ReanimaKeyLab PRIVATE Source)
+target_compile_options(ReanimaKeyLab PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(ReanimaKeyLab PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ReanimaKeyLab
     PRIVATE
         ReanimaMechanism
         signalsmith_stretch
@@ -452,6 +508,8 @@ target_sources(ReanimaRelease
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp)
@@ -485,6 +543,7 @@ target_sources(ReanimaAudit
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -497,6 +556,8 @@ target_sources(ReanimaAudit
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -504,6 +565,9 @@ target_sources(ReanimaAudit
 
 target_include_directories(ReanimaAudit PRIVATE Source)
 target_compile_options(ReanimaAudit PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+# main() holds every mode of the audit: its frame alone is most of the default 1 MB of stack (06-12-2026: EDICIÓN imán
+# overflowed when building a processor). The plugin needs far less (a processor builds in 256 KB).
+target_link_options(ReanimaAudit PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:16777216>)
 target_compile_definitions(ReanimaAudit PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
 
 target_link_libraries(ReanimaAudit
@@ -531,6 +595,7 @@ target_sources(ReanimaMasterLab
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -543,6 +608,8 @@ target_sources(ReanimaMasterLab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -577,6 +644,7 @@ target_sources(ReanimaEngineALab
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -589,6 +657,8 @@ target_sources(ReanimaEngineALab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp
@@ -649,6 +719,7 @@ target_sources(ReanimaResizeCheck
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
         Source/EditPage.cpp
@@ -661,6 +732,8 @@ target_sources(ReanimaResizeCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
         Source/SynthEngine.cpp
         Source/Mechanism.cpp
         Source/DroneStretch.cpp

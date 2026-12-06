@@ -148,18 +148,18 @@ void Stream::findPeaks (const Settings& d, juce::Random& apartRng) noexcept
             continue;
         const float la = std::log (a + 1.0e-20f), lb = std::log (b + 1.0e-20f), lc = std::log (c + 1.0e-20f);
         const float den = la - 2.0f * lb + lc;
-        const float pos = (float) k + (den < 0.0f ? juce::jlimit (-0.5f, 0.5f, 0.5f * (la - lc) / den) : 0.0f);
-        while (last + 1 < lastTracks.size() && lastTracks[last + 1].pos <= pos)
+        const float bin = (float) k + (den < 0.0f ? juce::jlimit (-0.5f, 0.5f, 0.5f * (la - lc) / den) : 0.0f);
+        while (last + 1 < lastTracks.size() && lastTracks[last + 1].pos <= bin)
             ++last;
         const Track* match = nullptr;
         for (size_t q = last; q < std::min (lastTracks.size(), last + 2); ++q)
-            if (std::abs (lastTracks[q].pos - pos) < 1.0f && (match == nullptr || std::abs (lastTracks[q].pos - pos) < std::abs (match->pos - pos)))
+            if (std::abs (lastTracks[q].pos - bin) < 1.0f && (match == nullptr || std::abs (lastTracks[q].pos - bin) < std::abs (match->pos - bin)))
                 match = &lastTracks[q];
-        const double hz = pos * d.hostRate / size;
+        const double hz = bin * d.hostRate / size;
         const double lows = hz >= 300.0 ? 1.0 : hz <= 120.0 ? 0.0 : [&] { const double x = std::log2 (hz / 120.0) / std::log2 (2.5); return x * x * (3.0 - 2.0 * x); }();
         Track t;
-        t.pos = pos;
-        t.theta = match != nullptr ? match->theta + 0.125 * (double) (match->pos + pos) : apartRng.nextDouble();
+        t.pos = bin;
+        t.theta = match != nullptr ? match->theta + 0.125 * (double) (match->pos + bin) : apartRng.nextDouble();
         t.theta -= std::floor (t.theta);
         // The right channel's offset sweeps slowly to and fro, at most a quarter of a cycle either way (as the random
         // phases: never opposed), each partial at its own pace: a held partial is wide and moves a little, as a chorus.
@@ -189,7 +189,46 @@ void Stream::start (double sourcePos, int newOrder, int delay, juce::int64 seed)
     readIdx = 0;
     untilFrame = juce::jlimit (1, size, delay);
     nextAt = untilFrame;
+    due.store (untilFrame, std::memory_order_relaxed);
+    // Nothing of the note this stream played before (30-11-2026): the phases of a frame half built and the partials
+    // of its last frame were carried into the next note, which then depended on what the stream had played.
+    seededForPeaks = false;
+    tracks.clear();
+    lastTracks.clear();
+    lastSize = 0;
+    frameReady = false;         // its settings come with the note's first block
     stage = 1;
+}
+
+void Stream::capture (const Settings& d) noexcept
+{
+    frameSettings = d;
+    if (d.curve != nullptr)
+    {
+        std::copy (d.curve, d.curve + curvePoints, frameCurve.begin());
+        frameSettings.curve = frameCurve.data();
+    }
+    if (d.colour != nullptr)
+    {
+        std::copy (d.colour, d.colour + curvePoints, frameColour.begin());
+        frameSettings.colour = frameColour.data();
+    }
+    frameReady = true;
+}
+
+void Stream::publish (const SampleData* sample, const Settings& d) noexcept
+{
+    if (stage != 0 && ! frameReady)
+        capture (d);
+    publishedSample = sample;
+}
+
+bool Stream::workStage (Shared& shared) noexcept
+{
+    if (! inUse.load (std::memory_order_relaxed) || publishedSample == nullptr || ! frameReady || stage.load (std::memory_order_relaxed) == 0)
+        return false;
+    step (*publishedSample, frameSettings, shared);
+    return true;
 }
 
 int Stream::slack (int blockSize) const noexcept
@@ -209,9 +248,11 @@ void Stream::render (const SampleData& s, const Settings& d, Shared& shared, con
     {
         if (untilFrame == 0)
         {
+            lock();                         // (the worker may be in one of this frame's stages: it is a short one)
             while (stage != 0)              // late: finish the frame now
                 step (s, d, shared);
             scheduleNext (d);
+            unlock();
         }
 
         const int chunk = std::min (num - done, untilFrame);
@@ -226,6 +267,7 @@ void Stream::render (const SampleData& s, const Settings& d, Shared& shared, con
         untilFrame -= chunk;
         done += chunk;
     }
+    due.store (untilFrame, std::memory_order_relaxed);
 }
 
 void Stream::scheduleNext (const Settings& d) noexcept
@@ -241,6 +283,7 @@ void Stream::scheduleNext (const Settings& d) noexcept
     nextAt = (nextAt + hop) & (ringSize - 1);
     untilFrame = hop;
     stage = 1;
+    capture (d);
 
     const double length = std::max (1.0, d.regionEnd - d.regionStart);
     pos = d.regionStart + std::fmod (pos + d.advance * hop - d.regionStart, length);
@@ -250,10 +293,13 @@ void Stream::scheduleNext (const Settings& d) noexcept
 
 // Stages: read; the forward FFT (reorder, then one pass per order); magnitudes; shape each channel;
 // build the spectrum to play; the inverse FFT the same way; overlap-add.
-void Stream::step (const SampleData& s, const Settings& d, Shared& shared) noexcept
+void Stream::step (const SampleData& s, const Settings& now, Shared& shared) noexcept
 {
     if (stage <= 0)
         return;
+    if (! frameReady)
+        capture (now);          // (the audio thread, before the note's first block took them)
+    const Settings& d = frameSettings;
     const int fwd = 2, mags = fwd + order + 1, shapeL = mags + 1, shapeR = shapeL + 1, peaks = shapeR + 1, build1 = peaks + 1,
               build2 = build1 + 1, inv = build2 + 1, add = inv + order + 1;
     if (stage == 1)

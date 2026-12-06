@@ -20,6 +20,7 @@ struct Estimate
     bool minor = false;
     float confidence = 0.0f;    // 0..1
     bool fromName = false;
+    bool modeWritten = false;   // from the name: "Am", "C maj"... (a bare "C" may be a note, not a key)
     std::array<float, 12> chroma {};
     juce::String text() const;  // "La menor", "Fa# mayor", "?" ...
 };

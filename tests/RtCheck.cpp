@@ -6,6 +6,7 @@
 //
 // Usage: ReanimaRtCheck <sample.wav> [more samples...]
 
+#include "StepFx.h"
 #include "PluginProcessor.h"
 #include "FxRack.h"
 #include "Mechanism.h"
@@ -314,6 +315,71 @@ int main (int argc, char* argv[])
                 }
                 proc->setFxSlotType (0, Fx::Empty);
                 host.messageThread();
+
+                // STEP FX (06-12-2026): every effect in its lanes, the three Inicio, Inicio automated.
+                {
+                    StepFx::Pattern pattern;
+                    juce::Random seed (9);
+                    host.set (P::StepFxOn, 1.0f);
+                    for (int first = 1; first < StepFx::numTargets; first += 3)
+                    {
+                        for (int k = 0; k < StepFx::numLanes; ++k)
+                        {
+                            pattern.lane[(size_t) k].target = std::min (StepFx::numTargets - 1, first + k);
+                            pattern.lane[(size_t) k].glide = 0.3f * (float) k;
+                            StepFx::generate (pattern, k, seed);
+                        }
+                        proc->setStepFxPattern (pattern);
+                        host.messageThread();
+                        host.play ("step fx warm-up", 2, {});
+                        allocs = frees = bytes = 0;
+                        host.play ("step fx", blocks / 2, { 60, 64, 67 }, P::StepFxStart, 0.0f, 2.0f);
+                        report ((juce::String ("STEP FX lanes from effect ") + juce::String (first) + ", Inicio automated").toRawUTF8(), allocs, frees, bytes);
+                    }
+                    host.set (P::StepFxOn, 0.0f);
+                    proc->setStepFxPattern (StepFx::Pattern());
+                    host.messageThread();
+                }
+
+                // The tabs' on/off switches (06-12-2026), each switched off and on again with a chord held: the
+                // filter, a matrix row, a reverb and a delay, STEP FX and ARP · SEQ all busy.
+                {
+                    StepFx::Pattern pattern;
+                    juce::Random seed (5);
+                    for (int k = 0; k < StepFx::numLanes; ++k)
+                    {
+                        pattern.lane[(size_t) k].target = 1 + 2 * k;
+                        StepFx::generate (pattern, k, seed);
+                    }
+                    proc->setStepFxPattern (pattern);
+                    proc->setFxSlotType (0, Fx::Reverb);
+                    proc->setFxSlotType (1, Fx::Delay);
+                    host.set (P::StepFxOn, 1.0f);
+                    host.set (P::FltOn, 1.0f);
+                    host.set (P::M1Src, (float) P::SrcLfo1);
+                    host.set (P::M1Dst, (float) P::DstCutoff);
+                    host.set (P::M1Amt, 0.5f);
+                    host.messageThread();
+                    for (const int section : { (int) P::SecFilterMod, (int) P::SecMatrix, (int) P::SecFx, (int) P::StepFxOn, (int) P::ArpOn })
+                    {
+                        host.set (P::ArpOn, section == P::ArpOn ? 1.0f : 0.0f);
+                        host.play ("switch warm-up", 2, {});
+                        allocs = frees = bytes = 0;
+                        host.play ("switch off", blocks / 4, { 60, 64, 67 }, section, 1.0f, 0.0f);
+                        host.play ("switch on", blocks / 4, { 60, 64, 67 }, section, 0.0f, 1.0f);
+                        report ((juce::String ("tab switch ") + P::defs()[(size_t) section].id + " off and on, chord held").toRawUTF8(), allocs, frees, bytes);
+                    }
+                    for (const int section : { (int) P::SecFilterMod, (int) P::SecMatrix, (int) P::SecFx })
+                        host.set (section, 1.0f);
+                    host.set (P::StepFxOn, 0.0f);
+                    host.set (P::ArpOn, 0.0f);
+                    host.set (P::FltOn, 0.0f);
+                    host.set (P::M1Src, 0.0f);
+                    proc->setFxSlotType (0, Fx::Empty);
+                    proc->setFxSlotType (1, Fx::Empty);
+                    proc->setStepFxPattern (StepFx::Pattern());
+                    host.messageThread();
+                }
 
                 // ARP · SEQ: a generated pattern (ratchets, swing), Arp over a chord and Seq, rate automated.
                 {

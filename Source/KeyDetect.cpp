@@ -71,10 +71,12 @@ Estimate fromName (const juce::String& fileName)
         auto t = words[w];
         // the mode as a word of its own: "Fs minor", "C Major"
         const auto lower = t.toLowerCase();
+        bool modeWord = false;
         if ((lower == "minor" || lower == "min" || lower == "major" || lower == "maj") && w > 0 && words[w - 1].length() <= 2)
         {
             t = words[w - 1] + (lower.startsWith ("min") ? "m" : "");
             --w;
+            modeWord = true;
         }
         if (t.isEmpty() || t.length() > 7 || ! juce::CharacterFunctions::isUpperCase (t[0]) || t[0] < 'A' || t[0] > 'G')
             continue;
@@ -94,6 +96,7 @@ Estimate fromName (const juce::String& fileName)
         e.root = pitchClassOf (t.substring (0, 1), accidental);
         e.minor = minor;
         e.fromName = true;
+        e.modeWritten = modeWord || rest.isNotEmpty();
         e.confidence = 0.95f;
         return e;
     }

@@ -180,6 +180,20 @@ std::vector<TypeSpec> buildSpecs()
         knob ("Desde", 30, 500, 80, "Hz", 120),
         knob ("Hasta", 2000, 18000, 12000, "Hz", 8000) } };
 
+    // Two ways a sound bends its own phase (06-12-2026). Auto-PM: the signal moves its own phase, so much more where it
+    // is louder (Kilohearts' Phase Distortion: Tono, Normalizar, Asimetría). Retardo modulado: a short delay whose time
+    // follows the signal through a resonant low-pass (Logic's Phase Distortion: Corte, Resonancia, Intensidad in ms).
+    t[PhaseDist] = { "Phase Distortion", 1.0f, {
+        choice ("Modo", "Auto-PM|Retardo modulado"),
+        knob ("Drive", 0, 1, 0.4f),
+        knob ("Tono", 100, 20000, 5000, "Hz", 2000),
+        toggle ("Normalizar", true),
+        sym ("Asimetría", 1, 0, ""),
+        knob ("Corte", 20, 5000, 300, "Hz", 300),
+        knob ("Resonancia", 0.5f, 10, 1.0f, "", 2),
+        knob ("Intensidad", 0.05f, 10, 1.5f, "ms", 1.5f),
+        knob ("Estéreo", 0, 1, 0) } };
+
     t[SplitMS] = { "Splitter M/S", 1.0f, {
         knob ("Nivel mid", -24, 12, 0, "dB"),
         knob ("Nivel side", -24, 12, 0, "dB"),
@@ -496,6 +510,173 @@ private:
     Biquad filter;
     DcBlocker dc;
     float holdCount = 0.0f, held[2] {};
+};
+
+//------------------------------------------------------------------------------
+// Phase Distortion (06-12-2026): each channel read from a short delay line at a time that the signal itself moves.
+// Eight times oversampled (four times above 60 kHz), the read cubic: the sidebands a fast phase makes stay in the band.
+//   Auto-PM: the phase moved by the signal (through Tono, a low-pass), Drive squared: up to 1.2 ms at full scale. Normalizar divides it by its own level (a follower of 5 ms up, 80 ms down), so that
+//   soft passages bend as much as loud ones. Asimetría moves the positive half more than the negative (even harmonics).
+//   Retardo modulado: the delay is Intensidad x (1 + m) / 2 with m the signal through a resonant low-pass at Corte; the
+//   lows mostly steer it. Drive scales m.
+//   Estéreo: each side's phase driven more by the other side's signal.
+class PhaseDistModule final : public Module
+{
+public:
+    void prepare (double sr, int maxBlock) override
+    {
+        sampleRate = sr;
+        using OS = juce::dsp::Oversampling<float>;
+        const size_t stages = sr < 60000.0 ? 3 : 2;       // 8x (4x above 60 kHz): a fast phase makes wide sidebands
+        factor = 1 << stages;
+        osRate = sr * factor;
+        for (auto* os : { &oversampling, &dryPath })
+        {
+            *os = std::make_unique<OS> (2, stages, OS::filterHalfBandPolyphaseIIR, true);
+            (*os)->initProcessing ((size_t) std::max (1, maxBlock));
+        }
+        size = 1;
+        while (size < (int) (osRate * 0.03) + 8)
+            size <<= 1;
+        for (auto& l : line)
+            l.assign ((size_t) size, 0.0f);
+        for (auto& l : dryLine)
+            l.assign ((size_t) size, 0.0f);
+        reset();
+    }
+
+    void reset() override
+    {
+        if (oversampling) oversampling->reset();
+        if (dryPath) dryPath->reset();
+        for (auto& l : line)
+            std::fill (l.begin(), l.end(), 0.0f);
+        for (auto& l : dryLine)
+            std::fill (l.begin(), l.end(), 0.0f);
+        write = dryWrite[0] = dryWrite[1] = 0;
+        for (int c = 0; c < 2; ++c)
+        {
+            tone[c] = env[c] = 0.0f;
+            svfLow[c] = svfBand[c] = 0.0f;
+        }
+        drive = -1.0f;
+    }
+
+    void process (float* L, float* R, int n, const float* norm, double) override
+    {
+        const int mode = (int) value (PhaseDist, 0, norm);
+        const float target = value (PhaseDist, 1, norm);
+        const float toneHz = value (PhaseDist, 2, norm);
+        const bool normalise = value (PhaseDist, 3, norm) > 0.5f;
+        const float asym = value (PhaseDist, 4, norm);
+        const float cutHz = value (PhaseDist, 5, norm);
+        const float q = value (PhaseDist, 6, norm);
+        const float depthMs = value (PhaseDist, 7, norm);
+        const float cross = value (PhaseDist, 8, norm) * 0.5f;
+        const float fs = (float) osRate;
+        const float toneCoef = 1.0f - std::exp (-twoPi * toneHz / fs);
+        const float envUp = 1.0f - std::exp (-1.0f / (0.005f * fs)), envDown = 1.0f - std::exp (-1.0f / (0.08f * fs));
+        const float g = std::tan (pi * std::min (cutHz, 0.2f * fs) / fs), k = 1.0f / q;
+        const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+        // Auto-PM: 1 at full scale and full Drive moves up to 1.2 ms (about 1.7 radians at 220 Hz); Drive squared, for a
+        // fine start. The line reads behind a centre so the moves go both ways.
+        const float pmSamples = 0.0012f * fs, centre = 4.0f + 4.0f * pmSamples;       // room for the largest move
+        const float delaySamples = depthMs * 0.001f * fs;
+        if (drive < 0.0f)
+            drive = target;
+        nominal = mode == 0 ? centre : 2.0f + delaySamples * 0.5f;
+
+        float* channels[] = { L, R };
+        juce::dsp::AudioBlock<float> block (channels, 2, (size_t) n);
+        auto up = oversampling->processSamplesUp (block);
+        float* x[] = { up.getChannelPointer (0), up.getChannelPointer (1) };
+        const int m = (int) up.getNumSamples();
+        const float step = (target - drive) / (float) std::max (1, m);
+        for (int i = 0; i < m; ++i)
+        {
+            drive += step;
+            float mod[2];
+            for (int c = 0; c < 2; ++c)
+            {
+                const float s = x[c][i];
+                line[c][(size_t) write] = s;
+                if (mode == 0)
+                {
+                    tone[c] += (s - tone[c]) * toneCoef;
+                    const float a = std::abs (tone[c]);
+                    env[c] += (a - env[c]) * (a > env[c] ? envUp : envDown);
+                    float v = normalise ? tone[c] / std::max (env[c], 1.0e-3f) * 0.5f : tone[c];
+                    v = juce::jlimit (-2.0f, 2.0f, v);
+                    mod[c] = v + asym * std::abs (v);
+                }
+                else
+                {
+                    // TPT state-variable low-pass
+                    const float v3 = s - svfLow[c];
+                    const float v1 = a1 * svfBand[c] + a2 * v3;
+                    const float v2 = svfLow[c] + a2 * svfBand[c] + a3 * v3;
+                    svfBand[c] = 2.0f * v1 - svfBand[c];
+                    svfLow[c] = 2.0f * v2 - svfLow[c];
+                    mod[c] = juce::jlimit (-1.0f, 1.0f, v2);
+                }
+            }
+            for (int c = 0; c < 2; ++c)
+            {
+                const float mc = (1.0f - cross) * mod[c] + cross * mod[1 - c];
+                const float d = mode == 0 ? centre + drive * drive * pmSamples * mc
+                                          : 2.0f + delaySamples * 0.5f * (1.0f + juce::jlimit (-1.0f, 1.0f, drive * 2.0f * mc));
+                x[c][i] = read (line[c], d) ;
+            }
+            write = (write + 1) & (size - 1);
+        }
+        oversampling->processSamplesDown (block);
+        drive = target;
+    }
+
+    // The dry signal goes through the same filters and the same fixed delay as the wet one (Auto-PM's centre; the
+    // modulated delay starts at 2 samples), so Mix blends them in phase.
+    void alignDry (float* L, float* R, int n) override
+    {
+        float* channels[] = { L, R };
+        juce::dsp::AudioBlock<float> block (channels, 2, (size_t) n);
+        auto up = dryPath->processSamplesUp (block);
+        for (int c = 0; c < 2; ++c)
+        {
+            float* d = up.getChannelPointer ((size_t) c);
+            for (size_t i = 0; i < up.getNumSamples(); ++i)
+            {
+                dryLine[c][(size_t) dryWrite[c]] = d[i];
+                d[i] = readLine (dryLine[c], dryWrite[c], nominal);
+                dryWrite[c] = (dryWrite[c] + 1) & (size - 1);
+            }
+        }
+        dryPath->processSamplesDown (block);
+    }
+
+private:
+    float read (const std::vector<float>& l, float delay) const noexcept { return readLine (l, write, delay); }
+
+    float readLine (const std::vector<float>& l, int at, float delay) const noexcept
+    {
+        const float pos = (float) at - delay;
+        const float fl = std::floor (pos);
+        const float t = pos - fl;
+        const int i1 = (int) fl & (size - 1);
+        const int i0 = (i1 - 1) & (size - 1), i2 = (i1 + 1) & (size - 1), i3 = (i1 + 2) & (size - 1);
+        const float y0 = l[(size_t) i0], y1 = l[(size_t) i1], y2 = l[(size_t) i2], y3 = l[(size_t) i3];
+        // Hermite
+        const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * t + c2) * t + c1) * t + y1;
+    }
+
+    double sampleRate = 48000.0, osRate = 192000.0;
+    int factor = 4, size = 1, write = 0;
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling, dryPath;
+    std::array<std::vector<float>, 2> line, dryLine;
+    int dryWrite[2] {};
+    float nominal = 4.0f;
+    float tone[2] {}, env[2] {}, svfLow[2] {}, svfBand[2] {};
+    float drive = -1.0f;
 };
 
 //------------------------------------------------------------------------------
@@ -1347,6 +1528,7 @@ std::unique_ptr<Module> create (int type)
         case Bode:       return std::make_unique<BodeModule>();
         case Utility:    return std::make_unique<UtilityModule>();
         case Impronta:   return std::make_unique<ImprontaModule>();
+        case PhaseDist:  return std::make_unique<PhaseDistModule>();
         default:         return {};
     }
 }
@@ -1378,8 +1560,9 @@ void ramp (float* x, int n, float from, float to) noexcept
 void FxRack::prepare (double sr)
 {
     sampleRate = sr;
-    for (auto* b : { &dry, &bus1, &bus2, &scratch, &bypass })
+    for (auto* b : { &dry, &bus1, &bus2, &bypass, &sectionDry })
         b->setSize (2, rackBlock);
+    scratch.setSize (4, rackBlock);         // 2 and 3: the dry as it came, for Phase Distortion at Mix 0
 
     const juce::dsp::ProcessSpec spec { sr, (juce::uint32) rackBlock, 2 };
     for (auto& slot : slots)
@@ -1554,10 +1737,19 @@ void FxRack::processChain (int chain, float* L, float* R, int n, const ParamSnap
         slot.running = on ? type : Fx::Empty;
 
         const bool blend = mix < 0.999f || slot.mix < 0.999f;
+        // 06-12-2026: Phase Distortion's dry is delayed to meet its wet in phase (its centre, ~5 ms); at Mix 0 the signal
+        // goes on as it came, without that delay, and the change to or from it is crossfaded over one block.
+        const bool rawNow = type == Fx::PhaseDist && mix <= 0.0f;
+        const bool rawThen = slot.rawDry && type == Fx::PhaseDist;
         if (blend)
         {
             scratch.copyFrom (0, 0, L, n);
             scratch.copyFrom (1, 0, R, n);
+            if (rawNow || rawThen)
+            {
+                scratch.copyFrom (2, 0, L, n);
+                scratch.copyFrom (3, 0, R, n);
+            }
         }
 
         if (type == Fx::Impronta)
@@ -1580,7 +1772,28 @@ void FxRack::processChain (int chain, float* L, float* R, int n, const ParamSnap
                 L[i] = dl[i] + (L[i] - dl[i]) * m;
                 R[i] = dr[i] + (R[i] - dr[i]) * m;
             }
+            if (rawNow || rawThen)
+            {
+                const float* rl = scratch.getReadPointer (2);
+                const float* rr = scratch.getReadPointer (3);
+                const float from = rawThen ? 1.0f : 0.0f, to = rawNow ? 1.0f : 0.0f;
+                for (int i = 0; i < n; ++i)
+                {
+                    const float w = from + (to - from) * (float) (i + 1) / (float) n;
+                    if (w >= 1.0f)
+                    {
+                        L[i] = rl[i];
+                        R[i] = rr[i];
+                    }
+                    else
+                    {
+                        L[i] += (rl[i] - L[i]) * w;
+                        R[i] += (rr[i] - R[i]) * w;
+                    }
+                }
+            }
         }
+        slot.rawDry = rawNow && blend;
         slot.mix = mix;
     }
 
@@ -1591,10 +1804,62 @@ void FxRack::processChain (int chain, float* L, float* R, int n, const ParamSnap
     }
 }
 
+// The FX tab's switch. On (and settled), the rack exactly as before. Switched off, the rack's output crossfades to the
+// signal as it came in sectionFadeSeconds; then its effects are cleared, so no old tail comes back when it is switched
+// on again (it fades in from the dry signal the same way).
 void FxRack::process (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm)
 {
     if (! prepared || buffer.getNumChannels() < 2)
         return;
+
+    const bool on = p[P::SecFx] > 0.5f;
+    if (on && sectionMix >= 1.0f)
+    {
+        processRack (buffer, p, bpm);
+        return;
+    }
+    if (! on && sectionMix <= 0.0f)
+        return;
+
+    const float step = (float) (1.0 / (sectionFadeSeconds * sampleRate)) * (on ? 1.0f : -1.0f);
+    const int total = buffer.getNumSamples();
+    for (int start = 0; start < total; start += rackBlock)
+    {
+        const int n = std::min (rackBlock, total - start);
+        float* ch[2] = { buffer.getWritePointer (0, start), buffer.getWritePointer (1, start) };
+        sectionDry.copyFrom (0, 0, ch[0], n);
+        sectionDry.copyFrom (1, 0, ch[1], n);
+        juce::AudioBuffer<float> chunk (ch, 2, n);
+        processRack (chunk, p, bpm);
+        const float* dL = sectionDry.getReadPointer (0);
+        const float* dR = sectionDry.getReadPointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            sectionMix = juce::jlimit (0.0f, 1.0f, sectionMix + step);
+            ch[0][i] = dL[i] + (ch[0][i] - dL[i]) * sectionMix;
+            ch[1][i] = dR[i] + (ch[1][i] - dR[i]) * sectionMix;
+        }
+    }
+    if (sectionMix <= 0.0f)
+        silenceModules();
+}
+
+void FxRack::silenceModules() noexcept
+{
+    for (auto& slot : slots)
+    {
+        for (auto& x : slot.xover)
+            x.reset();
+        for (auto& m : slot.live)
+            if (auto* module = m.load())
+                module->reset();
+        slot.running = neverRan;
+    }
+    silentSamples = 0;
+}
+
+void FxRack::processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm)
+{
 
     const bool mainOn = chainActive (0, p);
     const bool busOn[2] = { p[P::FxBus1Send] > 0.0f && chainActive (1, p), p[P::FxBus2Send] > 0.0f && chainActive (2, p) };

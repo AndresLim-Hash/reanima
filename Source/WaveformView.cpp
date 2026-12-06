@@ -157,55 +157,124 @@ void WaveformView::Playheads::paint (juce::Graphics& gfx)
     }
     if (ampOn)
     {
-        ampTrail.draw (gfx, dotColour, 0.7f, area.getWidth() * 0.5f);
-        drawLiveDot (gfx, ampDot, dotColour, false);
+        for (int i = 0; i < dots.count; ++i)
+            if (ghostAt[(size_t) i] >= 0.0)
+            {
+                juce::Path dashed;
+                const float dash[] = { 3.0f, 3.0f };
+                juce::PathStrokeType (1.3f).createDashedStroke (dashed, ghostPath (i), dash, 2);
+                gfx.setColour (NoteDots::colourFor (dots.dots[(size_t) i].order).withAlpha (0.6f * dots.dots[(size_t) i].alpha));
+                gfx.fillPath (dashed);
+            }
+        ampTrail.draw (gfx, NoteDots::colourFor (dots.dots[0].order), 0.7f, area.getWidth() * 0.5f);
+        dots.draw (gfx, area);
     }
 }
 
-// On the orange curve: the time since the note started (held, up to the end of the part drawn as held), then the
-// time since its key went up from the start of the drawn release; the height is the envelope's real level.
+// A note let go before the end of the held part drawn: the release from where its envelope was then.
+juce::Path WaveformView::Playheads::ghostPath (int i) const
+{
+    juce::Path p;
+    const auto g = owner.geometry (owner.dragging >= 0);
+    const AdsrShape user { g.a, g.curve, g.d, g.s, g.fade, g.r };
+    const double at = ghostAt[(size_t) i], r = std::max (1.0e-3, (double) g.r);
+    const float from = user.heldLevel (at);
+    p.startNewSubPath (g.xFor (g.startSeconds + at), g.yFor (from));
+    for (int k = 1; k <= 40; ++k)
+    {
+        const double tr = r * k / 40.0;
+        p.lineTo (g.xFor (g.startSeconds + at + tr), g.yFor (from * std::exp (-6.9f * (float) (tr / r))));
+    }
+    return p;
+}
+
+// On the orange curve, always (01-12-2026), one dot per note: the time since the note started (held, up to the end
+// of the part drawn as held), then the time since its key went up along the release. Before, the dot showed the
+// envelope's level beside the curve, jumped ahead to the drawn release when a key went up early, and only the newest
+// note had one. A key let go before the end of the held part drawn: its own release, dashed, from that moment.
 void WaveformView::Playheads::live (const LiveFrame& f)
 {
     const bool was = ampOn;
-    const auto before = ampDot;
-    // Where the trail was drawn: a trail let go must be painted over, or its pixels stay on screen. Before 29-11-2026
-    // a note cut by the next one left its trail in the release zone until nothing played for a few seconds.
-    juce::Rectangle<float> oldTrail (before, before);
-    for (int i = 0; i < ampTrail.count; ++i)
-        oldTrail = oldTrail.getUnion (juce::Rectangle<float> (ampTrail.at (i), ampTrail.at (i)));
-    // A newer note (its time starts again) or a key down again: the dot jumps; the trail starts anew.
-    const bool released = f.t.released != 0;
-    const bool newNote = f.sounding && (f.noteSeconds + 0.002f < lastNoteSeconds || (lastReleased && ! released));
-    lastNoteSeconds = f.sounding ? f.noteSeconds : 0.0f;
-    lastReleased = f.sounding && released;
+    const auto before = dots;
+    const auto beforeDot = ampDot;
     const bool looping = (int) owner.param (P::PlayMode) == P::PlayLoop;
-    ampOn = f.sounding && owner.sample != nullptr && ! looping;
+    ampOn = f.sounding && f.t.notes > 0 && owner.sample != nullptr && ! looping;
+    const auto g = owner.geometry (owner.dragging >= 0);
     if (ampOn)
     {
-        const auto g = owner.geometry (owner.dragging >= 0);
-        const double holdEnd = g.a + g.d + g.holdSeconds;
-        const double t = f.t.released != 0 ? holdEnd + std::min ((double) f.releaseSeconds, (double) g.r) : std::min ((double) f.noteSeconds, holdEnd);
-        ampDot = { g.xFor (g.startSeconds + t), g.yFor (f.t.ampLevel) };
+        const AdsrShape user { g.a, g.curve, g.d, g.s, g.fade, g.r };
+        const double holdEnd = g.a + g.d + g.holdSeconds, r = std::max (1.0e-3, (double) g.r);
+        const double age = f.age;
+        dots.count = f.t.notes;
+        for (int i = 0; i < f.t.notes; ++i)
+        {
+            const auto& n = f.t.note[(size_t) i];
+            auto& d = dots.dots[(size_t) i];
+            const bool released = n.released != 0;
+            double at = holdEnd;                                    // where its release starts on the drawing
+            ghostAt[(size_t) i] = -1.0;
+            if (released && n.releasedAt < holdEnd - 1.0e-3)
+            {
+                at = n.releasedAt;
+                ghostAt[(size_t) i] = at;
+            }
+            if (released)
+            {
+                const double tr = std::min ((double) n.releaseSeconds + age, r);
+                d.at = { g.xFor (g.startSeconds + at + tr), g.yFor (user.heldLevel (at) * std::exp (-6.9f * (float) (tr / r))) };
+                d.alpha = juce::jlimit (0.25f, 1.0f, 1.0f - 0.75f * (float) (tr / r));
+            }
+            else
+            {
+                const double t = std::min ((double) n.noteSeconds + age, holdEnd);
+                d.at = { g.xFor (g.startSeconds + t), g.yFor (user.heldLevel (t)) };
+                d.alpha = 1.0f;
+            }
+            d.key = n.key;
+            d.order = n.order;
+            d.released = released;
+            if (i == 0)
+            {
+                // a newer note, or the jump to its own release: the trail starts anew
+                if (! was || n.order != trailOrder || released != trailReleased)
+                    ampTrail.clear();
+                trailOrder = n.order;
+                trailReleased = released;
+                ampDot = d.at;
+            }
+        }
         ampOn = g.visible (ampDot.x);
-        if (! was || newNote)
-            ampTrail.clear();
         ampTrail.add (ampDot);
     }
-    else
-        ampTrail.clear();
-    if (ampOn != was)
-        repaint();
-    else if (newNote)
-        repaint (oldTrail.getUnion (juce::Rectangle<float> (ampDot, ampDot)).expanded (12.0f).getSmallestIntegerContainer());
-    else if (ampOn && ampDot.getDistanceFrom (before) > 0.25f)
+    if (! ampOn)
     {
-        // the dot and its trail, where they were and where they are
-        juce::Rectangle<float> dirty = oldTrail;
-        for (int i = 0; i < ampTrail.count; ++i)
-            dirty = dirty.getUnion (juce::Rectangle<float> (ampTrail.at (i), ampTrail.at (i)));
-        dirty = dirty.getUnion (juce::Rectangle<float> (ampDot, ampDot)).expanded (12.0f);
-        repaint (dirty.getSmallestIntegerContainer());
+        ampTrail.clear();
+        dots.count = 0;
     }
+
+    bool moved = ampOn != was || dots.count != before.count || ampDot.getDistanceFrom (beforeDot) > 0.25f;
+    for (int i = 0; i < dots.count && ! moved; ++i)
+        moved = dots.dots[(size_t) i].at.getDistanceFrom (before.dots[(size_t) i].at) > 0.25f || dots.dots[(size_t) i].order != before.dots[(size_t) i].order
+             || std::abs (dots.dots[(size_t) i].alpha - before.dots[(size_t) i].alpha) > 0.02f;
+    if (! moved)
+        return;
+
+    // Only what the dots, their labels, the trail and the dashed releases cover, now and before: a trail let go
+    // must be painted over, or its pixels stay on screen (29-11-2026).
+    juce::Rectangle<float> now;
+    if (ampOn)
+    {
+        now = dots.covered (g.area);
+        for (int i = 0; i < ampTrail.count; ++i)
+            now = now.getUnion (juce::Rectangle<float> (ampTrail.at (i), ampTrail.at (i)).expanded (6.0f));
+        for (int i = 0; i < dots.count; ++i)
+            if (ghostAt[(size_t) i] >= 0.0)
+                now = now.getUnion (ghostPath (i).getBounds().expanded (3.0f));
+    }
+    const auto dirty = dotsDrawn.isEmpty() ? now : now.isEmpty() ? dotsDrawn : dotsDrawn.getUnion (now);
+    dotsDrawn = now;
+    if (! dirty.isEmpty())
+        repaint (dirty.getSmallestIntegerContainer());
 }
 
 void WaveformView::sampleChanged()

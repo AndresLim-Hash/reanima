@@ -147,6 +147,9 @@ int runStage (int argc, char* argv[])
         s.amount = kv.count ("amount") ? kv["amount"] * 0.01f : 0.35f;
         s.character = kv.count ("character") ? kv["character"] * 0.01f : 0.5f;
         s.outputDb = kv.count ("output") ? kv["output"] : 0.0f;
+        s.intense = kv.count ("circuit") && kv["circuit"] > 0.5f && kv["circuit"] < 1.5f;     // 0 Suave, 1 Intenso, 2 Denso
+        s.dense = kv.count ("circuit") && kv["circuit"] > 1.5f;
+        s.colour = kv.count ("colour") ? (int) kv["colour"] : 1;
         s.limiterOn = kv.count ("limiter") ? kv["limiter"] > 0.5f : true;
         s.ceilingDb = kv.count ("ceiling") ? kv["ceiling"] : -1.0f;
         stage.setSettings (s);
@@ -204,7 +207,7 @@ int bench()
     for (const double rate : { 44100.0, 48000.0, 88200.0, 96000.0 })
         for (const int block : { 64, 128 })
             for (const int order : { 0, 3 })
-                for (int setting = 0; setting < 3; ++setting)
+                for (int setting = 0; setting < 6; ++setting)
                 {
                     MasterStage::oversamplingOrder = order;
                     MasterStage stage;
@@ -213,6 +216,8 @@ int bench()
                     s.valveOn = setting > 0;
                     s.limiterOn = setting != 0 || true;
                     s.amount = 0.6f;
+                    s.intense = setting == 3;           // 3: Intenso, 4: Denso, 5: Denso with the limiter working
+                    s.dense = setting >= 4;
                     stage.setSettings (s);
                     juce::Random rng (3);
                     std::vector<float> l ((size_t) block), r ((size_t) block);
@@ -222,7 +227,7 @@ int bench()
                     {
                         for (int i = 0; i < block; ++i)
                         {
-                            l[(size_t) i] = 2.0f * (rng.nextFloat() - 0.5f) * (setting == 2 ? 3.0f : 0.5f);
+                            l[(size_t) i] = 2.0f * (rng.nextFloat() - 0.5f) * (setting == 2 || setting == 5 ? 3.0f : 0.5f);
                             r[(size_t) i] = l[(size_t) i] * 0.9f;
                         }
                         const auto t0 = juce::Time::getHighResolutionTicks();
@@ -234,7 +239,9 @@ int bench()
                     }
                     const double real = block / rate;
                     std::printf ("%.1f;%d;%s;%s;%.3f;%.2f\n", rate / 1000.0, block, order == 3 ? "8x" : (rate < 60000.0 ? "4x" : "2x"),
-                                 setting == 0 ? "valvula apagada, limitador en reposo" : setting == 1 ? "valvula 60 %, limitador en reposo" : "valvula 60 %, limitador -10 dB",
+                                 setting == 0 ? "valvula apagada, limitador en reposo" : setting == 1 ? "Suave 60 %, limitador en reposo"
+                                 : setting == 2 ? "Suave 60 %, limitador -10 dB" : setting == 3 ? "Intenso 60 %, limitador en reposo"
+                                 : setting == 4 ? "Denso 60 %, limitador en reposo" : "Denso 60 %, limitador -10 dB",
                                  100.0 * total / (blocks * real), 100.0 * worst / real);
                 }
     MasterStage::oversamplingOrder = 0;

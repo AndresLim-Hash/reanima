@@ -18,19 +18,24 @@ public:
     public:
         explicit Playheads (WaveformView& view);
         void update();
-        // The amplitude envelope (ADSR) of the newest note, live: a dot on the orange curve at its real level.
+        // The amplitude envelope (ADSR) live: a dot per note sounding on the orange curve (01-12-2026).
         void live (const LiveFrame& f);
         void paint (juce::Graphics& g) override;
         bool envelopeDotShown() const noexcept { return ampOn; }
+        int envelopeDots() const noexcept { return ampOn ? dots.count : 0; }
 
     private:
-        juce::Point<float> ampDot;
+        juce::Point<float> ampDot;          // the newest note's
         bool ampOn = false;
         LiveTrail ampTrail;
-        float lastNoteSeconds = 0.0f;
-        bool lastReleased = false;
-        // The live dot of the envelope: white (29-11-2026), apart from the orange of the curve it runs on.
-        static inline const juce::Colour dotColour { 0xfff4f7fb };
+        std::uint32_t trailOrder = 0;
+        bool trailReleased = false;
+        NoteDots dots;
+        // A note let go before the end of the held part drawn: its own release, from that moment (seconds from the
+        // start of the note; -1: the release drawn).
+        std::array<double, NoteDots::maxNotes> ghostAt {};
+        juce::Rectangle<float> dotsDrawn;   // where dots, labels, trail and releases were drawn (to paint over)
+        juce::Path ghostPath (int i) const;
         WaveformView& owner;
         std::array<float, SynthEngine::physicalVoices> drawn {};
         std::array<int, SynthEngine::physicalVoices> drawnSlice {};

@@ -351,7 +351,18 @@ const char* controlHelp (int index)
         case MstValveOn:    return "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; "
                                    "apagada, el sonido pasa limpio.";
         case MstCircuit:    return "Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; "
-                                   "respeta los ataques.";
+                                   "respeta los ataques. Denso: dos etapas en serie y una vía saturada en paralelo (con Color): pegado y lleno, entre los dos.";
+        case StepFxOn:      return "Enciende STEP FX: tres carriles de pasos que mueven efectos (filtro, volumen, panorama, distorsión, delay, reverb, tono) "
+                                   "sobre la suma de las voces, después de los FX y antes del MASTER.";
+        case StepFxStart:   return "Desde dónde cuentan los pasos. Transporte: los compases de la canción (con el DAW parado, como Libre). "
+                                   "Cada nota: vuelven al primer paso con cada nota que tocas. Libre: un reloj propio que no se reinicia.";
+        case SecFilterMod:  return "Enciende o apaga la pestaña FILTRO · MOD entera: apagada, el filtro no actúa y ENV 2, los LFO y las macros "
+                                   "no modulan nada. Sale y entra con un fundido corto, sin clics.";
+        case SecMatrix:     return "Enciende o apaga la MATRIZ entera: apagada, ninguna fila modula nada. Sale y entra con un fundido corto, sin clics.";
+        case SecFx:         return "Enciende o apaga la pestaña FX entera (cadena Main y los dos buses): apagada, el sonido pasa limpio al STEP FX y al MASTER. "
+                                   "Cruza con un fundido corto, sin clics.";
+        case MstColour:     return "Color de Denso: qué parte del sonido satura su vía paralela. Graves: el bajo engorda. Plano: todo. "
+                                   "Agudos: brillo y aire arriba. Sólo actúa con el circuito Denso.";
         case MstAmount:     return "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. "
                                    "Actúa más cuanto más alto entra el sonido.";
         case MstCharacter:  return "Character: el color de la válvula, con el mismo volumen. Transparent: limpia. Warm: cálida y redonda. "
@@ -437,6 +448,8 @@ juce::String forFxType (int type)
         case Fx::SplitMS:    return P::u8 ("Divide en centro y lados. Los efectos siguientes sólo procesan lo marcado como Procesar.");
         case Fx::Impronta:   return P::u8 ("Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, medios y agudos moldean el timbre. "
                                            "Sin señal lateral pasa igual. Usa Profundidad en vez de Mix.");
+        case Fx::PhaseDist:  return P::u8 ("El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más donde es más fuerte): brillo, mordida, "
+                                           "armónicos que siguen a la nota. Retardo modulado: un retardo corto cuyo tiempo sigue a los graves filtrados: un roce más oscuro y vivo.");
         default:             return P::u8 ("Elige un efecto para esta ranura.");
     }
 }
@@ -501,6 +514,15 @@ juce::String forFxParam (int type, int k)
 
         t[Fx::SplitMS] = { "Nivel del centro.", "Nivel de los lados.", "Los efectos siguientes procesan el centro.", "Los efectos siguientes procesan los lados." };
 
+        t[Fx::PhaseDist] = { "Auto-PM: la señal mueve su propia fase. Retardo modulado: un retardo corto que sigue a la señal filtrada.",
+                             "Cuánto se dobla la fase.",
+                             "Auto-PM: qué parte del sonido mueve la fase (bajo: sólo los graves la mueven, más suave).",
+                             "Auto-PM: el mismo efecto en los pasajes suaves que en los fuertes.",
+                             "Auto-PM: la mitad positiva mueve más que la negativa (armónicos pares).",
+                             "Retardo modulado: hasta qué frecuencia la señal mueve el retardo.",
+                             "Retardo modulado: resonancia de ese filtro (un tono propio en el movimiento).",
+                             "Retardo modulado: cuánto puede llegar a moverse el retardo.",
+                             "Cada lado mueve también la fase del otro: más ancho." };
         t[Fx::Impronta] = { "Color: sólo el timbre sigue a la pista lateral. Vocoder: también el volumen. Invertido: suena la pista lateral con el timbre y el volumen de tus notas.",
                             "Profundidad: cuánto se marca el color de la pista lateral.", "Sube o baja la pista lateral antes de escucharla.",
                             "Lo rápido que el color sigue a la pista cuando sube.", "Lo rápido que el color vuelve cuando la pista baja.",

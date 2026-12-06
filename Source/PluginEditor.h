@@ -44,6 +44,12 @@ private:
     void showMenu();
     void askName();
     void apply (const juce::String& presetName);        // a factory or a user preset, by the name shown
+    // A user preset: loaded, and if its sample is missing, said so with the ways to find it (06-12-2026).
+    void openPreset (const juce::File& file);
+    void sampleMissing (const juce::File& preset, const ReanimaProcessor::PresetLoad& found);
+    void searchSample (const juce::File& preset, const ReanimaProcessor::PresetLoad& found);
+    void chooseSample (const juce::File& preset, const ReanimaProcessor::PresetLoad& found);
+    std::unique_ptr<juce::FileChooser> sampleChooser;
 
 public:
     // Favourites and uses: preferences of this computer (not of a project), kept by name (and a user preset by the
@@ -57,7 +63,6 @@ public:
     // A preset chosen counts as used after this long loaded with notes played (tick, from the editor's timer).
     static inline double useSeconds = 20.0;
     void tick();
-    bool usePending() const noexcept { return pending.name.isNotEmpty() && ! pending.counted; }
     static juce::PropertiesFile& settingsFile();
     // The list of presets: FAVS first, then the factory categories, then the user's own.
     juce::PopupMenu buildMenu (const juce::StringArray& favs, const juce::Array<juce::File>& presets);
@@ -263,7 +268,7 @@ public:
 
     static constexpr int designW = 1180, designH = 760;
 
-    // The guides: the quick one (header "?") and the one of each tab (the "?" beside its name).
+    // The guides: the quick one (header "?") and the one of each tab (from the general "?" menu).
     void startQuickGuide();
     // The welcome tour, shown by itself the first time a new instance's window opens; closing it marks the
     // instance (ReanimaProcessor::welcomeShown). "No volver a mostrar" is this computer's choice: no new instance
@@ -369,8 +374,9 @@ private:
     static float screenMaxScale();
 
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    juce::Component samplePage, editPage, filterPage, matrixPage, arpPage;
+    juce::Component samplePage, editPage, filterPage, matrixPage, arpPage, stepFxPage;
     void buildArpPage();
+    void buildStepFxPage();
     EditView* editView = nullptr;
     std::unique_ptr<EditView> editViewOwner;
     std::unique_ptr<EditToolbar> editToolbar;
@@ -400,7 +406,6 @@ private:
 public:
     // For the tests: one frame of the live drawings now (also off screen).
     void runLiveFrame() { lastLiveFrame = 0.0; liveFrame (true); }
-    const LiveClock& getLiveClock() const noexcept { return liveClock; }
 
 private:
 

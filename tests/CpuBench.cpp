@@ -590,6 +590,8 @@ int main (int argc, char* argv[])
         SynthEngine::setEvenDroneStages (std::atoi (even) != 0);
     if (const char* table = std::getenv ("SEGUIR_TABLA"))  // SEGUIR_TABLA=0: Seguir as before 29-11-2026 (A/B)
         Drone::setFollowTable (std::atoi (table) != 0);
+    if (const char* thread = std::getenv ("DRONE_THREAD")) // DRONE_THREAD=0: engine F all on the audio thread (A/B)
+        SynthEngine::setDroneThread (std::atoi (thread) != 0);
     if (const char* half = std::getenv ("HALF_RATE"))     // HALF_RATE=0: engine F at the full rate (A/B)
         SynthEngine::setHalfRateDrone (std::atoi (half) != 0);
     if (juce::String (argv[1]) == "suite" && argc > 6)

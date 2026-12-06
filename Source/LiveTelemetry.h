@@ -37,6 +37,23 @@ struct LiveTelemetry
 
         // Each matrix row: its source times its amount now (what it adds to its destination, -1..1 of full range).
         std::array<float, P::numSlots> slot {};
+
+        // Every note sounding (up to maxNotes, the newest first) for the drawings of the envelopes, one dot each
+        // (01-12-2026): before, only the newest one's, and in a chord the dot jumped from note to note.
+        struct Note
+        {
+            std::int32_t key = 60;
+            std::uint32_t order = 0;
+            std::int32_t released = 0;
+            float noteSeconds = 0.0f, releaseSeconds = 0.0f;
+            float releasedAt = 0.0f;        // the note's time when its key went up
+            std::int32_t e2Stage = 0;
+            float e2Level = 0.0f, e2From = 0.0f;    // ENV 2 now, and where its release started
+            float ampLevel = 0.0f, ampFrom = 0.0f;  // the amplitude envelope now, and where its release started
+        };
+        static constexpr int maxNotes = 8;
+        std::int32_t notes = 0;
+        std::array<Note, maxNotes> note {};
     };
 
     static_assert (std::is_trivially_copyable_v<Frame>);

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "SampleLibrary.h"
 #include <numeric>
 #include "HitEdits.h"
 #include <rubberband/RubberBandStretcher.h>
@@ -86,6 +87,34 @@ double ReanimaProcessor::getTailLengthSeconds() const
     return tail;
 }
 
+// The switches on the FILTRO · MOD and MATRIZ tabs bypass their section in about 40 ms, as if the matrix amounts
+// were turned down by hand (and the filter blends out in each voice): no click. FILTRO · MOD off: the filter out of the voice and the
+// matrix rows fed by its LFOs, Envolvente 2 and macros silent. MATRIZ off: every row silent. On (the default), the
+// values reach the engine as they are, so the sound is the same bit for bit.
+void ReanimaProcessor::applySectionBypass (ParamSnapshot& p, int numSamples) noexcept
+{
+    const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const float step = (float) std::min (1.0, (double) std::max (1, numSamples) / (sectionFadeSeconds * rate));
+    auto glide = [step] (float& g, bool on)
+    {
+        const float target = on ? 1.0f : 0.0f;
+        g = std::abs (target - g) <= step ? target : g + (target > g ? step : -step);
+    };
+    glide (secFilterGain, p[(size_t) P::SecFilterMod] > 0.5f);
+    glide (secMatrixGain, p[(size_t) P::SecMatrix] > 0.5f);
+    if (secFilterGain >= 1.0f && secMatrixGain >= 1.0f)
+        return;
+
+    // (the filter itself blends sample by sample in each voice, from SecFilterMod)
+    for (int slot = 0; slot < P::numSlots; ++slot)
+    {
+        const int base = P::M1Src + slot * P::slotStride;
+        const int src = (int) p[(size_t) base];
+        const bool fromFilterMod = (src >= P::SrcLfo1 && src <= P::SrcEnv2) || (src >= P::SrcMacro1 && src <= P::SrcMacro4);
+        p[(size_t) base + 2] *= secMatrixGain * (fromFilterMod ? secFilterGain : 1.0f);
+    }
+}
+
 void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sideRate.store (sampleRate);
@@ -95,6 +124,9 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     arp.prepare (sampleRate);
     arpMidi.ensureSize (8192);
     snapMidi.ensureSize (8192);
+    arpInMidi.ensureSize (8192);
+    handOverMidi.ensureSize (8192);
+    keyHeldVelocity.fill (0);
     calibratedMidi.ensureSize (8192);
     for (auto& row : snapTo)
         row.fill (-1);
@@ -111,6 +143,10 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     kHighPass.reset();
     ParamSnapshot p;
     snapshot (p);
+    secFilterGain = p[(size_t) P::SecFilterMod] > 0.5f ? 1.0f : 0.0f;
+    secMatrixGain = p[(size_t) P::SecMatrix] > 0.5f ? 1.0f : 0.0f;
+    engine.settleFxSection (p);
+    arpWasOn = p[(size_t) P::ArpOn] > 0.5f;
     engine.prepareFx (p);
 }
 
@@ -821,6 +857,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     lastBpm.store (bpm);
 
     snapshot (audioParams);
+    applySectionBypass (audioParams, buffer.getNumSamples());
     // The keyboard as calibrated: its velocities and pressure brought to what Reanima plays (before anything reads them).
     {
         const bool neutral = calibrationMaps.neutral.load (std::memory_order_acquire);
@@ -883,7 +920,47 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     // ARP · SEQ: the keys pressed become the steps' notes, always in the key (off: the MIDI as it came, or with Ajustar
     // a la escala each note moved to the key's nearest)
     juce::MidiBuffer* engineMidi = &midi;
-    if (audioParams[(size_t) P::ArpOn] > 0.5f || arp.active())
+    const bool arpOn = audioParams[(size_t) P::ArpOn] > 0.5f;
+    const auto keysHeldAsEvents = [this] (juce::MidiBuffer& into, bool on)
+    {
+        for (int n = 0; n < 128; ++n)
+            if (keyHeldVelocity[(size_t) n] > 0)
+                into.addEvent (on ? juce::MidiMessage::noteOn (keyHeldChannel[(size_t) n], n, keyHeldVelocity[(size_t) n])
+                                  : juce::MidiMessage::noteOff (keyHeldChannel[(size_t) n], n), 0);
+    };
+    if (arpOn && ! arpWasOn)
+    {
+        // switched on with keys down: their notes (as they were played, with Ajustar a la escala) end, and the
+        // arpeggiator takes them as its chord
+        handOverMidi.clear();
+        keysHeldAsEvents (handOverMidi, false);
+        snapToKey (handOverMidi, snapMidi);
+        arpInMidi.clear();
+        keysHeldAsEvents (arpInMidi, true);
+        arpInMidi.addEvents (midi, 0, -1, 0);
+        arpPattern.read (arpPatternAudio);
+        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams), arpPatternAudio, playing, ppq, bpm);
+        handOverMidi.clear();
+        handOverMidi.addEvents (snapMidi, 0, -1, 0);
+        handOverMidi.addEvents (arpMidi, 0, -1, 0);
+        engineMidi = &handOverMidi;
+    }
+    else if (! arpOn && arpWasOn)
+    {
+        // switched off: the arpeggiator's notes end, and the keys still down play as they came
+        arpPattern.read (arpPatternAudio);
+        arpInMidi.clear();
+        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams), arpPatternAudio, playing, ppq, bpm);
+        handOverMidi.clear();
+        keysHeldAsEvents (handOverMidi, true);
+        handOverMidi.addEvents (midi, 0, -1, 0);
+        snapToKey (handOverMidi, snapMidi);
+        handOverMidi.clear();
+        handOverMidi.addEvents (arpMidi, 0, -1, 0);
+        handOverMidi.addEvents (snapMidi, 0, -1, 0);
+        engineMidi = &handOverMidi;
+    }
+    else if (arpOn || arp.active())
     {
         arpPattern.read (arpPatternAudio);
         arp.process (midi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams), arpPatternAudio, playing, ppq, bpm);
@@ -893,6 +970,21 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     {
         snapToKey (midi, snapMidi);
         engineMidi = &snapMidi;
+    }
+    arpWasOn = arpOn;
+    // the keys down after this block (for a later switch of ARP · SEQ)
+    for (const auto meta : midi)
+    {
+        const auto msg = meta.getMessage();
+        if (msg.isNoteOn())
+        {
+            keyHeldVelocity[(size_t) msg.getNoteNumber()] = (juce::uint8) std::max (1, (int) msg.getVelocity());
+            keyHeldChannel[(size_t) msg.getNoteNumber()] = (juce::uint8) juce::jlimit (1, 16, msg.getChannel());
+        }
+        else if (msg.isNoteOff())
+            keyHeldVelocity[(size_t) msg.getNoteNumber()] = 0;
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            keyHeldVelocity.fill (0);
     }
     // the sidechain (before the engine writes over the buffer), in mono, into a ring the message thread analyses
     bool sideGiven = false;
@@ -931,6 +1023,8 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (! sideGiven)
         engine.setSidechain (nullptr, nullptr, 0);
     engine.nameRootOn.store (nameRootHint.load (std::memory_order_relaxed), std::memory_order_relaxed);
+    if (audioParams[(size_t) P::StepFxOn] > 0.5f)
+        stepFxShared.read (engine.stepFxPattern);
     engine.process (buffer, *engineMidi, audioParams, bpm);
     if (isNonRealtime() && engine.rubberWanted.load())
     {
@@ -947,6 +1041,28 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     masterStage.setSettings (MasterStage::settingsFrom (audioParams.data()));
     if (! skipMasterStageForTests)
         saturateOutput (buffer);
+    // Nothing but numbers to the host (integral audit, 01-12-2026): a sample that is not one (NaN, infinite) can mute
+    // or wreck the host's channel and everything after it. None has been found (the fuzz tests drive every control to
+    // its ends), so this is a safeguard: it costs a comparison per sample, changes nothing in a normal block, and if it
+    // ever happens the block is silenced and the engine and the output stage start clean (their state would carry it).
+    if (injectNonFiniteForTests.exchange (false) && buffer.getNumSamples() > 0)
+        buffer.setSample (0, 0, std::numeric_limits<float>::quiet_NaN());
+    {
+        bool finite = true;
+        for (int ch = 0; ch < buffer.getNumChannels() && finite; ++ch)
+        {
+            const float* x = buffer.getReadPointer (ch);
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                finite = finite && std::isfinite (x[i]);
+        }
+        if (! finite)
+        {
+            buffer.clear();
+            engine.reset();
+            masterStage.reset();
+            nonFiniteBlocks.fetch_add (1, std::memory_order_relaxed);
+        }
+    }
     audioSamplesDone.fetch_add (buffer.getNumSamples(), std::memory_order_release);
 }
 
@@ -979,30 +1095,36 @@ void ReanimaProcessor::serviceKey()
             arpPatternText = text;
             arpPattern.write (StepSeq::Pattern::fromString (text));
         }
+        const auto fxText = apvts.state.getProperty ("stepFxPattern").toString();
+        if (fxText != stepFxText)
+        {
+            stepFxText = fxText;
+            stepFxShared.write (StepFx::Pattern::fromString (fxText));
+        }
     }
     // the chord played or heard: a new one goes on the progression once it has held for two ticks (0.2 s; the
     // notes of a chord pressed one after another, an arpeggio, do not each count)
     {
-        auto now = midiChord();
-        if (now.root < 0)
+        auto chord = midiChord();
+        if (chord.root < 0)
         {
             const auto heard = externalChord();
             if (heard.confidence >= chordHeardSure)
-                now = heard;
+                chord = heard;
         }
-        if (now.root >= 0 && now == chordCandidate)
+        if (chord.root >= 0 && chord == chordCandidate)
         {
-            if (++chordTicks == 2 && (progression.empty() || progression.back() != now))
+            if (++chordTicks == 2 && (progression.empty() || progression.back() != chord))
             {
-                progression.push_back (now);
+                progression.push_back (chord);
                 if (progression.size() > 8)
                     progression.erase (progression.begin());
             }
         }
         else
         {
-            chordCandidate = now;
-            chordTicks = now.root >= 0 ? 1 : 0;
+            chordCandidate = chord;
+            chordTicks = chord.root >= 0 ? 1 : 0;
         }
     }
     // the sidechain's sound since the last tick
@@ -1175,6 +1297,16 @@ void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& 
     }
 }
 
+void ReanimaProcessor::setStepFxPattern (const StepFx::Pattern& p)
+{
+    if (p == StepFx::Pattern())
+        apvts.state.removeProperty ("stepFxPattern", nullptr);
+    else
+        apvts.state.setProperty ("stepFxPattern", p.toString(), nullptr);
+    stepFxText = apvts.state.getProperty ("stepFxPattern").toString();
+    stepFxShared.write (p);
+}
+
 void ReanimaProcessor::setSeqPattern (const StepSeq::Pattern& p)
 {
     if (p == StepSeq::Pattern())
@@ -1183,6 +1315,61 @@ void ReanimaProcessor::setSeqPattern (const StepSeq::Pattern& p)
         apvts.state.setProperty ("seqPattern", p.toString(), nullptr);
     arpPatternText = apvts.state.getProperty ("seqPattern").toString();
     arpPattern.write (p);
+}
+
+void ReanimaProcessor::applyStepFxPreset (int index)
+{
+    const auto& list = PatternPresets::stepFx();
+    if (index < 0 || index >= (int) list.size())
+        return;
+    setStepFxPattern (list[(size_t) index].pattern);
+    setParam (P::StepFxOn, 1.0f);
+}
+
+void ReanimaProcessor::applyArpPreset (int index)
+{
+    const auto& list = PatternPresets::arp();
+    if (index < 0 || index >= (int) list.size())
+        return;
+    const auto& a = list[(size_t) index];
+    setParam (P::ArpMode, (float) a.mode);
+    setParam (P::ArpStyle, (float) a.style);
+    setParam (P::SeqDir, (float) a.direction);
+    setParam (P::ArpRate, (float) a.rate);
+    setParam (P::ArpOctaves, (float) a.octaves);
+    setParam (P::ArpSwing, a.swing);
+    setParam (P::ArpGate, a.gate);
+    setSeqPattern (a.pattern);
+    setParam (P::ArpOn, 1.0f);
+}
+
+int ReanimaProcessor::currentStepFxPreset() const
+{
+    const auto pattern = stepFxPattern();
+    const auto& list = PatternPresets::stepFx();
+    for (size_t k = 0; k < list.size(); ++k)
+        if (list[k].pattern == pattern)
+            return (int) k;
+    return -1;
+}
+
+int ReanimaProcessor::currentArpPreset() const
+{
+    const auto pattern = seqPattern();
+    const auto& list = PatternPresets::arp();
+    const auto near = [] (float a, float b) { return std::abs (a - b) < 0.01f; };
+    for (size_t k = 0; k < list.size(); ++k)
+    {
+        const auto& a = list[k];
+        // what Modo leaves aside does not tell two presets apart (Estilo and Octavas in Seq, Dirección in Arp)
+        const bool seq = a.mode == 1;
+        if (a.pattern == pattern && near (paramValue (P::ArpMode), (float) a.mode) && near (paramValue (P::ArpRate), (float) a.rate)
+            && near (paramValue (P::ArpSwing), a.swing) && near (paramValue (P::ArpGate), a.gate)
+            && (seq ? near (paramValue (P::SeqDir), (float) a.direction)
+                    : near (paramValue (P::ArpStyle), (float) a.style) && near (paramValue (P::ArpOctaves), (float) a.octaves)))
+            return (int) k;
+    }
+    return -1;
 }
 
 juce::File ReanimaProcessor::patternFolder()
@@ -1385,7 +1572,9 @@ MasterStage::Settings MasterStage::settingsFrom (const float* p) noexcept
     s.valveOn = p[P::MstValveOn] > 0.5f;
     s.amount = p[P::MstAmount] * 0.01f;
     s.character = p[P::MstCharacter] * 0.01f;
-    s.intense = p[P::MstCircuit] > 0.5f;
+    s.intense = p[P::MstCircuit] > 0.5f && p[P::MstCircuit] < 1.5f;
+    s.dense = p[P::MstCircuit] > 1.5f;
+    s.colour = juce::jlimit (0, 2, (int) std::lround (p[P::MstColour]));
     s.outputDb = p[P::MstOutput];
     s.limiterOn = p[P::MstLimiterOn] > 0.5f;
     s.ceilingDb = p[P::MstCeiling];
@@ -1816,14 +2005,14 @@ void ReanimaProcessor::removeModulation (int slot)
 
 std::vector<int> ReanimaProcessor::modulationSlotsFor (int destination) const
 {
-    std::vector<int> slots;
+    std::vector<int> found;
     for (int s = 0; s < P::numSlots; ++s)
     {
         const int base = P::M1Src + s * P::slotStride;
         if ((int) paramValue (base) != P::SrcNone && (int) paramValue (base + 1) == destination)
-            slots.push_back (s);
+            found.push_back (s);
     }
-    return slots;
+    return found;
 }
 
 void ReanimaProcessor::setParam (int index, float value)
@@ -2266,7 +2455,10 @@ juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audi
     float peak = 0.0f;
     for (int ch = 0; ch < audio.getNumChannels(); ++ch)
         peak = std::max (peak, audio.getMagnitude (ch, 0, audio.getNumSamples()));
-    const float scale = peak > 0.999f ? peak / 0.999f : 1.0f;
+    // Scaled only when it would not fit in 24-bit FLAC (a peak over full scale), and the scale written with every
+    // digit (06-12-2026). Before: scaled from 0.999 and the scale written with 6 decimals, so a sample near full scale
+    // came back a hair different (a loop's hits then cut a little elsewhere: -79 dB after a preset or project round trip).
+    const float scale = peak > 1.0f ? peak : 1.0f;      // (a sample at exactly full scale: 1 step of 24 bits at those samples)
 
     juce::AudioBuffer<float> scaled (audio);
     scaled.applyGain (1.0f / scale);
@@ -2277,10 +2469,30 @@ juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audi
         juce::FlacAudioFormat flac;
         const auto options = juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (audio.getNumChannels()).withBitsPerSample (24);
         auto writer = flac.createWriterFor (stream, options);
-        if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (scaled, 0, scaled.getNumSamples()))
+        if (writer == nullptr)
             return {};
+        // Each sample to its 24-bit step by rounding, written as the writer's integers (06-12-2026): the reader gives back
+        // exactly the same floats for any 16- or 24-bit sample. Through writeFromAudioSampleBuffer the floats were
+        // truncated against a scale of 2^31-1 and read back against 2^31: every positive sample came back one step low,
+        // and a loop's cuts in LOOP then fell a hair elsewhere (-82 dB after a project or preset was opened again).
+        const int channels = scaled.getNumChannels(), chunk = 4096;
+        std::vector<std::vector<int>> ints ((size_t) channels, std::vector<int> ((size_t) chunk));
+        std::vector<const int*> pointers ((size_t) channels + 1, nullptr);
+        for (int start = 0; start < scaled.getNumSamples(); start += chunk)
+        {
+            const int n = std::min (chunk, scaled.getNumSamples() - start);
+            for (int c = 0; c < channels; ++c)
+            {
+                const float* x = scaled.getReadPointer (c, start);
+                for (int i = 0; i < n; ++i)
+                    ints[(size_t) c][(size_t) i] = juce::jlimit (-8388607, 8388607, juce::roundToInt ((double) x[i] * 8388608.0)) * 256;
+                pointers[(size_t) c] = ints[(size_t) c].data();
+            }
+            if (! writer->write (pointers.data(), n))
+                return {};
+        }
     }
-    return juce::String (scale, 6) + ":" + block.toBase64Encoding();
+    return juce::String::formatted ("%.9g", (double) scale) + ":" + block.toBase64Encoding();
 }
 
 void ReanimaProcessor::encodeInBackground()
@@ -2441,7 +2653,27 @@ juce::Array<juce::File> ReanimaProcessor::getPresets() const
     return files;
 }
 
-bool ReanimaProcessor::savePreset (const juce::String& name)
+namespace
+{
+// What belongs to a sample and not to a sound: a settings-only preset leaves it as the loaded sample has it.
+constexpr int sampleBoundParams[] = { P::StartPos, P::EndPos, P::LoopStart, P::LoopEnd, P::SliceStart, P::LoopBeats, P::LoopBpm };
+const char* const sampleBoundProperties[] = { "hitEdits", "sliceOrder", "sliceMarks" };
+const char* const sampleAttributes[] = { "sampleAudio", "sampleName", "sampleEdited", "nameRootHint", "samplePath", "samplePrint" };
+
+ReanimaProcessor::PresetKind kindOf (const juce::XmlElement& xml)
+{
+    const auto kind = xml.getStringAttribute ("presetKind");
+    if (kind == "ajustes")
+        return ReanimaProcessor::PresetKind::Settings;
+    if (kind == "sample")
+        return ReanimaProcessor::PresetKind::WithSample;
+    // saved before 06-12-2026: the whole state, its sample inside when one was loaded
+    return xml.getStringAttribute ("sampleAudio").isNotEmpty() || xml.getStringAttribute ("samplePath").isNotEmpty()
+               ? ReanimaProcessor::PresetKind::WithSample : ReanimaProcessor::PresetKind::Settings;
+}
+}
+
+bool ReanimaProcessor::savePreset (const juce::String& name, bool withSample)
 {
     auto clean = juce::File::createLegalFileName (name.trim());
     while (clean.contains ("  "))
@@ -2460,17 +2692,163 @@ bool ReanimaProcessor::savePreset (const juce::String& name)
     if (xml == nullptr)
         return false;
     xml->removeAttribute ("welcomeShown");      // of this instance, not of the preset
-    return xml->writeTo (folder.getChildFile (clean + presetExtension));
+    const bool sample = withSample && rawAudio != nullptr;
+    if (sample)
+    {
+        // the print of the file's audio: the sample can be found again by it if the preset ever lacks its audio
+        if (const auto print = sampleFile.existsAsFile() ? Catalog::printOfFile (sampleFile) : 0; print != 0)
+            xml->setAttribute ("samplePrint", juce::String ((juce::int64) print));
+    }
+    else
+    {
+        for (const auto* id : sampleAttributes)
+            xml->removeAttribute (id);
+        for (const auto* id : sampleBoundProperties)
+            xml->removeAttribute (id);
+    }
+    // The kind first among the attributes: the menu tells the two apart by reading only the start of the file.
+    juce::XmlElement out (xml->getTagName());
+    out.setAttribute ("presetKind", sample ? "sample" : "ajustes");
+    for (int a = 0; a < xml->getNumAttributes(); ++a)
+        out.setAttribute (xml->getAttributeName (a), xml->getAttributeValue (a));
+    for (auto* child : xml->getChildIterator())
+        out.addChildElement (new juce::XmlElement (*child));
+    return out.writeTo (folder.getChildFile (clean + presetExtension));
 }
 
-bool ReanimaProcessor::loadPreset (const juce::File& file)
+namespace
 {
-    const auto xml = juce::XmlDocument::parse (file);
-    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+juce::String cleanPresetName (const juce::String& name)
+{
+    auto clean = juce::File::createLegalFileName (name.trim());
+    while (clean.contains ("  "))
+        clean = clean.replace ("  ", " ");
+    return clean.trim();
+}
+const juce::String& settingsSuffix()   { static const auto s = P::u8 (" — Parámetros"); return s; }
+const juce::String& withSampleSuffix() { static const auto s = P::u8 (" — Parámetros + Sample"); return s; }
+}
+
+juce::String ReanimaProcessor::presetBaseName (const juce::String& name)
+{
+    auto base = name.trim();
+    for (const auto* suffix : { &withSampleSuffix(), &settingsSuffix() })
+        if (base.endsWith (*suffix))
+            return base.dropLastCharacters (suffix->length()).trim();
+    return base;
+}
+
+juce::String ReanimaProcessor::presetVersionName (const juce::String& base, bool withSample)
+{
+    return cleanPresetName (presetBaseName (base)) + (withSample ? withSampleSuffix() : settingsSuffix());
+}
+
+juce::Array<juce::File> ReanimaProcessor::presetVersionFiles (const juce::String& base, bool settingsOnly, bool withSample) const
+{
+    juce::Array<juce::File> files;
+    if (cleanPresetName (presetBaseName (base)).isEmpty())
+        return files;
+    if (settingsOnly)
+        files.add (getPresetFolder().getChildFile (presetVersionName (base, false) + presetExtension));
+    if (withSample)
+        files.add (getPresetFolder().getChildFile (presetVersionName (base, true) + presetExtension));
+    return files;
+}
+
+bool ReanimaProcessor::savePresetVersions (const juce::String& base, bool settingsOnly, bool withSample, juce::StringArray* written)
+{
+    if (cleanPresetName (presetBaseName (base)).isEmpty() || (! settingsOnly && ! withSample))
         return false;
+    bool ok = true;
+    // the settings first: the instance is left named after the last saved, the whole sound when both are
+    if (settingsOnly)
+    {
+        const auto name = presetVersionName (base, false);
+        if (savePreset (name, false))
+        {
+            if (written != nullptr)
+                written->add (name);
+        }
+        else
+            ok = false;
+    }
+    if (withSample)
+    {
+        const auto name = presetVersionName (base, true);
+        if (hasSampleLoaded() && savePreset (name, true))
+        {
+            if (written != nullptr)
+                written->add (name);
+        }
+        else
+            ok = false;
+    }
+    return ok;
+}
+
+ReanimaProcessor::PresetKind ReanimaProcessor::presetKindOf (const juce::File& file)
+{
+    juce::FileInputStream in (file);
+    if (! in.openedOk())
+        return PresetKind::WithSample;
+    juce::MemoryBlock head;
+    in.readIntoMemoryBlock (head, 32768);
+    const auto text = head.toString();
+    if (text.contains ("presetKind=\"ajustes\""))
+        return PresetKind::Settings;
+    if (text.contains ("presetKind=\"sample\""))
+        return PresetKind::WithSample;
+    return text.contains ("sampleAudio=\"") || (text.contains ("samplePath=\"") && ! text.contains ("samplePath=\"\""))
+               ? PresetKind::WithSample : PresetKind::Settings;
+}
+
+bool ReanimaProcessor::loadPreset (const juce::File& file, PresetLoad* result)
+{
+    PresetLoad found;
+    auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+    {
+        if (result != nullptr)
+            *result = found;
+        return false;
+    }
+
+    // A sample named by its path only (no audio inside) that is not there: its settings go on the loaded sample, which
+    // stays; never another sample in its place without saying so.
+    auto kind = kindOf (*xml);
+    if (kind == PresetKind::WithSample && xml->getStringAttribute ("sampleAudio").isEmpty())
+    {
+        const juce::File path (xml->getStringAttribute ("samplePath"));
+        if (! path.existsAsFile())
+        {
+            found.sampleMissing = true;
+            found.samplePath = path;
+            found.sampleName = xml->getStringAttribute ("sampleName", path.getFileNameWithoutExtension());
+            found.samplePrint = (juce::uint64) xml->getStringAttribute ("samplePrint").getLargeIntValue();
+            for (const auto* id : sampleAttributes)
+                xml->removeAttribute (id);
+            kind = PresetKind::Settings;
+        }
+    }
+
+    // A settings-only preset: what belongs to the loaded sample stays.
+    std::array<float, std::size (sampleBoundParams)> keptParams {};
+    std::array<juce::var, std::size (sampleBoundProperties)> keptProperties;
+    const bool settingsOnly = kind == PresetKind::Settings;
+    if (settingsOnly)
+    {
+        for (size_t k = 0; k < keptParams.size(); ++k)
+            keptParams[k] = paramValue (sampleBoundParams[k]);
+        for (size_t k = 0; k < keptProperties.size(); ++k)
+            keptProperties[k] = apvts.state.getProperty (sampleBoundProperties[k]);
+        for (const auto* id : sampleBoundProperties)
+            xml->removeAttribute (id);
+    }
 
     commitHistory (true);       // what was done just before is its own step, not part of the preset's
     xml->setAttribute ("presetName", file.getFileNameWithoutExtension());
+    xml->removeAttribute ("presetKind");
+    xml->removeAttribute ("samplePrint");
     juce::MemoryBlock state;
     copyXmlToBinary (*xml, state);
     const bool pinned = snapPinned(), welcomed = welcomeShown();
@@ -2479,10 +2857,41 @@ bool ReanimaProcessor::loadPreset (const juce::File& file)
     presetLoading = false;
     apvts.state.setProperty ("snapPinned", pinned, nullptr);       // the user's, not the preset's
     apvts.state.setProperty ("welcomeShown", welcomed, nullptr);   // the instance's, not the preset's
+    if (settingsOnly)
+    {
+        for (size_t k = 0; k < keptParams.size(); ++k)
+            setParam (sampleBoundParams[k], keptParams[k]);
+        for (size_t k = 0; k < keptProperties.size(); ++k)
+            if (! keptProperties[k].isVoid())
+                apvts.state.setProperty (sampleBoundProperties[k], keptProperties[k], nullptr);
+    }
     if (pinned)
         setParam (P::SnapC, 1.0f);
     touched = true;
+    found.ok = true;
+    if (result != nullptr)
+        *result = found;
     return true;
+}
+
+bool ReanimaProcessor::loadPresetWithSample (const juce::File& preset, const juce::File& sample)
+{
+    auto xml = juce::XmlDocument::parse (preset);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()) || ! sample.existsAsFile())
+        return false;
+    // as if it had been saved with this file: the sample loaded from it, every setting of the preset with it
+    xml->removeAttribute ("sampleAudio");
+    xml->removeAttribute ("sampleEdited");
+    xml->setAttribute ("samplePath", sample.getFullPathName());
+    xml->setAttribute ("presetKind", "sample");
+    const auto temp = juce::File::createTempFile (presetExtension);
+    if (! xml->writeTo (temp))
+        return false;
+    const auto name = preset.getFileNameWithoutExtension();
+    const bool ok = loadPreset (temp);
+    temp.deleteFile();
+    apvts.state.setProperty ("presetName", name, nullptr);
+    return ok;
 }
 
 juce::String ReanimaProcessor::factoryPresetName (int index)
@@ -2670,8 +3079,8 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto embedded = state.getProperty ("sampleAudio").toString();
     const auto name = state.getProperty ("sampleName").toString();
     const bool wasEdited = state.getProperty ("sampleEdited", false);
-    // (a preset keeps the sample that is loaded, and its mark)
-    if (! presetLoading)
+    // (a settings-only preset keeps the sample that is loaded, and its mark; one with its sample brings its own: 06-12-2026)
+    if (! presetLoading || embedded.isNotEmpty() || state.getProperty ("samplePath").toString().isNotEmpty())
         nameRootHint = (bool) state.getProperty ("nameRootHint", false);
     for (const auto* id : { "sampleAudio", "sampleName", "sampleEdited", "nameRootHint" })
         state.removeProperty (id, nullptr);
@@ -2690,6 +3099,9 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
             if ((int) choice.getProperty ("value") == 4)
                 choice.setProperty ("value", 5, nullptr);
     apvts.replaceState (state);
+    // STEP FX's lanes for the audio thread now (an offline render may start before the timer runs), templates too
+    stepFxText = apvts.state.getProperty ("stepFxPattern").toString();
+    stepFxShared.write (StepFx::Pattern::fromString (stepFxText));
     knownEnvMode = (int) paramPtrs[P::EnvMode]->load();
     knownPlayMode = (int) paramPtrs[P::PlayMode]->load();
 

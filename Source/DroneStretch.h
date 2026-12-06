@@ -3,6 +3,8 @@
 #include "SampleAnalysis.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
+#include <atomic>
+#include <thread>
 #include <memory>
 #include <vector>
 
@@ -122,7 +124,39 @@ public:
 
     double position() const noexcept { return pos; }
 
-    bool inUse = false;
+    std::atomic<bool> inUse { false };
+
+    // Background preparation (30-11-2026): a worker thread runs the stages of the frame being prepared while the audio
+    // thread only plays what is ready, so a chord of notes starting together no longer piles their frames into a few
+    // blocks of the audio thread. The same stages, in the same order, with the same numbers: the result is the same to
+    // the bit whichever thread ran them. A stage runs only with the stream locked (by either thread); the audio thread
+    // waits for the lock only when a frame is due and the worker is in the middle of one of its stages (a fraction of a
+    // millisecond), and then finishes the frame itself, as before.
+    bool tryLock() noexcept { int free = 0; return busy.compare_exchange_strong (free, 1, std::memory_order_acquire); }
+    void lock() noexcept
+    {
+        for (int spins = 0; ! tryLock(); ++spins)
+            if (spins > 64)
+                std::this_thread::yield();
+    }
+    void unlock() noexcept { busy.store (0, std::memory_order_release); }
+
+    // Locked: what the worker needs to run this note's stages (its sample and settings, curves copied).
+    void publish (const SampleData* sample, const Settings& d) noexcept;
+    void unpublish() noexcept { publishedSample = nullptr; }
+    // Audio thread, unlocked (it alone writes these): whether publish has anything to do. Only in a note's first block
+    // (no sample published, or the first frame waiting for its settings): the worker cannot be in a stage of this stream
+    // then, so the lock is free. Every block, it was a wait for a stage of the worker's (a 1.4 s FFT: up to 1.3 ms).
+    bool needsPublish (const SampleData* sample) const noexcept
+    {
+        return publishedSample != sample || (! frameReady && stage.load (std::memory_order_relaxed) != 0);
+    }
+    // Locked, from the worker: the next stage of the frame being prepared, with its settings; false when there
+    // is nothing to do.
+    bool workStage (Shared& shared) noexcept;
+    // For the worker to take the most urgent first: samples until the frame being prepared is due (large: none).
+    int dueIn() const noexcept { return stage.load (std::memory_order_relaxed) == 0 ? std::numeric_limits<int>::max()
+                                                                                      : due.load (std::memory_order_relaxed); }
 
 private:
     static constexpr int ringSize = 2 << maxOrder;
@@ -149,7 +183,17 @@ private:
     void findPeaks (const Settings& d, juce::Random& apartRng) noexcept;
     std::vector<Complex> frame;             // the windowed input, then the spectrum to play
     int order = 14, size = 1 << 14, hop = 1 << 12;
-    int readIdx = 0, nextAt = 0, untilFrame = 0, stage = 0;
+    int readIdx = 0, nextAt = 0, untilFrame = 0;
+    std::atomic<int> stage { 0 }, due { 0 }, busy { 0 };
+    const SampleData* publishedSample = nullptr;
+    // The settings of the frame being prepared (01-12-2026): taken by the audio thread when the frame is scheduled (or,
+    // for a note's first frame, in its first block), and used by every stage of it, whichever thread runs it. Before,
+    // each stage took the settings of the block it ran in, and with the worker that depended on when the worker got
+    // to it: two renders of a note with a moving pitch or colour were not the same.
+    Settings frameSettings;
+    std::array<float, curvePoints> frameCurve {}, frameColour {};
+    bool frameReady = false;
+    void capture (const Settings& d) noexcept;
     double pos = 0.0;
     float level = 1.0f;                     // brings the part being read to the level of the loudest
     juce::Random rng;

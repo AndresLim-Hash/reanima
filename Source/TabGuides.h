@@ -29,7 +29,8 @@ struct Targets
 // The tabs, in the order they are shown. ARP · SEQ before FX (29-11-2026): the notes are made before the sound, the
 // effects after it. Only the order of the tabs: the order of processing is the processor's (MIDI, ARP · SEQ, engine, FX,
 // MASTER) and never followed the tabs.
-enum Tab { TabSample, TabEdit, TabFilter, TabMatrix, TabArp, TabFx, numTabs };
+// STEP FX (06-12-2026) after FX: it works on what FX gives.
+enum Tab { TabSample, TabEdit, TabFilter, TabMatrix, TabArp, TabFx, TabStepFx, numTabs };
 juce::String tabName (int tab);
 std::vector<GuideOverlay::Step> forTab (int tab, const Targets& targets);
 } // namespace TabGuides

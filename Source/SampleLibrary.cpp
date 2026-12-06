@@ -1,6 +1,7 @@
 #include "SampleLibrary.h"
 #include "SampleAnalysis.h"
 #include "KeyDetect.h"
+#include <cstring>
 
 namespace Catalog
 {
@@ -9,7 +10,7 @@ namespace
 juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 
 constexpr double listenSeconds = 30.0;      // what the analysis reads of each file
-constexpr int formatVersion = 1;
+constexpr int formatVersion = 2;      // 2 (01-12-2026): the analysis of pitch (Tonal); 1 is read, and analysed again
 
 // The words that say what a sample is, in Spanish and English, as libraries name their files and folders. A word
 // counts when it is a whole word of the name, or when it is long (5 letters or more) and inside one ("drumloop").
@@ -99,6 +100,17 @@ int firstMatch (const juce::StringArray& words, const Word* list, size_t count, 
     return -1;
 }
 
+// Tonal's reasons, kept in the catalogue as a number
+const char* const whyTexts[] = { "", "casi no suena", "sin notas", "golpes", "ruido o sin altura clara", "encaja en varias tonalidades", "pocas notas" };
+int whyCode (const char* why)
+{
+    for (int i = 1; i < (int) std::size (whyTexts); ++i)
+        if (std::strcmp (why, whyTexts[i]) == 0)
+            return i;
+    return 0;
+}
+const char* whyText (int code) { return code > 0 && code < (int) std::size (whyTexts) ? whyTexts[code] : ""; }
+
 int registerOf (float midi)
 {
     if (midi < 0.0f) return -1;
@@ -122,9 +134,12 @@ void writeEntry (juce::OutputStream& o, const Entry& e)
     o.writeByte ((char) e.metaOneShot);
     o.writeInt (e.tonal); o.writeFloat (e.percussive); o.writeInt (e.registerBand); o.writeFloat (e.soundSeconds);
     o.writeByte ((char) e.stage); o.writeString (e.error); o.writeBool (e.moved);
+    o.writeByte ((char) e.tonalWhat); o.writeByte ((char) e.tonalLevel); o.writeByte ((char) e.tonalWhy); o.writeByte ((char) e.tonalRoot);
+    o.writeByte ((char) e.chordRoot); o.writeByte ((char) e.chordKind);
+    o.writeByte ((char) e.keyLevel); o.writeByte ((char) e.noteLevel); o.writeByte ((char) e.harmonyLevel);
 }
 
-Entry readEntry (juce::InputStream& in)
+Entry readEntry (juce::InputStream& in, int version)
 {
     Entry e;
     e.path = in.readString(); e.name = in.readString(); e.folder = in.readString();
@@ -139,11 +154,84 @@ Entry readEntry (juce::InputStream& in)
     e.metaOneShot = (juce::int8) in.readByte();
     e.tonal = in.readInt(); e.percussive = in.readFloat(); e.registerBand = in.readInt(); e.soundSeconds = in.readFloat();
     e.stage = (juce::uint8) in.readByte(); e.error = in.readString(); e.moved = in.readBool();
+    if (version >= 2)
+    {
+        e.tonalWhat = (juce::int8) in.readByte(); e.tonalLevel = (juce::int8) in.readByte(); e.tonalWhy = (juce::int8) in.readByte();
+        e.tonalRoot = (juce::int8) in.readByte(); e.chordRoot = (juce::int8) in.readByte(); e.chordKind = (juce::int8) in.readByte();
+        e.keyLevel = (juce::int8) in.readByte(); e.noteLevel = (juce::int8) in.readByte(); e.harmonyLevel = (juce::int8) in.readByte();
+    }
+    else if (e.stage == 2 && e.error.isEmpty())
+    {
+        // a catalogue from before 01-12-2026: kept as it was (searchable at once), its audio heard again
+        e.stage = 1;
+        const bool sure = e.keyFrom == From::Metadata || e.keyFrom == From::Name;
+        e.keyLevel = (juce::int8) (e.keyRoot >= 0 ? (sure ? 3 : 2) : 0);
+        e.noteLevel = (juce::int8) (e.noteFrom != From::Unknown ? (e.noteFrom == From::Analysis ? 2 : 3) : 0);
+        e.harmonyLevel = (juce::int8) (e.harmony >= 0 ? (e.harmonyFrom == From::Name ? 3 : 2) : 0);
+    }
     return e;
 }
 }
 
 //==============================================================================
+juce::uint64 printOf (juce::AudioFormatReader& r)
+{
+    juce::uint64 h = 1469598103934665603ull;
+    const auto mix = [&h] (juce::uint64 v) { h ^= v; h *= 1099511628211ull; };
+    mix ((juce::uint64) r.lengthInSamples);
+    mix ((juce::uint64) r.numChannels);
+    const int frames = (int) std::min<juce::int64> (4096, r.lengthInSamples);
+    juce::AudioBuffer<float> part ((int) std::max (1u, std::min (2u, r.numChannels)), std::max (1, frames));
+    for (const juce::int64 at : { (juce::int64) 0, (r.lengthInSamples - frames) / 2, r.lengthInSamples - frames })
+    {
+        part.clear();
+        r.read (&part, 0, frames, std::max<juce::int64> (0, at), true, part.getNumChannels() > 1);
+        for (int c = 0; c < part.getNumChannels(); ++c)
+            for (int i = 0; i < frames; i += 7)
+                mix ((juce::uint64) (juce::int64) juce::roundToInt (part.getSample (c, i) * 32767.0f));
+    }
+    return h == 0 ? 1 : h;
+}
+
+juce::uint64 printOfFile (const juce::File& file)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (file));
+    return r != nullptr && r->sampleRate > 0.0 && r->lengthInSamples > 0 ? printOf (*r) : 0;
+}
+
+juce::String levelText (int level)
+{
+    return level >= 3 ? u8 ("alta") : level == 2 ? u8 ("media") : level == 1 ? u8 ("baja") : juce::String();
+}
+
+juce::String chordText (const Entry& e)
+{
+    static const char* names[] = { "Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si" };
+    return e.chordRoot >= 0 ? Tonal::chordName (e.chordRoot, e.chordKind, names) : juce::String();
+}
+
+juce::String tonalText (const Entry& e)
+{
+    switch ((Tonal::What) e.tonalWhat)
+    {
+        case Tonal::What::Note:      return u8 ("una nota");
+        case Tonal::What::Chord:     return u8 ("acorde ") + chordText (e);
+        case Tonal::What::Key:       return u8 ("varias notas, con tonalidad");
+        case Tonal::What::Ambiguous: return u8 ("varias notas, tonalidad ambigua (") + u8 (whyText (e.tonalWhy)) + ")"
+                                            + (e.tonalRoot >= 0 ? u8 ("; predomina ") + u8 (KeyDetect::noteName (e.tonalRoot)) : juce::String());
+        case Tonal::What::NotTonal:  return u8 ("no tonal (") + u8 (whyText (e.tonalWhy)) + ")";
+        case Tonal::What::Unknown:   return e.stage == 2 && e.tonalWhy > 0 ? u8 ("sin información suficiente (") + u8 (whyText (e.tonalWhy)) + ")" : juce::String();
+    }
+    return {};
+}
+
+juce::String predominantText (const Entry& e)
+{
+    return e.tonalRoot >= 0 ? u8 (KeyDetect::noteName (e.tonalRoot)) : juce::String();
+}
+
 juce::String fromText (From f)
 {
     switch (f)
@@ -202,7 +290,7 @@ juce::String Library::stateText() const
 
 bool Filter::active() const noexcept
 {
-    return text.isNotEmpty() || instruments != 0 || kinds != 0 || harmony != 0 || keyRoot >= 0 || keyMode != 0 || bpmMin > 0.0f || bpmMax > 0.0f
+    return text.isNotEmpty() || instruments != 0 || kinds != 0 || harmony != 0 || keyRoot >= 0 || keyMode != 0 || reliability == 2 || bpmMin > 0.0f || bpmMax > 0.0f
         || sound != 0 || duplicatesOnly || errorsOnly;
 }
 
@@ -252,6 +340,7 @@ NameReading readName (const juce::String& fileName, const juce::StringArray& fol
             n.keyRoot = key.root;
             n.keyMinor = key.minor;
             n.keySure = juce::jlimit (0.0f, 1.0f, key.confidence);
+            n.keyModeWritten = key.modeWritten;
         }
         n.noteClass = SampleAnalysis::noteClassFromName (stem);
     }
@@ -337,9 +426,11 @@ Heard listen (const juce::AudioBuffer<float>& audio, int numSamples, double rate
     h.noteMidi = SampleAnalysis::quickNote (mono.data(), n, rate, h.noteSure);
 
     juce::AudioBuffer<float> view (const_cast<float* const*> (audio.getArrayOfReadPointers()), ch, n);
+    KeyDetect::Estimate raw;
     if (n > (int) (0.3 * rate))
     {
         const auto key = KeyDetect::fromAudio (view, rate);
+        raw = key;
         if (key.root >= 0)
         {
             h.keyRoot = key.root;
@@ -350,6 +441,10 @@ Heard listen (const juce::AudioBuffer<float>& audio, int numSamples, double rate
         if (top > 0.0f)
             for (const float c : key.chroma)
                 h.pitchClasses += c >= 0.5f * top ? 1 : 0;
+    }
+    {
+        // the analysis of pitch (01-12-2026): note, chord or key, with KeyDetect's estimate as a second opinion
+        h.tonal = Tonal::decide (Tonal::analyse (audio, n, rate), raw.root, raw.minor);
     }
     if (n > (int) (1.0 * rate))
     {
@@ -403,34 +498,58 @@ void decide (Entry& e, const NameReading& n, const Heard* heard)
         }
     }
 
-    // Tonalidad: the name, else the sound when it is reliable enough (measured on 1129 Splice samples)
+    // What the analysis of pitch made of it (01-12-2026)
+    const Tonal::Result* t = heard != nullptr ? &heard->tonal : nullptr;
+    if (t != nullptr)
+    {
+        e.tonalWhat = (juce::int8) t->what;
+        e.tonalLevel = (juce::int8) t->level;
+        e.tonalWhy = (juce::int8) whyCode (t->why);
+        e.tonalRoot = (juce::int8) (t->what == Tonal::What::Note ? -1 : t->predominant);
+        e.chordRoot = (juce::int8) (t->what == Tonal::What::Chord ? t->chordRoot : -1);
+        e.chordKind = (juce::int8) (t->what == Tonal::What::Chord ? t->chordKind : -1);
+    }
+    const bool heardNote = t != nullptr && t->what == Tonal::What::Note && t->level >= Tonal::Level::Medium;
+
+    // Tonalidad: the file's metadata, its name, else the analysis at its high or medium level (an estimate). A bare
+    // note letter in the name of one note ("Bass_C") is its note, not a key: a single note has no key.
     if (e.keyFrom != From::Metadata)
     {
-        e.keyRoot = -1; e.keyMinor = false; e.keyFrom = From::Unknown; e.keySure = 0.0f;
-        if (n.keyRoot >= 0 && n.keySure > 0.0f)
+        e.keyRoot = -1; e.keyMinor = false; e.keyFrom = From::Unknown; e.keySure = 0.0f; e.keyLevel = 0;
+        const bool nameIsNote = n.keyRoot >= 0 && ! n.keyModeWritten && (heardNote || (t == nullptr && n.kind == OneShot));
+        if (n.keyRoot >= 0 && n.keySure > 0.0f && ! nameIsNote)
         {
             e.keyRoot = n.keyRoot; e.keyMinor = n.keyMinor; e.keyFrom = From::Name; e.keySure = n.keySure;
+            e.keyLevel = (juce::int8) Tonal::Level::High;
         }
-        else if (heard != nullptr && heard->keyRoot >= 0 && heard->keySure >= 0.6f)
+        else if (t != nullptr && t->what == Tonal::What::Key && t->level >= Tonal::Level::Medium)
         {
-            e.keyRoot = heard->keyRoot; e.keyMinor = heard->keyMinor; e.keyFrom = From::Analysis; e.keySure = heard->keySure;
+            e.keyRoot = t->keyRoot; e.keyMinor = t->keyMinor; e.keyFrom = From::Analysis;
+            e.keyLevel = (juce::int8) t->level;
+            e.keySure = t->level == Tonal::Level::High ? 0.82f : 0.62f;     // measured: the name's key, exactly
         }
     }
+    else
+        e.keyLevel = (juce::int8) Tonal::Level::High;
 
-    // Nota (of a one-shot): the file's root note, the analysis, the name (a pitch class)
+    // Nota (of a sound that plays one note): the file's root note, the analysis (only when it heard one note: a loop
+    // or a chord has no note of its own), the name (a pitch class)
     if (e.noteFrom != From::Metadata)
     {
-        e.noteClass = -1; e.noteMidi = -1.0f; e.noteFrom = From::Unknown; e.noteSure = 0.0f;
-        if (heard != nullptr && heard->noteMidi > 0.0f && heard->noteSure >= 0.6f)
+        e.noteClass = -1; e.noteMidi = -1.0f; e.noteFrom = From::Unknown; e.noteSure = 0.0f; e.noteLevel = 0;
+        if (heardNote && t->noteMidi > 0.0f)
         {
-            e.noteMidi = heard->noteMidi; e.noteClass = ((juce::roundToInt (heard->noteMidi) % 12) + 12) % 12;
-            e.noteFrom = From::Analysis; e.noteSure = heard->noteSure;
+            e.noteMidi = t->noteMidi; e.noteClass = ((juce::roundToInt (t->noteMidi) % 12) + 12) % 12;
+            e.noteFrom = From::Analysis; e.noteLevel = (juce::int8) t->level;
+            e.noteSure = t->level == Tonal::Level::High ? 0.9f : 0.8f;          // measured against the names
         }
         else if (n.noteClass >= 0 && e.kind != Loop)
         {
-            e.noteClass = n.noteClass; e.noteFrom = From::Name; e.noteSure = 0.7f;
+            e.noteClass = n.noteClass; e.noteFrom = From::Name; e.noteSure = 0.7f; e.noteLevel = (juce::int8) Tonal::Level::High;
         }
     }
+    else
+        e.noteLevel = (juce::int8) Tonal::Level::High;
     e.registerBand = registerOf (e.noteMidi);
 
     // Tonal or percussive
@@ -438,30 +557,28 @@ void decide (Entry& e, const NameReading& n, const Heard* heard)
     {
         e.percussive = heard->percussive;
         e.soundSeconds = heard->soundSeconds;
-        if (heard->noteSure >= 0.6f || heard->keySure >= 0.6f)
-            e.tonal = 1;
-        else if (heard->percussive >= 0.6f || (heard->soundSeconds < 0.6f && heard->noteMidi < 0.0f))
-            e.tonal = 0;
-        else
-            e.tonal = -1;
+        switch (heard->tonal.what)
+        {
+            case Tonal::What::Note: case Tonal::What::Chord: case Tonal::What::Key: case Tonal::What::Ambiguous: e.tonal = 1; break;
+            case Tonal::What::NotTonal: e.tonal = 0; break;
+            default: e.tonal = -1; break;
+        }
     }
 
-    // Nota o acorde
-    e.harmony = HarmonyUnknown; e.harmonyFrom = From::Unknown; e.harmonySure = 0.0f;
+    // Nota o acorde: the name, else the analysis (one note; a chord that stays, measured on chords of real piano notes)
+    e.harmony = HarmonyUnknown; e.harmonyFrom = From::Unknown; e.harmonySure = 0.0f; e.harmonyLevel = 0;
     if (n.harmony == Chord)
     {
-        e.harmony = Chord; e.harmonyFrom = From::Name; e.harmonySure = n.harmonySure;
+        e.harmony = Chord; e.harmonyFrom = From::Name; e.harmonySure = n.harmonySure; e.harmonyLevel = (juce::int8) Tonal::Level::High;
     }
-    else if (heard != nullptr && e.tonal == 1 && e.kind != Loop)
+    else if (heardNote)
     {
-        if (heard->noteSure >= 0.7f && heard->pitchClasses <= 2)
-        {
-            e.harmony = SingleNote; e.harmonyFrom = From::Analysis; e.harmonySure = heard->noteSure;
-        }
-        else if (heard->pitchClasses >= 3 && heard->noteSure < 0.6f)
-        {
-            e.harmony = Chord; e.harmonyFrom = From::Estimate; e.harmonySure = 0.5f;
-        }
+        e.harmony = SingleNote; e.harmonyFrom = From::Analysis; e.harmonySure = e.noteSure; e.harmonyLevel = (juce::int8) t->level;
+    }
+    else if (t != nullptr && t->what == Tonal::What::Chord && t->level >= Tonal::Level::Medium)
+    {
+        e.harmony = Chord; e.harmonyFrom = From::Analysis; e.harmonyLevel = (juce::int8) t->level;
+        e.harmonySure = t->level == Tonal::Level::High ? 0.88f : 0.85f;      // measured: the chord, exactly
     }
 
     // Instrumento: name or folders, checked against what is heard (a "kick" that is a long tone is less sure)
@@ -650,11 +767,23 @@ std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
                 continue;
             if (f.kinds != 0 && (e.kind < 0 || (f.kinds & (1u << e.kind)) == 0))
                 continue;
-            if (f.harmony == 1 && e.harmony != SingleNote) continue;
-            if (f.harmony == 2 && e.harmony != Chord) continue;
-            if (f.keyRoot >= 0 && e.keyRoot != f.keyRoot) continue;
-            if (f.keyMode == 1 && (e.keyRoot < 0 || e.keyMinor)) continue;
-            if (f.keyMode == 2 && (e.keyRoot < 0 || ! e.keyMinor)) continue;
+            // key, note and chord: what is sure (metadata, name, analysis at its high level), the estimates, or both
+            const auto fits = [&f] (int level) { return f.reliability == 0 ? level >= 3 : f.reliability == 2 ? level == 2 : level >= 2; };
+            if (f.harmony == 1 && (e.harmony != SingleNote || ! fits (e.harmonyLevel))) continue;
+            if (f.harmony == 2 && (e.harmony != Chord || ! fits (e.harmonyLevel))) continue;
+            if (f.keyRoot >= 0 || f.keyMode != 0)
+            {
+                // the root: a key on it, or (with no mode asked) a single note of that name
+                const bool keyOk = e.keyRoot >= 0 && fits (e.keyLevel) && (f.keyRoot < 0 || e.keyRoot == f.keyRoot)
+                                && (f.keyMode == 0 || (f.keyMode == 2) == e.keyMinor);
+                const bool noteOk = f.keyMode == 0 && f.keyRoot >= 0 && e.noteClass == f.keyRoot && fits (e.noteLevel) && e.kind != Loop;
+                // the predominant note of material with no key of its own: an estimate (it is not a key)
+                const bool predominantOk = f.keyMode == 0 && f.keyRoot >= 0 && e.keyRoot < 0 && e.noteClass < 0 && e.tonalRoot == f.keyRoot && fits (2);
+                if (! keyOk && ! noteOk && ! predominantOk)
+                    continue;
+            }
+            else if (f.reliability == 2 && e.keyLevel != 2 && e.noteLevel != 2 && e.harmonyLevel != 2 && (e.tonalRoot < 0 || e.keyRoot >= 0 || e.noteClass >= 0))
+                continue;       // "only estimates": the files with something estimated
             if (bpmAsked && (e.bpm <= 0.0f || ! (inRange (e.bpm) || (f.halfDouble && (inRange (e.bpm * 2.0f) || inRange (e.bpm * 0.5f))))))
                 continue;
             if (f.sound == 1 && e.tonal != 1) continue;
@@ -685,6 +814,18 @@ std::map<juce::String, Entry> Catalogue::inFolder (int library, const juce::Stri
             if (e.folder == folder)
                 out.emplace (e.path, e);
     return out;
+}
+
+juce::String Catalogue::findByPrint (juce::uint64 wanted) const
+{
+    if (wanted == 0)
+        return {};
+    const juce::ScopedLock sl (lock);
+    for (const auto& list : entries)
+        for (const auto& e : list)
+            if (e.print == wanted && e.error.isEmpty() && juce::File (e.path).existsAsFile())
+                return e.path;
+    return {};
 }
 
 bool Catalogue::find (const juce::String& path, Entry& out) const
@@ -852,23 +993,7 @@ void Catalogue::readLight (Entry& e, const juce::File& file)
     }
 
     // The print: the audio at the start, the middle and the end (not the header, not the metadata), and its length.
-    {
-        juce::uint64 h = 1469598103934665603ull;
-        const auto mix = [&h] (juce::uint64 v) { h ^= v; h *= 1099511628211ull; };
-        mix ((juce::uint64) r->lengthInSamples);
-        mix ((juce::uint64) r->numChannels);
-        const int frames = (int) std::min<juce::int64> (4096, r->lengthInSamples);
-        juce::AudioBuffer<float> part ((int) std::max (1u, std::min (2u, r->numChannels)), frames);
-        for (const juce::int64 at : { (juce::int64) 0, (r->lengthInSamples - frames) / 2, r->lengthInSamples - frames })
-        {
-            part.clear();
-            r->read (&part, 0, frames, std::max<juce::int64> (0, at), true, part.getNumChannels() > 1);
-            for (int c = 0; c < part.getNumChannels(); ++c)
-                for (int i = 0; i < frames; i += 7)
-                    mix ((juce::uint64) (juce::int64) juce::roundToInt (part.getSample (c, i) * 32767.0f));
-        }
-        e.print = h == 0 ? 1 : h;
-    }
+    e.print = printOf (*r);
 
     juce::StringArray folders;
     {
@@ -1006,7 +1131,17 @@ bool Catalogue::scanLibrary (int index)
         h.bpm = was.bpmFrom == From::Analysis ? was.bpm : 0.0f;
         h.percussive = was.percussive;
         h.soundSeconds = was.soundSeconds;
-        h.pitchClasses = was.harmony == Chord && was.harmonyFrom == From::Estimate ? 3 : 0;
+        h.pitchClasses = 0;
+        h.tonal.what = (Tonal::What) was.tonalWhat;
+        h.tonal.level = (Tonal::Level) was.tonalLevel;
+        h.tonal.why = whyText (was.tonalWhy);
+        h.tonal.chordRoot = was.chordRoot;
+        h.tonal.chordKind = was.chordKind;
+        h.tonal.keyRoot = was.tonalWhat == (juce::int8) Tonal::What::Key && was.keyFrom == From::Analysis ? was.keyRoot
+                        : was.tonalWhat == (juce::int8) Tonal::What::Ambiguous ? was.tonalRoot : -1;
+        h.tonal.keyMinor = was.keyMinor;
+        h.tonal.predominant = was.tonalRoot;
+        h.tonal.noteMidi = was.noteFrom == From::Analysis ? was.noteMidi : -1.0f;
         decide (e, reading, &h);
         goneByPrint.erase (g);
         ++moved;
@@ -1191,15 +1326,15 @@ void Catalogue::load (int index)
     // path came back spelt otherwise: compared letter by letter, "c:\..." is not "C:\...").
     const auto magic = in.readString();
     const int version = magic == "RCAT" ? in.readInt() : -1;
-    const juce::File stored (version == formatVersion ? in.readString() : juce::String());
-    if (version != formatVersion || stored != root)
+    const juce::File stored (version >= 1 && version <= formatVersion ? in.readString() : juce::String());
+    if (version < 1 || version > formatVersion || stored != root)
         return;
     const int count = in.readInt();
     std::vector<Entry> list;
     list.reserve ((size_t) std::max (0, count));
     for (int i = 0; i < count && ! in.isExhausted(); ++i)
     {
-        auto e = readEntry (in);
+        auto e = readEntry (in, version);
         e.library = index;
         list.push_back (std::move (e));
     }

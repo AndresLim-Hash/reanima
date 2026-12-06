@@ -85,28 +85,6 @@ inline float readCubic (const float* d, double pos, int len) noexcept
     return hermite (sampleAt (d, i - 1, len), sampleAt (d, i, len), sampleAt (d, i + 1, len), sampleAt (d, i + 2, len), f);
 }
 
-// Both channels at one position: readCubic twice, with the position worked out once.
-inline void readCubicStereo (const float* a, const float* b, double pos, int len, float& outA, float& outB) noexcept
-{
-    const double fl = Dsp::floorFast (pos);
-    const int i = (int) fl;
-    const float f = (float) (pos - fl);
-
-    if (i >= 1 && i + 2 < len)
-    {
-        outA = hermite (a[i - 1], a[i], a[i + 1], a[i + 2], f);
-        outB = hermite (b[i - 1], b[i], b[i + 1], b[i + 2], f);
-        return;
-    }
-    if (i < -2 || i > len)
-    {
-        outA = outB = 0.0f;
-        return;
-    }
-    outA = hermite (sampleAt (a, i - 1, len), sampleAt (a, i, len), sampleAt (a, i + 1, len), sampleAt (a, i + 2, len), f);
-    outB = hermite (sampleAt (b, i - 1, len), sampleAt (b, i, len), sampleAt (b, i + 1, len), sampleAt (b, i + 2, len), f);
-}
-
 // Cubic read of a periodic buffer.
 inline float readCubicWrap (const float* d, double pos, int len) noexcept
 {
@@ -1461,10 +1439,11 @@ struct HalfBandUp
 };
 
 inline bool halfRateDroneOn = true;      // SynthEngine::setHalfRateDrone
+inline bool droneThreadOn = true;        // SynthEngine::setDroneThread
 inline bool evenDroneStages = true;      // SynthEngine::setEvenDroneStages
 inline bool tonesEngineA = false;        // SynthEngine::setTonesEngineA
 inline bool droneGrainStartOn = true;    // SynthEngine::setDroneGrainStart
-inline bool droneHitAsIs = true;         // SynthEngine::setDroneHitAsIs: engine F plays a low hit as A does (A/B)
+inline bool droneHitAsIs = false;        // SynthEngine::setDroneHitAsIs: engine F makes a clean drone of a low hit (user, 30-11-2026); true: as A does (A/B)
 
 struct GranularCloud
 {
@@ -1573,6 +1552,41 @@ struct GranularCloud
 } // namespace
 
 //==============================================================================
+// A voice's peak control in E and F (06-12-2026). Grains that overlap and phases drawn at random pile up now and
+// then into peaks well over the sample's own; before, each sample over 80 % of that peak was rounded off one by
+// one (a tanh), which the user heard in sustained notes as distortion breaking in now and then. This turns the
+// voice down instead, as far as the loudest moment needs: it gets there in about 1 ms (a corner in the gain was
+// heard by the click count on plucks and 808s) and comes back in 60 ms. It looks nothing ahead (E and F sound
+// from the note, Audit «sin retardo»), so the first crest of a pile goes a little over before it is caught;
+// the ceiling is 6 dB over the sample's peak, and the master's limiter is after it. Under it nothing changes.
+struct PeakRider
+{
+    void prepare (double rate) noexcept
+    {
+        release = (float) (1.0 - std::exp (-1.0 / (0.06 * rate)));
+        attack = (float) (1.0 - std::exp (-1.0 / (0.0005 * rate)));
+        reset();
+    }
+    void reset() noexcept { need = gain = 1.0f; }
+    void process (float* l, float* r, int num, float ceiling) noexcept
+    {
+        for (int i = 0; i < num; ++i)
+        {
+            const float a = juce::jmax (std::abs (l[i]), std::abs (r[i]));
+            // the gain the loudest moment needs, held and let go in 60 ms
+            need += (1.0f - need) * release;
+            if (a * need > ceiling)
+                need = ceiling / a;
+            // followed down in about 1 ms, up as it lets go
+            gain = need < gain ? gain + (need - gain) * attack : need;
+            l[i] *= gain;
+            r[i] *= gain;
+        }
+    }
+
+    float need = 1.0f, gain = 1.0f, release = 0.001f, attack = 0.04f;
+};
+
 class Voice
 {
 public:
@@ -1589,9 +1603,25 @@ public:
         filter.prepare (sr);
         mech.prepare (sr);
         motion.prepare (sr);
+        rider.prepare (sr);
     }
 
     bool isActive() const noexcept { return active; }
+    // This note's envelopes, for their drawings (one dot per note).
+    void fillNote (LiveTelemetry::Frame::Note& n) const noexcept
+    {
+        n.key = note;
+        n.order = order;
+        n.released = released ? 1 : 0;
+        n.noteSeconds = (float) t;
+        n.releaseSeconds = (float) tRel;
+        n.releasedAt = releasedAt;
+        n.e2Stage = e2Stage;
+        n.e2Level = e2Level;
+        n.e2From = e2From;
+        n.ampLevel = ampLevel;
+        n.ampFrom = relLevel;
+    }
     // The modulation of this note's last block, and when it started (the newest note's is shown on the knobs).
     float modulationOf (int dst) const noexcept { return mod[(size_t) dst]; }
     // What the live drawings show of this note (LiveTelemetry): its LFOs, envelopes, expression and matrix rows.
@@ -1709,6 +1739,7 @@ public:
         noise.seed (seed ^ 0x6a09e667LL);
         mech.seed (seed ^ 0x3c6ef372LL);
         active = true;
+        rider.reset();
         onPrevious = false;
         released = pedalHeld = fading = false;
         sostenutoHeld = sostenutoKeyUp = false;
@@ -1723,7 +1754,7 @@ public:
         t = tRel = 0.0;
         relLevel = relGain = ampLevel = envelopeLevel = 0.0f;
         e2Stage = 0;
-        e2Level = 0.0f;
+        e2Level = e2From = releasedAt = 0.0f;
         follower = 0.0f;
         holdCount = 0.0f;
         holdL = holdR = 0.0f;
@@ -1754,6 +1785,7 @@ public:
 
         mod.fill (0.0f);
         filter.reset();
+        filterSection = p[P::SecFilterMod] > 0.5f ? 1.0f : 0.0f;
         motion.reset();
         tilt.reset();
         noise.reset();
@@ -1891,19 +1923,22 @@ public:
                 droneClock = 0.0;
                 dronePreroll = droneGrainStartOn;
                 droneSpan = (1 << d.order) * d.rateRatio;
+                drone->lock();
                 drone->start (juce::jlimit (d.regionStart, d.regionEnd - 1.0, from), d.order, droneDelay, rng.nextInt64());
+                drone->unpublish();     // the worker waits for the note's first block: its pitch and settings are set then
+                drone->unlock();
             }
         }
     }
 
     // Engine F: how many blocks this note's next frame can wait, and one stage of it.
-    int droneSlack (const ParamSnapshot& p, int blockSize) const noexcept
+    int droneSlack (int blockSize) const noexcept
     {
         return drone != nullptr && noteEngine == P::EngineDrone ? drone->slack (droneSamples (blockSize)) : std::numeric_limits<int>::max();
     }
 
     // Engine F: when this note's frame is due, then how far along it is (for the order of the work).
-    std::pair<int, int> droneOrder (const ParamSnapshot& p) const noexcept
+    std::pair<int, int> droneOrder() const noexcept
     {
         if (drone == nullptr || noteEngine != P::EngineDrone)
             return { std::numeric_limits<int>::max(), 0 };
@@ -1911,14 +1946,16 @@ public:
         return { droneHalf && due != std::numeric_limits<int>::max() ? 2 * due : due, -drone->progress() };
     }
 
-    double droneDemand (const ParamSnapshot& p, int blockSize) const noexcept
+    double droneDemand (int blockSize) const noexcept
     {
         return drone != nullptr && noteEngine == P::EngineDrone ? drone->demand (droneSamples (blockSize)) : 0.0;
     }
 
     void droneStep (const SampleData& s, const ParamSnapshot& p)
     {
+        drone->lock();
         drone->step (s, droneSettings (s, p), *engine.droneShared);
+        drone->unlock();
     }
 
     void glideTo (int newNote, const ParamSnapshot& p)
@@ -1939,6 +1976,8 @@ public:
         pedalHeld = false;
         sostenutoHeld = sostenutoKeyUp = false;
         relLevel = ampLevel;
+        e2From = e2Level;
+        releasedAt = (float) t;
         relGain = 1.0f;
         keyUpPending = true;
         relSlope = 0.0f;
@@ -1990,16 +2029,19 @@ public:
         const float velAttack = 1.0f + 3.0f * p[P::VelAttack] * (1.0f - juce::jlimit (0.0f, 1.0f, velocity));
         const AdsrShape user { std::max (1.0e-4f, p[P::AmpA] * 0.001f * velAttack), p[P::AmpCurve], std::max (1.0e-3f, p[P::AmpD] * 0.001f),
                                p[P::AmpS], hold ? 0.0f : p[P::AmpFade], std::max (1.0e-3f, p[P::AmpR] * 0.001f) };
-        // LOOP: the loop player instead of the engine; the envelope is a gate (Ataque and Release its fades).
-        const bool looping = (int) p[P::PlayMode] == P::PlayLoop && s.length > 0;
+        // LOOP: the loop player instead of the engine; the envelope is a gate (Ataque and Release its fades). The mode the
+        // note started in (set up for it in start): PLAY and LOOP changed while a note sounds take effect from the next
+        // note, as the engines do. Before (integral audit, 01-12-2026), each block read the mode of the moment and the
+        // render went from the loop player to a sampler that had not been started: a click 27 times the note's steps.
+        const bool loopNote = this->looping && s.length > 0;
         const int engineMode = playingEngine (s, p);
-        const bool rebuild = ! looping && engineMode == P::EngineRebuild && s.bedBright.length > 0;
+        const bool rebuild = ! loopNote && engineMode == P::EngineRebuild && s.bedBright.length > 0;
         // Sintetizador: the sample is flattened into a steady tone and the ADSR shapes it from zero.
-        const bool synth = ! looping && (int) p[P::EnvMode] == P::EnvSynth && noteEngine <= P::EngineHybrid;
+        const bool synth = ! loopNote && (int) p[P::EnvMode] == P::EnvSynth && noteEngine <= P::EngineHybrid;
         const float flatten = synth ? 1.0f : p[P::Flatten];
         const bool untouched = rebuild && ! synth && matchesSample (s, user, hold);
-        const bool resynth = ! looping && engineMode == P::EngineResynth && s.partials.valid();
-        const bool withTransient = ! looping && (engineMode == P::EngineHybrid || engineMode == P::EngineResynth);
+        const bool resynth = ! loopNote && engineMode == P::EngineResynth && s.partials.valid();
+        const bool withTransient = ! loopNote && (engineMode == P::EngineHybrid || engineMode == P::EngineResynth);
         const float transLen = juce::jlimit (0.002f, 0.4f, p[P::TransientMs] * 0.001f);
 
         // Envelopes for this sub-block.
@@ -2007,7 +2049,7 @@ public:
         const float e2Dcoef = std::exp (-5.0f * (float) dt / std::max (1.0e-3f, p[P::E2D] * 0.001f));
         const float e2Rcoef = std::exp (-6.9f * (float) dt / std::max (1.0e-3f, p[P::E2R] * 0.001f));
         const float e2S = p[P::E2S];
-        const bool perHit = looping && p[P::LoopHitEnv] > 0.5f;
+        const bool perHit = loopNote && p[P::LoopHitEnv] > 0.5f;
         perHitTimbre = false;
         if (! perHit)
         {
@@ -2033,7 +2075,7 @@ public:
                 relArr[(size_t) i] = relGain;
             }
         }
-        else if (looping && perHit)
+        else if (loopNote && perHit)
         {
             // Envolvente at each hit: from where the level is (no drop to zero: no click), up over Ataque, then
             // Decay to Sustain as on a note. Normal: the hits are the cuts the loop's time line crosses in this
@@ -2105,7 +2147,7 @@ public:
             hitAttackLevel = hitT < user.attack ? std::max (1.0e-3f, (float) (hitT / user.attack)) : 1.0f;     // how far through Ataque
             hitFall = hitT >= user.attack && user.sustain < 0.999f ? juce::jlimit (0.0f, 1.0f, (1.0f - envelopeLevel) / (1.0f - user.sustain)) : 0.0f;
         }
-        else if (looping)
+        else if (loopNote)
         {
             for (int i = 0; i < num; ++i)
             {
@@ -2170,7 +2212,7 @@ public:
         const float relPhase = released ? (float) std::min (1.0, tRel / fall) : 0.0f;
 
         bool alive;
-        if (looping)
+        if (loopNote)
         {
             synthetic = 0.0f;
             alive = renderLoop (s, p, num);
@@ -2184,6 +2226,14 @@ public:
         {
             synthetic = 1.0f;
             updateFollow (s, p, num);
+            if (drone != nullptr && drone->needsPublish (&s))
+            {
+                // locked: a frame waiting for its settings gets them in this block, whatever the worker is doing, so the
+                // result never depends on it (and only here, in the note's first block: see needsPublish)
+                drone->lock();
+                drone->publish (&s, droneSettings (s, p));
+                drone->unlock();
+            }
             if (drone != nullptr && ! droneHalf)
                 drone->render (s, droneSettings (s, p), *engine.droneShared, uArr.data(), bufL.data(), bufR.data(), num);
             else if (drone != nullptr)
@@ -2207,29 +2257,38 @@ public:
         }
 
         // The granular texture: a cloud that follows the note, at the level of the envelope.
-        if (! looping && engineMode != P::EngineGranular && engineMode != P::EngineDrone && p[P::GrainMix] > 0.0f)
+        if (! loopNote && engineMode != P::EngineGranular && engineMode != P::EngineDrone && p[P::GrainMix] > 0.0f)
         {
             for (int i = 0; i < num; ++i)
                 texGain[(size_t) i] = p[P::GrainMix] * uArr[(size_t) i];
             lanes[0].cloud.render (s, lanes[0].pos, lanes[0].step, textureCloud (s), rng, texGain.data(), bufL.data(), bufR.data(), num);
         }
 
-        // A soft ceiling at the sample's own peak. In E and F, grains that overlap and phases drawn
-        // at random pile up now and then into peaks well over it: rounding starts at 80 % of it.
-        // The other engines can be asked for more than the sample has (a snare body held at 70 %
-        // is noise raised to the level of the hit, and noise has high peaks): there only what goes
-        // over the sample's peak is rounded off, 2.5 dB over it at most, and anything under it
-        // passes exactly as it was.
+        // A ceiling over the sample's own peak. In E and F, grains that overlap and phases drawn at random pile
+        // up now and then into peaks well over it: 6 dB over it, the voice is turned down as far as each one
+        // needs and comes back in 60 ms (PeakRider, 06-12-2026). Before, the peaks were rounded off sample by sample from 80 %
+        // of it, which the user heard as distortion in sustained notes (and heard clean with no ceiling at all).
+        // Measured on the reference library, the drone's peaks go up to 9 dB over the sample's, mostly 2-3 dB:
+        // the ceiling at 0 dB turned the voice down so often it would pump; at 6 dB only the rare piles. The other engines can be asked for more than the sample has (a snare
+        // body held at 70 % is noise raised to the level of the hit, and noise has high peaks): there only what
+        // goes over the sample's peak is rounded off, 2.5 dB over it at most, and anything under it passes
+        // exactly as it was.
         {
             const bool piles = engineMode == P::EngineGranular || engineMode == P::EngineDrone;
-            const float knee = (piles ? 0.8f : 1.0f) * s.peakLevel, room = (piles ? 0.2f : 0.333f) * s.peakLevel;
-            for (auto* buf : { bufL.data(), bufR.data() })
-                for (int i = 0; i < num; ++i)
-                {
-                    const float a = std::abs (buf[i]);
-                    if (a > knee)
-                        buf[i] = std::copysign (knee + room * std::tanh ((a - knee) / room), buf[i]);
-                }
+            const float ceilingOn = SynthEngine::voiceCeilingForTests ? 1.0f : 1.0e6f;
+            if (piles && ! SynthEngine::voiceCeilingRoundForTests)
+                rider.process (bufL.data(), bufR.data(), num, s.peakLevel * SynthEngine::voiceRiderOver * ceilingOn);
+            else
+            {
+                const float knee = (piles ? 0.8f : 1.0f) * s.peakLevel * ceilingOn, room = (piles ? 0.2f : 0.333f) * s.peakLevel;
+                for (auto* buf : { bufL.data(), bufR.data() })
+                    for (int i = 0; i < num; ++i)
+                    {
+                        const float x = std::abs (buf[i]);
+                        if (x > knee)
+                            buf[i] = std::copysign (knee + room * std::tanh ((x - knee) / room), buf[i]);
+                    }
+            }
         }
 
         postProcess (outL, outR, num, s, p, resynth, bow, relPhase);
@@ -2412,19 +2471,19 @@ private:
 
     // The share of its full power the drone has reached at time t (its own samples): the frames placed so far
     // under their windows, squared (4 at 75 % overlap add up to 1.5).
-    double droneShare (double t) const noexcept
+    double droneShare (double at) const noexcept
     {
         const double hop = droneFrame / 4.0;
         double sum = 0.0;
         for (int k = 0; k < 5; ++k)
         {
-            const double x = (t - droneDelay - k * hop) / droneFrame;
+            const double x = (at - droneDelay - k * hop) / droneFrame;
             if (x <= 0.0 || x >= 1.0)
                 continue;
             const double w = 0.5 - 0.5 * std::cos (Dsp::twoPi * x);
             sum += w * w;
         }
-        return t - droneDelay >= 0.75 * droneFrame ? 1.0 : std::min (1.0, sum / 1.5);      // from then on, four frames overlap
+        return at - droneDelay >= 0.75 * droneFrame ? 1.0 : std::min (1.0, sum / 1.5);      // from then on, four frames overlap
     }
 
     void renderDroneStart (const SampleData& s, int num) noexcept
@@ -2500,7 +2559,13 @@ private:
     void releaseDrone() noexcept
     {
         if (drone != nullptr)
+        {
+            // locked: once it is free the worker has finished any stage of it and will not start another
+            drone->lock();
+            drone->unpublish();
             drone->inUse = false;
+            drone->unlock();
+        }
         drone = nullptr;
     }
 
@@ -2922,9 +2987,9 @@ private:
         const double fin = std::max (s.onset + 1.0, (double) p[P::EndPos] * s.length);
         const double end = untouched && fin >= s.usableEnd ? std::min (fin, (double) s.length) : std::min (s.usableEnd, fin);
         const double loopStart = std::min ((double) p[P::LoopStart], (double) p[P::LoopEnd]) * s.length;
-        const double loopEnd = std::min (end, std::max ((double) p[P::LoopStart], (double) p[P::LoopEnd]) * s.length);
-        const bool looping = p[P::LoopOn] > 0.5f && loopEnd - loopStart > 0.005 * s.sampleRate;
-        const double loopLength = loopEnd - loopStart;
+        const double sampleLoopEnd = std::min (end, std::max ((double) p[P::LoopStart], (double) p[P::LoopEnd]) * s.length);
+        const bool sampleLooping = p[P::LoopOn] > 0.5f && sampleLoopEnd - loopStart > 0.005 * s.sampleRate;
+        const double loopLength = sampleLoopEnd - loopStart;
         const double loopFade = std::min ({ (double) p[P::LoopXfade] * 0.001 * s.sampleRate, loopLength * 0.5, loopStart });
         const double fadeIn = p[P::FadeIn] * 0.001 * s.sampleRate, fadeOut = p[P::FadeOut] * 0.001 * s.sampleRate;
         const double endingLength = std::max (1.0, std::min (0.15 * s.sampleRate, (end - s.onset) / 3.0));
@@ -2936,7 +3001,7 @@ private:
         for (int start = 0; start < num; start += controlBlock)
         {
             const int count = std::min (controlBlock, num - start);
-            const float ending = looping ? 0.0f : juce::jlimit (0.0f, 1.0f, (float) ((lanes[0].pos - (end - endingLength)) / endingLength));
+            const float ending = sampleLooping ? 0.0f : juce::jlimit (0.0f, 1.0f, (float) ((lanes[0].pos - (end - endingLength)) / endingLength));
             float o = 1.0f, b = 0.0f, d = 0.0f;
             if (released && synth)
             {
@@ -3052,7 +3117,7 @@ private:
             float warped[WarpReader::Source::maxChannels] {};
             // Past its end the original is never heard again (without a loop the time line only goes
             // forward): the grains stop reading it. Its level match is only ever used while it sounds.
-            const bool originalOver = warping && ! looping && ln.pos >= end;
+            const bool originalOver = warping && ! sampleLooping && ln.pos >= end;
             warpSource.ch[0] = originalOver ? nullptr : rawL;
             warpSource.ch[1] = originalOver ? nullptr : rawR;
 
@@ -3124,11 +3189,11 @@ private:
 
                     // Before the loop end, what follows it blends with what precedes the loop
                     // start: at the jump both are the same sound.
-                    if (! warping && looping && loopFade > 0.0 && ln.pos > loopEnd - loopFade)
+                    if (! warping && sampleLooping && loopFade > 0.0 && ln.pos > sampleLoopEnd - loopFade)
                     {
                         float c, d;
                         readOriginal (ln.pos - loopLength, c, d);
-                        const float w = (float) ((ln.pos - (loopEnd - loopFade)) / loopFade) * pi * 0.5f;
+                        const float w = (float) ((ln.pos - (sampleLoopEnd - loopFade)) / loopFade) * pi * 0.5f;
                         a = a * std::cos (w) + c * std::sin (w);
                         b = b * std::cos (w) + d * std::sin (w);
                     }
@@ -3136,7 +3201,7 @@ private:
                     float fade = 1.0f;
                     if (fadeIn > 0.0 && ln.pos < from + fadeIn)
                         fade *= (float) std::max (0.0, (ln.pos - from) / fadeIn);
-                    if (fadeOut > 0.0 && ! looping && ln.pos > end - fadeOut)
+                    if (fadeOut > 0.0 && ! sampleLooping && ln.pos > end - fadeOut)
                         fade *= (float) std::max (0.0, (end - ln.pos) / fadeOut);
 
                     l += a * go * fade;
@@ -3190,7 +3255,7 @@ private:
                 }
 
                 ln.pos += warping ? timeStep : ln.step;
-                if (looping && ln.pos >= loopEnd)
+                if (sampleLooping && ln.pos >= sampleLoopEnd)
                     ln.pos -= loopLength;
                 ln.bedPos += warping ? timeStep : bedStep;
                 if (ln.bedPos >= (double) bedLen)
@@ -3205,7 +3270,7 @@ private:
             // bright at once when the attack time came (a +40 dB jump).
             if (! released)
                 ln.ratio = slowAttack ? juce::jlimit (0.0f, 1.0f, uArr[(size_t) num - 1]) : 1.0f;
-            ln.done = ! looping && ln.pos >= end && gBright[(size_t) num - 1] + gDark[(size_t) num - 1] < 1.0e-6f;
+            ln.done = ! sampleLooping && ln.pos >= end && gBright[(size_t) num - 1] + gDark[(size_t) num - 1] < 1.0e-6f;
             anyAlive = anyAlive || ! ln.done;
         }
 
@@ -3924,7 +3989,7 @@ private:
         const auto& buf = s.loopAudio.getNumSamples() >= s.length ? s.loopAudio : s.audio;
         const float* a = buf.getReadPointer (0);
         const float* b = buf.getReadPointer (std::min (1, buf.getNumChannels() - 1));
-        if ((int) p[P::LoopKind] == P::LoopSlice)
+        if (slicing)        // the kind the note started with (set up for it in start), as PLAY and LOOP: integral audit 01-12-2026
             return renderSlice (s, p, num);
         const int fullLength = std::max (1, info.length > 0 ? std::min (info.length, s.length) : s.length);
         const double loopBpm = loopTempo (s, p, fullLength);
@@ -4122,6 +4187,7 @@ private:
         // handed over to the middle of its own hit again: false hits in the gaps.
         const auto bungeeBlock = [&] (LoopStretcher& st, double limit, bool restart)
         {
+                juce::ignoreUnused (restart);       // worked out by the callers and kept: the tails approved by ear (23-11)
                 auto& bg = *st.bungee;
                 if (! stretcherPrimed)
                 {
@@ -4577,7 +4643,15 @@ private:
         else
             tilt.active = false;
 
-        const bool filterOn = p[P::FltOn] > 0.5f;
+        // FILTRO · MOD's switch on its tab: the filter blends out (and in, from clean) in 40 ms, sample by sample
+        const float sectionTarget = p[P::SecFilterMod] > 0.5f ? 1.0f : 0.0f;
+        if (sectionTarget > 0.0f && filterSection <= 0.0f && p[P::FltOn] > 0.5f)
+            filter.reset();
+        const bool filterOn = p[P::FltOn] > 0.5f && (sectionTarget > 0.0f || filterSection > 0.0f);
+        if (! filterOn)
+            filterSection = sectionTarget;
+        const bool filterBlending = filterSection != sectionTarget;
+        const float filterSectionStep = (sectionTarget > filterSection ? 1.0f : -1.0f) / (0.04f * (float) hostRate);
         if (filterOn)
         {
             const float semis = p[P::FltKey] * (pitch - 60.0f)
@@ -4701,7 +4775,18 @@ private:
             follower = level + (follower - level) * (level > follower ? folAtk : folRel);
 
             if (filterOn)
-                filter.process (l, r);
+            {
+                if (filterBlending)
+                {
+                    const float dl = l, dr = r;
+                    filter.process (l, r);
+                    filterSection = juce::jlimit (0.0f, 1.0f, filterSection + filterSectionStep);
+                    l = dl + (l - dl) * filterSection;
+                    r = dr + (r - dr) * filterSection;
+                }
+                else
+                    filter.process (l, r);
+            }
 
             if (fading)
                 fadeGain = std::max (0.0f, fadeGain - fadeStep);
@@ -4819,6 +4904,7 @@ private:
     float gainL = 1, gainR = 1;
     bool gainsReady = false;
     int e2Stage = 0;
+    float e2From = 0.0f, releasedAt = 0.0f;     // (for the drawings) ENV 2 and the time when the key went up
     float e2Level = 0;
     std::array<double, P::numLfos> lfoPhase {};
     std::array<float, P::numLfos> lfoHold {}, lfoOut {}, lfoRateNow {};
@@ -4836,6 +4922,7 @@ private:
     std::array<float, subBlock> keepL {}, keepR {};         // listening apart (SynthEngine::listen)
     std::array<float, subBlock> srcL {}, srcR {};           // Movimiento: the sustain source's part (B and D)
     MotionEq motion;
+    PeakRider rider;            // E and F: the voice turned down smoothly over the sample's peak
     std::array<float, subBlock> gOriginal {}, gBright {}, gDark {};
     alignas (16) float sincCoefs[SincTable::maxTaps] {};
     float heldOriginal = 1.0f, heldBright = 0.0f, heldDark = 0.0f;
@@ -4891,6 +4978,7 @@ private:
     VoiceFilter filter;
     TiltFilter tilt;
     float tiltMix = 0.0f;
+    float filterSection = 1.0f;     // FILTRO · MOD's switch: 1 the filter as set, 0 bypassed (blends between)
     Mechanism mech;
     double mechStart = 0.0;
     bool keyUpPending = false;
@@ -4921,7 +5009,62 @@ SynthEngine::SynthEngine()
         ph.store (-1.0f);
 }
 
-SynthEngine::~SynthEngine() = default;
+SynthEngine::~SynthEngine()
+{
+    if (droneWorker != nullptr)
+        droneWorker->stopThread (2000);
+}
+
+namespace
+{
+// Engine F's worker (30-11-2026): runs the stages of the frames being prepared, the one due first first, on its own
+// scratch; the audio thread then only plays them (and finishes one itself only if it is late). It looks for work every
+// millisecond while some note of F sounds (every 20 ms when none does): waking it from the audio thread would mean
+// taking a lock there.
+class DroneWorker final : public juce::Thread
+{
+public:
+    DroneWorker (std::vector<std::unique_ptr<Drone::Stream>>& s, Drone::Shared& sh) : juce::Thread ("Reanima F"), streams (s), shared (sh) {}
+
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            Drone::Stream* first = nullptr;
+            int least = std::numeric_limits<int>::max();
+            bool any = false;
+            for (auto& st : streams)
+            {
+                if (! st->inUse.load (std::memory_order_relaxed))
+                    continue;
+                any = true;
+                if (const int due = st->dueIn(); due < least)
+                {
+                    least = due;
+                    first = st.get();
+                }
+            }
+            bool worked = false;
+            if (first != nullptr && first->tryLock())
+            {
+                worked = first->workStage (shared);
+                first->unlock();
+            }
+            if (! worked)
+                juce::Thread::sleep (any ? 1 : 20);
+        }
+    }
+
+private:
+    std::vector<std::unique_ptr<Drone::Stream>>& streams;
+    Drone::Shared& shared;
+};
+} // namespace
+
+void SynthEngine::setDroneThread (bool on) noexcept
+{
+    droneThreadOn = on;
+}
 
 void SynthEngine::prepare (double sr)
 {
@@ -4946,6 +5089,7 @@ void SynthEngine::prepare (double sr)
     for (auto& v : voices)
         v->prepare (sr);
     fx->prepare (sr);
+    stepFx.prepare (sr);
     {
         // 4 ms of fade and a sub-block, at any rate
         const int size = juce::nextPowerOfTwo ((int) std::ceil (0.004 * sr) + 2 * subBlock);
@@ -5058,6 +5202,12 @@ const std::vector<int>& SynthEngine::beatSlices (const SampleData& s) const noex
     return beatCutsLiveOwner == &s && ! beatCutsLive.empty() ? beatCutsLive : s.loopInfo.slices;
 }
 
+void SynthEngine::settleFxSection (const ParamSnapshot& p) noexcept
+{
+    fx->settleSection (p[P::SecFx] > 0.5f);
+    stepFx.settle (p[P::StepFxOn] > 0.5f);
+}
+
 void SynthEngine::prepareFx (const ParamSnapshot& p)
 {
     fx->ensureModules (p);
@@ -5070,6 +5220,12 @@ void SynthEngine::prepareFx (const ParamSnapshot& p)
         droneShared = std::make_unique<Drone::Shared>();
         for (int i = 0; i < numDroneStreams; ++i)
             droneStreams.push_back (std::make_unique<Drone::Stream>());
+        if (droneThreadOn)
+        {
+            workerShared = std::make_unique<Drone::Shared>();
+            droneWorker = std::make_unique<DroneWorker> (droneStreams, *workerShared);
+            droneWorker->startThread (juce::Thread::Priority::high);
+        }
         dronesReady.store (true, std::memory_order_release);
     }
 }
@@ -5101,6 +5257,7 @@ void SynthEngine::reset()
     for (auto& t : stolenTail)
         std::fill (t.begin(), t.end(), 0.0f);
     fx->reset();
+    stepFx.reset();
     heldNotes.clear();
     pedalDown = false;
     sostenutoDown = false;
@@ -5441,7 +5598,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         double demand = 0.0;
         for (auto& v : voices)
             if (v->isActive())
-                demand += v->droneDemand (p, n);
+                demand += v->droneDemand (n);
         budget = std::max (budget, (int) std::ceil (demand));
         // The frame due first goes first, and it is finished before the next note's: notes started together
         // would otherwise run the same (heavy) stage in the same block.
@@ -5455,13 +5612,13 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             {
                 if (! v->isActive())
                     continue;
-                const int slack = v->droneSlack (p, n);
+                const int slack = v->droneSlack (n);
                 if (slack < least)
                 {
                     least = slack;
                     urgent = v.get();
                 }
-                const auto order = v->droneOrder (p);
+                const auto order = v->droneOrder();
                 if (order.first != std::numeric_limits<int>::max() && order < first)
                 {
                     first = order;
@@ -5470,7 +5627,8 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             }
             if (least <= 0)
                 next = urgent;          // a frame would be late: it goes now, whatever the budget
-            if (next == nullptr || (budget <= 0 && least > 0))
+            // with the worker running, the audio thread does only that
+            if (next == nullptr || (budget <= 0 && least > 0) || (droneWorker != nullptr && least > 0))
                 break;
             next->droneStep (sampleFor (*next), p);
             --budget;
@@ -5485,12 +5643,22 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             renderAndExpress (buffer, pos, at - pos, p);
             pos = at;
         }
-        handleMidi (meta.getMessage(), p);
+        const auto message = meta.getMessage();
+        if (message.isNoteOn())
+            stepFx.noteStarted (at);
+        handleMidi (message, p);
     }
 
     if (pos < n)
         renderAndExpress (buffer, pos, n - pos, p);
     fx->process (buffer, p, bpm);
+    {
+        StepFx::Clock clock;
+        clock.playing = hostPlaying;
+        clock.ppq = hostPlaying ? hostPpq : -1.0;
+        clock.bpm = tempoKnown ? bpm : 120.0;
+        stepFx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, p[P::StepFxOn] > 0.5f, (int) p[P::StepFxStart], clock, stepFxPattern);
+    }
     if (originalVoices)
     {
         // Original's notes, after the effects (they have none)
@@ -5624,7 +5792,29 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         LiveTelemetry::Frame f;
         f.stampMs = juce::Time::getMillisecondCounterHiRes();
         if (newest != nullptr)
+        {
             newest->fillLive (f, p);
+            // every note sounding, the newest first
+            std::array<const Voice*, LiveTelemetry::Frame::maxNotes> chosen {};
+            int count = 0;
+            for (const auto& v : voices)
+            {
+                if (! v->isActive() || v->isFading())
+                    continue;
+                int at = count;
+                while (at > 0 && (juce::int32) (v->startOrder() - chosen[(size_t) at - 1]->startOrder()) > 0)
+                    --at;
+                if (at >= LiveTelemetry::Frame::maxNotes)
+                    continue;
+                for (int k = std::min (count, LiveTelemetry::Frame::maxNotes - 1); k > at; --k)
+                    chosen[(size_t) k] = chosen[(size_t) k - 1];
+                chosen[(size_t) at] = v.get();
+                count = std::min (count + 1, LiveTelemetry::Frame::maxNotes);
+            }
+            f.notes = count;
+            for (int k = 0; k < count; ++k)
+                chosen[(size_t) k]->fillNote (f.note[(size_t) k]);
+        }
         else
         {
             for (int l = 0; l < P::numLfos; ++l)
@@ -5880,6 +6070,41 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p
         for (auto& v : voices)
             if (v->isActive() && v->pedalHeld && ! v->sostenutoHeld)
                 v->release();
+    }
+    else if (m.isResetAllControllers())
+    {
+        // Reset All Controllers (CC 121, MIDI RP-015; integral audit 01-12-2026): the bend centred, the wheel, breath and
+        // pressure at rest, expression full, and both pedals up (what they held ends, as when they are let go). Before,
+        // it was ignored: a host that stopped with the sustain pedal down and sent this instead of the pedal's release
+        // left Reanima's pedal down, and the next notes kept sounding after their key went up.
+        chanBend[(size_t) ch] = 0.0f;
+        chanPressure[(size_t) ch] = 0.0f;
+        if (! mpe || ch == 1)
+        {
+            pitchBend = 0.0f;
+            aftertouch = 0.0f;
+        }
+        modWheel = breath = 0.0f;
+        expression = 1.0f;
+        if (sostenutoDown)
+        {
+            for (auto& v : voices)
+                if (v->isActive() && v->sostenutoHeld)
+                {
+                    v->sostenutoHeld = false;
+                    if (v->sostenutoKeyUp)
+                        v->release();               // its key is up and both pedals go up
+                    v->sostenutoKeyUp = false;
+                }
+            sostenutoDown = false;
+        }
+        if (pedalDown)
+        {
+            pedalDown = false;
+            for (auto& v : voices)
+                if (v->isActive() && v->pedalHeld)
+                    v->release();
+        }
     }
     // The controller chosen for expression comes first (30-11-2026): with CC1 or CC2 chosen, the wheel or the breath
     // controller becomes the expression (and leaves vibrato, aftertouch and their sources in the matrix); before, the

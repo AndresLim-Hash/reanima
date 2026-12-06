@@ -53,7 +53,8 @@ public:
     void prepare (double sampleRate)
     {
         rate = sampleRate;
-        look = std::max (8, (int) std::lround (0.0015 * sampleRate));
+        look = std::max (8, (int) std::lround (lookaheadMs * 0.001 * sampleRate));
+        holdSamples = (int) std::lround (holdMs * 0.001 * sampleRate);
         delay = taps / 2 + look;
         // The interpolator: a Kaiser-windowed sinc at the host's Nyquist, phases * taps + 1 points (its phase 0 is
         // the sample itself).
@@ -104,6 +105,7 @@ public:
         deque.clear();
         dequeStart = 0;
         envelope = 1.0f;
+        holdLeft = 0;
         sustained = 0.0f;
         lastPeak = 0.0f;
         write = 0;
@@ -118,7 +120,7 @@ public:
     float process (float* l, float* r, int n, float threshold, float& outPeak) noexcept
     {
         float smallest = 1.0f;
-        const float relFast = 1.0f - std::exp (-1.0f / (0.06f * (float) rate));
+        const float relFast = 1.0f - std::exp (-1.0f / (releaseFastMs * 0.001f * (float) rate));
         const float relSlow = 1.0f - std::exp (-1.0f / (0.5f * (float) rate));
         const float sustainCoef = 1.0f - std::exp (-1.0f / (0.4f * (float) rate));
         for (int i = 0; i < n; ++i)
@@ -145,7 +147,17 @@ public:
             const float limit = threshold * margin;
             const float need = threshold > 0.0f && around > limit ? limit / around : 1.0f;
             if (need < envelope)
+            {
                 envelope = need;
+                holdLeft = holdSamples;
+            }
+            else if (holdLeft > 0 && envelope < 1.0f)
+            {
+                // held where the last peak took it: the gain does not move inside one cycle of a low note
+                --holdLeft;
+                if (need <= envelope * 1.0233f)       // a peak again within 0.2 dB of it: held on
+                    holdLeft = holdSamples;
+            }
             else if (envelope < 1.0f)
             {
                 sustained += ((envelope < 0.985f ? 1.0f : 0.0f) - sustained) * sustainCoef;
@@ -274,6 +286,11 @@ private:
     int dequeStart = 0;
     long long counter = 0;
     float envelope = 1.0f, sustained = 0.0f, lastPeak = 0.0f;
+    int holdSamples = 0, holdLeft = 0;
+
+public:
+    // Tests and A/B (06-12-2026): the lookahead, a hold before the release, the quick release.
+    static inline float lookaheadMs = 1.5f, holdMs = 0.0f, releaseFastMs = 60.0f;
 };
 
 class MasterStage
@@ -285,6 +302,8 @@ public:
         float amount = 0.35f;           // 0..1
         float character = 0.5f;         // 0 TRANSPARENT, 0.5 WARM, 1 BODY
         bool intense = false;           // the circuit: Suave (the valve of 24-11) or Intenso (29-11-2026)
+        bool dense = false;             // or Denso (06-12-2026)
+        int colour = 1;                 // Denso's parallel path: 0 Graves, 1 Plano, 2 Agudos
         float outputDb = 0.0f;
         bool limiterOn = true;
         float ceilingDb = -1.0f;        // dBTP
@@ -349,6 +368,7 @@ public:
             current = target;
             mix = target.valveOn ? 1.0f : 0.0f;
             intenseMix = target.intense ? 1.0f : 0.0f;
+            denseMix = target.dense ? 1.0f : 0.0f;
             outGain = juce::Decibels::decibelsToGain (target.outputDb);
             updateValve (true);
             primed = true;
@@ -364,6 +384,7 @@ public:
             current.amount += (target.amount - current.amount) * k;
             current.character += (target.character - current.character) * k;
             updateValve (false);
+            colourD = target.colour;
             for (int i = start; i < start + count; ++i)
             {
                 inPeak = std::max (inPeak, std::max (std::abs (l[i]), std::abs (r[i])));
@@ -381,6 +402,59 @@ public:
                 float mixEnd = mix;
                 const float intenseTarget = target.intense ? 1.0f : 0.0f;
                 float intenseEnd = intenseMix;
+                const float denseTarget = target.dense ? 1.0f : 0.0f;
+                float denseEnd = denseMix;
+                if (denseMix > 0.0f || denseTarget > 0.0f)
+                {
+                    // Denso, or the 30 ms between it and the circuit it comes from or goes to (Suave or Intenso)
+                    for (size_t ch = 0; ch < 2; ++ch)
+                    {
+                        float* x = up.getChannelPointer (ch);
+                        auto& v = valve[ch];
+                        float mx = mix, im = intenseMix, dm = denseMix;
+                        for (int i = 0; i < m; ++i)
+                        {
+                            mx = mixTarget > mx ? std::min (mixTarget, mx + step) : std::max (mixTarget, mx - step);
+                            im = intenseTarget > im ? std::min (intenseTarget, im + step) : std::max (intenseTarget, im - step);
+                            dm = denseTarget > dm ? std::min (denseTarget, dm + step) : std::max (denseTarget, dm - step);
+                            const float dry = x[i];
+                            const float s = dry * (1.0f / g);
+                            double other = 0.0;
+                            if (dm < 1.0f)
+                            {
+                                // the circuit it fades with, as its own loop computes it
+                                const double e = v.pre.process (s, preShelf);
+                                const float t = std::tanh (drive * (float) e);
+                                const float shaped = t / (drive * (1.0f + bias * t));
+                                const double res = (double) shaped - e;
+                                const double hp = res - v.dcIn + dcCoef * v.dcOut;
+                                v.dcIn = res;
+                                v.dcOut = hp;
+                                v.lp += (hp - v.lp) * lpCoef;
+                                const double resI = intenseResidual (v, (float) e);
+                                const double blended = (1.0 - im) * v.lp + im * resI;
+                                const double shapedOut = e + blended;
+                                other = v.post.process (shapedOut, postShelf) * ((1.0f - im) * makeup + im * v.levelGain);
+                            }
+                            const double y = denseSample (v, s);
+                            residualSum += (y - s) * (y - s) * dm;
+                            levelSum += (double) s * s;
+                            const double out = dm * y + (1.0 - dm) * other;
+                            x[i] = dry + mx * ((float) out * g - dry);
+                        }
+                        if (ch == 1)
+                        {
+                            mixEnd = mx;
+                            intenseEnd = im;
+                            denseEnd = dm;
+                        }
+                    }
+                    mix = mixEnd;
+                    intenseMix = intenseEnd;
+                    denseMix = denseEnd;
+                    oversampling->processSamplesDown (io);
+                    goto output;
+                }
                 for (size_t ch = 0; ch < 2; ++ch)
                 {
                     float* x = up.getChannelPointer (ch);
@@ -460,7 +534,9 @@ public:
                 oversampling->processSamplesDown (io);
                 for (auto& c : valve)
                     c = {};
+                denseMix = target.dense ? 1.0f : 0.0f;
             }
+          output:
             // OUTPUT: a ramp over the chunk
             const float gainTo = juce::Decibels::decibelsToGain (target.outputDb);
             if (gainTo != outGain || outGain != 1.0f)
@@ -577,6 +653,41 @@ public:
 
     static inline float maxDriveIntense = 3.2f;
 
+    // DENSO (06-12-2026), after the HG-2's idea: stages in series and a saturated path in parallel.
+    //   Series: a triode (lopsided: even harmonics, weight) into a pentode (a soft clip: odd harmonics, density), each of
+    //   unity gain for a small signal; AMOUNT drives both, CHARACTER the triode's lopsidedness and how soft the residual is.
+    //   Parallel: a copy of the input through the colour (Graves: under some 250 Hz; Plano: all of it; Agudos: over some
+    //   3 kHz), driven far harder, so that it flattens: loud parts gain little from it, quiet ones a lot (density, the
+    //   sustain brought up), and its band takes the colour of the saturation. Added under the series path, more with
+    //   AMOUNT.
+    //   Its level follows what comes in over some 300 ms (as Intenso's), so the three circuits compare at one loudness.
+    struct CurveD
+    {
+        float drive1, drive2, bias, parallel, driveP, residualHz;
+    };
+
+    static CurveD curveForDense (float amount, float character) noexcept
+    {
+        const float a = juce::jlimit (0.0f, 1.0f, amount), c = juce::jlimit (0.0f, 1.0f, character);
+        const float w = std::min (1.0f, c * 2.0f), b = std::max (0.0f, c * 2.0f - 1.0f);
+        CurveD k;
+        k.drive1 = std::max (1.0e-5f, 2.2f * std::pow (a, 1.3f) * (0.8f + 0.2f * w));
+        k.drive2 = std::max (1.0e-5f, 1.6f * std::pow (a, 1.3f));
+        k.bias = 0.25f + 0.25f * w - 0.05f * b;
+        k.parallel = 0.6f * a;
+        k.driveP = 2.0f + 8.0f * a;
+        k.residualHz = 15000.0f * std::pow (9000.0f / 15000.0f, w) * std::pow (6500.0f / 9000.0f, b);
+        return k;
+    }
+
+    static float denseSeries (float x, float d1, float d2, float bias) noexcept
+    {
+        const float t1 = std::tanh (d1 * x);
+        const float s1 = t1 / (d1 * (1.0f + bias * t1));
+        const float u = juce::jlimit (-1.0f, 1.0f, d2 * s1);
+        return (u - u * u * u * (1.0f / 3.0f)) / d2;
+    }
+
     static Settings settingsFrom (const float* p) noexcept;     // defined where the parameters are known
 
 private:
@@ -604,7 +715,48 @@ private:
         double dcInI = 0, dcOutI = 0, lpI = 0;      // Intenso's residual
         float sagEnv = 0.0f, fastEnv = 0.0f, levelGain = 1.0f;
         double powIn = 0.0, powOut = 0.0;
+        // Denso
+        double dcInD = 0, dcOutD = 0, lpD = 0, low1 = 0, low2 = 0, high1 = 0, highIn = 0, pDcIn = 0, pDcOut = 0;
+        double powInD = 0.0, powOutD = 0.0, pLp = 0.0;
+        float levelGainD = 1.0f;
     };
+
+    double denseSample (ValveState& v, float s) noexcept
+    {
+        // series: the residual of the two stages, its DC out and its top softened (the signal itself untouched)
+        double res = (double) denseSeries (s, driveD1, driveD2, biasD) - s;
+        const double hp = res - v.dcInD + dcCoef * v.dcOutD;
+        v.dcInD = res;
+        v.dcOutD = hp;
+        v.lpD += (hp - v.lpD) * lpCoefD;
+        const double series = s + v.lpD;
+        // parallel: the colour, the hard drive, its DC out
+        double band = s;
+        if (colourD == 0)
+        {
+            v.low1 += (s - v.low1) * lowCoef;
+            v.low2 += (v.low1 - v.low2) * lowCoef;
+            band = v.low2;
+        }
+        else if (colourD == 2)
+        {
+            v.high1 = highCoef * (v.high1 + s - v.highIn);      // a one-pole high-pass
+            v.highIn = s;
+            band = v.high1;
+        }
+        const double sat = std::tanh (driveP * band) / driveP;
+        const double pHp = sat - v.pDcIn + dcCoef * v.pDcOut;
+        v.pDcIn = sat;
+        v.pDcOut = pHp;
+        v.pLp += (pHp - v.pLp) * pLpCoef;      // its top softened: what it makes up there stays out of the band and of the fold-back
+        const double out = series + parallelD * v.pLp;
+        // the level as what comes in (within 6 dB)
+        v.powInD += ((double) s * s - v.powInD) * levelCoef;
+        v.powOutD += (out * out - v.powOutD) * levelCoef;
+        const float levelTarget = juce::jlimit (0.5f, 2.0f, (float) std::sqrt ((v.powInD + 1.0e-12) / (v.powOutD + 1.0e-12)));
+        v.levelGainD += (levelTarget - v.levelGainD) * (float) levelCoef;
+        return out * v.levelGainD;
+    }
 
     double intenseResidual (ValveState& v, float e) noexcept
     {
@@ -674,6 +826,16 @@ private:
         fastUp = 1.0f - std::exp (-1.0f / (0.0005f * (float) osRate));
         levelCoef = 1.0 - std::exp (-1.0 / (0.3 * osRate));
         fastDown = 1.0f - std::exp (-1.0f / (0.02f * (float) osRate));
+        const auto kd = curveForDense (current.amount, current.character);
+        driveD1 = kd.drive1;
+        driveD2 = kd.drive2;
+        biasD = kd.bias;
+        parallelD = kd.parallel;
+        driveP = kd.driveP;
+        lpCoefD = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * kd.residualHz / osRate);
+        lowCoef = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * 250.0 / osRate);
+        highCoef = std::exp (-juce::MathConstants<double>::twoPi * 3000.0 / osRate);
+        pLpCoef = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * 12000.0 / osRate);
     }
 
     static constexpr int chunk = 32;
@@ -687,6 +849,9 @@ private:
     bool primed = false;
     float mix = 0.0f, outGain = 1.0f, shownAmount = -1.0f, shownCharacter = -1.0f;
     float drive = 0.1f, bias = 0.0f, makeup = 1.0f;
+    float denseMix = 0.0f, driveD1 = 0.1f, driveD2 = 0.1f, biasD = 0.25f, parallelD = 0.0f, driveP = 2.0f;
+    int colourD = 1;
+    double lpCoefD = 1.0, lowCoef = 0.01, highCoef = 0.9, pLpCoef = 0.3;
     float intenseMix = 0.0f, driveI = 0.1f, biasI = 0.3f, sagI = 0.0f, sagUp = 1.0f, sagDown = 1.0f, fastUp = 1.0f, fastDown = 1.0f;
     Shelf preShelf, postShelf;
     double lpCoef = 1.0, dcCoef = 0.9999, lpCoefI = 1.0, levelCoef = 1.0e-5;

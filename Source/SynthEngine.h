@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Params.h"
+#include "StepFx.h"
 #include "SampleAnalysis.h"
 #include "DspUtil.h"
 #include "LiveTelemetry.h"
@@ -39,6 +40,9 @@ public:
     static void setGranularSustainInTune (bool on, bool varied = false) noexcept;
     // Engine F at half the rate at 88.2/96 kHz (on by default since 23-11); off for A/B renders.
     static void setHalfRateDrone (bool on) noexcept;
+    // Engine F's frames prepared on a worker thread (on by default since 30-11-2026); off: all on the audio thread, as
+    // before (for A/B and null tests). Takes effect for engines prepared after it is set.
+    static void setDroneThread (bool on) noexcept;
     static void setEvenDroneStages (bool on) noexcept;
     // true: engine A's Warp Tonos with the improvements of 29-11-2026 (B to F have them). For its A/B only, until approved.
     static void setTonesEngineA (bool on) noexcept;      // false: engine F's stages as before 29-11-2026 (A/B)
@@ -58,6 +62,8 @@ public:
     void reset();
 
     // Message thread (or offline): creates the effect modules the rack needs.
+    // prepareToPlay: the FX tab's switch where its parameter is, without a fade.
+    void settleFxSection (const ParamSnapshot& p) noexcept;
     void prepareFx (const ParamSnapshot& params);
 
     // Audio thread. Stops all voices if the sample changes and returns the previous
@@ -81,6 +87,11 @@ public:
     // The host's transport at the start of the next block: playing, and where (quarter notes from the start).
     void setTransport (bool playing, double ppq) noexcept { hostPlaying = playing; hostPpq = ppq; }
 
+    // STEP FX (06-12-2026): its lanes and what they play, after the rack's effects. The pattern is the audio thread's
+    // copy (the processor reads it from the shared one before process()).
+    StepFx::Processor stepFx;
+    StepFx::Pattern stepFxPattern;
+
     // The drawn filter of engine F: Drone::curvePoints gains in dB. Audio thread, before process().
     void setDroneCurve (const float* gainsDb) noexcept;
 
@@ -90,6 +101,9 @@ public:
     std::atomic<int> listen { ListenAll };
     // Tests: each note's random seed from its key only (ReanimaAudit estres), so that it can be set against itself alone.
     std::atomic<bool> keySeeds { false };
+    static inline bool voiceCeilingForTests = true;     // tests: false = no soft ceiling per voice
+    static inline float voiceRiderOver = 2.0f;          // E and F: the voice is turned down 6 dB over the sample's peak (tests: RIDER_DB)
+    static inline bool voiceCeilingRoundForTests = false; // tests: true = E and F rounded off as before 06-12-2026 (A/B)
 
     // Playback position (in samples) of each voice for the UI, or -1.
     std::array<std::atomic<float>, physicalVoices> playheads;
@@ -212,6 +226,8 @@ private:
     // every voice (with 16, the 17th note at once had none and was left empty).
     static constexpr int numDroneStreams = physicalVoices;
     std::unique_ptr<Drone::Shared> droneShared;
+    std::unique_ptr<Drone::Shared> workerShared;           // the worker's own scratch (never the audio thread's)
+    std::unique_ptr<juce::Thread> droneWorker;             // prepares engine F's frames (see Drone::Stream::lock)
     std::vector<std::unique_ptr<Drone::Stream>> droneStreams;
     std::atomic<bool> dronesReady { false };
     std::array<float, 16> droneCurve {};

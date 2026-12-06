@@ -45,7 +45,6 @@ class SharedPattern
 public:
     void write (const Pattern& p) noexcept;
     bool read (Pattern& out) const noexcept;
-    Pattern latest() const noexcept { Pattern p; read (p); return p; }
 private:
     std::atomic<unsigned> version { 0 };
     Pattern data;

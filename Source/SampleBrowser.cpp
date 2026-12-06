@@ -31,11 +31,27 @@ juce::String sureText (Catalog::From from, float sure)
     return Catalog::fromText (from) + (from == Catalog::From::Metadata ? juce::String() : u8 (" · ") + juce::String (juce::roundToInt (sure * 100.0f)) + " %");
 }
 
+// An estimate (the analysis at its medium level) ends in "?": it is never shown as if it were sure (01-12-2026).
 juce::String keyText (const Catalog::Entry& e)
 {
     if (e.keyRoot < 0)
         return {};
-    return u8 (KeyDetect::noteName (e.keyRoot)) + (e.keyMinor ? "m" : "");
+    return u8 (KeyDetect::noteName (e.keyRoot)) + (e.keyMinor ? "m" : "") + (e.keyLevel == 2 ? "?" : "");
+}
+
+juce::String noteCellText (const Catalog::Entry& e)
+{
+    const auto note = Catalog::noteText (e.noteClass, e.noteMidi);
+    return note.isEmpty() ? note : note + (e.noteLevel == 2 ? "?" : "");
+}
+
+// "análisis · alta (82 % medido)"
+juce::String levelSureText (Catalog::From from, float sure, int level)
+{
+    if (from != Catalog::From::Analysis)
+        return sureText (from, sure);
+    return Catalog::fromText (from) + u8 (" · ") + Catalog::levelText (level) + (level >= 2 ? u8 (" (") + juce::String (juce::roundToInt (sure * 100.0f)) + u8 (" % medido)") : juce::String())
+         + (level == 2 ? u8 (" · estimación") : juce::String());
 }
 
 juce::String lengthText (double seconds)
@@ -217,10 +233,14 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
         juce::StringArray roots { "Cualquier tono" };
         for (int k = 0; k < 12; ++k)
             roots.add (u8 (KeyDetect::noteName (k)));
-        combo (keyRootBox, roots, "Tonalidad: la nota de la tonalidad (del nombre, o del análisis cuando es fiable).");
+        combo (keyRootBox, roots, "Tonalidad o nota: la tónica de la tonalidad, o la nota de un sonido de una sola nota (con «Mayor o menor»). "
+                                  "Del nombre, los metadatos o el análisis; las estimaciones según «Fiabilidad».");
     }
     combo (keyModeBox, { "Mayor o menor", "Mayor", "Menor" }, "Mayor o menor.");
     combo (soundBox, { "Tonal o percusivo", "Tonal", "Percusivo" }, "Tonal (tiene nota o tonalidad) o percusivo (golpes, ruido), según el análisis.");
+    combo (reliabilityBox, { "Solo datos seguros", "Seguros y estimaciones", "Solo estimaciones" },
+           "Nota, acorde y tonalidad: «seguros» son los de los metadatos, el nombre o el análisis cuando es fiable (nivel alto); "
+           "las estimaciones (nivel medio, con «?») solo entran si las pides. Así una búsqueda por tonalidad no se llena de resultados dudosos.");
     for (auto* b : { &instrumentButton, &kindButton })
     {
         b->onClick = [this, b] { showFilterMenu (b == &instrumentButton); };
@@ -283,6 +303,18 @@ int SampleBrowser::libraryOfSource (int index) const
     if (index < 0 || index >= (int) sources.size() || sources[(size_t) index].recent)
         return -1;
     return catalogue->libraryIndex (sources[(size_t) index].folder);
+}
+
+std::vector<juce::File> SampleBrowser::libraryFolders()
+{
+    std::vector<juce::File> out;
+    for (const auto& s : liveSources (newestLiveLibraryCfg()))
+        if (s.folder.isDirectory())
+            out.push_back (s.folder);
+    for (const auto& f : favouriteFolders())
+        if (juce::File (f).isDirectory())
+            out.push_back (juce::File (f));
+    return out;
 }
 
 void SampleBrowser::rebuildSources()
@@ -419,6 +451,7 @@ void SampleBrowser::refreshRows()
     filter.keyRoot = keyRootBox.getSelectedItemIndex() - 1;
     filter.keyMode = keyModeBox.getSelectedItemIndex();
     filter.sound = soundBox.getSelectedItemIndex();
+    filter.reliability = reliabilityBox.getSelectedItemIndex();
     filter.bpmMin = bpmMin.getText().getFloatValue();
     filter.bpmMax = bpmMax.getText().getFloatValue();
     if (filter.bpmMin > 0.0f && filter.bpmMax <= 0.0f)
@@ -703,7 +736,7 @@ void SampleBrowser::clearFilters()
 {
     filter = {};
     search.clear();
-    for (auto* c : { &harmonyBox, &keyRootBox, &keyModeBox, &soundBox })
+    for (auto* c : { &harmonyBox, &keyRootBox, &keyModeBox, &soundBox, &reliabilityBox })
         c->setSelectedItemIndex (0, juce::dontSendNotification);
     bpmMin.clear();
     bpmMax.clear();
@@ -805,7 +838,11 @@ juce::String SampleBrowser::cellText (const Row& r, int column) const
         }
         case ColNote:
         {
-            const auto note = Catalog::noteText (e.noteClass, e.noteMidi), key = keyText (e);
+            const auto note = noteCellText (e), key = keyText (e);
+            if (note.isEmpty() && key.isEmpty() && e.harmony == Catalog::Chord && e.chordRoot >= 0)
+                return Catalog::chordText (e) + (e.harmonyLevel == 2 ? "?" : "");
+            if (note.isEmpty() && key.isEmpty() && e.tonalRoot >= 0)
+                return "(" + Catalog::predominantText (e) + ")?";       // the predominant note: neither a key nor its note
             return note.isNotEmpty() && key.isNotEmpty() && e.kind != Catalog::Loop ? note + " / " + key : (note.isNotEmpty() && e.kind != Catalog::Loop ? note : key);
         }
         case ColBpm:        return e.bpm > 0.0f ? juce::String (e.bpm, std::abs (e.bpm - std::round (e.bpm)) < 0.05f ? 0 : 1) : juce::String();
@@ -858,6 +895,9 @@ void SampleBrowser::paintCell (juce::Graphics& g, int row, int column, int width
                         : column == ColBpm ? r.entry.bpmFrom : Catalog::From::Unknown;
         if (from == Catalog::From::Estimate)
             colour = colour.withMultipliedAlpha (0.6f);
+        // the analysis's estimates of note, chord and key: another colour, apart from what is sure
+        if (column == ColNote && text.endsWith ("?"))
+            colour = Theme::warning.withMultipliedAlpha (0.75f);
     }
     g.setColour (colour);
     g.drawText (text, 6, 0, width - 8, height, column == ColBpm || column == ColLength ? juce::Justification::centredRight : juce::Justification::centredLeft, true);
@@ -882,8 +922,12 @@ juce::String SampleBrowser::getCellTooltip (int row, int column)
                                                      : u8 ("desconocido");
         case ColKind:       return e.kind >= 0 ? sureText (e.kindFrom, e.kindSure) : u8 ("desconocido");
         case ColBpm:        return e.bpm > 0.0f ? sureText (e.bpmFrom, e.bpmSure) : u8 ("desconocido");
-        case ColNote:       return u8 ("Nota: ") + (e.noteFrom != Catalog::From::Unknown ? sureText (e.noteFrom, e.noteSure) : u8 ("desconocida"))
-                                 + u8 ("\nTonalidad: ") + (e.keyRoot >= 0 ? sureText (e.keyFrom, e.keySure) : u8 ("desconocida"));
+        case ColNote:       return u8 ("Nota: ") + (e.noteFrom != Catalog::From::Unknown ? levelSureText (e.noteFrom, e.noteSure, e.noteLevel) : u8 ("desconocida"))
+                                 + u8 ("\nTonalidad: ") + (e.keyRoot >= 0 ? levelSureText (e.keyFrom, e.keySure, e.keyLevel) : u8 ("desconocida"))
+                                 + (e.tonalRoot >= 0 && e.keyRoot < 0 && e.noteClass < 0 ? u8 ("\nNota predominante: ") + Catalog::predominantText (e) + u8 (" (la que más suena; no es una tonalidad)") : juce::String())
+                                 + (e.chordRoot >= 0 ? u8 ("\nAcorde: ") + Catalog::chordText (e) + u8 (" · ") + levelSureText (e.harmonyFrom, e.harmonySure, e.harmonyLevel) : juce::String())
+                                 + (Catalog::tonalText (e).isNotEmpty() ? u8 ("\nEl análisis oye: ") + Catalog::tonalText (e) : juce::String())
+                                 + u8 ("\n(«?»: una estimación, no una tonalidad o nota segura)");
         default:            return e.path + (e.duplicateOf >= 0 ? u8 ("\nDuplicado: el mismo audio está en otro sitio") : juce::String())
                                  + (e.moved ? u8 ("\nMovido o renombrado: su análisis se ha conservado") : juce::String());
     }
@@ -1026,10 +1070,12 @@ void SampleBrowser::paintCard (juce::Graphics& g, juce::Rectangle<int> area)
     };
     line ("Instrumento", u8 (Catalog::instrumentName (e.instrument)), e.instrument >= 0 ? sureText (e.instFrom, e.instSure) : juce::String());
     line ("Tipo", u8 (Catalog::kindName (e.kind)), e.kind >= 0 ? sureText (e.kindFrom, e.kindSure) : juce::String());
-    line ("Nota/acorde", u8 (Catalog::harmonyName (e.harmony)), e.harmony >= 0 ? sureText (e.harmonyFrom, e.harmonySure) : juce::String());
-    line ("Nota", Catalog::noteText (e.noteClass, e.noteMidi), e.noteFrom != Catalog::From::Unknown ? sureText (e.noteFrom, e.noteSure) : juce::String());
-    line ("Tonalidad", e.keyRoot >= 0 ? u8 (KeyDetect::noteName (e.keyRoot)) + (e.keyMinor ? u8 (" menor") : u8 (" mayor")) : juce::String(),
-          e.keyRoot >= 0 ? sureText (e.keyFrom, e.keySure) : juce::String());
+    line ("Contenido", Catalog::tonalText (e), e.tonalWhat != 0 ? u8 ("análisis") : juce::String());
+    line ("Nota/acorde", u8 (Catalog::harmonyName (e.harmony)) + (e.chordRoot >= 0 && e.harmony == Catalog::Chord ? u8 (" ") + Catalog::chordText (e) : juce::String()),
+          e.harmony >= 0 ? levelSureText (e.harmonyFrom, e.harmonySure, e.harmonyLevel) : juce::String());
+    line ("Nota", noteCellText (e), e.noteFrom != Catalog::From::Unknown ? levelSureText (e.noteFrom, e.noteSure, e.noteLevel) : juce::String());
+    line ("Tonalidad", e.keyRoot >= 0 ? u8 (KeyDetect::noteName (e.keyRoot)) + (e.keyMinor ? u8 (" menor") : u8 (" mayor")) + (e.keyLevel == 2 ? u8 ("?") : juce::String()) : juce::String(),
+          e.keyRoot >= 0 ? levelSureText (e.keyFrom, e.keySure, e.keyLevel) : juce::String());
     line ("BPM", e.bpm > 0.0f ? juce::String (e.bpm, 1) : juce::String(), e.bpm > 0.0f ? sureText (e.bpmFrom, e.bpmSure) : juce::String());
     const char* registers[] = { "sub / muy grave", "grave", "medio", "agudo" };
     line ("Registro", e.registerBand >= 0 ? u8 (registers[e.registerBand]) : juce::String(), e.registerBand >= 0 ? u8 ("de la nota") : juce::String());
@@ -1119,6 +1165,7 @@ void SampleBrowser::resized()
     }
     halfDoubleToggle.setBounds (rowOf (20));
     soundBox.setBounds (rowOf (24));
+    reliabilityBox.setBounds (rowOf (24));
     {
         auto t = rowOf (22);
         duplicatesToggle.setBounds (t.removeFromLeft (t.getWidth() - 96));

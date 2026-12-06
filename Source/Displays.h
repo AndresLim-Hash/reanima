@@ -108,8 +108,8 @@ private:
     bool stale = true;      // measured when painted, so a hidden page costs nothing
 };
 
-// ENV 2: its shape as the voices make it (a straight rise, exponential fall to Sustain and release), and the dot of
-// the newest note on it: its stage and its real level.
+// ENV 2: its shape as the voices make it (a straight rise, exponential fall to Sustain and release), and a dot per
+// note sounding on it, at its stage and its real level; the stage of the newest note is lit (01-12-2026).
 class EnvelopeShape : public ParamView, public LiveView
 {
 public:
@@ -117,8 +117,10 @@ public:
     void paint (juce::Graphics& g) override;
     void live (const LiveFrame& f) override;
 
-    bool dotShown() const noexcept { return dotOn; }
+    bool dotShown() const noexcept { return dotOn; }           // the newest note's
     juce::Point<float> dotAt() const noexcept { return dot; }
+    int dotsShown() const noexcept { return dotOn ? dots.count : 0; }
+    int litStage() const noexcept { return lit; }
     void resized() override { still.invalidate(); }
 
 private:
@@ -126,10 +128,19 @@ private:
     Layout layout() const;
     void refresh() override { still.invalidate(); }
     void paintStill (juce::Graphics& g);
+    // A note's place on the curve, and the stage it is in (0 attack, 1 decay, 2 held, 3 release).
+    juce::Point<float> placeOf (const LiveTelemetry::Frame::Note& n, float age, const Layout& l, int& stage) const;
+    juce::Path segment (const Layout& l, int stage) const;
+    juce::Path releaseFrom (const Layout& l, float from) const;
     StillLayer still;
     juce::Point<float> dot;
     bool dotOn = false;
     LiveTrail trail;
+    std::uint32_t trailOrder = 0;
+    int trailStage = -1;
+    NoteDots dots;
+    std::array<float, NoteDots::maxNotes> ghostFrom {};     // a released note's release, drawn from where it started (-1: on the curve)
+    int lit = -1;
 };
 
 // An LFO: two cycles of its wave as the voices make it, and the LFO itself moving over it: its real phase and value

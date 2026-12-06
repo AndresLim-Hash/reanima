@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "SampleBrowser.h"
+#include "SampleLibrary.h"
 #include "CalibrationPanel.h"
 #include "FactoryPresets.h"
 #include "Mechanism.h"
@@ -271,7 +272,7 @@ void PresetBar::apply (const juce::String& presetName)
     for (const auto& f : proc.getPresets())
         if (f.getFileNameWithoutExtension() == presetName)
         {
-            proc.loadPreset (f);
+            openPreset (f);
             return;
         }
 }
@@ -290,7 +291,7 @@ void PresetBar::step (int direction)
     if (index < factory)
         proc.applyFactoryPreset (index);
     else
-        proc.loadPreset (presets[index - factory]);
+        openPreset (presets[index - factory]);
     refresh();
 }
 
@@ -311,7 +312,7 @@ void PresetBar::showMenu()
             settings().saveIfNeeded();
         }
         else if (result >= 1 && result <= presets.size())
-            proc.loadPreset (presets[result - 1]);
+            openPreset (presets[result - 1]);
         else if (result >= 2000 && result < 2000 + (int) Factory::presets().size())
             proc.applyFactoryPreset (result - 2000);
         else if (result == 1000)
@@ -371,7 +372,10 @@ juce::PopupMenu PresetBar::buildMenu (const juce::StringArray& favs, const juce:
     for (int i = 0; i < presets.size(); ++i)
     {
         const auto file = presets[i];
-        menu.addItem (presetItem (file.getFileNameWithoutExtension(), i + 1, file.getFileNameWithoutExtension() == proc.getPresetName(), {},
+        // a preset that brings its sample says so (loading it changes the sample); a settings-only one keeps it
+        const bool withSample = ReanimaProcessor::presetKindOf (file) == ReanimaProcessor::PresetKind::WithSample;
+        menu.addItem (presetItem (file.getFileNameWithoutExtension(), i + 1, file.getFileNameWithoutExtension() == proc.getPresetName(),
+                                  withSample ? file.getFileNameWithoutExtension() + P::u8 ("  ·  con sample") : juce::String(),
                                   [safe = juce::Component::SafePointer<PresetBar> (this), file]
                                   {
                                       if (safe != nullptr)
@@ -412,18 +416,242 @@ bool PresetBar::removePreset (ReanimaProcessor& p, const juce::File& file)
     return true;
 }
 
+// Two independent boxes (06-12-2026): the version with only the settings (for other samples) and the version with the
+// sample (the whole sound). Either, or both: two presets of their own, the same base name and the kind after it.
 void PresetBar::askName()
 {
+    struct Versions : public juce::Component
+    {
+        juce::ToggleButton settingsBox { P::u8 ("Guardar versión solo con parámetros") },
+                           sampleBox { P::u8 ("Guardar versión con parámetros + sample") };
+        juce::Label settingsHelp, sampleHelp, result;
+
+        explicit Versions (bool hasSample)
+        {
+            for (auto* b : { &settingsBox, &sampleBox })
+            {
+                b->setColour (juce::ToggleButton::tickColourId, Theme::accent);
+                addAndMakeVisible (*b);
+            }
+            const auto help = [this] (juce::Label& l, const juce::String& text)
+            {
+                l.setText (text, juce::dontSendNotification);
+                l.setFont (Theme::font (11.5f));
+                l.setColour (juce::Label::textColourId, Theme::dim);
+                addAndMakeVisible (l);
+            };
+            help (settingsHelp, P::u8 ("Toda la configuración, sin el sample: para aplicarla a otros samples. Al cargarla, el sample que tengas se queda."));
+            help (sampleHelp, hasSample ? P::u8 ("La configuración y el sample original: el sonido completo, tal como lo has creado.")
+                                        : P::u8 ("No hay ningún sample cargado: esta versión no se puede guardar."));
+            help (result, {});
+            result.setColour (juce::Label::textColourId, Theme::text);
+            result.setMinimumHorizontalScale (0.7f);
+            if (! hasSample)
+            {
+                sampleBox.setToggleState (false, juce::dontSendNotification);
+                sampleBox.setEnabled (false);
+            }
+            setSize (460, 140);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            settingsBox.setBounds (r.removeFromTop (24));
+            settingsHelp.setBounds (r.removeFromTop (30).withTrimmedLeft (24));
+            sampleBox.setBounds (r.removeFromTop (24));
+            sampleHelp.setBounds (r.removeFromTop (30).withTrimmedLeft (24));
+            result.setBounds (r);
+        }
+
+        void show (const juce::String& name)
+        {
+            juce::StringArray names;
+            if (settingsBox.getToggleState())
+                names.add (P::u8 ("«") + ReanimaProcessor::presetVersionName (name, false) + P::u8 ("»"));
+            if (sampleBox.getToggleState())
+                names.add (P::u8 ("«") + ReanimaProcessor::presetVersionName (name, true) + P::u8 ("»"));
+            result.setText (ReanimaProcessor::presetBaseName (name).trim().isEmpty() ? juce::String()
+                            : names.isEmpty() ? P::u8 ("Marca al menos una casilla.")
+                            : P::u8 ("Se guardará: ") + names.joinIntoString (P::u8 (" y ")), juce::dontSendNotification);
+        }
+    };
+
+    const bool hasSample = proc.hasSampleLoaded();
+    auto versions = std::make_shared<Versions> (hasSample);
+    versions->settingsBox.setToggleState (settings().getBoolValue ("presetSaveSettings", false), juce::dontSendNotification);
+    if (hasSample)
+        versions->sampleBox.setToggleState (settings().getBoolValue ("presetSaveSample", true), juce::dontSendNotification);
+    if (! hasSample)
+        versions->settingsBox.setToggleState (true, juce::dontSendNotification);
+
     auto* window = new juce::AlertWindow ("Guardar preset", P::u8 ("Nombre del preset:"), juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("name", proc.getPresetName());
+    window->addTextEditor ("name", ReanimaProcessor::presetBaseName (proc.getPresetName()));
+    window->addCustomComponent (versions.get());
+    auto* nameEditor = window->getTextEditor ("name");
+    const auto update = [versions, nameEditor] { versions->show (nameEditor != nullptr ? nameEditor->getText() : juce::String()); };
+    if (nameEditor != nullptr)
+        nameEditor->onTextChange = update;
+    versions->settingsBox.onClick = update;
+    versions->sampleBox.onClick = update;
+    update();
     window->addButton ("Guardar", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    window->enterModalState (true, juce::ModalCallbackFunction::create ([this, window] (int result)
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([this, window, versions, hasSample] (int result)
     {
-        if (result == 1 && ! proc.savePreset (window->getTextEditorContents ("name")))
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Reanima", "No se pudo guardar el preset.");
-        refresh();
+        if (result != 1)
+            return;
+        const auto name = window->getTextEditorContents ("name");
+        const bool settingsOnly = versions->settingsBox.getToggleState();
+        const bool withSample = versions->sampleBox.getToggleState() && hasSample;
+        if (! settingsOnly && ! withSample)
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Reanima", P::u8 ("No se ha guardado nada: marca al menos una de las dos casillas."));
+            return;
+        }
+        if (ReanimaProcessor::presetBaseName (name).trim().isEmpty())
+            return;
+        settings().setValue ("presetSaveSettings", settingsOnly);
+        if (hasSample)
+            settings().setValue ("presetSaveSample", withSample);
+        settings().saveIfNeeded();
+
+        const auto save = [safe = juce::Component::SafePointer<PresetBar> (this), name, settingsOnly, withSample]
+        {
+            if (safe == nullptr)
+                return;
+            if (! safe->proc.savePresetVersions (name, settingsOnly, withSample))
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Reanima", "No se pudo guardar el preset.");
+            safe->refresh();
+        };
+        // a version that is there already is replaced only when said so
+        juce::StringArray existing;
+        for (const auto& f : proc.presetVersionFiles (name, settingsOnly, withSample))
+            if (f.existsAsFile())
+                existing.add (P::u8 ("«") + f.getFileNameWithoutExtension() + P::u8 ("»"));
+        if (existing.isEmpty())
+        {
+            save();
+            return;
+        }
+        auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, P::u8 ("Ya existe"),
+                           (existing.size() == 1 ? P::u8 ("Ya hay un preset ") : P::u8 ("Ya hay presets ")) + existing.joinIntoString (P::u8 (" y "))
+                               + P::u8 (".\n\n¿Reemplazarlo") + (existing.size() == 1 ? juce::String() : juce::String ("s")) + "?",
+                           P::u8 ("Reemplazar"), P::u8 ("Cancelar"), this);
+        juce::AlertWindow::showAsync (options, [save] (int answer) { if (answer == 1) save(); });
     }), true);
+}
+
+void PresetBar::openPreset (const juce::File& file)
+{
+    ReanimaProcessor::PresetLoad found;
+    proc.loadPreset (file, &found);
+    if (found.sampleMissing)
+        sampleMissing (file, found);
+}
+
+// The preset's sample is not where it was, and the preset has no copy of it: its settings are on the sample that was
+// loaded (said so: it is not the sound saved), and the sample can be looked for or chosen.
+void PresetBar::sampleMissing (const juce::File& preset, const ReanimaProcessor::PresetLoad& found)
+{
+    const auto text = P::u8 ("El preset «") + preset.getFileNameWithoutExtension() + P::u8 ("» usa el sample «") + found.sampleName
+                    + P::u8 ("», que ya no está en:\n") + found.samplePath.getFullPathName()
+                    + P::u8 ("\n\nSe han cargado sus ajustes sobre el sample que tenías: no es el sonido que se guardó.");
+    auto options = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon).withTitle (P::u8 ("Falta el sample del preset"))
+                       .withMessage (text).withButton (P::u8 ("Buscarlo en mis bibliotecas")).withButton (P::u8 ("Elegir el archivo...")).withButton (P::u8 ("Seguir así"))
+                       .withAssociatedComponent (this);
+    juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<PresetBar> (this), preset, found] (int result)
+    {
+        if (safe == nullptr)
+            return;
+        if (result == 1)
+            safe->searchSample (preset, found);
+        else if (result == 2)
+            safe->chooseSample (preset, found);
+    });
+}
+
+// In the browser's libraries (Live's, Splice's, the added ones), off the message thread: a file of the same name whose
+// audio has the print saved (any file of that name, if the preset has no print).
+void PresetBar::searchSample (const juce::File& preset, const ReanimaProcessor::PresetLoad& found)
+{
+    auto roots = SampleBrowser::libraryFolders();
+    if (found.samplePath.getParentDirectory().isDirectory())
+        roots.insert (roots.begin(), found.samplePath.getParentDirectory());
+    const auto wanted = found.samplePath.getFileName();
+    juce::Thread::launch ([safe = juce::Component::SafePointer<PresetBar> (this), preset, found, roots, wanted]
+    {
+        juce::File hit;
+        for (const auto& root : roots)
+        {
+            for (const auto& entry : juce::RangedDirectoryIterator (root, true, wanted, juce::File::findFiles))
+            {
+                const auto f = entry.getFile();
+                if (found.samplePrint == 0 || Catalog::printOfFile (f) == found.samplePrint)
+                {
+                    hit = f;
+                    break;
+                }
+            }
+            if (hit != juce::File())
+                break;
+        }
+        juce::MessageManager::callAsync ([safe, preset, found, hit]
+        {
+            if (safe == nullptr)
+                return;
+            if (hit != juce::File())
+            {
+                safe->proc.loadPresetWithSample (preset, hit);
+                safe->refresh();
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, P::u8 ("Sample encontrado"),
+                                                        P::u8 ("El preset suena ahora con su sample, encontrado en:\n") + hit.getFullPathName());
+                return;
+            }
+            auto options = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon).withTitle (P::u8 ("No se ha encontrado"))
+                               .withMessage (P::u8 ("No está en tus bibliotecas con su nombre («") + found.samplePath.getFileName()
+                                             + P::u8 ("»). Si lo renombraste o está en otra carpeta, elígelo a mano."))
+                               .withButton (P::u8 ("Elegir el archivo...")).withButton (P::u8 ("Seguir así")).withAssociatedComponent (safe.getComponent());
+            juce::AlertWindow::showAsync (options, [safe, preset, found] (int result)
+            {
+                if (safe != nullptr && result == 1)
+                    safe->chooseSample (preset, found);
+            });
+        });
+    });
+}
+
+void PresetBar::chooseSample (const juce::File& preset, const ReanimaProcessor::PresetLoad& found)
+{
+    sampleChooser = std::make_unique<juce::FileChooser> (P::u8 ("Elegir el sample de «") + preset.getFileNameWithoutExtension() + P::u8 ("»"),
+                                                         found.samplePath.getParentDirectory().isDirectory() ? found.samplePath.getParentDirectory()
+                                                                                                             : juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                         "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    sampleChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                [safe = juce::Component::SafePointer<PresetBar> (this), preset, found] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (safe == nullptr || ! file.existsAsFile())
+            return;
+        const auto load = [safe, preset, file]
+        {
+            if (safe != nullptr)
+            {
+                safe->proc.loadPresetWithSample (preset, file);
+                safe->refresh();
+            }
+        };
+        // a print saved and a different audio: said before it is used (the sound will not be the one saved)
+        if (found.samplePrint != 0 && Catalog::printOfFile (file) != found.samplePrint)
+        {
+            auto options = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle (P::u8 ("No es el mismo audio"))
+                               .withMessage (P::u8 ("Ese archivo no tiene el mismo audio que el sample guardado: el preset no sonará como se guardó. ¿Usarlo igualmente?"))
+                               .withButton (P::u8 ("Usarlo")).withButton (P::u8 ("Cancelar")).withAssociatedComponent (safe.getComponent());
+            juce::AlertWindow::showAsync (options, [load] (int result) { if (result == 1) load(); });
+        }
+        else
+            load();
+    });
 }
 
 //==============================================================================
@@ -495,26 +723,22 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     tabs.addTab ("MATRIZ", Theme::bg, &matrixPage, false);
     tabs.addTab (P::u8 ("ARP · SEQ"), Theme::bg, &arpPage, false);
     tabs.addTab ("FX", Theme::bg, &fxPage, false);
+    tabs.addTab ("STEP FX", Theme::bg, &stepFxPage, false);
     jassert (tabs.getNumTabs() == TabGuides::numTabs);
     const char* tabHelp[] = { "Sample, motor, timbre, envolvente y voz.", "Recorte, fundidos, bucle, ganancia y envolvente de pitch.", "Filtro, segunda envolvente, macros y LFO.",
                               "Conecta fuentes de modulación con destinos.", "Tonalidad, arpegiador y secuenciador.",
-                              "Efectos: cadena Main y dos buses en paralelo." };
+                              "Efectos: cadena Main y dos buses en paralelo.",
+                              "Tres carriles de pasos que mueven efectos a ritmo, antes de MASTER." };
+    static_assert (std::size (tabHelp) == (size_t) TabGuides::numTabs, "a tooltip for each tab");
     for (int i = 0; i < tabs.getNumTabs(); ++i)
     {
         auto* tab = tabs.getTabbedButtonBar().getTabButton (i);
         tab->setTooltip (P::u8 (tabHelp[i]));
-        // Its own guide, beside the name: owned by the tab.
-        auto* dot = new GuideDot();
-        dot->setComponentID ("tabguide:" + juce::String (i));
-        dot->setTooltip (P::u8 ("Guía de esta pestaña, paso a paso: Fundamentos, Práctica y Avanzado. No cambia ningún ajuste."));
-        dot->onClick = [this, i]
-        {
-            if (guide->isRunning() && guide->tourName() == TabGuides::tabName (i))
-                guide->stop();
-            else
-                startTabGuide (i);
-        };
-        tab->setExtraComponent (dot, juce::TabBarButton::afterText);
+        // The on/off switch of its section, beside the name (owned by the tab). SAMPLE and EDICIÓN have none: they are
+        // the sound itself. The guides of the tabs are in the general "?" menu.
+        const int power = i == 2 ? P::SecFilterMod : i == 3 ? P::SecMatrix : i == 4 ? P::ArpOn : i == 5 ? P::SecFx : i == 6 ? P::StepFxOn : -1;
+        if (power >= 0)
+            tab->setExtraComponent (new SectionPower (state, power), juce::TabBarButton::afterText);
     }
     content.addAndMakeVisible (tabs);
 
@@ -650,6 +874,7 @@ void ReanimaEditor::buildPages()
     buildFilterPage();
     buildMatrixPage();
     buildArpPage();
+    buildStepFxPage();
 
     for (auto& s : sections)
         s->resized();
@@ -798,7 +1023,8 @@ void ReanimaEditor::startWelcome()
         "FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado.",
         "MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover.",
         "ARP · SEQ: la tonalidad, el arpegiador y el secuenciador.",
-        "FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador)." };
+        "FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador).",
+        "STEP FX: tres carriles de pasos que mueven filtro, volumen, panorama, distorsión, delay, reverb o tono a ritmo." };
     static_assert (std::size (tabText) == (size_t) TabGuides::numTabs, "a text for each tab");
     // The welcome tour (30-11-2026): where things are, nothing more. The quick guide teaches by doing; the guides of the
     // tabs go deeper.
@@ -820,7 +1046,8 @@ void ReanimaEditor::startWelcome()
     steps.push_back ({ "SALIDA", P::u8 ("Volumen (empieza en -6 dB), su medidor, Pan, Graves mono y Mono. Siempre a la vista."),
                        [this] { return guideTargets.rect ("s:SALIDA"); }, 0 });
     steps.push_back ({ P::u8 ("Cómo seguir"), P::u8 ("? abre la Guía rápida (tu primer sonido, haciendo) y el calibrado de tu teclado MIDI; "
-                                                    "cada ? junto al nombre de una pestaña, su guía. Deshacer recupera cualquier cambio."),
+                                                    "en su menú está también la guía de cada pestaña. El botón de encendido junto al nombre de FILTRO · MOD, MATRIZ, "
+                                                    "ARP · SEQ, FX y STEP FX apaga esa sección. Deshacer recupera cualquier cambio."),
                        [this] { return slotA.getBounds().getUnion (helpButton.getBounds()); }, 0 });
     guide->start (std::move (steps), "Bienvenida", true);
     guide->onFinished = [this] (bool never)
@@ -893,12 +1120,13 @@ void ReanimaEditor::buildSamplePage()
     onlyFor (motor.add (make<Knob> (st, P::TransientGain)), { C, D });
     onlyFor (motor.add (make<Knob> (st, P::GrainMix)), { A, B, C, D });
     motor.row();
-    onlyFor (motor.add (make<Knob> (st, P::GrainMs)), { B, D });
-    dimUnless (onlyFor (motor.add (make<Knob> (st, P::Spray)), { B, D }), granularSustain);
-    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GranSpeed)), { B, D }), granularSustain);
+    // The sustain's own knobs act only when the note holds on (Sostenido): dimmed in Natural (30-11-2026).
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainMs)), { B, D }), sustained);
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::Spray)), { B, D }), [sustained, granularSustain] { return sustained() && granularSustain(); });
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GranSpeed)), { B, D }), [sustained, granularSustain] { return sustained() && granularSustain(); });
     onlyFor (motor.add (make<Knob> (st, P::Flatten)), { B, C, D });
-    onlyFor (motor.add (make<Knob> (st, P::GrainFade)), { B, D });
-    onlyFor (motor.add (make<Knob> (st, P::GrainBlend)), { B, D });
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainFade)), { B, D }), sustained);
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainBlend)), { B, D }), sustained);
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::SustainMotion)), { B, D }),
                [this] { return (int) proc.paramValue (P::SustainType) == P::SustainHold; });
     onlyFor (motor.add (make<Knob> (st, P::Partials)), { C });
@@ -1089,19 +1317,20 @@ void ReanimaEditor::buildSamplePage()
 
 namespace
 {
+// A button that gives a MIDI clip: dragged, the file goes to the host (a track of Live); clicked, it is saved where the
+// user says. SLICE's clip and ARP · SEQ's (integral audit, 01-12-2026: they were two copies of the same button).
 struct MidiDrag : juce::TextButton
 {
-    explicit MidiDrag (ReanimaProcessor& p) : juce::TextButton (P::u8 ("EXPORTAR MIDI")), proc (p)
+    MidiDrag (const char* label, const char* tip, std::function<juce::File()> writeClip)
+        : juce::TextButton (P::u8 (label)), write (std::move (writeClip))
     {
-        setTooltip (P::u8 ("Arrastra este botón a una pista MIDI de Ableton (u otro DAW): crea un clip con una nota por trozo, "
-                           "en su sitio y con su duración, que vuelve a tocar el loop entero. Luego reordena, borra o copia sus "
-                           "notas. Clic: guardarlo como archivo .mid."));
+        setTooltip (P::u8 (tip));
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (dragging || e.getDistanceFromDragStart() < 6)
             return;
-        const auto file = proc.writeSliceMidi();
+        const auto file = write();
         if (! file.existsAsFile())
             return;
         dragging = true;
@@ -1113,7 +1342,7 @@ struct MidiDrag : juce::TextButton
     {
         if (dragging)
             return;
-        const auto file = proc.writeSliceMidi();
+        const auto file = write();
         if (! file.existsAsFile())
             return;
         chooser = std::make_unique<juce::FileChooser> (P::u8 ("Guardar el clip MIDI"),
@@ -1126,7 +1355,7 @@ struct MidiDrag : juce::TextButton
                                       file.copyFileTo (target.withFileExtension ("mid"));
                               });
     }
-    ReanimaProcessor& proc;
+    std::function<juce::File()> write;
     bool dragging = false;
     std::unique_ptr<juce::FileChooser> chooser;
 };
@@ -1328,7 +1557,11 @@ void ReanimaEditor::buildEditPage()
         auto audio = std::make_unique<AudioExport> (proc);
         audio->setBounds (margin + stripWidth + gap, y, buttonWidth, stripHeight);
         editPage.addAndMakeVisible (*audio);
-        auto midi = std::make_unique<MidiDrag> (proc);
+        auto midi = std::make_unique<MidiDrag> ("EXPORTAR MIDI",
+                                                "Arrastra este botón a una pista MIDI de Ableton (u otro DAW): crea un clip con una nota por trozo, "
+                                                "en su sitio y con su duración, que vuelve a tocar el loop entero. Luego reordena, borra o copia sus "
+                                                "notas. Clic: guardarlo como archivo .mid.",
+                                                [this] { return proc.writeSliceMidi(); });
         midi->setBounds (margin + stripWidth + buttonWidth + 2 * gap, y, buttonWidth, stripHeight);
         editPage.addAndMakeVisible (*midi);
         editExtras.push_back (std::move (strip));
@@ -1641,6 +1874,450 @@ private:
 
 // ARP · SEQ: the lanes of the pattern. Each row a lane (its name, its length, a die), sixteen cells; the step
 // playing lit. Click or drag over the cells to set them (PASO: on and off), double-click a cell for its default.
+//==============================================================================
+// The factory presets of STEP FX and ARP · SEQ (06-12-2026), on the section's title line: the menu (by category) and
+// the previous and next one. It shows the preset that matches what is set, or «Personalizado» once changed by hand.
+class PatternPresetBox : public juce::Component, private juce::Timer
+{
+public:
+    enum Kind { StepFxPresets, ArpPresets };
+
+    PatternPresetBox (ReanimaProcessor& p, Kind k) : proc (p), kind (k)
+    {
+        juce::String category;
+        for (int i = 0; i < count(); ++i)
+        {
+            if (categoryOf (i) != category)
+            {
+                category = categoryOf (i);
+                box.addSectionHeading (category);
+            }
+            box.addItem (nameOf (i), i + 1);
+        }
+        box.setTextWhenNothingSelected (P::u8 ("Personalizado"));
+        box.setTooltip (kind == StepFxPresets
+                            ? P::u8 ("Presets de STEP FX: elige uno y STEP FX se enciende con sus tres carriles. Inicio se queda como lo tengas.")
+                            : P::u8 ("Presets de ARP · SEQ: elige uno y el módulo se enciende con su patrón, modo, estilo o dirección, ritmo, octavas, "
+                                     "swing y gate. La tonalidad, Sync, Tempo, Latch y Densidad se quedan como los tengas: las notas siguen tu tonalidad."));
+        box.onChange = [this]
+        {
+            if (const int id = box.getSelectedId(); id > 0 && ! syncing)
+                choose (id - 1);
+        };
+        addAndMakeVisible (box);
+        for (auto* b : { &previous, &next })
+        {
+            b->setTooltip (b == &previous ? P::u8 ("Preset anterior") : P::u8 ("Preset siguiente"));
+            addAndMakeVisible (*b);
+        }
+        previous.setButtonText (P::u8 ("◀"));
+        next.setButtonText (P::u8 ("▶"));
+        previous.onClick = [this] { step (-1); };
+        next.onClick = [this] { step (1); };
+        sync();
+        startTimerHz (8);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        previous.setBounds (r.removeFromLeft (22));
+        next.setBounds (r.removeFromRight (22));
+        box.setBounds (r.reduced (3, 0));
+    }
+
+private:
+    ReanimaProcessor& proc;
+    Kind kind;
+    juce::ComboBox box;
+    juce::TextButton previous, next;
+    int last = -1;
+    bool syncing = false;
+
+    int count() const { return kind == StepFxPresets ? (int) PatternPresets::stepFx().size() : (int) PatternPresets::arp().size(); }
+    juce::String nameOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].name : PatternPresets::arp()[(size_t) i].name; }
+    juce::String categoryOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].category : PatternPresets::arp()[(size_t) i].category; }
+    int current() const { return kind == StepFxPresets ? proc.currentStepFxPreset() : proc.currentArpPreset(); }
+
+    void choose (int index)
+    {
+        last = index;
+        if (kind == StepFxPresets)
+            proc.applyStepFxPreset (index);
+        else
+            proc.applyArpPreset (index);
+        sync();
+    }
+    void step (int delta)
+    {
+        const int from = current() >= 0 ? current() : last;
+        choose (from < 0 ? (delta > 0 ? 0 : count() - 1) : (from + delta + count()) % count());
+    }
+    void sync()
+    {
+        const int now = current();
+        if (now >= 0)
+            last = now;
+        const juce::ScopedValueSetter<bool> guard (syncing, true);
+        if (now >= 0)
+        {
+            if (box.getSelectedId() != now + 1)
+                box.setSelectedId (now + 1, juce::dontSendNotification);
+        }
+        else if (box.getSelectedId() != 0)
+            box.setSelectedId (0, juce::dontSendNotification);
+    }
+    void timerCallback() override { sync(); }
+};
+
+//==============================================================================
+// STEP FX (06-12-2026): the three lanes. Each one's head: its effect, Ritmo and length (menus), Profundidad and Deslizar
+// (sliders), the dice and the eraser; then its 64 steps, drawn from the effect's neutral value (from the middle for
+// Panorama and Tono). Drag to draw, double-click a step to put it back to neutral.
+class StepFxGrid : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit StepFxGrid (ReanimaProcessor& p) : proc (p)
+    {
+        pattern = proc.stepFxPattern();
+        shownText = proc.apvts.state.getProperty ("stepFxPattern").toString();
+        for (int k = 0; k < StepFx::numLanes; ++k)
+        {
+            for (auto* s : { &depth[(size_t) k], &glide[(size_t) k] })
+            {
+                s->setSliderStyle (juce::Slider::LinearHorizontal);
+                s->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+                s->setRange (0.0, 1.0, 0.01);
+                addAndMakeVisible (*s);
+            }
+            depth[(size_t) k].setTooltip (P::u8 ("Profundidad: cuánto se aleja el efecto de neutro en cada paso (0: nada; 100 %: lo dibujado)."));
+            glide[(size_t) k].setTooltip (P::u8 ("Deslizar: de un paso al siguiente, el cambio de golpe (0) o deslizando durante todo el paso."));
+            depth[(size_t) k].onValueChange = [this, k] { pattern.lane[(size_t) k].depth = (float) depth[(size_t) k].getValue(); commit(); };
+            glide[(size_t) k].onValueChange = [this, k] { pattern.lane[(size_t) k].glide = (float) glide[(size_t) k].getValue(); commit(); };
+        }
+        const auto setup = [this] (juce::TextButton& b, const char* text, const char* tip)
+        {
+            b.setButtonText (P::u8 (text));
+            b.setTooltip (P::u8 (tip));
+            addAndMakeVisible (b);
+        };
+        setup (generateButton, "Generar", "Pasos nuevos al azar en los tres carriles, según el efecto de cada uno (una puerta para Volumen, subidas y bajadas para el filtro...).");
+        setup (clearButton, "Borrar", "Los tres carriles como al principio: Paso bajo y Volumen sin hacer nada, el tercero apagado.");
+        generateButton.onClick = [this]
+        {
+            juce::Random rng;
+            for (int k = 0; k < StepFx::numLanes; ++k)
+                StepFx::generate (pattern, k, rng);
+            commit();
+        };
+        clearButton.onClick = [this] { pattern = StepFx::Pattern(); commit(); };
+        syncSliders();
+        startTimerHz (30);
+    }
+
+    void resized() override
+    {
+        auto bar = getLocalBounds().removeFromBottom (28);
+        for (auto* b : { &generateButton, &clearButton })
+        {
+            b->setBounds (bar.removeFromLeft (92));
+            bar.removeFromLeft (6);
+        }
+        for (int k = 0; k < StepFx::numLanes; ++k)
+        {
+            const auto r = rowArea (k);
+            depth[(size_t) k].setBounds (r.getX() + 40, r.getY() + 42, headWidth - 50, 16);
+            glide[(size_t) k].setBounds (r.getX() + 40, r.getY() + 60, headWidth - 50, 16);
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        for (int k = 0; k < StepFx::numLanes; ++k)
+        {
+            const auto& lane = pattern.lane[(size_t) k];
+            const auto r = rowArea (k);
+            g.setColour (Theme::dim);
+            g.setFont (Theme::caps (10.0f));
+            g.drawText ("CARRIL " + juce::String (k + 1), r.withHeight (14).withWidth (headWidth), juce::Justification::centredLeft);
+            for (int part = 0; part < 3; ++part)
+            {
+                const auto box = menuArea (k, part);
+                g.setColour (Theme::well);
+                g.fillRoundedRectangle (box.toFloat(), 3.0f);
+                g.setColour (Theme::text);
+                g.setFont (Theme::font (11.0f));
+                const juce::String text = part == 0 ? juce::String::fromUTF8 (StepFx::targetName (lane.target))
+                                        : part == 1 ? juce::String (StepFx::rateName (lane.rate))
+                                                    : juce::String (lane.length) + P::u8 (" p.");
+                g.drawText (text + P::u8 (" ▾"), box, juce::Justification::centred);
+            }
+            g.setColour (Theme::dim);
+            g.setFont (Theme::font (10.0f));
+            g.drawText ("Prof.", r.getX(), r.getY() + 42, 38, 16, juce::Justification::centredLeft);
+            g.drawText ("Desliz.", r.getX(), r.getY() + 60, 38, 16, juce::Justification::centredLeft);
+            drawIcon (g, dieArea (k).toFloat(), true);
+            drawIcon (g, eraseArea (k).toFloat(), false);
+
+            const int playing = proc.stepFxPlayer().shownStep[(size_t) k].load (std::memory_order_relaxed);
+            const bool on = proc.paramValue (P::StepFxOn) > 0.5f && lane.target != StepFx::Off;
+            for (int i = 0; i < StepFx::maxSteps; ++i)
+                drawCell (g, k, i, cellArea (k, i).toFloat(), on && i == playing);
+            // the value of the step under the mouse
+            if (hover.first == k && lane.target != StepFx::Off)
+            {
+                g.setColour (Theme::text);
+                g.setFont (Theme::font (10.5f));
+                g.drawText (P::u8 ("paso ") + juce::String (hover.second + 1) + P::u8 (": ")
+                                + StepFx::valueText (lane.target, lane.value[(size_t) hover.second], lane.depth),
+                            r.getX(), r.getBottom() - 16, headWidth - 4, 16, juce::Justification::centredLeft);
+            }
+        }
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        const auto hit = cellAt (e.getPosition());
+        if (hit != hover)
+        {
+            hover = hit;
+            repaint();
+        }
+        juce::String tip;
+        for (int k = 0; k < StepFx::numLanes; ++k)
+        {
+            if (menuArea (k, 0).contains (e.getPosition())) tip = P::u8 ("El efecto que mueve este carril: Paso bajo, Paso alto, Volumen, Panorama, Distorsión, Delay, Reverb o Tono (semitonos).");
+            if (menuArea (k, 1).contains (e.getPosition())) tip = P::u8 ("Ritmo: lo que dura cada paso, a tempo de la canción.");
+            if (menuArea (k, 2).contains (e.getPosition())) tip = P::u8 ("Cuántos pasos suenan antes de volver al primero (1 a 64). Carriles de longitudes distintas se desplazan entre sí.");
+            if (dieArea (k).contains (e.getPosition())) tip = P::u8 ("Pasos al azar en este carril, según su efecto.");
+            if (eraseArea (k).contains (e.getPosition())) tip = P::u8 ("Todos los pasos de este carril donde su efecto no hace nada.");
+        }
+        if (hit.first >= 0)
+            tip = P::u8 ("Arrastra para dibujar los pasos. Doble clic: el paso vuelve a neutro.");
+        setTooltip (tip);
+    }
+
+    void mouseExit (const juce::MouseEvent&) override
+    {
+        hover = { -1, -1 };
+        repaint();
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const auto pos = e.getPosition();
+        for (int k = 0; k < StepFx::numLanes; ++k)
+        {
+            for (int part = 0; part < 3; ++part)
+                if (menuArea (k, part).contains (pos))
+                {
+                    showMenu (k, part);
+                    return;
+                }
+            if (dieArea (k).contains (pos))
+            {
+                juce::Random rng;
+                StepFx::generate (pattern, k, rng);
+                commit();
+                return;
+            }
+            if (eraseArea (k).contains (pos))
+            {
+                pattern.neutralise (k);
+                commit();
+                return;
+            }
+        }
+        dragLane = -1;
+        if (const auto hit = cellAt (pos); hit.first >= 0)
+        {
+            dragLane = hit.first;
+            setCell (hit.first, hit.second, pos.y);
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragLane < 0)
+            return;
+        const auto pos = e.getPosition();
+        const int i = juce::jlimit (0, StepFx::maxSteps - 1, (int) ((pos.x - cellsLeft()) / std::max (1.0f, cellWidth())));
+        setCell (dragLane, i, pos.y);
+    }
+
+    void mouseUp (const juce::MouseEvent&) override { dragLane = -1; }
+
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (const auto hit = cellAt (e.getPosition()); hit.first >= 0)
+        {
+            auto& lane = pattern.lane[(size_t) hit.first];
+            lane.value[(size_t) hit.second] = StepFx::neutralValue (lane.target);
+            commit();
+        }
+    }
+
+private:
+    static constexpr int headWidth = 170;
+    int laneHeight() const { return std::max (60, (getHeight() - 36) / StepFx::numLanes - 6); }
+    juce::Rectangle<int> rowArea (int k) const { return { 0, k * (laneHeight() + 6), getWidth(), laneHeight() }; }
+    juce::Rectangle<int> menuArea (int k, int part) const
+    {
+        const auto r = rowArea (k);
+        const int widths[] = { 70, 44, 44 };
+        int x = r.getX();
+        for (int p = 0; p < part; ++p)
+            x += widths[p] + 3;
+        return { x, r.getY() + 18, widths[part], 18 };
+    }
+    juce::Rectangle<int> dieArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 46, r.getY() - 1, 18, 18 }; }
+    juce::Rectangle<int> eraseArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 24, r.getY() - 1, 18, 18 }; }
+    int cellsLeft() const { return headWidth; }
+    float cellWidth() const { return (float) (getWidth() - headWidth) / (float) StepFx::maxSteps; }
+    juce::Rectangle<int> cellArea (int k, int i) const
+    {
+        const auto r = rowArea (k);
+        const int x0 = cellsLeft() + (int) std::lround (i * cellWidth()), x1 = cellsLeft() + (int) std::lround ((i + 1) * cellWidth());
+        return { x0 + 1, r.getY(), std::max (1, x1 - x0 - 1), r.getHeight() };
+    }
+    std::pair<int, int> cellAt (juce::Point<int> p) const
+    {
+        for (int k = 0; k < StepFx::numLanes; ++k)
+            if (rowArea (k).contains (p) && p.x >= cellsLeft())
+                return { k, juce::jlimit (0, StepFx::maxSteps - 1, (int) ((p.x - cellsLeft()) / std::max (1.0f, cellWidth()))) };
+        return { -1, -1 };
+    }
+
+    void drawIcon (juce::Graphics& g, juce::Rectangle<float> r, bool die)
+    {
+        g.setColour (Theme::well);
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (Theme::dim);
+        g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
+        const auto c = r.getCentre();
+        if (die)
+        {
+            const float d = r.getWidth() * 0.24f;
+            for (const auto off : { juce::Point<float> (-d, -d), juce::Point<float> (d, d), juce::Point<float> (0.0f, 0.0f), juce::Point<float> (d, -d), juce::Point<float> (-d, d) })
+                g.fillEllipse (juce::Rectangle<float> (2.4f, 2.4f).withCentre (c + off));
+        }
+        else
+            g.drawLine (c.x - 4.0f, c.y, c.x + 4.0f, c.y, 1.6f);       // a dash: back to neutral
+    }
+
+    void drawCell (juce::Graphics& g, int k, int i, juce::Rectangle<float> r, bool playing)
+    {
+        const auto& lane = pattern.lane[(size_t) k];
+        const bool inLength = i < lane.length;
+        const auto colour = Theme::pink.withAlpha (lane.target == StepFx::Off ? 0.15f : (inLength ? 1.0f : 0.25f));
+        g.setColour (Theme::well.brighter (i % 4 == 0 ? 0.12f : 0.0f));
+        g.fillRect (r);
+        if (playing)
+        {
+            g.setColour (Theme::accent2);
+            g.drawRect (r, 1.5f);
+        }
+        const auto inner = r.reduced (1.0f, 2.0f);
+        const float v = lane.value[(size_t) i];
+        const float from = StepFx::neutralValue (lane.target);
+        const bool fromMiddle = lane.target == StepFx::Pan || lane.target == StepFx::Pitch;
+        const float base = fromMiddle ? 0.5f : (from > 0.5f ? 1.0f : 0.0f);
+        const float yv = inner.getBottom() - inner.getHeight() * v, yb = inner.getBottom() - inner.getHeight() * base;
+        g.setColour (colour);
+        // the bar from the effect's neutral (the top for Paso bajo and Volumen: a step down is a step that acts)
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (inner.getX(), std::min (yv, yb), inner.getRight(), std::max (yv, yb) + 1.0f));
+    }
+
+    void setCell (int k, int i, int y)
+    {
+        const auto r = cellArea (k, i).toFloat().reduced (1.0f, 2.0f);
+        float v = juce::jlimit (0.0f, 1.0f, (r.getBottom() - (float) y) / std::max (1.0f, r.getHeight()));
+        auto& lane = pattern.lane[(size_t) k];
+        if (lane.target == StepFx::Pitch)
+            v = 0.5f + std::round ((v - 0.5f) * 24.0f) / 24.0f;        // whole semitones
+        else
+            v = std::round (v * 100.0f) / 100.0f;
+        if (lane.value[(size_t) i] != v)
+        {
+            lane.value[(size_t) i] = v;
+            commit();
+        }
+    }
+
+    void showMenu (int k, int part)
+    {
+        juce::PopupMenu menu;
+        auto& lane = pattern.lane[(size_t) k];
+        if (part == 0)
+            for (int t = 0; t < StepFx::numTargets; ++t)
+                menu.addItem (t + 1, juce::String::fromUTF8 (StepFx::targetName (t)), true, t == lane.target);
+        else if (part == 1)
+            for (int r = 0; r < StepFx::numRates; ++r)
+                menu.addItem (r + 1, StepFx::rateName (r), true, r == lane.rate);
+        else
+            for (const int n : { 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 48, 64 })
+                menu.addItem (n, juce::String (n) + P::u8 (n == 1 ? " paso" : " pasos"), true, n == lane.length);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (menuArea (k, part))),
+                            [safe = juce::Component::SafePointer<StepFxGrid> (this), k, part] (int chosen)
+                            {
+                                if (safe == nullptr || chosen <= 0)
+                                    return;
+                                auto& l = safe->pattern.lane[(size_t) k];
+                                if (part == 0)
+                                {
+                                    // a new effect starts neutral (the old effect's drawing would mean something else)
+                                    if (l.target != chosen - 1)
+                                    {
+                                        l.target = chosen - 1;
+                                        safe->pattern.neutralise (k);
+                                    }
+                                }
+                                else if (part == 1)
+                                    l.rate = chosen - 1;
+                                else
+                                    l.length = chosen;
+                                safe->commit();
+                            });
+    }
+
+    void syncSliders()
+    {
+        for (int k = 0; k < StepFx::numLanes; ++k)
+        {
+            depth[(size_t) k].setValue (pattern.lane[(size_t) k].depth, juce::dontSendNotification);
+            glide[(size_t) k].setValue (pattern.lane[(size_t) k].glide, juce::dontSendNotification);
+        }
+    }
+
+    void commit()
+    {
+        proc.setStepFxPattern (pattern);
+        shownText = proc.apvts.state.getProperty ("stepFxPattern").toString();
+        repaint();
+    }
+
+    void timerCallback() override
+    {
+        // a project, preset or undo that changed the lanes
+        const auto text = proc.apvts.state.getProperty ("stepFxPattern").toString();
+        if (text != shownText)
+        {
+            shownText = text;
+            pattern = StepFx::Pattern::fromString (text);
+            syncSliders();
+        }
+        repaint();
+    }
+
+    ReanimaProcessor& proc;
+    StepFx::Pattern pattern;
+    juce::String shownText;
+    int dragLane = -1;
+    std::pair<int, int> hover { -1, -1 };
+    std::array<juce::Slider, StepFx::numLanes> depth, glide;
+    juce::TextButton generateButton, clearButton;
+};
+
 class StepGrid : public juce::Component, private juce::Timer
 {
 public:
@@ -1667,7 +2344,11 @@ public:
         clearButton.onClick = [this] { pattern = StepSeq::Pattern(); commit(); };
         saveButton.onClick = [this] { savePattern(); };
         loadButton.onClick = [this] { loadPattern(); };
-        drag = std::make_unique<SeqMidiDrag> (proc);
+        drag = std::make_unique<MidiDrag> ("ARRASTRAR MIDI",
+                                           "Arrastra este botón a una pista MIDI de Ableton: crea un clip con lo que tocaría el patrón, desde el compás 1, "
+                                           "con el acorde (Arp) o la tecla (Seq) que pulsaste por última vez (si no, Do mayor). Dura hasta que los carriles "
+                                           "vuelven a coincidir (de 1 a 8 compases). Clic: guardarlo como archivo .mid.",
+                                           [this] { return proc.writeSeqMidi(); });
         addAndMakeVisible (*drag);
         startTimerHz (30);
     }
@@ -1762,47 +2443,6 @@ public:
     }
 
 private:
-    struct SeqMidiDrag : juce::TextButton
-    {
-        explicit SeqMidiDrag (ReanimaProcessor& p) : juce::TextButton (P::u8 ("ARRASTRAR MIDI")), proc (p)
-        {
-            setTooltip (P::u8 ("Arrastra este botón a una pista MIDI de Ableton: crea un clip con lo que tocaría el patrón, desde el compás 1, "
-                               "con el acorde (Arp) o la tecla (Seq) que pulsaste por última vez (si no, Do mayor). Dura hasta que los carriles "
-                               "vuelven a coincidir (de 1 a 8 compases). Clic: guardarlo como archivo .mid."));
-        }
-        void mouseDrag (const juce::MouseEvent& e) override
-        {
-            if (dragging || e.getDistanceFromDragStart() < 6)
-                return;
-            const auto file = proc.writeSeqMidi();
-            if (! file.existsAsFile())
-                return;
-            dragging = true;
-            juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
-                                                                        [safe = juce::Component::SafePointer<SeqMidiDrag> (this)]
-                                                                        { if (safe != nullptr) safe->dragging = false; });
-        }
-        void clicked() override
-        {
-            if (dragging)
-                return;
-            const auto file = proc.writeSeqMidi();
-            if (! file.existsAsFile())
-                return;
-            chooser = std::make_unique<juce::FileChooser> (P::u8 ("Guardar el clip MIDI"),
-                                                           juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (file.getFileName()), "*.mid");
-            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
-                                  [file] (const juce::FileChooser& fc)
-                                  {
-                                      const auto target = fc.getResult();
-                                      if (target != juce::File())
-                                          file.copyFileTo (target.withFileExtension ("mid"));
-                                  });
-        }
-        ReanimaProcessor& proc;
-        bool dragging = false;
-        std::unique_ptr<juce::FileChooser> chooser;
-    };
 
     static constexpr int headWidth = 132;
     int laneHeight() const { return std::max (20, (getHeight() - 36) / StepSeq::numLanes - 4); }
@@ -1980,7 +2620,7 @@ private:
     int dragLane = -1;
     float paintOn = 1.0f;
     juce::TextButton generateButton, clearButton, saveButton, loadButton;
-    std::unique_ptr<SeqMidiDrag> drag;
+    std::unique_ptr<MidiDrag> drag;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 }
@@ -2003,6 +2643,7 @@ void ReanimaEditor::buildArpPage()
     key.add (std::make_unique<KeyView> (proc));
 
     auto& arp = addSection (arpPage, P::u8 ("ARPEGIADOR · SECUENCIADOR"), { margin + keyWidth + gap, gap, pageWidth - keyWidth - gap, pageHeight }, Theme::accent);
+    arp.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::ArpPresets), 280);
     const auto arpMode = [this] { return proc.paramValue (P::ArpMode) < 0.5f; };
     const auto seqMode = [this] { return proc.paramValue (P::ArpMode) > 0.5f; };
     arp.row (46);
@@ -2021,6 +2662,27 @@ void ReanimaEditor::buildArpPage()
     arp.add (make<Toggle> (st, P::ArpLatch), 1.0f, 30);
     arp.row (0, 1.0f);
     arp.add (std::make_unique<StepGrid> (proc));
+}
+
+void ReanimaEditor::buildStepFxPage()
+{
+    auto& st = proc.apvts;
+    auto& section = addSection (stepFxPage, "STEP FX", { margin, gap, pageWidth, pageHeight }, Theme::pink);
+    section.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::StepFxPresets), 280);
+    section.row (46);
+    section.add (make<Toggle> (st, P::StepFxOn), 0.8f, 30);
+    section.add (make<Choice> (st, P::StepFxStart), 1.0f);
+    auto help = make<juce::Label>();
+    help->setText (P::u8 ("Tres carriles de pasos que mueven efectos sobre la suma de las voces, después de los FX y antes del MASTER. "
+                          "Elige el efecto de cada carril, su ritmo y su longitud, y dibuja los pasos."),
+                   juce::dontSendNotification);
+    help->setFont (Theme::font (12.0f));
+    help->setColour (juce::Label::textColourId, Theme::dim);
+    help->setJustificationType (juce::Justification::centredLeft);
+    help->setMinimumHorizontalScale (0.7f);
+    section.add (std::move (help), 4.0f);
+    section.row (0, 1.0f);
+    section.add (std::make_unique<StepFxGrid> (proc));
 }
 
 void ReanimaEditor::buildMatrixPage()

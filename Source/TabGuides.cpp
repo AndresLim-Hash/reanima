@@ -611,6 +611,51 @@ void arpPage (Writer& w)
            "arrastra ARRASTRAR MIDI a una pista MIDI.",
            "aparece un clip con la frase, desde el compás 1.");
 }
+
+void stepFxPage (Writer& w)
+{
+    w.level = 1;
+    w.add ("STEP FX",
+           "Tres carriles de pasos que mueven efectos sobre todo lo que suena, después de FX y antes de MASTER. "
+           "Al encenderlo no cambia nada: los carriles empiezan en neutro.",
+           w.param (P::StepFxOn),
+           "enciende STEP FX, pulsa Generar y mantén un acorde.",
+           "el acorde se abre y se cierra con el filtro y se corta a ritmo con Volumen.");
+    w.add ("Dibujar los pasos",
+           "Arrastra sobre las casillas de un carril para dibujar; doble clic devuelve un paso a neutro. "
+           "La barra sale del punto donde el efecto no hace nada: arriba para Paso bajo y Volumen, abajo para los demás, "
+           "el centro para Panorama y Tono.",
+           w.section ("STEP FX"),
+           "con Volumen en un carril, baja a cero un paso de cada dos.",
+           "el sonido se corta a semicorcheas; el recuadro naranja marca el paso que suena.");
+
+    w.level = 2;
+    w.add ("Inicio",
+           "Transporte: los pasos siguen los compases de la canción (con el DAW parado, van como Libre). "
+           "Cada nota: vuelven al primer paso con cada nota. Libre: un reloj propio.",
+           w.param (P::StepFxStart),
+           "pon Cada nota y toca notas sueltas.",
+           "cada nota empieza el patrón desde el principio.");
+    w.add ("Efecto, ritmo y longitud",
+           "En la cabecera de cada carril: el efecto (Paso bajo, Paso alto, Volumen, Panorama, Distorsión, Delay, Reverb o Tono), "
+           "el Ritmo de cada paso y cuántos pasos suenan antes de volver al primero.",
+           w.section ("STEP FX"),
+           "pon un carril en Delay con dos pasos arriba.",
+           "en esos pasos lo que suena se manda al delay y repite; el resto queda seco.");
+
+    w.level = 3;
+    w.add ("Profundidad y Deslizar",
+           "Profundidad escala lo dibujado (0: nada; al máximo, tal cual). Deslizar pasa de un paso al siguiente deslizando "
+           "en vez de saltar.",
+           w.section ("STEP FX"),
+           "dibuja un filtro con saltos grandes y sube Deslizar.",
+           "el filtro barre en vez de saltar.");
+    w.add ("Carriles de distinta longitud",
+           "Con longitudes distintas (por ejemplo 16 y 12), los carriles se desplazan entre sí y el resultado tarda más en repetirse.",
+           w.section ("STEP FX"),
+           "pon el filtro en 16 pasos y Volumen en 12.",
+           "la combinación cambia en cada compás y vuelve a coincidir a los tres.");
+}
 } // namespace
 
 Area Targets::area (const juce::String& name) const
@@ -623,7 +668,7 @@ Area Targets::area (const juce::String& name) const
 
 juce::String tabName (int tab)
 {
-    const char* names[] { "SAMPLE", "EDICIÓN", "FILTRO · MOD", "MATRIZ", "ARP · SEQ", "FX" };
+    const char* names[] { "SAMPLE", "EDICIÓN", "FILTRO · MOD", "MATRIZ", "ARP · SEQ", "FX", "STEP FX" };
     static_assert (std::size (names) == (size_t) numTabs, "a name for each tab");
     return P::u8 (names[juce::jlimit (0, numTabs - 1, tab)]);
 }
@@ -639,6 +684,7 @@ std::vector<GuideOverlay::Step> forTab (int tab, const Targets& targets)
         case TabMatrix: matrixPage (w); break;
         case TabArp:    arpPage (w); break;
         case TabFx:     fxPage (w); break;
+        case TabStepFx: stepFxPage (w); break;
         default: break;
     }
     return std::move (w.steps);

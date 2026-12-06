@@ -233,12 +233,17 @@ public:
     {
         auto r = b.getActiveArea();
         const bool front = b.isFrontTab();
-        g.setColour (front ? Theme::accent : (isMouseOver ? Theme::text : Theme::dim));
+        // a section switched off on its tab (the power switch after the name): its name dimmed
+        const auto* power = dynamic_cast<juce::Button*> (b.getExtraComponent());
+        const bool sectionOff = power != nullptr && ! power->getToggleState();
+        auto colour = front ? Theme::accent : (isMouseOver ? Theme::text : Theme::dim);
+        g.setColour (sectionOff ? colour.withAlpha (0.45f) : colour);
         g.setFont (Theme::caps (12.5f));
         auto text = r;
-        if (auto* extra = b.getExtraComponent())     // the guide's "?" sits after the name
-            text.removeFromRight (extra->getWidth() + 14 + 6);
+        if (auto* extra = b.getExtraComponent())     // the section's on/off switch sits after the name
+            text.removeFromRight (extra->getWidth() + 8 + 5);
         g.drawText (b.getButtonText(), text, b.getExtraComponent() != nullptr ? juce::Justification::centredRight : juce::Justification::centred);
+        g.setColour (colour);
         if (front)
             g.fillRect (r.removeFromBottom (2).reduced (12, 0));
     }
@@ -247,13 +252,13 @@ public:
     {
         const int text = juce::GlyphArrangement::getStringWidthInt (Theme::caps (12.5f), b.getButtonText());
         if (auto* extra = b.getExtraComponent())
-            return text + 20 + 6 + extra->getWidth() + 14;
+            return text + 12 + 5 + extra->getWidth() + 8;      // (06-12-2026: tighter, for the seventh tab, STEP FX)
         return text + 40;
     }
 
     juce::Rectangle<int> getTabButtonExtraComponentBounds (const juce::TabBarButton&, juce::Rectangle<int>& area, juce::Component& c) override
     {
-        auto r = area.removeFromRight (c.getWidth() + 14).withTrimmedRight (14);
+        auto r = area.removeFromRight (c.getWidth() + 8).withTrimmedRight (8);
         return r.withSizeKeepingCentre (c.getWidth(), c.getHeight());
     }
 
@@ -582,6 +587,51 @@ public:
     void resized() override { button.setBounds (getLocalBounds().withSizeKeepingCentre (getWidth(), std::min (getHeight(), 26))); }
 
     juce::TextButton button;
+
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
+};
+
+// The on/off switch beside the name of a tab (FILTRO · MOD, MATRIZ, ARP · SEQ, FX, STEP FX): bypasses that section
+// of the sound. A power symbol, in the accent when on and grey when off; the tab's name dims with it.
+class SectionPower : public juce::Button
+{
+public:
+    SectionPower (juce::AudioProcessorValueTreeState& state, int index) : juce::Button (P::u8 (P::defs()[(size_t) index].name))
+    {
+        setComponentID ("sec:" + juce::String (index));
+        setClickingTogglesState (true);
+        setTooltip (Help::forParam (index));
+        setSize (18, 18);
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, P::defs()[(size_t) index].id, *this);
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const bool on = getToggleState();
+        const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (13.0f, 13.0f);
+        if (over || down)
+        {
+            g.setColour ((on ? Theme::accent : Theme::text).withAlpha (down ? 0.35f : 0.16f));
+            g.fillEllipse (r.expanded (1.5f));
+        }
+        const auto colour = on ? Theme::accent : (over ? Theme::text : Theme::dim.withAlpha (0.75f));
+        g.setColour (colour);
+        // the power symbol: a ring open at the top, and its stroke through the gap
+        const auto c = r.getCentre();
+        const float radius = 5.0f;
+        juce::Path ring;
+        ring.addCentredArc (c.x, c.y + 0.5f, radius, radius, 0.0f, 0.75f, juce::MathConstants<float>::twoPi - 0.75f, true);
+        g.strokePath (ring, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.drawLine (c.x, c.y - 6.0f, c.x, c.y + 0.5f, 1.6f);
+    }
+
+    // the tab's name dims and lights with the switch
+    void buttonStateChanged() override
+    {
+        if (auto* tab = getParentComponent())
+            tab->repaint();
+    }
 
 private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;

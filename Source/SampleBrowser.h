@@ -31,6 +31,8 @@ public:
     struct Source { juce::String name; juce::File folder; bool favourite = false, recent = false; };
     static std::vector<Source> liveSources (const juce::File& libraryCfg);
     static juce::File newestLiveLibraryCfg();
+    // Every folder the browser knows (Live's, Splice's, the ones added): where a preset's missing sample is looked for.
+    static std::vector<juce::File> libraryFolders();
     std::vector<Source> sources;
     void openSource (int index);
     void openFolder (const juce::File& folder);
@@ -39,7 +41,6 @@ public:
     // For the tests: the filters as they are set, and the rows shown.
     Catalog::Filter& filterForTests() noexcept { return filter; }
     void applyFiltersForTests() { refreshRows(); }
-    juce::String rowPathForTests (int row) const { return row >= 0 && row < (int) rows.size() ? rows[(size_t) row].file.getFullPathName() : juce::String(); }
     Catalog::Catalogue& catalogueForTests() noexcept { return *catalogue; }
 
 private:
@@ -110,7 +111,7 @@ private:
     juce::Label pathLabel, status;
 
     // the filters (right column)
-    juce::ComboBox scopeBox, harmonyBox, keyRootBox, keyModeBox, soundBox;
+    juce::ComboBox scopeBox, harmonyBox, keyRootBox, keyModeBox, soundBox, reliabilityBox;
     juce::TextButton instrumentButton, kindButton, clearButton, rescanButton, errorsButton;
     juce::ToggleButton halfDoubleToggle, duplicatesToggle;
     juce::TextEditor bpmMin, bpmMax;

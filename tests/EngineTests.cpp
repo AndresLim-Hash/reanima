@@ -7,6 +7,7 @@
 #include "FxRack.h"
 #include "Mechanism.h"
 #include "Filters.h"
+#include "StepFx.h"
 #include <juce_dsp/juce_dsp.h>
 #include <cstdio>
 
@@ -186,6 +187,272 @@ float detectHz (const std::vector<float>& y, double at)
         b.setSample (0, i, y[(size_t) ((int) (at * sr) + i)]);
     const auto d = SampleAnalysis::analyse (b, sr, "probe", false);
     return d->pitched ? 440.0f * std::pow (2.0f, (d->rootMidi - 69.0f) / 12.0f) : 0.0f;
+}
+
+// --- STEP FX (06-12-2026) ------------------------------------------------------
+// The processor alone on a stereo signal, block by block; returns both channels interleaved per block.
+struct StepFxRun
+{
+    std::vector<float> left, right;
+    std::vector<int> shown;     // lane 0's step at each block's end
+};
+
+StepFxRun runStepFx (const StepFx::Pattern& pattern, int start, double seconds, bool playing, double bpm,
+                     const std::vector<int>& noteAt = {}, int block = 512, float hz = 220.0f, bool on = true)
+{
+    StepFx::Processor fxp;
+    fxp.prepare (sr);
+    StepFxRun out;
+    const int total = (int) (seconds * sr);
+    std::vector<float> l (total), r (total);
+    juce::Random noise (7);
+    for (int i = 0; i < total; ++i)
+    {
+        const float x = 0.3f * std::sin (6.2831853f * hz * (float) i / (float) sr) + 0.1f * (noise.nextFloat() * 2.0f - 1.0f);
+        l[(size_t) i] = x;
+        r[(size_t) i] = x;
+    }
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = std::min (block, total - pos);
+        for (const int at : noteAt)
+            if (at >= pos && at < pos + n)
+                fxp.noteStarted (at - pos);
+        StepFx::Clock clock;
+        clock.playing = playing;
+        clock.ppq = playing ? pos * bpm / 60.0 / sr : -1.0;
+        clock.bpm = bpm;
+        fxp.process (l.data() + pos, r.data() + pos, n, on, start, clock, pattern);
+        out.shown.push_back (fxp.shownStep[0].load());
+    }
+    out.left = std::move (l);
+    out.right = std::move (r);
+    return out;
+}
+
+double rmsOf (const std::vector<float>& x, int from, int to)
+{
+    double s = 0.0;
+    to = std::min (to, (int) x.size());
+    for (int i = from; i < to; ++i)
+        s += (double) x[(size_t) i] * x[(size_t) i];
+    return std::sqrt (s / std::max (1, to - from));
+}
+
+std::vector<float> minus (const std::vector<float>& a, const std::vector<float>& b)
+{
+    std::vector<float> d (a.size());
+    for (size_t i = 0; i < a.size(); ++i)
+        d[i] = a[i] - b[i];
+    return d;
+}
+
+float largestDifference (const std::vector<float>& a, const std::vector<float>& b)
+{
+    float m = 0.0f;
+    for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
+        m = std::max (m, std::abs (a[i] - b[i]));
+    return m;
+}
+
+int differing (const std::vector<float>& a, const std::vector<float>& b)
+{
+    int count = 0;
+    for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
+        count += a[i] != b[i] ? 1 : 0;
+    return count + (int) (a.size() > b.size() ? a.size() - b.size() : b.size() - a.size());
+}
+
+void stepFxChecks (std::shared_ptr<const SampleData> pluck)
+{
+    // 1. Off, or on with the default (neutral) lanes: the engine's output is the same, bit for bit.
+    {
+        auto p = defaultsFor (*pluck);
+        const auto render = [&] (bool on, int start)
+        {
+            SynthEngine e;
+            e.prepare (sr);
+            e.prepareFx (p);
+            e.setSample (pluck);
+            auto q = p;
+            q[P::StepFxOn] = on ? 1.0f : 0.0f;
+            q[P::StepFxStart] = (float) start;
+            std::vector<float> out;
+            juce::AudioBuffer<float> buf (2, 512);
+            for (int pos = 0; pos < (int) (2.0 * sr); pos += 512)
+            {
+                juce::MidiBuffer midi;
+                if (pos == 0 || pos == 24576)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, pos == 0 ? 57 : 64, 1.0f), 0);
+                if (pos == 48640)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
+                e.setTransport (pos > 10000, pos * 2.0 / sr);
+                e.process (buf, midi, q, 120.0);
+                out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512);
+                out.insert (out.end(), buf.getReadPointer (1), buf.getReadPointer (1) + 512);
+            }
+            return out;
+        };
+        const auto off = render (false, 0);
+        bool same = true;
+        for (int start = 0; start < 3; ++start)
+            same = same && render (true, start) == off;
+        check (same, "STEP FX on with its default lanes = off, bit for bit (the three Inicio)", "");
+    }
+
+    // 2. Each effect does what it says, and its neutral step is the signal itself.
+    {
+        StepFx::Pattern neutral;
+        neutral.lane[0].target = StepFx::Off;
+        neutral.lane[1].target = StepFx::Off;
+        const auto dry = runStepFx (neutral, StepFx::Free, 1.0, false, 120.0);
+        for (int t = 1; t < StepFx::numTargets; ++t)
+        {
+            StepFx::Pattern pn;
+            pn.lane[1].target = StepFx::Off;
+            pn.lane[0].target = t;
+            pn.neutralise (0);
+            pn.lane[2].target = t;          // two lanes of the same effect, both neutral
+            pn.neutralise (2);
+            const auto got = runStepFx (pn, StepFx::Free, 1.0, false, 120.0);
+            check (got.left == dry.left && got.right == dry.right,
+                   ("STEP FX neutral step = the signal itself: " + juce::String::fromUTF8 (StepFx::targetName (t))).toRawUTF8(), "");
+        }
+        const double dryRms = rmsOf (dry.left, 4800, 48000);
+        const auto oneStep = [&] (int target, float v)
+        {
+            StepFx::Pattern pt;
+            pt.lane[1].target = StepFx::Off;
+            pt.lane[0].target = target;
+            pt.lane[0].value.fill (v);
+            return runStepFx (pt, StepFx::Free, 1.0, false, 120.0);
+        };
+        const auto lp = oneStep (StepFx::LowPass, 0.2f);        // 79 Hz
+        check (rmsOf (lp.left, 4800, 48000) < 0.5 * dryRms, "STEP FX Paso bajo low takes the 220 Hz tone down",
+               juce::String (juce::Decibels::gainToDecibels (rmsOf (lp.left, 4800, 48000) / dryRms), 1) + " dB");
+        const auto hp = oneStep (StepFx::HighPass, 0.7f);       // 2.5 kHz
+        check (rmsOf (hp.left, 4800, 48000) < 0.5 * dryRms, "STEP FX Paso alto high takes the tone down",
+               juce::String (juce::Decibels::gainToDecibels (rmsOf (hp.left, 4800, 48000) / dryRms), 1) + " dB");
+        const auto vol = oneStep (StepFx::Volume, 0.5f);
+        check (std::abs (rmsOf (vol.left, 4800, 48000) / dryRms - 0.5) < 0.01, "STEP FX Volumen 0.5 = half", "");
+        const auto pan = oneStep (StepFx::Pan, 0.0f);
+        check (rmsOf (pan.right, 4800, 48000) < 1.0e-6 && std::abs (rmsOf (pan.left, 4800, 48000) / dryRms - 1.0) < 0.01,
+               "STEP FX Panorama all left: right silent, left untouched", "");
+        const auto drive = oneStep (StepFx::Drive, 1.0f);
+        double diff = 0.0;
+        for (int i = 4800; i < 48000; ++i)
+            diff += std::abs (drive.left[(size_t) i] - dry.left[(size_t) i]);
+        check (diff / 43200.0 > 0.02, "STEP FX Distorsión changes the wave", juce::String (diff / 43200.0, 4));
+        const auto delay = oneStep (StepFx::DelaySend, 1.0f);
+        // the echo: a dotted eighth at 120 = 375 ms; energy added after the first repeat
+        check (rmsOf (minus (delay.left, dry.left), 20000, 48000) > 0.3 * dryRms && rmsOf (minus (delay.left, dry.left), 600, 17000) < 1.0e-6,
+               "STEP FX Delay: its repeats come after 375 ms (a dotted eighth at 120)",
+               juce::String (juce::Decibels::gainToDecibels (rmsOf (minus (delay.left, dry.left), 20000, 48000) / dryRms), 1) + " dB");
+        const auto verb = oneStep (StepFx::ReverbSend, 1.0f);
+        check (rmsOf (minus (verb.left, dry.left), 9600, 48000) > 0.2 * dryRms, "STEP FX Reverb adds its tail",
+               juce::String (juce::Decibels::gainToDecibels (rmsOf (minus (verb.left, dry.left), 9600, 48000) / dryRms), 1) + " dB");
+        // Tono +12: the 220 Hz tone comes out at 440
+        StepFx::Pattern pp;
+        pp.lane[1].target = StepFx::Off;
+        pp.lane[0].target = StepFx::Pitch;
+        pp.lane[0].value.fill (1.0f);
+        // (200 Hz: the shifter's two taps, 25 ms apart, are in phase on it; on a pure tone some pitches are not)
+        const auto up = runStepFx (pp, StepFx::Free, 1.0, false, 120.0, {}, 512, 200.0f);
+        check (std::abs (peakHz (up.left, 0.3) - 400.0f) < 6.0f, "STEP FX Tono +12 st: 200 Hz comes out at 400",
+               juce::String (peakHz (up.left, 0.3), 1) + " Hz");
+    }
+
+    // 3. Where the steps start. A gate (volume 1, 0, 1, 0...) at 1/16 = 125 ms at 120.
+    {
+        StepFx::Pattern gate;
+        gate.lane[1].target = StepFx::Off;
+        gate.lane[0].target = StepFx::Volume;
+        for (int i = 0; i < StepFx::maxSteps; ++i)
+            gate.lane[0].value[(size_t) i] = (i % 2 == 0) ? 1.0f : 0.0f;
+        // Transporte: step 1 (silent) from 125 ms to 250 ms of the song; with a song start of 0 at sample 0
+        const auto tr = runStepFx (gate, StepFx::Transport, 1.0, true, 120.0);
+        const bool silentSecond = rmsOf (tr.left, 7200, 11600) < 1.0e-4 && rmsOf (tr.left, 600, 5600) > 0.1;
+        check (silentSecond, "STEP FX Transporte: the second 1/16 of the bar is the gate's silence", "");
+        // Cada nota: a note at 0.3 s restarts the steps: 0.3–0.425 s open, 0.425–0.55 s shut
+        const int note = (int) (0.3 * sr);
+        const auto en = runStepFx (gate, StepFx::EachNote, 1.0, false, 120.0, { note });
+        check (rmsOf (en.left, note + 300, note + 5600) > 0.1 && rmsOf (en.left, note + 7200, note + 11600) < 1.0e-4,
+               "STEP FX Cada nota: the steps start again at the note", "");
+        // the restart lands on its sample whatever the block size
+        const auto en64 = runStepFx (gate, StepFx::EachNote, 1.0, false, 120.0, { note }, 64);
+        const auto en1000 = runStepFx (gate, StepFx::EachNote, 1.0, false, 120.0, { note }, 1000);
+        check (differing (en64.left, en.left) == 0 && differing (en1000.left, en.left) == 0, "STEP FX Cada nota is the same at any block size", "");
+        // Libre ignores the note and the song: its own clock from when it was turned on
+        const auto fr = runStepFx (gate, StepFx::Free, 1.0, true, 120.0, { note });
+        const auto tr2 = runStepFx (gate, StepFx::Transport, 1.0, false, 120.0);
+        check (fr.left == tr2.left && largestDifference (fr.left, tr.left) < 1.0e-2, "STEP FX Libre = Transporte from 0 (a step edge may land a sample apart); Transporte stopped = Libre", juce::String (largestDifference (fr.left, tr.left), 5));
+        // Longitud: 3 steps: step 3 (index 2, open) then back to step 0 (open), step 1 shut
+        StepFx::Pattern three = gate;
+        three.lane[0].length = 3;
+        const auto th = runStepFx (three, StepFx::Free, 1.0, false, 120.0);
+        check (rmsOf (th.left, 12600, 17600) > 0.1 && rmsOf (th.left, 18600, 23600) > 0.1 && rmsOf (th.left, 25200, 29600) < 1.0e-4,
+               "STEP FX Longitud 3: the lane comes back after three steps", "");
+        // Ritmo 1/8: the silence is the second eighth (250–500 ms)
+        StepFx::Pattern eighth = gate;
+        eighth.lane[0].rate = 3;
+        const auto ei = runStepFx (eighth, StepFx::Free, 1.0, false, 120.0);
+        check (rmsOf (ei.left, 13200, 23600) < 1.0e-4 && rmsOf (ei.left, 600, 11000) > 0.1, "STEP FX Ritmo 1/8 doubles the step", "");
+        // Deslizar 0: a step's change is short (no click) but quick: 5 ms after the edge it is shut
+        check (std::abs (tr.left[(size_t) 6000 + 720]) < 1.0e-3 && rmsOf (tr.left, 5990, 6010) > 0.0,
+               "STEP FX the gate's edge is smoothed (2 ms) and done in 15 ms", "");
+        // the playhead
+        check (tr.shown.size() > 10 && tr.shown[(size_t) (11000 / 512)] == 1, "STEP FX shows the step playing",
+               juce::String (tr.shown[(size_t) (11000 / 512)]));
+        // Profundidad 0: nothing happens
+        StepFx::Pattern none = gate;
+        none.lane[0].depth = 0.0f;
+        StepFx::Pattern neutral;
+        neutral.lane[0].target = StepFx::Off;
+        neutral.lane[1].target = StepFx::Off;
+        check (runStepFx (none, StepFx::Free, 1.0, false, 120.0).left == runStepFx (neutral, StepFx::Free, 1.0, false, 120.0).left,
+               "STEP FX Profundidad 0 = nothing", "");
+    }
+
+    // 4. Text round trip, and a bad text gives the default.
+    {
+        StepFx::Pattern a;
+        juce::Random rng (3);
+        a.lane[2].target = StepFx::Pitch;
+        a.lane[2].length = 7;
+        a.lane[2].rate = 6;
+        a.lane[2].depth = 0.5f;
+        a.lane[2].glide = 0.25f;
+        for (int k = 0; k < 3; ++k)
+            StepFx::generate (a, k, rng);
+        for (auto& l : a.lane)
+            for (auto& v : l.value)
+                v = std::round (v * 1000.0f) / 1000.0f;
+        check (StepFx::Pattern::fromString (a.toString()) == a, "STEP FX lanes saved and read back the same", "");
+        check (StepFx::Pattern::fromString ("rubbish") == StepFx::Pattern(), "STEP FX a bad text gives the default lanes", "");
+    }
+
+    // 5. Its cost: three busy lanes (filter, delay, reverb) and the shifter.
+    {
+        StepFx::Pattern busy;
+        juce::Random rng (5);
+        busy.lane[0].target = StepFx::LowPass;
+        busy.lane[1].target = StepFx::ReverbSend;
+        busy.lane[2].target = StepFx::Pitch;
+        for (int k = 0; k < 3; ++k)
+            StepFx::generate (busy, k, rng);
+        busy.lane[1].value.fill (0.6f);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        runStepFx (busy, StepFx::Free, 10.0, false, 120.0);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        StepFx::Pattern delayed = busy;
+        delayed.lane[1].target = StepFx::DelaySend;
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        runStepFx (delayed, StepFx::Free, 10.0, false, 120.0);
+        const double ms2 = juce::Time::getMillisecondCounterHiRes() - t1;
+        // (the run also makes the test signal: an upper bound)
+        check (std::max (ms, ms2) / 10000.0 * 100.0 < 5.0, "STEP FX three busy lanes cost little",
+               juce::String (std::max (ms, ms2) / 100.0, 2) + " % of one core");
+    }
 }
 } // namespace
 
@@ -1087,8 +1354,19 @@ int main()
     check (resynth < 50.0, "16 voices engine C under half a core", juce::String (resynth, 1) + " % of one core");
     const double rebuildCpu = cpuPercent (32, 1, P::EngineRebuild);
     check (rebuildCpu < 50.0, "32 voices engine A under half a core", juce::String (rebuildCpu, 1) + " % of one core");
-    const double breathCpu = cpuPercent (32, 1, P::EngineRebuild, Mechanism::Breath) - rebuildCpu;
-    const double bowCpu = cpuPercent (32, 1, P::EngineRebuild, Mechanism::Bow) - rebuildCpu;
+    // The difference of two timings: each the least of three runs (integral audit, 01-12-2026: one run each gave
+    // 15.2 % once against the 15 % allowed, and 9-12 % the next time; the least is the cost without what else the
+    // computer was doing).
+    const auto least = [&] (int mechanism)
+    {
+        double best = 1.0e9;
+        for (int k = 0; k < 3; ++k)
+            best = std::min (best, mechanism < 0 ? cpuPercent (32, 1, P::EngineRebuild) : cpuPercent (32, 1, P::EngineRebuild, mechanism));
+        return best;
+    };
+    const double plain = least (-1);
+    const double breathCpu = least (Mechanism::Breath) - plain;
+    const double bowCpu = least (Mechanism::Bow) - plain;
     check (std::max (breathCpu, bowCpu) < 15.0, "Mecanismo on 32 voices (breath or bow all along the note) costs little",
            "breath " + juce::String (breathCpu, 1) + " %, bow " + juce::String (bowCpu, 1) + " % of one core more");
     double warpWorst = 0.0;
@@ -1102,6 +1380,7 @@ int main()
                        << (warp == P::WarpTones ? " Tonos " : " Textura ") << juce::String (extra, 1) << "  ";
         }
     check (warpWorst < 20.0, "Warp on 16 voices costs little more", warpDetail + "(% of one core more)");
+    stepFxChecks (pluck);
     std::printf ("(info) engine A 16 voices x 4 unison: %.0f %% of one core\n", cpuPercent (16, 4, P::EngineRebuild));
     std::printf ("(info) extreme case 32 voices x 8 unison: %.0f %% of one core\n", cpuPercent (32, 8, P::EngineHybrid));
 

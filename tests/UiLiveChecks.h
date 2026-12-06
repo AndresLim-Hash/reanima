@@ -595,6 +595,29 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
     }
     check (seen && forwards, "ENV 2 en vivo: el punto recorre ataque, decay y release sin volver atrás", "x final " + juce::String (lastX, 1));
 
+    // A chord: one dot per note (01-12-2026); held, the newest goes on along the held part (lit: S).
+    for (int k = 0; k < 120; ++k)
+        block();
+    juce::MidiBuffer chord, chordOff;
+    for (const int key : { 57, 60, 64 })
+    {
+        chord.addEvent (juce::MidiMessage::noteOn (1, key, 0.9f), 0);
+        chordOff.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+    }
+    block (chord);
+    for (int k = 0; k < 60; ++k)
+        block();
+    const float heldX = env->dotAt().x;
+    for (int k = 0; k < 60; ++k)
+        block();
+    check (env->dotsShown() == 3 && env->litStage() == 2 && env->dotAt().x > heldX + 0.5f,
+           "ENV 2 en vivo: un punto por nota del acorde; sostenido, avanza por la parte sostenida",
+           juce::String (env->dotsShown()) + " puntos, etapa " + juce::String (env->litStage()) + ", x " + juce::String (heldX, 1) + " -> " + juce::String (env->dotAt().x, 1));
+    shot ("3b_env2_acorde");
+    block (chordOff);
+    for (int k = 0; k < 120; ++k)
+        block();
+
     // Matrix (depth) and expression.
     block (on);
     for (int k = 0; k < 6; ++k)
@@ -633,6 +656,21 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
     auto* wave = findChild<WaveformView> (*editor);
     check (wave != nullptr && wave->playheads.envelopeDotShown(), "Envolvente de amplitud en vivo: punto sobre la curva naranja");
     shot ("1_sample_vivo");
+    {
+        juce::MidiBuffer chord, chordOff;
+        for (const int key : { 60, 64 })
+        {
+            chord.addEvent (juce::MidiMessage::noteOn (1, key, 0.9f), 0);
+            chordOff.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+        }
+        block (chord);
+        for (int k = 0; k < 8; ++k)
+            block();
+        check (wave != nullptr && wave->playheads.envelopeDots() >= 3, "Envolvente de amplitud en vivo: un punto por nota",
+               juce::String (wave != nullptr ? wave->playheads.envelopeDots() : -1));
+        shot ("1b_sample_acorde");
+        block (chordOff);
+    }
 
     // CPU: a frame of the drawings (reading, working out, painting those that changed) on FILTRO · MOD with a note
     // that moves everything.

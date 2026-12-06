@@ -2,6 +2,24 @@
 #include <juce_dsp/juce_dsp.h>
 #include <complex>
 
+namespace
+{
+// A track's straight line taken away (least squares over its index): what is left is its wobble. Shared by the two
+// vibrato measures below (integral audit 01-12-2026: it was written out twice, the same operations in the same order).
+void removeLine (std::vector<double>& c)
+{
+    const int m = (int) c.size();
+    double mt = 0.0, mc = 0.0;
+    for (int i = 0; i < m; ++i) { mt += i; mc += c[(size_t) i]; }
+    mt /= m; mc /= m;
+    double sxy = 0.0, sxx = 0.0;
+    for (int i = 0; i < m; ++i) { sxy += (i - mt) * (c[(size_t) i] - mc); sxx += (i - mt) * (i - mt); }
+    const double slope = sxx > 0.0 ? sxy / sxx : 0.0;
+    for (int i = 0; i < m; ++i)
+        c[(size_t) i] -= mc + slope * (i - mt);
+}
+}
+
 namespace Reconstruct
 {
 namespace
@@ -516,15 +534,7 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
                 const double off = std::abs (dd) > 1.0e-12 ? juce::jlimit (-0.5, 0.5, 0.5 * (d0 - d2) / dd) : 0.0;
                 c.push_back (1200.0 * std::log2 (((double) best + off) / P4 / f));
             }
-            const int m = (int) c.size();
-            double mt = 0.0, mc = 0.0;
-            for (int i = 0; i < m; ++i) { mt += i; mc += c[(size_t) i]; }
-            mt /= m; mc /= m;
-            double sxy = 0.0, sxx = 0.0;
-            for (int i = 0; i < m; ++i) { sxy += (i - mt) * (c[(size_t) i] - mc); sxx += (i - mt) * (i - mt); }
-            const double slope = sxx > 0.0 ? sxy / sxx : 0.0;
-            for (int i = 0; i < m; ++i)
-                c[(size_t) i] -= mc + slope * (i - mt);
+            removeLine (c);
             return c;
         };
         auto cents = track (fRef);
@@ -634,15 +644,7 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
                         est = sf / sw2;
                     c.push_back (1200.0 * std::log2 (est / f0n));
                 }
-                const int m = (int) c.size();
-                double mt = 0.0, mc = 0.0;
-                for (int i = 0; i < m; ++i) { mt += i; mc += c[(size_t) i]; }
-                mt /= m; mc /= m;
-                double sxy = 0.0, sxx = 0.0;
-                for (int i = 0; i < m; ++i) { sxy += (i - mt) * (c[(size_t) i] - mc); sxx += (i - mt) * (i - mt); }
-                const double slope = sxx > 0.0 ? sxy / sxx : 0.0;
-                for (int i = 0; i < m; ++i)
-                    c[(size_t) i] -= mc + slope * (i - mt);
+                removeLine (c);
                 return c;
             };
             const auto whole = harmonicTrack (0);
@@ -728,7 +730,7 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
             size_t j = i + 1;
             while (j < partials.size() && partials[j].freq - partials[j - 1].freq < reach)
                 ++j;
-            Partial m = partials[i];
+            Partial joined = partials[i];
             double eL = 0.0, eR = 0.0, wf = 0.0, w = 0.0;
             float strongest = -1.0f;
             for (size_t k = i; k < j; ++k)
@@ -742,15 +744,15 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
                 if (q.ampL + q.ampR > strongest)
                 {
                     strongest = q.ampL + q.ampR;
-                    m.phaseL = q.phaseL;
-                    m.phaseR = q.phaseR;
-                    m.bin = q.bin;
+                    joined.phaseL = q.phaseL;
+                    joined.phaseR = q.phaseR;
+                    joined.bin = q.bin;
                 }
             }
-            m.ampL = (float) std::sqrt (eL);
-            m.ampR = (float) std::sqrt (eR);
-            m.freq = w > 0.0 ? wf / w : m.freq;
-            merged.push_back (m);
+            joined.ampL = (float) std::sqrt (eL);
+            joined.ampR = (float) std::sqrt (eR);
+            joined.freq = w > 0.0 ? wf / w : joined.freq;
+            merged.push_back (joined);
             i = j;
         }
         partials = std::move (merged);
@@ -1024,19 +1026,19 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
     std::vector<float> flick;
     if (flickShare > 0.0 && bodyLen >= 4096)
     {
-        const int len = bodyLen;
-        const float* fl = bl;
-        const float* fr = br;
+        const int flickLen = bodyLen;
+        const float* flickL = bl;
+        const float* flickR = br;
         const int fLen = o.period > 1.0 ? (int) std::lround (std::ceil (std::max (2.0, 256.0 / o.period)) * o.period) : 256;
         const int fHop = fLen / 2;
-        const int fFrames = (len - fLen) / fHop + 1;
+        const int fFrames = (flickLen - fLen) / fHop + 1;
         std::vector<double> db ((size_t) fFrames);
         for (int q = 0; q < fFrames; ++q)
         {
             double e = 1.0e-20;
             for (int i = 0; i < fLen; ++i)
             {
-                const double v = 0.5 * (fl[q * fHop + i] + fr[q * fHop + i]);
+                const double v = 0.5 * (flickL[q * fHop + i] + flickR[q * fHop + i]);
                 e += v * v;
             }
             db[(size_t) q] = 10.0 * std::log10 (e / fLen);
@@ -1437,8 +1439,8 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
     const float* r = bed.getReadPointer (1);
     for (int i = 0; i < T; ++i)
     {
-        const double m = 0.5 * ((double) l[i] + r[i]);
-        sum += m * m;
+        const double mid = 0.5 * ((double) l[i] + r[i]);
+        sum += mid * mid;
     }
     bed.applyGain (o.targetRms / (float) std::sqrt (sum / T + 1.0e-18));
     return bed;

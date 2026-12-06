@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
 #include <juce_data_structures/juce_data_structures.h>
+#include "TonalAnalysis.h"
 #include <atomic>
 #include <map>
 #include <vector>
@@ -29,6 +30,10 @@ const char* instrumentName (int i);     // "Piano", "Teclados", ...
 const char* kindName (int k);           // "One-shot", "Loop", ...
 const char* harmonyName (int h);        // "Nota", "Acorde"
 juce::String noteText (int pitchClass, float midi);     // "La2" (Ableton's octaves: 60 = Do3), or "La" with no octave
+// A print of a file's audio (its start, middle and end, and its length; not its header or metadata): the same audio
+// has the same print whatever its name or folder. 0: it could not be read.
+juce::uint64 printOf (juce::AudioFormatReader& reader);
+juce::uint64 printOfFile (const juce::File& file);
 
 struct Entry
 {
@@ -51,6 +56,13 @@ struct Entry
     juce::String instWord;      // the word that said it
     int kind = KindUnknown;     From kindFrom = From::Unknown;  float kindSure = 0.0f;
     int harmony = HarmonyUnknown; From harmonyFrom = From::Unknown; float harmonySure = 0.0f;
+    // What the analysis of pitch made of it (01-12-2026, Tonal): a note, a chord, a key, ambiguous, not tonal, or too
+    // little; with its level (Tonal::Level). Key, note and chord fields say how sure they are as a level too: High is
+    // what the browser uses on its own (the file's metadata, its name, or the analysis at its high level); Medium is an
+    // estimate, shown apart and only searched when asked.
+    juce::int8 tonalWhat = 0, tonalLevel = 0, tonalWhy = 0, tonalRoot = -1;     // tonalRoot: the strongest pitch class (ambiguous)
+    juce::int8 chordRoot = -1, chordKind = -1;
+    juce::int8 keyLevel = 0, noteLevel = 0, harmonyLevel = 0;
     juce::int8 metaOneShot = -1; // the file's own flag (ACID): 1 one-shot, 0 loop, -1 none
     int tonal = -1;             // 1 tonal, 0 percussive, -1 unknown (analysis)
     float percussive = -1.0f;   // share of the energy in hits, 0..1 (analysis)
@@ -80,6 +92,7 @@ struct NameReading
 {
     float bpm = 0.0f; float bpmSure = 0.0f;
     int keyRoot = -1; bool keyMinor = false; float keySure = 0.0f;
+    bool keyModeWritten = false;        // "Am", "C maj": a key; a bare "C" in a one-shot is its note
     int noteClass = -1;
     int instrument = InstUnknown; float instSure = 0.0f; From instFrom = From::Unknown; juce::String instWord;
     int kind = KindUnknown; float kindSure = 0.0f; From kindFrom = From::Unknown;
@@ -96,7 +109,13 @@ struct Heard
     float percussive = -1.0f; bool rhythmic = false;
     float soundSeconds = 0.0f;
     int pitchClasses = 0;       // how many pitch classes stand out (3 or more: a chord, or several notes)
+    Tonal::Result tonal;        // note, chord or key (01-12-2026)
 };
+// The levels' measured precision (research/tonalidad_2026-12-01), shown as the field's sureness.
+juce::String levelText (int level);     // "alta", "media", "baja", ""
+juce::String tonalText (const Entry& e);    // "Nota (alta)", "Acorde Lam7 (media)", "Ambigua: pocas notas"...
+juce::String chordText (const Entry& e);    // "Lam7" or ""
+juce::String predominantText (const Entry& e);  // the predominant note's name ("Fa#") or ""
 Heard listen (const juce::AudioBuffer<float>& audio, int numSamples, double rate, const juce::String& name);
 
 // Every entry made from what was read and heard: the fields chosen in order metadata > name > analysis > estimate.
@@ -110,7 +129,8 @@ struct Filter
     juce::String folder;                // inside `library`: this folder and the ones under it ("" whole library)
     juce::uint32 instruments = 0, kinds = 0;    // bits; 0: any
     int harmony = 0;                    // 0 any, 1 notes, 2 chords
-    int keyRoot = -1, keyMode = 0;      // mode 0 any, 1 major, 2 minor
+    int keyRoot = -1, keyMode = 0;      // mode 0 any, 1 major, 2 minor (the root also finds single notes of that name)
+    int reliability = 0;                // key, note and chord: 0 sure only, 1 sure and estimates, 2 estimates only
     float bpmMin = 0.0f, bpmMax = 0.0f; // 0: any
     bool halfDouble = false;            // 60 or 240 count as 120
     int sound = 0;                      // 0 any, 1 tonal, 2 percussive
@@ -139,6 +159,9 @@ public:
     int libraryIndex (const juce::File& root) const;
     std::vector<Entry> query (const Filter& f, int limit = 5000) const;
     bool find (const juce::String& path, Entry& out) const;
+    // The first file of any library with this print of its audio that still exists ("" if none): a preset's sample
+    // found again after it moved (06-12-2026).
+    juce::String findByPrint (juce::uint64 print) const;
     // The entries of one folder of a library (not its subfolders), by path: what the browser's folder view knows.
     std::map<juce::String, Entry> inFolder (int library, const juce::String& folder) const;
     std::vector<Entry> failures (int library) const;

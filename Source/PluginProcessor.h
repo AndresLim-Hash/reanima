@@ -8,6 +8,7 @@
 #include "HitEdits.h"
 #include "KeyDetect.h"
 #include "StepSeq.h"
+#include "PatternPresets.h"
 #include "KeyboardCalibration.h"
 #include "DspUtil.h"
 #include "FactoryPresets.h"
@@ -136,8 +137,34 @@ public:
     // preset folder with the preset extension: the factory ones are not files and cannot be reached.
     // What is loaded stays as it is: a project carries its whole state, not a link to the file.
     bool deletePreset (const juce::File& file);
-    bool savePreset (const juce::String& name);
-    bool loadPreset (const juce::File& file);
+    // Two kinds of preset (06-12-2026). With its sample: the whole sound, the sample's audio inside the file (FLAC), with
+    // its path and the print of its audio; loading it brings that sample back. Only the settings: no sample in it;
+    // loading it keeps the sample that is loaded and what belongs to it (its start and end, its loop points, its
+    // slices and edited hits), and sets everything else. Presets saved before have their sample inside: with sample.
+    enum class PresetKind { Settings, WithSample };
+    bool savePreset (const juce::String& name, bool withSample = true);
+    static PresetKind presetKindOf (const juce::File& file);
+    // The two versions of a preset saved at once (06-12-2026): each its own file, the same base name and the kind after
+    // it («Nombre — Parámetros», «Nombre — Parámetros + Sample»), so that neither ever writes over the other. A name
+    // that already ends in one of them gives its base (saving a loaded version again). The version with the sample
+    // needs a sample loaded. `written`: the names saved; false if any asked for could not be.
+    static juce::String presetBaseName (const juce::String& name);
+    static juce::String presetVersionName (const juce::String& base, bool withSample);
+    juce::Array<juce::File> presetVersionFiles (const juce::String& base, bool settingsOnly, bool withSample) const;
+    bool savePresetVersions (const juce::String& base, bool settingsOnly, bool withSample, juce::StringArray* written = nullptr);
+    bool hasSampleLoaded() const noexcept { return rawAudio != nullptr; }
+    // What a preset load found. sampleMissing: the preset names a sample file that is not there and has no audio of its
+    // own; its settings were set on the sample that is loaded (as a settings-only preset), the sample left as it was.
+    struct PresetLoad
+    {
+        bool ok = false, sampleMissing = false;
+        juce::String sampleName;
+        juce::File samplePath;
+        juce::uint64 samplePrint = 0;
+    };
+    bool loadPreset (const juce::File& file, PresetLoad* result = nullptr);
+    // The preset again, with its sample found elsewhere (moved, or chosen by hand).
+    bool loadPresetWithSample (const juce::File& preset, const juce::File& sample);
     juce::String getPresetName() const { return apvts.state.getProperty ("presetName").toString(); }
 
     // Factory presets: templates that keep the loaded sample (see FactoryPresets.h).
@@ -202,9 +229,19 @@ public:
     // the grid, the MIDI clip of the pattern (as the DAW would play it: `bars` bars at its tempo, or 120).
     StepSeq::Pattern seqPattern() const { return StepSeq::Pattern::fromString (apvts.state.getProperty ("seqPattern").toString()); }
     void setSeqPattern (const StepSeq::Pattern& p);
+    // STEP FX (06-12-2026): its lanes (message thread; saved with the project and the preset) and the steps playing.
+    StepFx::Pattern stepFxPattern() const { return StepFx::Pattern::fromString (apvts.state.getProperty ("stepFxPattern").toString()); }
+    void setStepFxPattern (const StepFx::Pattern& p);
+    const StepFx::Processor& stepFxPlayer() const noexcept { return engine.stepFx; }
     const StepSeq::Player& seqPlayer() const noexcept { return arp; }
     juce::File writeSeqMidi (int bars = 0) const;          // 0: as long as the lanes take to meet again (up to 8 bars)
     static juce::File patternFolder();
+    // The factory presets of STEP FX and ARP · SEQ (PatternPresets.h, 06-12-2026): applied (the module switched on),
+    // and the one that matches what is set now (-1: none, the patterns drawn or changed by hand).
+    void applyStepFxPreset (int index);
+    void applyArpPreset (int index);
+    int currentStepFxPreset() const;
+    int currentArpPreset() const;
     // LOOP: the hits the user turned off or added (saved with the project and the preset, kept when the sample is
     // analysed again; a new sample starts without). They apply to SLICE's Transitorios, Por golpe and Beats.
     void setHitEdits (const HitEdits& edits);
@@ -292,6 +329,10 @@ private:
     MasterStage masterStage;
 public:
     static inline bool skipMasterStageForTests = false;     // tests: the signal as it enters the output stage
+    // Blocks whose output had a sample that was not a number (NaN or infinite) and was silenced (see processBlock);
+    // tests: a NaN put into the next block before the output check.
+    std::atomic<int> nonFiniteBlocks { 0 };
+    static inline std::atomic<bool> injectNonFiniteForTests { false };
 private:
     static constexpr int monoScratchSize = 256;
     std::array<float, monoScratchSize> monoScratch {};
@@ -322,6 +363,10 @@ private:
 
     std::array<std::atomic<float>*, P::Count> paramPtrs {};
     ParamSnapshot audioParams {};
+    // The on/off switches of the FILTRO · MOD and MATRIZ tabs, as gains gliding to 0 or 1 (see applySectionBypass).
+    float secFilterGain = 1.0f, secMatrixGain = 1.0f;
+    static constexpr double sectionFadeSeconds = 0.04;
+    void applySectionBypass (ParamSnapshot& p, int numSamples) noexcept;
 
     juce::SpinLock swapLock;
     std::shared_ptr<const SampleData> pending;
@@ -388,6 +433,8 @@ private:
     void serviceKey();
     StepSeq::Player arp;
     StepSeq::SharedPattern arpPattern;
+    StepFx::SharedPattern stepFxShared;
+    juce::String stepFxText { "-" };
     StepSeq::Pattern arpPatternAudio;
     juce::String arpPatternText;
     juce::MidiBuffer arpMidi;
@@ -405,6 +452,12 @@ private:
     std::array<std::array<std::int8_t, 128>, 16> snapTo {};      // -1: not moved
     std::array<std::array<std::uint8_t, 128>, 16> snapCount {};
     juce::MidiBuffer snapMidi, calibratedMidi;
+    // ARP · SEQ switched on or off with keys down (its tab's switch): the keys held are handed over, so no note hangs
+    // and none goes silent. Off to on: the notes playing as they came end and the arpeggiator takes the chord; on to
+    // off: its notes end and the keys held play as they came.
+    std::array<juce::uint8, 128> keyHeldVelocity {}, keyHeldChannel {};
+    bool arpWasOn = false;
+    juce::MidiBuffer arpInMidi, handOverMidi;
     KeyboardCalibration::Settings keyboardCalibration;
     KeyboardCalibration::Maps calibrationMaps;
     void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept;
