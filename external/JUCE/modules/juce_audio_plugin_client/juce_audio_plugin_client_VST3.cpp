@@ -2361,7 +2361,16 @@ private:
                 if (pluginEditor != nullptr)
                 {
                     const auto editorArea = pluginEditor->getLocalArea (this, Rectangle { w, h });
-                    pluginEditor->setBoundsConstrained (editorArea.withZeroOrigin());
+                    // Reanima: the size the host gives is taken whole (within the size limits), without forcing
+                    // the editor's proportion: Ableton Live can size its window to a shape checkSizeConstraint did not
+                    // return, and the proportion then left the editor smaller than the window, with black around it.
+                    // Reanima's editor draws its design centred at any shape.
+                    if (auto* constrainer = pluginEditor->getConstrainer())
+                        pluginEditor->setBounds (editorArea.withZeroOrigin()
+                                                     .withWidth (jlimit (constrainer->getMinimumWidth(), constrainer->getMaximumWidth(), editorArea.getWidth()))
+                                                     .withHeight (jlimit (constrainer->getMinimumHeight(), constrainer->getMaximumHeight(), editorArea.getHeight())));
+                    else
+                        pluginEditor->setBoundsConstrained (editorArea.withZeroOrigin());
                 }
             }
 
