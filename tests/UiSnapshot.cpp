@@ -1900,7 +1900,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         shot ("step_fx_preset");
         {
             auto* menu = presetMenu ("Presets de STEP FX");
-            check (menu != nullptr && menu->getText() == PatternPresets::stepFx()[12].name && menu->getNumItems() == 200
+            check (menu != nullptr && menu->getText() == PatternPresets::stepFx()[12].name && menu->getNumItems() == (int) PatternPresets::stepFx().size()
                        && menu->getTooltip().contains (PatternPresets::stepFx()[12].why),
                    P::u8 ("STEP FX: el menú de presets está en su pestaña y muestra el elegido"), menu != nullptr ? menu->getText() + ", " + juce::String (menu->getNumItems()) + " presets" : "no está");
         }

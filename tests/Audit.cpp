@@ -1707,7 +1707,8 @@ void auditParameters()
         if (id == P::KeySnap || id == P::ExprCC || id == P::MstCircuit || id == P::MstColour)       // (Color: 06-12-2026)
             return true;
         // 06-12-2026: STEP FX's lanes start neutral (on, it changes nothing until they are drawn: ReanimaTests checks it).
-        if (id == P::StepFxOn || id == P::StepFxStart)
+        // 07-12-2026: the XY pad moves nothing until a destination is chosen (ReanimaTests checks what it moves).
+        if (id == P::StepFxOn || id == P::StepFxStart || id == P::StepFxX || id == P::StepFxY)
             return true;
         // ARP · SEQ: it acts on the notes played, not on a held note (auditArp).
         if (id >= P::ArpOn && id <= P::ArpDensity)
@@ -8279,8 +8280,8 @@ void auditSectionBypass()
 
 void auditPatternPresets()
 {
-    title ("Presets de STEP FX y ARP · SEQ (200 + 200) y guardado en dos versiones");
-    const int nFx = 200, nArp = 200;
+    title ("Presets de STEP FX y ARP · SEQ (250 + 200) y guardado en dos versiones");
+    const int nFx = 250, nArp = 200;
     const double rate = 48000.0;
     const auto setP = [] (ReanimaProcessor& p, int index, float v)
     {
@@ -8308,7 +8309,7 @@ void auditPatternPresets()
                 drive = drive || (lane.target == StepFx::Drive && lane.depth > 0.0f);
         check (! drive, "STEP FX: ningún preset usa Distorsión", "");
         check ((int) fxList.size() == nFx && names.size() == nFx && patterns.size() == nFx && ! neutral,
-               "STEP FX: 200 presets, nombres y patrones distintos, ninguno neutro",
+               "STEP FX: 250 presets, nombres y patrones distintos, ninguno neutro",
                juce::String ((int) fxList.size()) + " presets, " + juce::String (names.size()) + " nombres, " + juce::String (patterns.size())
                    + " patrones, " + juce::String (categories.size()) + " categorías");
     }
@@ -8496,7 +8497,7 @@ void auditPatternPresets()
         // filter's phase (a paso alto), so its bound is looser
         check (peakRise < 6.0 && loudest < 2.0, "STEP FX: ningún preset sube el nivel más de 2 dB ni el pico más de 6 dB (sin saturar lo que sigue)",
                P::u8 ("el pico más alto: ") + peakName + " " + juce::String (peakRise, 1) + " dB; nivel " + juce::String (loudest, 1) + " dB");
-        check (margin > -6.0, "STEP FX: los 200 presets suenan distintos entre sí (a menos de -20 dB, al menos lo que cada uno cambia la seca menos 6 dB)",
+        check (margin > -6.0, "STEP FX: los 250 presets suenan distintos entre sí (a menos de -20 dB, al menos lo que cada uno cambia la seca menos 6 dB)",
                P::u8 ("los dos más parecidos: ") + pair + " " + juce::String (closest, 1) + " dB (margen " + juce::String (margin, 1) + " dB)");
     }
 
@@ -8649,13 +8650,13 @@ void auditPatternPresets()
                     bad = juce::String::fromUTF8 (f.name);
             }
         }
-        check (factory.size() == 300 && withArp >= 30 && withFx >= 30 && arpOk == withArp && fxOk == withFx,
-               "Presets generales: 300; los que traen ARP · SEQ o STEP FX encienden su módulo con su patrón",
+        check (factory.size() == 350 && withArp >= 30 && withFx >= 80 && arpOk == withArp && fxOk == withFx,
+               "Presets generales: 350; los que traen ARP · SEQ o STEP FX encienden su módulo con su patrón",
                juce::String ((int) factory.size()) + " presets; ARP " + juce::String (arpOk) + "/" + juce::String (withArp) + ", STEP FX "
                    + juce::String (fxOk) + "/" + juce::String (withFx));
         check (plainOk == plain && plain > 0, "Presets generales con ARP sin patrón: tocan el patrón simple (no lo que quedaba de antes)",
                juce::String (plainOk) + "/" + juce::String (plain));
-        check (clean == fresh && fresh >= 50, "Presets generales con patrón: ninguno usa Distorsión, válvula, Drive de filtro ni Bits",
+        check (clean == fresh && fresh >= 100, "Presets generales con patrón: ninguno usa Distorsión, válvula, Drive de filtro ni Bits",
                juce::String (clean) + "/" + juce::String (fresh) + (bad.isEmpty() ? juce::String() : ", " + bad));
     }
 
@@ -8794,6 +8795,54 @@ void auditPatternPresets()
                 same += ok ? 1 : 0;
             }
             check (tried == 50 && same == tried, "Los 50 presets nuevos se guardan como preset propio y se recuperan iguales (mandos, efectos y patrones)",
+                   juce::String (same) + "/" + juce::String (tried) + (firstBad.isEmpty() ? juce::String() : ", " + firstBad));
+        }
+
+        // 07-12-2026 (afternoon): the 50 made around the new STEP FX effects. Each brings its own STEP FX preset (none
+        // twice), turns STEP FX on with exactly that pattern, and saved as a user preset comes back the same in another
+        // instance: every knob and the three lanes
+        {
+            int tried = 0, same = 0, own = 0;
+            juce::StringArray patterns;
+            juce::String firstBad;
+            const auto& list = Factory::presets();
+            for (int i = 0; i < (int) list.size(); ++i)
+            {
+                const juce::String cat = juce::String::fromUTF8 (list[(size_t) i].category);
+                if (! cat.startsWith ("STEP FX "))
+                    continue;
+                ++tried;
+                const auto fxName = juce::String::fromUTF8 (list[(size_t) i].stepFx != nullptr ? list[(size_t) i].stepFx : "");
+                const int k = PatternPresets::findStepFx (fxName);
+                patterns.addIfNotAlreadyThere (fxName);
+                a->applyFactoryPreset (i);
+                own += k >= 200 && a->currentStepFxPreset() == k && a->paramValue (P::StepFxOn) > 0.5f
+                       && a->stepFxPattern() == PatternPresets::stepFx()[(size_t) k].pattern ? 1 : 0;
+                const auto name = "STEP " + juce::String (i);
+                a->savePresetVersions (name, true, false);
+                auto d = fresh (fileB);
+                d->loadPreset (fileOf (name + P::u8 (" — Parámetros")));
+                for (int t = 0; t < 600 && d->isLoading(); ++t) { d->serviceMessageThread(); juce::Thread::sleep (10); }
+                d->serviceMessageThread();
+                bool ok = a->stepFxPattern() == d->stepFxPattern() && a->currentStepFxPreset() == d->currentStepFxPreset()
+                          && a->currentArpPreset() == d->currentArpPreset() && d->paramValue (P::StepFxOn) > 0.5f;
+                if (! ok && firstBad.isEmpty())
+                    firstBad = juce::String::fromUTF8 (list[(size_t) i].name) + P::u8 (": STEP FX");
+                for (int q = 0; q < P::Count && ok; ++q)
+                {
+                    const auto id = juce::String (P::defs()[(size_t) q].id);
+                    if (id == "startPos" || id == "endPos" || id == "loopStart" || id == "loopEnd")
+                        continue;
+                    ok = std::abs (a->paramValue (q) - d->paramValue (q)) < 1.0e-3f * std::max (1.0f, std::abs (a->paramValue (q)));
+                    if (! ok && firstBad.isEmpty())
+                        firstBad = juce::String::fromUTF8 (list[(size_t) i].name) + ": " + id;
+                }
+                same += ok ? 1 : 0;
+            }
+            check (tried == 50 && own == 50 && patterns.size() == 50,
+                   "Los 50 presets generales de STEP FX: cada uno enciende STEP FX con uno de los 50 patrones nuevos, sin repetir",
+                   juce::String (own) + "/" + juce::String (tried) + ", " + juce::String (patterns.size()) + P::u8 (" patrones distintos"));
+            check (tried == 50 && same == tried, "Los 50 presets generales de STEP FX se guardan como preset propio y se recuperan iguales (mandos y carriles)",
                    juce::String (same) + "/" + juce::String (tried) + (firstBad.isEmpty() ? juce::String() : ", " + firstBad));
         }
         base.deleteRecursively();
@@ -10376,7 +10425,9 @@ int main (int argc, char* argv[])
     {
         // stepfx <sample> <out.wav> [pattern=name] [start=0|1|2] [bpm=120] [notes=chord|pulse] [seconds=8]: STEP FX
         // through the whole processor (a song playing from bar 1 at that tempo), for listening. Patterns: off, filtro,
-        // puerta, pan, distorsion, delay, reverb, tono, combo.
+        // puerta, pan, distorsion, delay, reverb, tono, banda, muesca, pico, peine, anillo, bitcrusher, downsampler, chorus,
+        // flanger, excitador, repetidor, reverse, frenado, phaser, vocal, anchura, congelar, ecotiempo, ecorealim,
+        // mediavel, swing, duracion, envolvente, ligado, xy, combo; or the name of a STEP FX preset.
         const juce::File in (juce::String::fromUTF8 (argv[2]));
         const juce::File out (juce::String::fromUTF8 (argv[3]));
         juce::String name = "combo", notes = "chord";
@@ -10435,7 +10486,10 @@ int main (int argc, char* argv[])
             juce::ignoreUnused (i);
         };
         l[1].target = StepFx::Off;
-        if (name == "off")
+        const int factoryFx = PatternPresets::findStepFx (name);       // or a STEP FX preset, by its name
+        if (factoryFx >= 0)
+            pattern = PatternPresets::stepFx()[(size_t) factoryFx].pattern;
+        else if (name == "off")
             l[0].target = StepFx::Off;
         else if (name == "filtro")
         {
@@ -10474,6 +10528,136 @@ int main (int argc, char* argv[])
             l[0].target = StepFx::Pitch;
             fill (l[0], { 0.5f, 0.5f, 0.5f + 12 / 24.0f, 0.5f, 0.5f + 7 / 24.0f, 0.5f, 0.5f - 12 / 24.0f, 0.5f + 5 / 24.0f });
             l[0].rate = 3;
+        }
+        else if (name == "banda" || name == "pico")
+        {
+            l[0].target = name == "banda" ? StepFx::BandPass : StepFx::Peak;
+            fill (l[0], { 0.35f, 0.6f, 0.45f, 0.75f, 0.4f, 0.65f, 0.5f, 0.8f });
+            l[0].rate = 3;
+            l[0].glide = name == "banda" ? 0.5f : 0.0f;
+        }
+        else if (name == "muesca")
+        {
+            l[0].target = StepFx::Notch;
+            fill (l[0], { 0.3f, 0.35f, 0.4f, 0.45f, 0.5f, 0.55f, 0.6f, 0.65f, 0.7f, 0.65f, 0.6f, 0.55f, 0.5f, 0.45f, 0.4f, 0.35f });
+            l[0].glide = 0.8f;
+        }
+        else if (name == "peine")
+        {
+            // the comb's notes: C3, G3, C4, D#4 (40 Hz * 100^v)
+            const auto at = [] (float hz) { return std::log (hz / 40.0f) / std::log (100.0f); };
+            l[0].target = StepFx::Comb;
+            fill (l[0], { at (130.8f), 0, at (196.0f), 0, at (261.6f), at (311.1f), 0, at (196.0f) });
+            l[0].rate = 3;
+        }
+        else if (name == "anillo")
+        {
+            l[0].target = StepFx::Ring;
+            fill (l[0], { 0, 0.3f, 0, 0.55f, 0, 0, 0.75f, 0.4f });
+            l[0].rate = 3;
+        }
+        else if (name == "bitcrusher" || name == "downsampler")
+        {
+            l[0].target = name == "bitcrusher" ? StepFx::Bitcrush : StepFx::Downsample;
+            fill (l[0], { 0, 0, 0.7f, 0, 0.5f, 0, 0.9f, 0.6f });
+        }
+        else if (name == "chorus" || name == "flanger")
+        {
+            l[0].target = name == "chorus" ? StepFx::Chorus : StepFx::Flanger;
+            fill (l[0], { 0, 0, 0, 0, 1, 1, 1, 1 });
+            l[0].rate = 3;
+            l[0].glide = 0.3f;
+        }
+        else if (name == "excitador")
+        {
+            l[0].target = StepFx::Exciter;
+            fill (l[0], { 0, 1, 0, 0.6f, 0, 1, 0.3f, 0.8f });
+        }
+        // 07-12-2026, the user's list and the modulator
+        else if (name == "repetidor")
+        {
+            l[0].target = StepFx::Repeat;
+            fill (l[0], { 0, 0, 0, 0, 0, 0, 0.3f, 0.5f, 0, 0, 0, 0, 0.1f, 0.3f, 0.5f, 0.7f });
+        }
+        else if (name == "reverse" || name == "congelar" || name == "mediavel")
+        {
+            l[0].target = name == "reverse" ? StepFx::Reverse : name == "congelar" ? StepFx::Freeze : StepFx::HalfSpeed;
+            fill (l[0], { 0, 1, 0, 0, 1, 0, 1, 0 });
+            l[0].rate = 2;
+        }
+        else if (name == "frenado")
+        {
+            l[0].target = StepFx::TapeStop;
+            fill (l[0], { 0, 0, 0, 1 });
+            l[0].rate = 2;
+        }
+        else if (name == "phaser")
+        {
+            l[0].target = StepFx::Phaser;
+            fill (l[0], { 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f, 0.3f, 0.2f, 0.15f });
+            l[0].glide = 1.0f;
+        }
+        else if (name == "vocal")
+        {
+            l[0].target = StepFx::Formant;
+            fill (l[0], { 0.1f, 0.325f, 0.55f, 0.775f, 1.0f, 0.775f, 0.55f, 0.325f });
+            l[0].rate = 3;
+            l[0].glide = 0.5f;
+        }
+        else if (name == "anchura")
+        {
+            l[0].target = StepFx::Width;
+            fill (l[0], { 0.0f, 0.0f, 1.0f, 1.0f });
+            l[0].rate = 2;
+        }
+        else if (name == "ecotiempo")
+        {
+            l[0].target = StepFx::EchoTime;
+            fill (l[0], { 2.5f / 9.0f, 0, 0, 0, 4.5f / 9.0f, 0, 0, 0, 5.5f / 9.0f, 0, 0, 0, 0.5f / 9.0f, 0.5f / 9.0f, 0, 0 });
+        }
+        else if (name == "ecorealim")
+        {
+            l[0].target = StepFx::EchoFeedback;
+            fill (l[0], { 0, 0, 0, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f });
+        }
+        else if (name == "swing")
+        {
+            l[0].target = StepFx::Volume;
+            fill (l[0], { 1, 0, 1, 0 });
+            l[0].swing = 0.8f;
+        }
+        else if (name == "duracion")
+        {
+            l[0].target = StepFx::Volume;
+            fill (l[0], { 0 });
+            for (int k = 0; k < StepFx::maxSteps; ++k)
+                l[0].gate[(size_t) k] = (k % 4 == 3) ? 1.0f : 0.25f + 0.25f * (float) (k % 3);
+        }
+        else if (name == "envolvente")
+        {
+            fill (l[0], { 0.25f });
+            l[0].rate = 3;
+            l[0].attack = 0.1f;
+            l[0].hold = 0.2f;
+            l[0].release = 0.6f;
+        }
+        else if (name == "ligado")
+        {
+            fill (l[0], { 0.25f, 0.9f, 0.35f, 0.95f });
+            l[0].rate = 3;
+            l[0].tie[0] = l[0].tie[2] = 1;
+            for (int k = 4; k < StepFx::maxSteps; ++k)
+                l[0].tie[(size_t) k] = l[0].tie[(size_t) (k % 4)];
+        }
+        else if (name == "xy")
+        {
+            // the filter and a gate; the pad's X at the left takes the filter's depth out, Y at half mixes half
+            fill (l[0], { 0.95f, 0.45f, 0.6f, 0.35f, 0.8f, 0.4f, 0.55f, 0.3f });
+            l[1].target = StepFx::Volume;
+            fill (l[1], { 1, 0, 1, 1 });
+            pattern.xy = { StepFx::XyDepth1, StepFx::XyNone, StepFx::XyMix, StepFx::XyNone };
+            set ("stepFxX", 0.3f);
+            set ("stepFxY", 0.6f);
         }
         else    // combo: filter (16 steps), a gate of 12 against it, delay throws
         {

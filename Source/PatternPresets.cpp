@@ -94,6 +94,47 @@ std::vector<float> wave (int n, float centre, float amount, float turns = 1.0f)
     return v;
 }
 
+// 07-12-2026, the new effects: a Peine step at a note (Hz), an Anillo step at its sine's Hz, a Bitcrusher step at its
+// bits, a Downsampler step dividing the rate by f
+std::vector<float> combs (std::initializer_list<float> hz)
+{
+    std::vector<float> v;
+    for (const float f : hz)
+        v.push_back (f <= 0.0f ? 0.0f : std::log (f / 40.0f) / std::log (100.0f));
+    return v;
+}
+std::vector<float> rings (std::initializer_list<float> hz)
+{
+    std::vector<float> v;
+    for (const float f : hz)
+        v.push_back (f <= 0.0f ? 0.0f : std::log (f / 30.0f) / std::log (100.0f));
+    return v;
+}
+std::vector<float> bits (std::initializer_list<float> b)
+{
+    std::vector<float> v;
+    for (const float x : b)
+        v.push_back (x <= 0.0f ? 0.0f : (16.0f - x) / 14.0f);
+    return v;
+}
+std::vector<float> downs (std::initializer_list<float> f)
+{
+    std::vector<float> v;
+    for (const float x : f)
+        v.push_back (x <= 1.0f ? 0.0f : std::log (x) / std::log (60.0f));
+    return v;
+}
+// a filter lane that is open (neutral) where the step is 0 Hz: Paso banda, Muesca and Pico rest at the top
+std::vector<float> bands (std::initializer_list<float> hz)
+{
+    std::vector<float> v;
+    for (const float f : hz)
+        v.push_back (f <= 0.0f ? 1.0f : cut (f));
+    return v;
+}
+// x: on (amount 1), -: two thirds, o: a third, .: off, for Chorus, Flanger, Excitador and the like
+std::vector<float> amount (const char* s) { return gate (s); }
+
 using namespace StepFx;
 
 std::vector<FxPreset> makeStepFx()
@@ -105,6 +146,7 @@ std::vector<FxPreset> makeStepFx()
     };
 
    #include "PatternPresetsFx.inc"
+   #include "PatternPresetsFx2.inc"
     return list;
 }
 

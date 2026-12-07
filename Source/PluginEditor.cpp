@@ -2043,9 +2043,11 @@ private:
 };
 
 //==============================================================================
-// STEP FX (06-12-2026): the three lanes. Each one's head: its effect, Ritmo and length (menus), Profundidad and Deslizar
-// (sliders), the dice and the eraser; then its 64 steps, drawn from the effect's neutral value (from the middle for
-// Panorama and Tono). Drag to draw, double-click a step to put it back to neutral.
+// STEP FX (06-12-2026): the three lanes. Each one's head: its effect, Ritmo and length (menus), the operations (OPS),
+// the dice and the eraser; Profundidad, Deslizar and Swing, and the envelope of each step (Ataque, Mantener, Caída);
+// then its 64 steps, drawn from the effect's neutral value (from the middle for Panorama, Tono and Anchura). What a
+// drag draws: Valor, Duración (the part of the step where it acts) or Ligado (a click joins a step to the next one).
+// Under the lanes, the XY pad and its four destinations (07-12-2026).
 class StepFxGrid : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
@@ -2053,25 +2055,26 @@ public:
     {
         pattern = proc.stepFxPattern();
         shownText = proc.apvts.state.getProperty ("stepFxPattern").toString();
+        const char* tips[numKnobs] = {
+            "Profundidad: cuánto se aleja el efecto de neutro en cada paso (0: nada; 100 %: lo dibujado).",
+            "Deslizar: de un paso al siguiente, el cambio de golpe (0) o deslizando durante todo el paso.",
+            "Swing: cada segundo paso empieza más tarde (0: recto; al máximo, a tres cuartos, 75 %).",
+            "Ataque: la parte del paso que tarda el efecto en entrar desde neutro (0: de golpe).",
+            "Mantener: la parte del paso que el efecto se queda entero antes de la Caída (al máximo: todo el paso).",
+            "Caída: la parte del paso que tarda el efecto en volver a neutro tras Mantener (0: de golpe)." };
         for (int k = 0; k < StepFx::numLanes; ++k)
-        {
-            for (auto* s : { &depth[(size_t) k], &glide[(size_t) k] })
+            for (int j = 0; j < numKnobs; ++j)
             {
-                s->setSliderStyle (juce::Slider::LinearHorizontal);
-                s->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-                s->setRange (0.0, 1.0, 0.01);
-                addAndMakeVisible (*s);
+                auto& s = knob (k, j);
+                s.setSliderStyle (juce::Slider::LinearHorizontal);
+                s.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+                s.setRange (0.0, 1.0, 0.01);
+                s.setColour (juce::Slider::trackColourId, laneColour (k));
+                s.setColour (juce::Slider::thumbColourId, laneColour (k).brighter (0.25f));
+                s.setTooltip (P::u8 (tips[j]));
+                s.onValueChange = [this, k, j] { knobValue (pattern.lane[(size_t) k], j) = (float) knob (k, j).getValue(); commit(); };
+                addAndMakeVisible (s);
             }
-            for (auto* s : { &depth[(size_t) k], &glide[(size_t) k] })
-            {
-                s->setColour (juce::Slider::trackColourId, laneColour (k));
-                s->setColour (juce::Slider::thumbColourId, laneColour (k).brighter (0.25f));
-            }
-            depth[(size_t) k].setTooltip (P::u8 ("Profundidad: cuánto se aleja el efecto de neutro en cada paso (0: nada; 100 %: lo dibujado)."));
-            glide[(size_t) k].setTooltip (P::u8 ("Deslizar: de un paso al siguiente, el cambio de golpe (0) o deslizando durante todo el paso."));
-            depth[(size_t) k].onValueChange = [this, k] { pattern.lane[(size_t) k].depth = (float) depth[(size_t) k].getValue(); commit(); };
-            glide[(size_t) k].onValueChange = [this, k] { pattern.lane[(size_t) k].glide = (float) glide[(size_t) k].getValue(); commit(); };
-        }
         const auto setup = [this] (juce::TextButton& b, const char* text, const char* tip)
         {
             b.setButtonText (P::u8 (text));
@@ -2079,7 +2082,18 @@ public:
             addAndMakeVisible (b);
         };
         setup (generateButton, "Generar", "Pasos nuevos al azar en los tres carriles, según el efecto de cada uno (una puerta para Volumen, subidas y bajadas para el filtro...).");
-        setup (clearButton, "Borrar", "Los tres carriles como al principio: Paso bajo y Volumen sin hacer nada, el tercero apagado.");
+        setup (clearButton, "Borrar", "Los tres carriles como al principio: Paso bajo y Volumen sin hacer nada, el tercero apagado, y el pad XY sin destinos.");
+        setup (modeButtons[0], "Valor", "Arrastrar sobre los pasos dibuja su valor: cuánto actúa el efecto.");
+        setup (modeButtons[1], "Duración", "Arrastrar sobre los pasos dibuja su duración: la parte del paso en la que actúa el efecto (el resto, neutro).");
+        setup (modeButtons[2], "Ligado", "Un clic en un paso lo liga al siguiente: no vuelve a empezar (sin ataque nuevo) y su valor desliza hasta el del siguiente.");
+        for (int m = 0; m < 3; ++m)
+        {
+            modeButtons[m].setClickingTogglesState (true);
+            modeButtons[m].setRadioGroupId (7301);
+            modeButtons[m].setColour (juce::TextButton::buttonOnColourId, Theme::pink.withAlpha (0.55f));
+            modeButtons[m].onClick = [this, m] { mode = m; repaint(); };
+        }
+        modeButtons[0].setToggleState (true, juce::dontSendNotification);
         generateButton.onClick = [this]
         {
             juce::Random rng;
@@ -2094,18 +2108,21 @@ public:
 
     void resized() override
     {
-        auto bar = getLocalBounds().removeFromBottom (28);
+        auto bar = bottomArea().withHeight (26);
         for (auto* b : { &generateButton, &clearButton })
         {
-            b->setBounds (bar.removeFromLeft (92));
+            b->setBounds (bar.removeFromLeft (84));
             bar.removeFromLeft (6);
         }
-        for (int k = 0; k < StepFx::numLanes; ++k)
+        bar.removeFromLeft (14);
+        for (auto& b : modeButtons)
         {
-            const auto r = rowArea (k);
-            depth[(size_t) k].setBounds (r.getX() + 40, r.getY() + 42, headWidth - 50, 16);
-            glide[(size_t) k].setBounds (r.getX() + 40, r.getY() + 60, headWidth - 50, 16);
+            b.setBounds (bar.removeFromLeft (76));
+            bar.removeFromLeft (3);
         }
+        for (int k = 0; k < StepFx::numLanes; ++k)
+            for (int j = 0; j < numKnobs; ++j)
+                knob (k, j).setBounds (knobArea (k, j));
     }
 
     void paint (juce::Graphics& g) override
@@ -2118,6 +2135,7 @@ public:
             g.setColour (i % 16 == 0 ? Theme::text.withAlpha (0.75f) : Theme::dim);
             g.drawText (juce::String (i + 1), c.getX(), 0, 40, rulerHeight - 2, juce::Justification::bottomLeft);
         }
+        const char* labels[numKnobs] = { "Prof.", "Desliz.", "Swing", "Ataque", "Mant.", "Caída" };
         for (int k = 0; k < StepFx::numLanes; ++k)
         {
             const auto& lane = pattern.lane[(size_t) k];
@@ -2147,12 +2165,28 @@ public:
                 const juce::String text = part == 0 ? juce::String::fromUTF8 (StepFx::targetName (lane.target))
                                         : part == 1 ? juce::String (StepFx::rateName (lane.rate))
                                                     : juce::String (lane.length) + P::u8 (" p.");
-                g.drawText (text + P::u8 (" ▾"), box, juce::Justification::centred);
+                g.drawFittedText (text + P::u8 (" ▾"), box.reduced (2, 0), juce::Justification::centred, 1, 0.75f);
             }
-            g.setColour (Theme::dim);
             g.setFont (Theme::font (10.0f));
-            g.drawText ("Prof.", r.getX(), r.getY() + 42, 38, 16, juce::Justification::centredLeft);
-            g.drawText ("Desliz.", r.getX(), r.getY() + 60, 38, 16, juce::Justification::centredLeft);
+            for (int j = 0; j < numKnobs; ++j)
+            {
+                const auto a = knobArea (k, j);
+                const bool byXy = drivenByXy (k, j);
+                g.setColour (byXy ? Theme::pink : Theme::dim);
+                g.drawText (byXy ? juce::String ("XY") : P::u8 (labels[j]), a.getX() - labelWidth (j), a.getY(), labelWidth (j) - 2, a.getHeight(),
+                            juce::Justification::centredLeft);
+            }
+            // OPS, the dice, the eraser
+            {
+                const auto o = opsArea (k).toFloat();
+                g.setColour (Theme::well);
+                g.fillRoundedRectangle (o, 4.0f);
+                g.setColour (Theme::dim);
+                g.drawRoundedRectangle (o.reduced (0.5f), 4.0f, 1.0f);
+                g.setColour (Theme::text);
+                g.setFont (Theme::caps (9.0f));
+                g.drawText ("OPS", o, juce::Justification::centred);
+            }
             drawIcon (g, dieArea (k).toFloat(), true);
             drawIcon (g, eraseArea (k).toFloat(), false);
 
@@ -2160,16 +2194,62 @@ public:
             const bool on = proc.paramValue (P::StepFxOn) > 0.5f && lane.target != StepFx::Off;
             for (int i = 0; i < StepFx::maxSteps; ++i)
                 drawCell (g, k, i, cellArea (k, i).toFloat(), on && i == playing);
-            // the value of the step under the mouse
-            if (hover.first == k && lane.target != StepFx::Off)
-            {
-                g.setColour (Theme::text);
-                g.setFont (Theme::font (10.5f));
-                g.drawText (P::u8 ("paso ") + juce::String (hover.second + 1) + P::u8 (": ")
-                                + StepFx::valueText (lane.target, lane.value[(size_t) hover.second], lane.depth),
-                            r.getX(), r.getBottom() - 16, headWidth - 4, 16, juce::Justification::centredLeft);
-            }
         }
+        // under the lanes: what the mouse is over, and the XY pad with its destinations
+        const auto bottom = bottomArea();
+        g.setFont (Theme::font (10.5f));
+        if (hover.first >= 0 && pattern.lane[(size_t) hover.first].target != StepFx::Off)
+        {
+            const auto& lane = pattern.lane[(size_t) hover.first];
+            const int i = hover.second;
+            juce::String text = "CARRIL " + juce::String (hover.first + 1) + P::u8 (" · paso ") + juce::String (i + 1) + ": "
+                              + StepFx::valueText (lane.target, lane.value[(size_t) i], lane.depth)
+                              + P::u8 (" · duración ") + juce::String (juce::roundToInt (lane.gate[(size_t) i] * 100.0f)) + " %"
+                              + (lane.tie[(size_t) i] != 0 ? P::u8 (" · ligado al siguiente") : juce::String());
+            g.setColour (Theme::text);
+            g.drawText (text, bottom.getX(), bottom.getY() + 34, xyDestArea (0).getX() - bottom.getX() - 8, 16, juce::Justification::centredLeft);
+        }
+        g.setColour (Theme::dim);
+        const char* modeHelp[] = { "Arrastra para dibujar el valor de los pasos. Doble clic: el paso vuelve a neutro.",
+                                   "Arrastra para dibujar la duración de los pasos (la barra blanca). Doble clic: el paso entero.",
+                                   "Clic en un paso: se liga (o se suelta) con el siguiente. La raya bajo los pasos marca los ligados." };
+        g.drawText (P::u8 (modeHelp[mode]), bottom.getX(), bottom.getY() + 54, xyDestArea (0).getX() - bottom.getX() - 8, 16, juce::Justification::centredLeft);
+
+        for (int j = 0; j < 4; ++j)
+        {
+            const auto box = xyDestArea (j);
+            g.setColour (Theme::dim);
+            g.setFont (Theme::caps (9.5f));
+            if (j % 2 == 0)
+                g.drawText (j < 2 ? "X" : "Y", box.getX() - 16, box.getY(), 14, box.getHeight(), juce::Justification::centredRight);
+            g.setColour (Theme::well);
+            g.fillRoundedRectangle (box.toFloat(), 3.0f);
+            g.setColour (Theme::pink.withAlpha (pattern.xy[(size_t) j] != StepFx::XyNone ? 0.7f : 0.25f));
+            g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 3.0f, 1.0f);
+            g.setColour (Theme::text);
+            g.setFont (Theme::font (10.5f));
+            g.drawFittedText (juce::String::fromUTF8 (StepFx::xyDestName (pattern.xy[(size_t) j])) + P::u8 (" ▾"), box.reduced (3, 0),
+                              juce::Justification::centred, 1, 0.75f);
+        }
+        const auto pad = xyArea().toFloat();
+        g.setColour (Theme::well);
+        g.fillRoundedRectangle (pad, 4.0f);
+        g.setColour (Theme::pink.withAlpha (0.45f));
+        g.drawRoundedRectangle (pad.reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (Theme::dim.withAlpha (0.35f));
+        for (int q = 1; q < 4; ++q)
+        {
+            g.drawVerticalLine ((int) (pad.getX() + pad.getWidth() * q / 4.0f), pad.getY() + 2.0f, pad.getBottom() - 2.0f);
+            g.drawHorizontalLine ((int) (pad.getY() + pad.getHeight() * q / 4.0f), pad.getX() + 2.0f, pad.getRight() - 2.0f);
+        }
+        const float px = proc.paramValue (P::StepFxX), py = proc.paramValue (P::StepFxY);
+        const auto dot = juce::Point<float> (pad.getX() + 6.0f + (pad.getWidth() - 12.0f) * px, pad.getBottom() - 6.0f - (pad.getHeight() - 12.0f) * py);
+        const bool used = pattern.xy != std::array<int, 4> {};
+        g.setColour (Theme::pink.withAlpha (used ? 1.0f : 0.4f));
+        g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (dot));
+        g.setColour (Theme::dim);
+        g.setFont (Theme::caps (9.0f));
+        g.drawText ("XY", pad.reduced (4.0f), juce::Justification::topLeft);
     }
 
     void mouseMove (const juce::MouseEvent& e) override
@@ -2181,16 +2261,29 @@ public:
             repaint();
         }
         juce::String tip;
+        const auto pos = e.getPosition();
         for (int k = 0; k < StepFx::numLanes; ++k)
         {
-            if (menuArea (k, 0).contains (e.getPosition())) tip = P::u8 ("El efecto que mueve este carril: Paso bajo, Paso alto, Volumen, Panorama, Distorsión, Delay, Reverb o Tono (semitonos).");
-            if (menuArea (k, 1).contains (e.getPosition())) tip = P::u8 ("Ritmo: lo que dura cada paso, a tempo de la canción.");
-            if (menuArea (k, 2).contains (e.getPosition())) tip = P::u8 ("Cuántos pasos suenan antes de volver al primero (1 a 64). Carriles de longitudes distintas se desplazan entre sí.");
-            if (dieArea (k).contains (e.getPosition())) tip = P::u8 ("Pasos al azar en este carril, según su efecto.");
-            if (eraseArea (k).contains (e.getPosition())) tip = P::u8 ("Todos los pasos de este carril donde su efecto no hace nada.");
+            if (menuArea (k, 0).contains (pos)) tip = P::u8 ("El efecto que mueve este carril: filtros (Paso bajo, Paso alto, Paso banda, Muesca, Pico, Peine, Vocal), "
+                                                             "nivel y espacio (Volumen, Panorama, Anchura), color (Distorsión, Excitador, Bitcrusher, Downsampler, Anillo), "
+                                                             "modulación (Chorus, Flanger, Phaser, Tono), tiempo (Repetidor, Reverse, Frenado, Congelar, Media vel.) "
+                                                             "y envíos (Delay, Eco tiempo, Eco realim., Reverb).");
+            if (menuArea (k, 1).contains (pos)) tip = P::u8 ("Ritmo: lo que dura cada paso, a tempo de la canción.");
+            if (menuArea (k, 2).contains (pos)) tip = P::u8 ("Cuántos pasos suenan antes de volver al primero (1 a 64). Carriles de longitudes distintas se desplazan entre sí.");
+            if (opsArea (k).contains (pos))     tip = P::u8 ("Operaciones con los pasos de este carril: invertir, al revés, desplazar, duplicar.");
+            if (dieArea (k).contains (pos))     tip = P::u8 ("Pasos al azar en este carril, según su efecto.");
+            if (eraseArea (k).contains (pos))   tip = P::u8 ("Todos los pasos de este carril donde su efecto no hace nada.");
         }
+        for (int j = 0; j < 4; ++j)
+            if (xyDestArea (j).contains (pos))
+                tip = P::u8 ("Lo que mueve el pad XY en este eje: la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX. "
+                             "Mientras tiene destino, el pad manda sobre ese control.");
+        if (xyArea().contains (pos))
+            tip = P::u8 ("Pad XY: arrastra el punto. X mueve sus dos destinos, Y los suyos. Se puede automatizar desde el DAW (XY: X y XY: Y).");
         if (hit.first >= 0)
-            tip = P::u8 ("Arrastra para dibujar los pasos. Doble clic: el paso vuelve a neutro.");
+            tip = P::u8 (mode == 0 ? "Arrastra para dibujar los pasos. Doble clic: el paso vuelve a neutro."
+                       : mode == 1 ? "Arrastra para dibujar la duración de los pasos. Doble clic: el paso entero."
+                                   : "Clic: liga el paso al siguiente (o lo suelta).");
         setTooltip (tip);
     }
 
@@ -2211,6 +2304,11 @@ public:
                     showMenu (k, part);
                     return;
                 }
+            if (opsArea (k).contains (pos))
+            {
+                showOps (k);
+                return;
+            }
             if (dieArea (k).contains (pos))
             {
                 juce::Random rng;
@@ -2225,53 +2323,150 @@ public:
                 return;
             }
         }
+        for (int j = 0; j < 4; ++j)
+            if (xyDestArea (j).contains (pos))
+            {
+                showXyMenu (j);
+                return;
+            }
         dragLane = -1;
+        draggingPad = false;
+        if (xyArea().contains (pos))
+        {
+            draggingPad = true;
+            for (const char* id : { "stepFxX", "stepFxY" })
+                if (auto* prm = proc.apvts.getParameter (id))
+                    prm->beginChangeGesture();
+            setPad (pos);
+            return;
+        }
         if (const auto hit = cellAt (pos); hit.first >= 0)
         {
             dragLane = hit.first;
-            setCell (hit.first, hit.second, pos.y);
+            if (mode == 2)
+            {
+                auto& t = pattern.lane[(size_t) hit.first].tie[(size_t) hit.second];
+                tieValue = t != 0 ? 0 : 1;
+                t = (unsigned char) tieValue;
+                lastTieStep = hit.second;
+                commit();
+            }
+            else
+                setCell (hit.first, hit.second, pos.y);
         }
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        const auto pos = e.getPosition();
+        if (draggingPad)
+        {
+            setPad (pos);
+            return;
+        }
         if (dragLane < 0)
             return;
-        const auto pos = e.getPosition();
         const int i = juce::jlimit (0, StepFx::maxSteps - 1, (int) ((pos.x - cellsLeft()) / std::max (1.0f, cellWidth())));
+        if (mode == 2)
+        {
+            if (i != lastTieStep)
+            {
+                pattern.lane[(size_t) dragLane].tie[(size_t) i] = (unsigned char) tieValue;
+                lastTieStep = i;
+                commit();
+            }
+            return;
+        }
         setCell (dragLane, i, pos.y);
     }
 
-    void mouseUp (const juce::MouseEvent&) override { dragLane = -1; }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (draggingPad)
+            for (const char* id : { "stepFxX", "stepFxY" })
+                if (auto* prm = proc.apvts.getParameter (id))
+                    prm->endChangeGesture();
+        draggingPad = false;
+        dragLane = -1;
+    }
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (const auto hit = cellAt (e.getPosition()); hit.first >= 0)
+        if (const auto hit = cellAt (e.getPosition()); hit.first >= 0 && mode != 2)
         {
             auto& lane = pattern.lane[(size_t) hit.first];
-            lane.value[(size_t) hit.second] = StepFx::neutralValue (lane.target);
+            if (mode == 0)
+                lane.value[(size_t) hit.second] = StepFx::neutralValue (lane.target);
+            else
+                lane.gate[(size_t) hit.second] = 1.0f;
             commit();
         }
     }
 
 private:
+    static constexpr int numKnobs = 6;
     // a colour per lane (rosa = STEP FX, then turquesa and amarillo; docs/colores_modulos.md)
     static juce::Colour laneColour (int k) { return k == 0 ? Theme::pink : k == 1 ? Theme::teal : Theme::warning; }
-    static constexpr int headWidth = 166, rulerHeight = 16, laneGap = 10, padX = 8, padY = 6;
-    int laneHeight() const { return std::max (92, (getHeight() - rulerHeight - 38 - (StepFx::numLanes - 1) * laneGap) / StepFx::numLanes); }
+    static constexpr int headWidth = 236, rulerHeight = 16, laneGap = 10, padX = 8, padY = 6, bottomHeight = 112;
+    juce::Slider& knob (int k, int j) { return knobs[(size_t) (k * numKnobs + j)]; }
+    static float& knobValue (StepFx::Lane& l, int j)
+    {
+        switch (j)
+        {
+            case 0: return l.depth;
+            case 1: return l.glide;
+            case 2: return l.swing;
+            case 3: return l.attack;
+            case 4: return l.hold;
+            default: return l.release;
+        }
+    }
+    // the XY pad drives this lane's Profundidad (0), Deslizar (1) or Swing (2)
+    bool drivenByXy (int k, int j) const
+    {
+        if (j > 2)
+            return false;
+        const int dest = (j == 0 ? StepFx::XyDepth1 : j == 1 ? StepFx::XyGlide1 : StepFx::XySwing1) + k;
+        return std::find (pattern.xy.begin(), pattern.xy.end(), dest) != pattern.xy.end();
+    }
+    static int labelWidth (int j) { return j < 3 ? 38 : 42; }
+    int laneHeight() const { return std::max (104, (getHeight() - rulerHeight - bottomHeight - (StepFx::numLanes - 1) * laneGap) / StepFx::numLanes); }
     juce::Rectangle<int> cardArea (int k) const { return { 0, rulerHeight + k * (laneHeight() + laneGap), getWidth(), laneHeight() }; }
     juce::Rectangle<int> rowArea (int k) const { return cardArea (k).reduced (padX, padY); }
+    juce::Rectangle<int> bottomArea() const { const int y = cardArea (StepFx::numLanes - 1).getBottom() + 8; return { 0, y, getWidth(), getHeight() - y }; }
+    juce::Rectangle<int> knobArea (int k, int j) const
+    {
+        const auto r = rowArea (k);
+        const int col = j / 3, row = j % 3;
+        const int x = r.getX() + (col == 0 ? labelWidth (0) : 118 + labelWidth (3));
+        return { x, r.getY() + 42 + row * 18, col == 0 ? 112 - labelWidth (0) : headWidth - 128 - labelWidth (3), 16 };
+    }
     juce::Rectangle<int> menuArea (int k, int part) const
     {
         const auto r = rowArea (k);
-        const int widths[] = { 70, 44, 44 };
+        const int widths[] = { 92, 48, 48 };
         int x = r.getX();
         for (int p = 0; p < part; ++p)
             x += widths[p] + 3;
         return { x, r.getY() + 18, widths[part], 18 };
     }
+    juce::Rectangle<int> opsArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 86, r.getY() - 1, 34, 18 }; }
     juce::Rectangle<int> dieArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 46, r.getY() - 1, 18, 18 }; }
     juce::Rectangle<int> eraseArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 24, r.getY() - 1, 18, 18 }; }
+    juce::Rectangle<int> xyArea() const
+    {
+        const auto b = bottomArea();
+        const int side = std::max (40, b.getHeight() - 2);
+        return { b.getRight() - padX - side, b.getY(), side, side };
+    }
+    juce::Rectangle<int> xyDestArea (int j) const
+    {
+        const auto pad = xyArea();
+        const int w = 132, h = 20;
+        const int x = pad.getX() - 12 - (2 - j % 2) * (w + 4) + 4;
+        const int y = pad.getY() + (j < 2 ? 14 : 58);
+        return { x, y, w, h };
+    }
     int cellsLeft() const { return padX + headWidth; }
     float cellWidth() const { return (float) (getWidth() - 2 * padX - headWidth) / (float) StepFx::maxSteps; }
     juce::Rectangle<int> cellArea (int k, int i) const
@@ -2320,12 +2515,26 @@ private:
         const auto inner = r.reduced (1.0f, 2.0f);
         const float v = lane.value[(size_t) i];
         const float from = StepFx::neutralValue (lane.target);
-        const bool fromMiddle = lane.target == StepFx::Pan || lane.target == StepFx::Pitch;
-        const float base = fromMiddle ? 0.5f : (from > 0.5f ? 1.0f : 0.0f);
+        const float base = StepFx::fromMiddle (lane.target) ? 0.5f : (from > 0.5f ? 1.0f : 0.0f);
         const float yv = inner.getBottom() - inner.getHeight() * v, yb = inner.getBottom() - inner.getHeight() * base;
+        const float gate = lane.gate[(size_t) i];
         g.setColour (colour);
-        // the bar from the effect's neutral (the top for Paso bajo and Volumen: a step down is a step that acts)
-        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (inner.getX(), std::min (yv, yb), inner.getRight(), std::max (yv, yb) + 1.0f));
+        // the bar from the effect's neutral (the top for Paso bajo and Volumen: a step down is a step that acts), as
+        // wide as the step's Duración
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (inner.getX(), std::min (yv, yb), inner.getX() + std::max (1.0f, inner.getWidth() * gate),
+                                                                std::max (yv, yb) + 1.0f));
+        if (mode == 1)
+        {
+            // Duración: a white bar on the left, as tall as the part of the step that acts
+            g.setColour (Theme::text.withAlpha (inLength ? 0.75f : 0.25f));
+            g.fillRect (juce::Rectangle<float> (inner.getX(), inner.getBottom() - inner.getHeight() * gate, 2.0f, inner.getHeight() * gate));
+        }
+        if (lane.tie[(size_t) i] != 0)
+        {
+            // Ligado: a line under the step that reaches into the next one
+            g.setColour (laneColour (k).withAlpha (inLength ? 1.0f : 0.35f).brighter (0.3f));
+            g.fillRect (juce::Rectangle<float> (inner.getX() + inner.getWidth() * 0.5f, r.getBottom() - (mode == 2 ? 5.0f : 3.0f), inner.getWidth() + 3.0f, mode == 2 ? 4.0f : 2.0f));
+        }
     }
 
     void setCell (int k, int i, int y)
@@ -2333,6 +2542,16 @@ private:
         const auto r = cellArea (k, i).toFloat().reduced (1.0f, 2.0f);
         float v = juce::jlimit (0.0f, 1.0f, (r.getBottom() - (float) y) / std::max (1.0f, r.getHeight()));
         auto& lane = pattern.lane[(size_t) k];
+        if (mode == 1)
+        {
+            const float gate = juce::jlimit (0.05f, 1.0f, std::round (v * 20.0f) / 20.0f);
+            if (lane.gate[(size_t) i] != gate)
+            {
+                lane.gate[(size_t) i] = gate;
+                commit();
+            }
+            return;
+        }
         if (lane.target == StepFx::Pitch)
             v = 0.5f + std::round ((v - 0.5f) * 24.0f) / 24.0f;        // whole semitones
         else
@@ -2344,13 +2563,30 @@ private:
         }
     }
 
+    void setPad (juce::Point<int> pos)
+    {
+        const auto pad = xyArea().toFloat().reduced (6.0f);
+        const float x = juce::jlimit (0.0f, 1.0f, ((float) pos.x - pad.getX()) / std::max (1.0f, pad.getWidth()));
+        const float y = juce::jlimit (0.0f, 1.0f, (pad.getBottom() - (float) pos.y) / std::max (1.0f, pad.getHeight()));
+        if (auto* prm = proc.apvts.getParameter ("stepFxX"))
+            prm->setValueNotifyingHost (x);
+        if (auto* prm = proc.apvts.getParameter ("stepFxY"))
+            prm->setValueNotifyingHost (y);
+        repaint();
+    }
+
     void showMenu (int k, int part)
     {
         juce::PopupMenu menu;
         auto& lane = pattern.lane[(size_t) k];
         if (part == 0)
-            for (int t = 0; t < StepFx::numTargets; ++t)
-                menu.addItem (t + 1, juce::String::fromUTF8 (StepFx::targetName (t)), true, t == lane.target);
+            for (const int t : StepFx::menuOrder())        // in groups: filters, level, colour, modulation, time, sends
+            {
+                if (t < 0)
+                    menu.addSectionHeader (juce::String::fromUTF8 (StepFx::groupName (-t)));
+                else
+                    menu.addItem (t + 1, juce::String::fromUTF8 (StepFx::targetName (t)), true, t == lane.target);
+            }
         else if (part == 1)
             for (int r = 0; r < StepFx::numRates; ++r)
                 menu.addItem (r + 1, StepFx::rateName (r), true, r == lane.rate);
@@ -2380,13 +2616,62 @@ private:
                             });
     }
 
+    void showOps (int k)
+    {
+        juce::PopupMenu menu;
+        const auto& lane = pattern.lane[(size_t) k];
+        menu.addItem (1, P::u8 ("Invertir (los pasos altos, bajos)"));
+        menu.addItem (2, P::u8 ("Al revés"));
+        menu.addItem (3, P::u8 ("Desplazar a la derecha"));
+        menu.addItem (4, P::u8 ("Desplazar a la izquierda"));
+        menu.addItem (5, P::u8 ("Duplicar (el doble de pasos)"), lane.length * 2 <= StepFx::maxSteps);
+        menu.addSeparator();
+        menu.addItem (6, P::u8 ("Todos los pasos enteros (duración)"));
+        menu.addItem (7, P::u8 ("Quitar los ligados"));
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (opsArea (k))),
+                            [safe = juce::Component::SafePointer<StepFxGrid> (this), k] (int chosen)
+                            {
+                                if (safe == nullptr || chosen <= 0)
+                                    return;
+                                auto& pat = safe->pattern;
+                                switch (chosen)
+                                {
+                                    case 1: StepFx::invert (pat, k); break;
+                                    case 2: StepFx::reverse (pat, k); break;
+                                    case 3: StepFx::shift (pat, k, 1); break;
+                                    case 4: StepFx::shift (pat, k, -1); break;
+                                    case 5: StepFx::duplicate (pat, k); break;
+                                    case 6: pat.lane[(size_t) k].gate.fill (1.0f); break;
+                                    default: pat.lane[(size_t) k].tie.fill (0); break;
+                                }
+                                safe->commit();
+                            });
+    }
+
+    void showXyMenu (int j)
+    {
+        juce::PopupMenu menu;
+        for (int d = 0; d < StepFx::numXyDests; ++d)
+        {
+            if (d == StepFx::XyDepth1 || d == StepFx::XyMix)
+                menu.addSeparator();
+            menu.addItem (d + 1, juce::String::fromUTF8 (StepFx::xyDestName (d)), true, pattern.xy[(size_t) j] == d);
+        }
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (xyDestArea (j))),
+                            [safe = juce::Component::SafePointer<StepFxGrid> (this), j] (int chosen)
+                            {
+                                if (safe == nullptr || chosen <= 0)
+                                    return;
+                                safe->pattern.xy[(size_t) j] = chosen - 1;
+                                safe->commit();
+                            });
+    }
+
     void syncSliders()
     {
         for (int k = 0; k < StepFx::numLanes; ++k)
-        {
-            depth[(size_t) k].setValue (pattern.lane[(size_t) k].depth, juce::dontSendNotification);
-            glide[(size_t) k].setValue (pattern.lane[(size_t) k].glide, juce::dontSendNotification);
-        }
+            for (int j = 0; j < numKnobs; ++j)
+                knob (k, j).setValue (knobValue (pattern.lane[(size_t) k], j), juce::dontSendNotification);
     }
 
     void commit()
@@ -2412,10 +2697,12 @@ private:
     ReanimaProcessor& proc;
     StepFx::Pattern pattern;
     juce::String shownText;
-    int dragLane = -1;
+    int dragLane = -1, mode = 0, tieValue = 1, lastTieStep = -1;
+    bool draggingPad = false;
     std::pair<int, int> hover { -1, -1 };
-    std::array<juce::Slider, StepFx::numLanes> depth, glide;
+    std::array<juce::Slider, StepFx::numLanes * numKnobs> knobs;
     juce::TextButton generateButton, clearButton;
+    std::array<juce::TextButton, 3> modeButtons;
 };
 
 class StepGrid : public juce::Component, private juce::Timer

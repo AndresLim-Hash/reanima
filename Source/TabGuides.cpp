@@ -623,8 +623,8 @@ void stepFxPage (Writer& w)
            "el acorde se abre y se cierra con el filtro y se corta a ritmo con Volumen.");
     w.add ("Dibujar los pasos",
            "Arrastra sobre las casillas de un carril para dibujar; doble clic devuelve un paso a neutro. "
-           "La barra sale del punto donde el efecto no hace nada: arriba para Paso bajo y Volumen, abajo para los demás, "
-           "el centro para Panorama y Tono.",
+           "La barra sale del punto donde el efecto no hace nada: arriba para Paso bajo, Paso banda, Muesca, Pico y Volumen, abajo para los demás, "
+           "el centro para Panorama, Tono y Anchura.",
            w.section ("STEP FX"),
            "con Volumen en un carril, baja a cero un paso de cada dos.",
            "el sonido se corta a semicorcheas; el recuadro naranja marca el paso que suena.");
@@ -637,7 +637,9 @@ void stepFxPage (Writer& w)
            "pon Cada nota y toca notas sueltas.",
            "cada nota empieza el patrón desde el principio.");
     w.add ("Efecto, ritmo y longitud",
-           "En la cabecera de cada carril: el efecto (Paso bajo, Paso alto, Volumen, Panorama, Distorsión, Delay, Reverb o Tono), "
+           "En la cabecera de cada carril: el efecto, en grupos (filtros, con Vocal; Volumen, Panorama y Anchura; color: Distorsión, Excitador, "
+           "Bitcrusher, Downsampler y Anillo; modulación: Chorus, Flanger, Phaser y Tono; tiempo: Repetidor, Reverse, Frenado, Congelar y "
+           "Media vel.; envíos: Delay, Eco tiempo, Eco realim. y Reverb), "
            "el Ritmo de cada paso y cuántos pasos suenan antes de volver al primero.",
            w.section ("STEP FX"),
            "pon un carril en Delay con dos pasos arriba.",
@@ -650,6 +652,24 @@ void stepFxPage (Writer& w)
            w.section ("STEP FX"),
            "dibuja un filtro con saltos grandes y sube Deslizar.",
            "el filtro barre en vez de saltar.");
+    w.add ("Swing y envolvente",
+           "Swing retrasa cada segundo paso (al máximo, a tres cuartos). Ataque, Mantener y Caída dan forma al efecto dentro de cada paso: "
+           "entra desde neutro, se queda y vuelve a neutro.",
+           w.section ("STEP FX"),
+           "con Volumen a cero en todos los pasos, sube Ataque al máximo.",
+           "cada paso empieza sonando y se va apagando: una puerta que respira.");
+    w.add ("Duración y Ligado",
+           "Con los botones de abajo eliges qué dibujas. Duración: la parte de cada paso en la que actúa el efecto. "
+           "Ligado: un clic une un paso con el siguiente; no vuelve a empezar y su valor desliza hasta el del siguiente.",
+           w.section ("STEP FX"),
+           "pulsa Ligado y haz clic en un paso de un filtro.",
+           "ese paso barre hasta el valor del siguiente, sin salto.");
+    w.add ("OPS y pad XY",
+           "OPS, en cada carril: invertir, al revés, desplazar y duplicar los pasos. El pad XY mueve dos destinos por eje "
+           "(Profundidad, Deslizar o Swing de un carril, o la Mezcla de todo STEP FX); se automatiza como XY: X y XY: Y.",
+           w.section ("STEP FX"),
+           "pon Mezcla en Y y baja el punto del pad.",
+           "STEP FX se mezcla con el sonido seco hasta desaparecer.");
     w.add ("Carriles de distinta longitud",
            "Con longitudes distintas (por ejemplo 16 y 12), los carriles se desplazan entre sí y el resultado tarda más en repetirse.",
            w.section ("STEP FX"),

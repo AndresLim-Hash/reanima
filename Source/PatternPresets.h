@@ -4,7 +4,7 @@
 #include "StepSeq.h"
 #include <vector>
 
-// Factory presets of the two step modules (06-12-2026): 200 for STEP FX and 200 for ARP · SEQ (100 Arp, 100 Seq), chosen from a menu on
+// Factory presets of the two step modules (06-12-2026): 200 (250 since 07-12-2026) for STEP FX and 200 for ARP · SEQ (100 Arp, 100 Seq), chosen from a menu on
 // each tab's title line. A STEP FX preset is its three lanes (Inicio stays the user's). An ARP · SEQ preset is its
 // pattern and how it plays it (Modo, Estilo, Dirección, Ritmo, Octavas, Swing, Gate): the key, Sync, Tempo, Latch and
 // Densidad stay the user's, and the notes are degrees of the key, so every preset plays in the key that is set.

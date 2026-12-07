@@ -9,7 +9,9 @@ constexpr int Mechanism_RealPiano = 6, Mechanism_RealPick = 7, Mechanism_RealGui
 
 const std::vector<const char*>& categories()
 {
-    static const std::vector<const char*> list { "Natural", "Transformado", "Híbrido", "Sintético", "Rítmico", "Arpegios", "Secuencias", "Efectos a ritmo", "Urbano latino", "Garage y bass", "Club", "Hip-hop y trap", "Percusivo", "Agresivo", "Industrial", "Cinemático", "Oscuro",
+    static const std::vector<const char*> list { "Natural", "Transformado", "Híbrido", "Sintético", "Rítmico", "Arpegios", "Secuencias", "Efectos a ritmo", "Urbano latino", "Garage y bass", "Club", "Hip-hop y trap",
+                                                 "STEP FX · Bajos", "STEP FX · Leads y plucks", "STEP FX · Teclas y acordes", "STEP FX · Pads y drones", "STEP FX · Ritmo y efectos",
+                                                 "Percusivo", "Agresivo", "Industrial", "Cinemático", "Oscuro",
                                                  "Atmósfera", "Evolutivo", "Experimental" };
     return list;
 }
@@ -406,6 +408,7 @@ const std::vector<Preset>& presets()
 #include "FactoryBank2.inc"    // the 44 of 29-11-2026, to 250 (research/presets/banco250.py)
 #include "FactoryBank3.inc"    // the 50 of 06-12-2026, to 300, with ARP · SEQ and STEP FX (research/presets/banco300.py)
 #include "FactoryBank4.inc"    // the 50 of 07-12-2026 that replace the 50 most redundant (research/presets/banco_actual.py)
+#include "FactoryBank5.inc"    // the 50 of 07-12-2026 made around the new STEP FX effects (research/presets/banco_stepfx.py)
     };
     applyLevels (l);
     return l; }();

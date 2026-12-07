@@ -4,6 +4,25 @@
 
 namespace live_checks
 {
+// The time this thread has really run, in ms (user + kernel): what a measurement costs the interface's thread, without
+// the time other programs took the processor away (07-12-2026: the check of the drawings measured the wall clock, and
+// failed whenever the computer was busy with something else). Elsewhere, the wall clock.
+inline double threadCpuMs()
+{
+   #if JUCE_WINDOWS
+    FILETIME created {}, exited {}, kernel {}, user {};
+    if (GetThreadTimes (GetCurrentThread(), &created, &exited, &kernel, &user) != 0)
+    {
+        const auto ticks = [] (const FILETIME& f) { return ((unsigned long long) f.dwHighDateTime << 32) | f.dwLowDateTime; };
+        return (double) (ticks (kernel) + ticks (user)) * 1.0e-4;       // 100 ns units
+    }
+   #endif
+    return juce::Time::getMillisecondCounterHiRes();
+}
+}
+
+namespace live_checks
+{
 // A settings file of its own, so that the tests never touch this computer's.
 struct TempSettings
 {
@@ -707,30 +726,45 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
         parts[0] += t1 - t0; parts[1] += t2 - t1; parts[2] += t3 - t2; parts[3] += t4 - t3;
     }
     const double perFrame = paintMs / frames;
-    double ownMs = 0.0, ownWorst = 0.0;
+    double ownMs = 0.0, ownWorst = 0.0, ownCpuMs = 0.0, blockMs = 0.0;
+    const int ownFrames = 360;      // 6 s of frames: the thread's clock counts in steps of 15.6 ms
     {
         // the same painting, each drawing into an image of its own size (as a window repaints just that part)
         std::vector<juce::Image> own;
         for (auto* l : lfos) own.emplace_back (juce::Image::ARGB, l->getWidth(), l->getHeight(), true);
         juce::Image envImage (juce::Image::ARGB, env->getWidth(), env->getHeight(), true), meterImage (juce::Image::ARGB, meters->getWidth(), meters->getHeight(), true);
-        double textMs = 0.0;
-        for (int k = 0; k < frames; ++k)
+        double textMs = 0.0, ownParts[4] {};
+        const double cpu0 = threadCpuMs();
+        for (int k = 0; k < ownFrames; ++k)
         {
+            const double tBlock = juce::Time::getMillisecondCounterHiRes();
             b.clear();
             juce::MidiBuffer none;
             p.processBlock (b, none);
             const double t0 = juce::Time::getMillisecondCounterHiRes();
+            blockMs += t0 - tBlock;
             e->runLiveFrame();
+            const double ta = juce::Time::getMillisecondCounterHiRes();
             for (size_t i = 0; i < lfos.size(); ++i) { juce::Graphics g (own[i]); lfos[i]->paintEntireComponent (g, false); }
+            const double tb = juce::Time::getMillisecondCounterHiRes();
             { juce::Graphics g (envImage); env->paintEntireComponent (g, false); }
+            const double tc = juce::Time::getMillisecondCounterHiRes();
             { juce::Graphics g (meterImage); meters->paintEntireComponent (g, false); }
             ownMs += juce::Time::getMillisecondCounterHiRes() - t0;
+            ownParts[0] += ta - t0; ownParts[1] += tb - ta; ownParts[2] += tc - tb; ownParts[3] += juce::Time::getMillisecondCounterHiRes() - tc;
             ownWorst = std::max (ownWorst, juce::Time::getMillisecondCounterHiRes() - t0);
             const double t1 = juce::Time::getMillisecondCounterHiRes();
             { juce::Graphics g (meterImage); g.setFont (Theme::font (10.0f)); g.drawFittedText ("+1.0 st", 0, 0, 40, 12, juce::Justification::centred, 1); }
             textMs += juce::Time::getMillisecondCounterHiRes() - t1;
         }
-        std::printf ("   (medida) pintando cada uno en su propia imagen: %.3f ms por fotograma; un texto de 10 px: %.3f ms\n", ownMs / frames, textMs / frames);
+        // the thread's own time, the text included: taken off with its share of the wall clock
+        const double cpuAll = threadCpuMs() - cpu0;
+        const double wallAll = ownMs + textMs + blockMs;
+        ownCpuMs = wallAll > 0.0 ? cpuAll * ownMs / wallAll : cpuAll;
+        std::printf ("   (medida) pintando cada uno en su propia imagen: %.3f ms por fotograma de reloj, %.3f ms de procesador del hilo; un texto de 10 px: %.3f ms\n",
+                     ownMs / ownFrames, ownCpuMs / ownFrames, textMs / ownFrames);
+        std::printf ("   (medida) en su propia imagen: leer %.3f ms, 3 LFO %.3f ms, ENV 2 %.3f ms, Expresión %.3f ms\n",
+                     ownParts[0] / ownFrames, ownParts[1] / ownFrames, ownParts[2] / ownFrames, ownParts[3] / ownFrames);
     }
     std::printf ("   (medida) la parte fija se volvió a dibujar: LFO 1 %d veces, Expresión %d veces en %d fotogramas\n",
                  lfos[0]->stillRenders(), meters->stillRenders(), frames);
@@ -745,10 +779,10 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
         p.engine.live.write (big);
     }
     const double writeNs = (juce::Time::getMillisecondCounterHiRes() - w0) * 1.0e6 / 200000.0;
-    const double ownPerFrame = ownMs / frames;
+    const double ownPerFrame = ownCpuMs / ownFrames;
     check (ownPerFrame < 2.0 && writeNs < 1000.0, "CPU: un fotograma de los gráficos en vivo y la escritura de la telemetría en el audio",
-           juce::String (ownPerFrame, 2) + " ms por fotograma de media (peor " + juce::String (ownWorst, 2) + " ms) con los 5 gráficos de FILTRO · MOD "
-               "repintados enteros a 60 fps = " + juce::String (ownPerFrame * 6.0, 1) + " % de un núcleo del hilo de la interfaz; "
+           juce::String (ownPerFrame, 2) + " ms de procesador por fotograma (reloj " + juce::String (ownMs / ownFrames, 2) + " ms, peor " + juce::String (ownWorst, 2)
+               + " ms) con los 5 gráficos de FILTRO · MOD repintados enteros a 60 fps = " + juce::String (ownPerFrame * 6.0, 1) + " % de un núcleo del hilo de la interfaz; "
                + juce::String (perFrame, 2) + " ms sobre un lienzo de toda la ventana; " + juce::String (writeNs, 0) + " ns por bloque de audio");
     editor.reset();
 }

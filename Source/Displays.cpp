@@ -322,31 +322,50 @@ void EnvelopeShape::paint (juce::Graphics& g)
         g.setColour (colour.brighter (0.4f));
         g.strokePath (segment (l, lit), juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
-    const float xs[] = { l.area.getX(), l.xPeak, l.xSustain, l.xRelease, l.area.getRight() };
-    const char* letters[] = { "A", "D", "S", "R" };
-    g.setFont (Theme::font (10.0f, true));
-    for (int s = 0; s < 4; ++s)
+    // the letters are in the still image, dim; only the lit one is drawn again here (07-12-2026: text each frame was
+    // the costliest part of the drawing)
+    if (dotOn && lit >= 0)
     {
-        const bool on = dotOn && lit == s;
-        g.setColour (on ? colour.brighter (0.4f) : Theme::dim.withAlpha (0.8f));
-        g.drawText (letters[s], juce::Rectangle<float> (xs[s], l.area.getBottom() + 1.0f, std::max (8.0f, xs[s + 1] - xs[s]), 11.0f),
-                    juce::Justification::centred, false);
+        g.setFont (Theme::font (10.0f, true));
+        g.setColour (colour.brighter (0.4f));
+        g.drawText (stageLetter (lit), letterArea (l, lit), juce::Justification::centred, false);
     }
     if (! dotOn)
         return;
 
-    // released notes that let go away from Sustain: their own release, from where it started
+    // released notes that let go away from Sustain: their own release, from where it started (the dashed line is kept
+    // while the note and the drawing stay the same)
     for (int i = 0; i < dots.count; ++i)
         if (ghostFrom[(size_t) i] >= 0.0f)
         {
+            auto& cached = ghostCache[(size_t) i];
+            if (cached.from != ghostFrom[(size_t) i] || cached.area != l.area || cached.stamp != stillStamp)
+            {
+                cached.path.clear();
+                const float dash[] = { 3.0f, 3.0f };
+                juce::PathStrokeType (1.3f).createDashedStroke (cached.path, releaseFrom (l, ghostFrom[(size_t) i]), dash, 2);
+                cached.from = ghostFrom[(size_t) i];
+                cached.area = l.area;
+                cached.stamp = stillStamp;
+            }
             g.setColour (NoteDots::colourFor (dots.dots[(size_t) i].order).withAlpha (0.55f * dots.dots[(size_t) i].alpha));
-            juce::Path dashed;
-            const float dash[] = { 3.0f, 3.0f };
-            juce::PathStrokeType (1.3f).createDashedStroke (dashed, releaseFrom (l, ghostFrom[(size_t) i]), dash, 2);
-            g.fillPath (dashed);
+            g.fillPath (cached.path);
         }
     trail.draw (g, NoteDots::colourFor (dots.dots[0].order).brighter (0.3f), 0.8f, l.area.getWidth() * 0.5f);
     dots.draw (g, getLocalBounds().toFloat().reduced (4.0f));
+}
+
+const char* EnvelopeShape::stageLetter (int stage) noexcept
+{
+    static const char* letters[] = { "A", "D", "S", "R" };
+    return letters[juce::jlimit (0, 3, stage)];
+}
+
+juce::Rectangle<float> EnvelopeShape::letterArea (const Layout& l, int stage)
+{
+    const float xs[] = { l.area.getX(), l.xPeak, l.xSustain, l.xRelease, l.area.getRight() };
+    const int s = juce::jlimit (0, 3, stage);
+    return { xs[s], l.area.getBottom() + 1.0f, std::max (8.0f, xs[s + 1] - xs[s]), 11.0f };
 }
 
 juce::Path EnvelopeShape::segment (const Layout& l, int stage) const
@@ -422,6 +441,12 @@ void EnvelopeShape::paintStill (juce::Graphics& g)
     g.setColour (Theme::accent2);
     for (const auto point : { juce::Point<float> (l.xPeak, area.getY()), { l.xSustain, l.ySustain }, { l.xRelease, l.ySustain } })
         g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (point));
+    // A D S R under the curve, dim (the live frame lights the newest note's stage over its letter)
+    g.setFont (Theme::font (10.0f, true));
+    g.setColour (Theme::dim.withAlpha (0.8f));
+    for (int s = 0; s < 4; ++s)
+        g.drawText (stageLetter (s), letterArea (l, s), juce::Justification::centred, false);
+    ++stillStamp;
 }
 
 // On the curve as it is drawn, always (01-12-2026). Before, the dot stopped at the corner of Sustain for as long as

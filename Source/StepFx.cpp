@@ -1,4 +1,5 @@
 #include "StepFx.h"
+#include <algorithm>
 #include <cmath>
 
 namespace StepFx
@@ -7,21 +8,64 @@ namespace
 {
 constexpr float pi = 3.14159265358979f;
 constexpr int chunk = 64;
-constexpr double delaySeconds = 2.0, pitchWindow = 0.05;
+constexpr double delaySeconds = 2.0, pitchWindow = 0.05, combSeconds = 0.05, modSeconds = 0.03, tapeSeconds = 4.5;
+constexpr double freezeSeconds = 0.09;      // Congelar: the window looped
+// Repetidor: the slice (1/8 to 1/128); Eco tiempo: the echo (1/32 to 1/2); in beats
+constexpr double sliceBeats[] = { 0.5, 0.25, 0.125, 0.0625, 0.03125 };
+const char* const sliceNames[] = { "1/8", "1/16", "1/32", "1/64", "1/128" };
+constexpr double echoBeats[] = { 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.5, 2.0 };
+const char* const echoNames[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8.", "1/4", "1/4.", "1/2" };
+int sliceIndex (float e) noexcept { return juce::jlimit (0, 4, (int) (e * 5.0f)); }
+int echoIndex (float e) noexcept { return juce::jlimit (0, 8, (int) (e * 9.0f)); }
+// Vocal: a, e, i, o, u (the first three formants, Hz)
+constexpr float vowels[5][3] = { { 800, 1150, 2900 }, { 400, 1700, 2600 }, { 300, 2200, 3000 }, { 450, 800, 2830 }, { 325, 700, 2530 } };
 }
 
 const char* targetName (int target) noexcept
 {
-    static const char* names[] = { "—", "Paso bajo", "Paso alto", "Volumen", "Panorama", "Distorsión", "Delay", "Reverb", "Tono" };
+    static const char* names[] = { "—", "Paso bajo", "Paso alto", "Volumen", "Panorama", "Distorsión", "Delay", "Reverb", "Tono",
+                                   "Paso banda", "Muesca", "Pico", "Peine", "Anillo", "Bitcrusher", "Downsampler", "Chorus",
+                                   "Flanger", "Excitador", "Repetidor", "Reverse", "Frenado", "Phaser", "Vocal", "Anchura",
+                                   "Congelar", "Eco tiempo", "Eco realim.", "Media vel." };
+    static_assert (sizeof (names) / sizeof (names[0]) == numTargets, "a name for each effect");
     return names[juce::jlimit (0, numTargets - 1, target)];
+}
+
+const std::vector<int>& menuOrder()
+{
+    static const std::vector<int> order {
+        Off,
+        -1, LowPass, HighPass, BandPass, Notch, Peak, Comb, Formant,
+        -2, Volume, Pan, Width,
+        -3, Drive, Exciter, Bitcrush, Downsample, Ring,
+        -4, Chorus, Flanger, Phaser, Pitch,
+        -5, Repeat, Reverse, TapeStop, Freeze, HalfSpeed,
+        -6, DelaySend, EchoTime, EchoFeedback, ReverbSend };
+    return order;
+}
+
+const char* groupName (int group) noexcept
+{
+    static const char* names[] = { "Filtros", "Nivel y espacio", "Color", "Modulación", "Tiempo", "Envíos" };
+    return names[juce::jlimit (1, 6, group) - 1];
+}
+
+bool fromMiddle (int target) noexcept { return target == Pan || target == Pitch || target == Width; }
+
+const char* xyDestName (int dest) noexcept
+{
+    static const char* names[] = { "—", "Profundidad 1", "Profundidad 2", "Profundidad 3", "Deslizar 1", "Deslizar 2", "Deslizar 3",
+                                   "Swing 1", "Swing 2", "Swing 3", "Mezcla" };
+    static_assert (sizeof (names) / sizeof (names[0]) == numXyDests, "a name for each destination");
+    return names[juce::jlimit (0, numXyDests - 1, dest)];
 }
 
 float neutralValue (int target) noexcept
 {
     switch (target)
     {
-        case LowPass: case Volume: return 1.0f;
-        case Pan: case Pitch:      return 0.5f;
+        case LowPass: case Volume: case BandPass: case Notch: case Peak: return 1.0f;
+        case Pan: case Pitch: case Width: return 0.5f;
         default:                   return 0.0f;
     }
 }
@@ -36,6 +80,16 @@ float effective (int target, float v, float depth) noexcept
 }
 
 float cutoffOf (float e) noexcept { return 20.0f * std::pow (1000.0f, juce::jlimit (0.0f, 1.0f, e)); }
+// Peine: 40 Hz to 4 kHz; Anillo: 30 Hz to 3 kHz; Downsampler: the rate divided by up to 60
+float combHzOf (float e) noexcept { return 40.0f * std::pow (100.0f, juce::jlimit (0.0f, 1.0f, e)); }
+float ringHzOf (float e) noexcept { return 30.0f * std::pow (100.0f, juce::jlimit (0.0f, 1.0f, e)); }
+float bitsOf (float e) noexcept { return 16.0f - 14.0f * juce::jlimit (0.0f, 1.0f, e); }
+float downOf (float e) noexcept { return std::pow (60.0f, juce::jlimit (0.0f, 1.0f, e)); }
+float phaserHzOf (float e) noexcept { return 150.0f * std::pow (40.0f, juce::jlimit (0.0f, 1.0f, e)); }
+float vowelOf (float e) noexcept { return juce::jlimit (0.0f, 1.0f, (e - 0.1f) / 0.9f) * 4.0f; }
+// Anchura: 0 mono, the middle as it is, the top the sides 2.5 times
+float widthOf (float e) noexcept { e = juce::jlimit (0.0f, 1.0f, e); return e <= 0.5f ? e * 2.0f : 1.0f + (e - 0.5f) * 3.0f; }
+juce::String hzText (float hz) { return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz"; }
 int semitonesOf (float e) noexcept { return juce::roundToInt ((juce::jlimit (0.0f, 1.0f, e) * 2.0f - 1.0f) * 12.0f); }
 }
 
@@ -44,15 +98,24 @@ juce::String valueText (int target, float value, float depth)
     const float e = effective (target, value, depth);
     switch (target)
     {
-        case LowPass: case HighPass:
-        {
-            const float hz = cutoffOf (e);
-            return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz";
-        }
+        case LowPass: case HighPass: case BandPass: case Notch: case Peak:
+            return hzText (cutoffOf (e));
+        case Comb:       return e <= 0.0f ? juce::String ("0 %") : hzText (combHzOf (e));
+        case Ring:       return e <= 0.0f ? juce::String ("0 %") : hzText (ringHzOf (e));
+        case Bitcrush:   return e <= 0.0f ? juce::String ("0 %") : juce::String (bitsOf (e), 1) + " bits";
+        case Downsample: return e <= 0.0f ? juce::String ("0 %") : hzText (44100.0f / downOf (e));
         case Volume:     return e <= 0.001f ? juce::String ("-inf dB") : juce::String (juce::Decibels::gainToDecibels (e), 1) + " dB";
         case Pan:        { const int p = juce::roundToInt ((e * 2.0f - 1.0f) * 100.0f); return p == 0 ? juce::String ("C") : (p < 0 ? "L" + juce::String (-p) : "R" + juce::String (p)); }
         case Pitch:      { const int s = semitonesOf (e); return (s > 0 ? "+" : "") + juce::String (s) + " st"; }
-        case Drive: case DelaySend: case ReverbSend: return juce::String (juce::roundToInt (e * 100.0f)) + " %";
+        case Drive: case DelaySend: case ReverbSend: case Chorus: case Flanger: case Exciter:
+        case Reverse: case TapeStop: case Freeze: case HalfSpeed: case EchoFeedback:
+            return juce::String (juce::roundToInt (e * 100.0f)) + " %";
+        case Repeat:     return e <= 0.0f ? juce::String ("0 %") : juce::String (sliceNames[sliceIndex (e)]);
+        case EchoTime:   return e <= 0.0f ? juce::String ("0 %") : juce::String (echoNames[echoIndex (e)]);
+        case Phaser:     return e <= 0.0f ? juce::String ("0 %") : hzText (phaserHzOf (e));
+        case Formant:    { if (e <= 0.0f) return "0 %"; const char* v[] = { "a", "e", "i", "o", "u" }; const float p = vowelOf (e);
+                           const int i = juce::roundToInt (p); return juce::String (v[juce::jlimit (0, 4, i)]); }
+        case Width:      { const float w = widthOf (e); return w <= 0.0f ? juce::String ("mono") : juce::String (juce::roundToInt (w * 100.0f)) + " %"; }
         default:         return {};
     }
 }
@@ -87,30 +150,58 @@ void Pattern::neutralise (int k) noexcept
     l.value.fill (neutralValue (l.target));
 }
 
+bool Lane::shaped() const noexcept
+{
+    if (swing != 0.0f || attack != 0.0f || hold != 1.0f || release != 0.0f)
+        return true;
+    for (int i = 0; i < maxSteps; ++i)
+        if (gate[(size_t) i] != 1.0f || tie[(size_t) i] != 0)
+            return true;
+    return false;
+}
+
 bool Pattern::operator== (const Pattern& o) const noexcept
 {
     for (int k = 0; k < numLanes; ++k)
     {
         const auto& a = lane[(size_t) k];
         const auto& b = o.lane[(size_t) k];
-        if (a.target != b.target || a.length != b.length || a.rate != b.rate || a.depth != b.depth || a.glide != b.glide || a.value != b.value)
+        if (a.target != b.target || a.length != b.length || a.rate != b.rate || a.depth != b.depth || a.glide != b.glide || a.value != b.value
+            || a.swing != b.swing || a.attack != b.attack || a.hold != b.hold || a.release != b.release || a.gate != b.gate || a.tie != b.tie)
             return false;
     }
-    return true;
+    return xy == o.xy;
 }
 
-// "target,length,rate,depth,glide:v0 v1 ... v63|...": three lanes, the values with 3 decimals.
+// "target,length,rate,depth,glide:v0 v1 ... v63|...": three lanes, the values with 3 decimals. A lane whose modulator
+// was touched (07-12-2026) adds ",swing,attack,hold,release" to its head and ";g0 ... g63;0101..." (Duración, Ligado)
+// to its values; an XY pad with destinations adds "|xy:a,b,c,d". Untouched, the text is as it always was.
 juce::String Pattern::toString() const
 {
     juce::StringArray parts;
     for (const auto& l : lane)
     {
         juce::String s;
-        s << l.target << "," << l.length << "," << l.rate << "," << juce::String (l.depth, 3) << "," << juce::String (l.glide, 3) << ":";
+        const bool shaped = l.shaped();
+        s << l.target << "," << l.length << "," << l.rate << "," << juce::String (l.depth, 3) << "," << juce::String (l.glide, 3);
+        if (shaped)
+            s << "," << juce::String (l.swing, 3) << "," << juce::String (l.attack, 3) << "," << juce::String (l.hold, 3) << "," << juce::String (l.release, 3);
+        s << ":";
         for (int i = 0; i < maxSteps; ++i)
             s << (i > 0 ? " " : "") << juce::String (l.value[(size_t) i], 3);
+        if (shaped)
+        {
+            s << ";";
+            for (int i = 0; i < maxSteps; ++i)
+                s << (i > 0 ? " " : "") << juce::String (l.gate[(size_t) i], 3);
+            s << ";";
+            for (int i = 0; i < maxSteps; ++i)
+                s << (l.tie[(size_t) i] != 0 ? "1" : "0");
+        }
         parts.add (s);
     }
+    if (xy != std::array<int, 4> {})
+        parts.add ("xy:" + juce::String (xy[0]) + "," + juce::String (xy[1]) + "," + juce::String (xy[2]) + "," + juce::String (xy[3]));
     return parts.joinIntoString ("|");
 }
 
@@ -118,14 +209,15 @@ Pattern Pattern::fromString (const juce::String& text)
 {
     Pattern p;
     const auto parts = juce::StringArray::fromTokens (text, "|", "");
-    if (parts.size() != numLanes)
+    if (parts.size() != numLanes && ! (parts.size() == numLanes + 1 && parts[numLanes].startsWith ("xy:")))
         return p;
     Pattern out;
     for (int k = 0; k < numLanes; ++k)
     {
         const auto head = juce::StringArray::fromTokens (parts[k].upToFirstOccurrenceOf (":", false, false), ",", "");
-        const auto values = juce::StringArray::fromTokens (parts[k].fromFirstOccurrenceOf (":", false, false), " ", "");
-        if (head.size() != 5 || values.size() != maxSteps)
+        const auto sections = juce::StringArray::fromTokens (parts[k].fromFirstOccurrenceOf (":", false, false), ";", "");
+        const auto values = juce::StringArray::fromTokens (sections[0], " ", "");
+        if ((head.size() != 5 && head.size() != 9) || values.size() != maxSteps || (sections.size() != 1 && sections.size() != 3))
             return p;
         auto& l = out.lane[(size_t) k];
         l.target = juce::jlimit (0, numTargets - 1, head[0].getIntValue());
@@ -133,8 +225,35 @@ Pattern Pattern::fromString (const juce::String& text)
         l.rate = juce::jlimit (0, numRates - 1, head[2].getIntValue());
         l.depth = juce::jlimit (0.0f, 1.0f, head[3].getFloatValue());
         l.glide = juce::jlimit (0.0f, 1.0f, head[4].getFloatValue());
+        if (head.size() == 9)
+        {
+            l.swing = juce::jlimit (0.0f, 1.0f, head[5].getFloatValue());
+            l.attack = juce::jlimit (0.0f, 1.0f, head[6].getFloatValue());
+            l.hold = juce::jlimit (0.0f, 1.0f, head[7].getFloatValue());
+            l.release = juce::jlimit (0.0f, 1.0f, head[8].getFloatValue());
+        }
         for (int i = 0; i < maxSteps; ++i)
             l.value[(size_t) i] = juce::jlimit (0.0f, 1.0f, values[i].getFloatValue());
+        if (sections.size() == 3)
+        {
+            const auto gates = juce::StringArray::fromTokens (sections[1], " ", "");
+            const auto ties = sections[2].trim();
+            if (gates.size() != maxSteps || ties.length() != maxSteps)
+                return p;
+            for (int i = 0; i < maxSteps; ++i)
+            {
+                l.gate[(size_t) i] = juce::jlimit (0.05f, 1.0f, gates[i].getFloatValue());
+                l.tie[(size_t) i] = ties[i] == '1' ? 1 : 0;
+            }
+        }
+    }
+    if (parts.size() == numLanes + 1)
+    {
+        const auto d = juce::StringArray::fromTokens (parts[numLanes].fromFirstOccurrenceOf ("xy:", false, false), ",", "");
+        if (d.size() != 4)
+            return p;
+        for (int j = 0; j < 4; ++j)
+            out.xy[(size_t) j] = juce::jlimit (0, numXyDests - 1, d[j].getIntValue());
     }
     return out;
 }
@@ -149,13 +268,79 @@ void generate (Pattern& p, int k, juce::Random& rng)
         {
             case Volume:     v = rng.nextFloat() < 0.65f ? 1.0f : (rng.nextFloat() < 0.5f ? 0.0f : 0.4f); break;   // a gate
             case LowPass:    v = 0.35f + 0.65f * v; break;
+            case BandPass: case Peak: v = 0.25f + 0.65f * v; break;
+            case Notch:      v = 0.3f + 0.6f * v; break;
+            case Comb:       { const float notes[] = { 0.0f, 0.0f, 0.30f, 0.38f, 0.45f, 0.53f, 0.60f }; v = notes[rng.nextInt (7)]; } break;
+            case Ring:       v = rng.nextFloat() < 0.45f ? 0.25f + 0.6f * v : 0.0f; break;
+            case Bitcrush: case Downsample: v = rng.nextFloat() < 0.4f ? 0.45f + 0.5f * v : 0.0f; break;
+            case Chorus: case Flanger: case Exciter: v = rng.nextFloat() < 0.5f ? 0.4f + 0.6f * v : 0.0f; break;
             case HighPass:   v = 0.6f * v * v; break;
             case Pitch:      { const int st[] = { 0, 0, 0, 7, 12, -12, 5, -5 }; v = 0.5f + st[rng.nextInt (8)] / 24.0f; } break;
             case DelaySend: case ReverbSend: case Drive: v = rng.nextFloat() < 0.4f ? v : 0.0f; break;
+            case Repeat:     v = rng.nextFloat() < 0.3f ? 0.15f + 0.8f * v : 0.0f; break;      // a stutter now and then
+            case Reverse: case Freeze: case HalfSpeed: v = rng.nextFloat() < 0.25f ? 1.0f : 0.0f; break;
+            case TapeStop:   v = rng.nextFloat() < 0.15f ? 1.0f : 0.0f; break;
+            case Phaser:     v = 0.2f + 0.8f * v; break;
+            case Formant:    v = 0.15f + 0.85f * v; break;
+            case Width:      v = 0.2f + 0.8f * v; break;
+            case EchoTime:   v = rng.nextFloat() < 0.35f ? ((float) rng.nextInt (9) + 0.5f) / 9.0f : 0.0f; break;
+            case EchoFeedback: v = rng.nextFloat() < 0.3f ? 0.4f + 0.6f * v : 0.0f; break;
             default: break;
         }
         l.value[(size_t) i] = v;
     }
+}
+
+//==============================================================================
+void invert (Pattern& p, int k) noexcept
+{
+    auto& l = p.lane[(size_t) juce::jlimit (0, numLanes - 1, k)];
+    float lo = 1.0f, hi = 0.0f;
+    for (int i = 0; i < l.length; ++i)
+    {
+        lo = std::min (lo, l.value[(size_t) i]);
+        hi = std::max (hi, l.value[(size_t) i]);
+    }
+    for (int i = 0; i < l.length; ++i)
+        l.value[(size_t) i] = juce::jlimit (0.0f, 1.0f, lo + hi - l.value[(size_t) i]);
+}
+
+void reverse (Pattern& p, int k) noexcept
+{
+    auto& l = p.lane[(size_t) juce::jlimit (0, numLanes - 1, k)];
+    const int n = l.length;
+    std::reverse (l.value.begin(), l.value.begin() + n);
+    std::reverse (l.gate.begin(), l.gate.begin() + n);
+    // a tie joins a step to the next: back to front, it joins the one before (the one at the end stays, round the loop)
+    if (n > 1)
+        std::reverse (l.tie.begin(), l.tie.begin() + n - 1);
+}
+
+void shift (Pattern& p, int k, int by) noexcept
+{
+    auto& l = p.lane[(size_t) juce::jlimit (0, numLanes - 1, k)];
+    const int n = l.length;
+    if (n < 2)
+        return;
+    const int r = ((by % n) + n) % n;
+    std::rotate (l.value.begin(), l.value.begin() + (n - r) % n, l.value.begin() + n);
+    std::rotate (l.gate.begin(), l.gate.begin() + (n - r) % n, l.gate.begin() + n);
+    std::rotate (l.tie.begin(), l.tie.begin() + (n - r) % n, l.tie.begin() + n);
+}
+
+void duplicate (Pattern& p, int k) noexcept
+{
+    auto& l = p.lane[(size_t) juce::jlimit (0, numLanes - 1, k)];
+    const int n = l.length;
+    if (n * 2 > maxSteps)
+        return;
+    for (int i = 0; i < n; ++i)
+    {
+        l.value[(size_t) (n + i)] = l.value[(size_t) i];
+        l.gate[(size_t) (n + i)] = l.gate[(size_t) i];
+        l.tie[(size_t) (n + i)] = l.tie[(size_t) i];
+    }
+    l.length = n * 2;
 }
 
 //==============================================================================
@@ -194,7 +379,7 @@ void Processor::Svf::set (float hz, float q, float sr) noexcept
     a3 = g * a2;
 }
 
-void Processor::Svf::process (float& l, float& r, bool high) noexcept
+void Processor::Svf::process (float& l, float& r, int mode) noexcept
 {
     float* io[] = { &l, &r };
     for (int c = 0; c < 2; ++c)
@@ -205,7 +390,14 @@ void Processor::Svf::process (float& l, float& r, bool high) noexcept
         const float v2 = ic2[c] + a2 * ic1[c] + a3 * v3;
         ic1[c] = 2.0f * v1 - ic1[c];
         ic2[c] = 2.0f * v2 - ic2[c];
-        *io[c] = high ? x - k * v1 - v2 : v2;
+        switch (mode)
+        {
+            case Low:   *io[c] = v2; break;
+            case High:  *io[c] = x - k * v1 - v2; break;
+            case Band:  *io[c] = k * v1; break;                 // 0 dB at the centre
+            case Notch: *io[c] = x - k * v1; break;
+            default:    *io[c] = x + 1.82f * k * v1; break;     // Pico: +9 dB at the centre
+        }
     }
 }
 
@@ -218,6 +410,12 @@ void Processor::prepare (double sampleRate)
             d.assign ((size_t) (delaySeconds * sampleRate) + 4, 0.0f);
         for (auto& d : s.pitch)
             d.assign ((size_t) (pitchWindow * sampleRate * 2.0) + 8, 0.0f);
+        for (auto& d : s.comb)
+            d.assign ((size_t) (combSeconds * sampleRate) + 4, 0.0f);
+        for (auto& d : s.mod)
+            d.assign ((size_t) (modSeconds * sampleRate) + 4, 0.0f);
+        for (auto& d : s.tape)
+            d.assign ((size_t) (tapeSeconds * sampleRate) + 8, 0.0f);
         s.reverb.setSampleRate (sampleRate);
         juce::Reverb::Parameters rp;
         rp.roomSize = 0.82f;
@@ -236,9 +434,34 @@ void Processor::reset() noexcept
     {
         s.smooth = -1.0f;
         s.svf.reset();
-        s.lastCut = -1.0f;
+        s.lastCut = s.lastQ = -1.0f;
         for (auto& d : s.delay)
             std::fill (d.begin(), d.end(), 0.0f);
+        for (auto& d : s.comb)
+            std::fill (d.begin(), d.end(), 0.0f);
+        for (auto& d : s.mod)
+            std::fill (d.begin(), d.end(), 0.0f);
+        s.combWrite = s.modWrite = 0;
+        s.ringPhase = s.modPhase = 0.0;
+        s.holdPhase = 1.0;
+        s.held[0] = s.held[1] = s.exLp[0] = s.exLp[1] = 0.0f;
+        s.lastStep = -1;
+        s.lastBeat = -1.0e9;
+        s.tiedIn = false;
+        for (auto& d : s.tape)
+            std::fill (d.begin(), d.end(), 0.0f);
+        s.written = s.origin = 0;
+        s.readPos = s.oldPos = s.segment = 0.0;
+        s.speed = s.oldSpeed = 1.0;
+        s.fadeLeft = s.slices = 0;
+        for (auto& c : s.apZ)
+            std::fill (std::begin (c), std::end (c), 0.0f);
+        s.apFb[0] = s.apFb[1] = 0.0f;
+        for (auto& f : s.formant)
+            f.reset();
+        s.lastVowel = -1.0f;
+        s.echoDelay = s.echoOld = -1.0;
+        s.echoFade = 0;
         for (auto& d : s.pitch)
             std::fill (d.begin(), d.end(), 0.0f);
         s.delayWrite = s.pitchWrite = 0;
@@ -251,6 +474,7 @@ void Processor::reset() noexcept
     for (auto& s : shownStep)
         s.store (-1, std::memory_order_relaxed);
     freeBeat = noteBeat = 0.0;
+    xyMix = 1.0f;
     wasOn = false;
     restartCount = 0;
 }
@@ -261,7 +485,30 @@ void Processor::noteStarted (int at) noexcept
         restarts[(size_t) restartCount++] = at;
 }
 
-void Processor::process (float* L, float* R, int n, bool on, int start, const Clock& clock, const Pattern& pattern) noexcept
+namespace
+{
+// The envelope of a step (Ataque, Mantener, Caída, inside its Duración), at frac (0 to 1) of the step. A step tied from
+// the one before does not rise again; one tied to the next does not fall.
+float stepEnvelope (const Lane& l, int step, float frac, bool tiedIn) noexcept
+{
+    const float g = l.gate[(size_t) step];
+    const bool tiedOut = l.tie[(size_t) step] != 0;
+    const float a = tiedIn ? 0.0f : l.attack * g;
+    if (frac < a)
+        return frac / a;
+    if (tiedOut)
+        return 1.0f;
+    if (frac >= g)
+        return 0.0f;
+    const float t = frac - a, h = l.hold * g;
+    if (t < h)
+        return 1.0f;
+    const float r = l.release * g;
+    return r > 0.0f ? std::max (0.0f, 1.0f - (t - h) / r) : 0.0f;
+}
+}
+
+void Processor::process (float* L, float* R, int n, bool on, int start, const Clock& clock, const Pattern& pattern, float x, float y) noexcept
 {
     if (! on && mix <= 0.0f)
     {
@@ -274,8 +521,28 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
         return;
     }
     wasOn = true;
-    // switched on or off: the effects crossfade with the dry signal (on and settled, the output as it always was)
-    const bool fading = ! on || mix < 1.0f;
+    // the XY pad: each axis drives its two destinations (each lane's Profundidad, Deslizar, Swing, or the mix)
+    std::array<float, numLanes> depthOf {}, glideOf {}, swingOf {};
+    for (int k = 0; k < numLanes; ++k)
+    {
+        depthOf[(size_t) k] = pattern.lane[(size_t) k].depth;
+        glideOf[(size_t) k] = pattern.lane[(size_t) k].glide;
+        swingOf[(size_t) k] = pattern.lane[(size_t) k].swing;
+    }
+    float mixWanted = 1.0f;
+    for (int j = 0; j < 4; ++j)
+    {
+        const int d = pattern.xy[(size_t) j];
+        const float v = juce::jlimit (0.0f, 1.0f, j < 2 ? x : y);
+        if (d >= XyDepth1 && d <= XyDepth3)      depthOf[(size_t) (d - XyDepth1)] = v;
+        else if (d >= XyGlide1 && d <= XyGlide3) glideOf[(size_t) (d - XyGlide1)] = v;
+        else if (d >= XySwing1 && d <= XySwing3) swingOf[(size_t) (d - XySwing1)] = v;
+        else if (d == XyMix)                     mixWanted = std::min (mixWanted, v);
+    }
+    const float mixCoef = 1.0f - std::exp (-1.0f / (0.01f * (float) rate));
+    // switched on or off, or the XY pad's mix below the top: the effects crossfade with the dry signal (on, settled
+    // and at the top, the output as it always was)
+    const bool fading = ! on || mix < 1.0f || mixWanted < 1.0f || xyMix < 1.0f;
     const float fadeStep = (float) (1.0 / (fadeSeconds * rate)) * (on ? 1.0f : -1.0f);
     const double bpm = clock.bpm > 1.0 ? clock.bpm : 120.0;
     currentBpm = bpm;
@@ -302,8 +569,11 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
                 continue;
             }
             const double stepBeats = rateBeats (lane.rate);
-            const float glideCoef = lane.glide <= 0.0f ? 1.0f - std::exp (-1.0f / (0.002f * (float) rate))
-                                                        : 1.0f - std::exp (-1.0f / std::max (0.002f, (float) (lane.glide * stepBeats * 60.0 / bpm)) / (float) rate);
+            const float glide = glideOf[(size_t) k], depth = depthOf[(size_t) k], sw = 0.5f * swingOf[(size_t) k];
+            const float glideCoef = glide <= 0.0f ? 1.0f - std::exp (-1.0f / (0.002f * (float) rate))
+                                                   : 1.0f - std::exp (-1.0f / std::max (0.002f, (float) (glide * stepBeats * 60.0 / bpm)) / (float) rate);
+            const double samplesPerStep = stepBeats / beatsPerSample;
+            const float neutral = neutralValue (lane.target);
             int shown = -1;
             double nb = noteBeat;
             int r = 0;
@@ -326,12 +596,43 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
                 }
                 else
                     beat = freeBeat + i * beatsPerSample;
-                const int step = (int) (std::fmod (std::floor (beat / stepBeats), (double) lane.length) + (beat < 0.0 ? lane.length : 0));
-                const float target = lane.value[(size_t) juce::jlimit (0, maxSteps - 1, step)];
+                // which step (Swing: each second step starts later, up to three quarters of the pair's first half)
+                const double t = beat / stepBeats;
+                long long absolute;
+                double frac, length = 1.0;
+                if (sw <= 0.0f)
+                {
+                    absolute = (long long) std::floor (t);
+                    frac = t - (double) absolute;
+                }
+                else
+                {
+                    const double pair = std::floor (t * 0.5), f = t - 2.0 * pair;
+                    if (f < 1.0 + sw) { absolute = (long long) pair * 2;     length = 1.0 + sw; frac = f / length; }
+                    else              { absolute = (long long) pair * 2 + 1; length = 1.0 - sw; frac = (f - 1.0 - sw) / length; }
+                }
+                const int len = lane.length;
+                const int step = juce::jlimit (0, maxSteps - 1, (int) (((absolute % len) + len) % len));
+                const bool started = absolute != s.lastStep || beat < s.lastBeat;
+                if (started)
+                    s.tiedIn = lane.tie[(size_t) ((step + len - 1) % len)] != 0 && absolute == s.lastStep + 1;
+                s.lastStep = absolute;
+                s.lastBeat = beat;
+                chunkStarts[(size_t) i] = started && ! s.tiedIn ? 1 : 0;
+                chunkFrac[(size_t) i] = (float) frac;
+                chunkSteps[(size_t) i] = (float) (length * samplesPerStep);
+                // the step's value, slid to the next one's if it is tied to it, through its envelope
+                float target = lane.value[(size_t) step];
+                if (lane.tie[(size_t) step] != 0)
+                    target += (lane.value[(size_t) ((step + 1) % len)] - target) * (float) frac;
+                // (frac stays under 1: a float can round 0.99999999 up to the next step's start)
+                const float env = stepEnvelope (lane, step, (float) std::min (frac, 0.999999), s.tiedIn);
+                if (env < 1.0f)
+                    target = neutral + (target - neutral) * env;
                 if (s.smooth < 0.0f)
                     s.smooth = target;
                 s.smooth += (target - s.smooth) * glideCoef;
-                chunkValues[(size_t) i] = effective (lane.target, s.smooth, lane.depth);
+                chunkValues[(size_t) i] = effective (lane.target, s.smooth, depth);
                 shown = step;
             }
             if (shown != s.shown)
@@ -342,8 +643,12 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
             for (int i = 0; i < m; ++i)
             {
                 mix = juce::jlimit (0.0f, 1.0f, mix + fadeStep);
-                L[from + i] = dryL[(size_t) i] + (L[from + i] - dryL[(size_t) i]) * mix;
-                R[from + i] = dryR[(size_t) i] + (R[from + i] - dryR[(size_t) i]) * mix;
+                xyMix += (mixWanted - xyMix) * mixCoef;
+                if (std::abs (mixWanted - xyMix) < 1.0e-5f)
+                    xyMix = mixWanted;
+                const float w = mix * xyMix;
+                L[from + i] = dryL[(size_t) i] + (L[from + i] - dryL[(size_t) i]) * w;
+                R[from + i] = dryR[(size_t) i] + (R[from + i] - dryR[(size_t) i]) * w;
             }
         // the clocks move on (each lane read them from the same start)
         if (start == EachNote)
@@ -374,24 +679,31 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
     {
         case LowPass:
         case HighPass:
+        case BandPass:
+        case Notch:
+        case Peak:
         {
             const bool high = lane.target == HighPass;
+            const int mode = lane.target == LowPass ? Svf::Low : lane.target == HighPass ? Svf::High
+                           : lane.target == BandPass ? Svf::Band : lane.target == Notch ? Svf::Notch : Svf::Peak;
+            const float q = lane.target == BandPass ? 2.0f : lane.target == Notch ? 1.5f : lane.target == Peak ? 4.0f : 0.8f;
             for (int i = 0; i < n; ++i)
             {
                 if ((i & 15) == 0)
                 {
                     const float cut = cutoffOf (v[i]);
-                    if (cut != s.lastCut)
+                    if (cut != s.lastCut || q != s.lastQ)
                     {
-                        s.svf.set (cut, 0.8f, (float) rate);
+                        s.svf.set (cut, q, (float) rate);
                         s.lastCut = cut;
+                        s.lastQ = q;
                     }
                 }
                 // the last tenth of the travel fades to the dry signal, so that neutral (Paso bajo fully open, Paso alto
                 // fully closed) is the signal itself, bit for bit; the filter keeps running underneath, without a jump
                 const float dry = juce::jlimit (0.0f, 1.0f, high ? (0.1f - v[i]) * 10.0f : (v[i] - 0.9f) * 10.0f);
                 const float xl = L[i], xr = R[i];
-                s.svf.process (L[i], R[i], high);
+                s.svf.process (L[i], R[i], mode);
                 if (dry >= 1.0f)
                 {
                     L[i] = xl;
@@ -508,8 +820,386 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
             }
             break;
         }
+        case Comb:
+        {
+            // a feedback comb tuned by the step (Peine): its peaks at the step's note, the level kept by (1 - feedback);
+            // the first tenth of the travel fades in from the dry signal, so 0 is the signal itself
+            const int size = (int) s.comb[0].size();
+            constexpr float fb = 0.86f;
+            for (int i = 0; i < n; ++i)
+            {
+                const float wet = juce::jlimit (0.0f, 1.0f, v[i] * 10.0f);
+                const double d = juce::jlimit (2.0, (double) size - 2.0, rate / combHzOf (v[i]));
+                const double pos = s.combWrite - d + size;
+                const int i0 = (int) pos % size, i1 = (i0 + 1) % size;
+                const float frac = (float) (pos - std::floor (pos));
+                float* io[] = { L + i, R + i };
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float x = *io[c];
+                    const float back = s.comb[c][(size_t) i0] + frac * (s.comb[c][(size_t) i1] - s.comb[c][(size_t) i0]);
+                    const float y = x + fb * back;
+                    s.comb[c][(size_t) s.combWrite] = y;
+                    if (wet > 0.0f)
+                        *io[c] = x + wet * ((1.0f - fb) * y - x);
+                }
+                s.combWrite = (s.combWrite + 1) % size;
+            }
+            break;
+        }
+        case Ring:
+            // the sound times a sine (Anillo): the step sets the sine's pitch; the first tenth fades in from dry
+            for (int i = 0; i < n; ++i)
+            {
+                const float wet = juce::jlimit (0.0f, 1.0f, v[i] * 10.0f);
+                s.ringPhase += ringHzOf (v[i]) / rate;
+                s.ringPhase -= std::floor (s.ringPhase);
+                if (wet <= 0.0f)
+                    continue;
+                const float m = std::sin (2.0f * pi * (float) s.ringPhase);
+                L[i] += wet * (L[i] * m - L[i]);
+                R[i] += wet * (R[i] * m - R[i]);
+            }
+            break;
+        case Bitcrush:
+            // fewer bits (16 down to 2, continuous): 0 leaves the signal as it is
+            for (int i = 0; i < n; ++i)
+            {
+                if (v[i] <= 0.0f)
+                    continue;
+                const float levels = std::exp2 (bitsOf (v[i]) - 1.0f);
+                const float wet = juce::jlimit (0.0f, 1.0f, v[i] * 10.0f);
+                L[i] += wet * (std::round (L[i] * levels) / levels - L[i]);
+                R[i] += wet * (std::round (R[i] * levels) / levels - R[i]);
+            }
+            break;
+        case Downsample:
+            // a sample held for longer (the rate divided by up to 60): 0 leaves the signal as it is
+            for (int i = 0; i < n; ++i)
+            {
+                s.holdPhase += 1.0 / downOf (v[i]);
+                if (s.holdPhase >= 1.0 || v[i] <= 0.0f)
+                {
+                    s.holdPhase -= std::floor (s.holdPhase);
+                    s.held[0] = L[i];
+                    s.held[1] = R[i];
+                }
+                if (v[i] <= 0.0f)
+                    continue;
+                const float wet = juce::jlimit (0.0f, 1.0f, v[i] * 10.0f);
+                L[i] += wet * (s.held[0] - L[i]);
+                R[i] += wet * (s.held[1] - R[i]);
+            }
+            break;
+        case Chorus:
+        case Flanger:
+        {
+            // a short delay swept by a slow sine, the two sides a quarter turn apart. Chorus: 7-17 ms at 0.6 Hz, no
+            // feedback. Flanger: 0.5-4.5 ms at 0.2 Hz, feedback 0.6. The step is how much of it is mixed in (at
+            // most half and half); 0 leaves the signal as it is
+            const bool flanger = lane.target == Flanger;
+            const int size = (int) s.mod[0].size();
+            const double lfoHz = flanger ? 0.2 : 0.6, centre = (flanger ? 0.0025 : 0.012) * rate, sweep = (flanger ? 0.002 : 0.005) * rate;
+            const float fb = flanger ? 0.6f : 0.0f;
+            for (int i = 0; i < n; ++i)
+            {
+                s.modPhase += lfoHz / rate;
+                s.modPhase -= std::floor (s.modPhase);
+                const float a = juce::jlimit (0.0f, 1.0f, v[i]);
+                float* io[] = { L + i, R + i };
+                for (int c = 0; c < 2; ++c)
+                {
+                    const double d = juce::jlimit (1.0, (double) size - 2.0, centre + sweep * std::sin (2.0 * juce::MathConstants<double>::pi * (s.modPhase + 0.25 * c)));
+                    const double pos = s.modWrite - d + size;
+                    const int i0 = (int) pos % size, i1 = (i0 + 1) % size;
+                    const float frac = (float) (pos - std::floor (pos));
+                    const float w = s.mod[c][(size_t) i0] + frac * (s.mod[c][(size_t) i1] - s.mod[c][(size_t) i0]);
+                    const float x = *io[c];
+                    s.mod[c][(size_t) s.modWrite] = x + fb * a * w;
+                    if (a > 0.0f)
+                        *io[c] = x + 0.5f * a * (w - x);
+                }
+                s.modWrite = (s.modWrite + 1) % size;
+            }
+            break;
+        }
+        case Exciter:
+        {
+            // the highs above 2.5 kHz through a soft clipper, added back (Excitador): new harmonics up top; 0 leaves
+            // the signal as it is
+            const float c = 1.0f - std::exp (-2.0f * pi * 2500.0f / (float) rate);
+            for (int i = 0; i < n; ++i)
+            {
+                const float a = juce::jlimit (0.0f, 1.0f, v[i]);
+                float* io[] = { L + i, R + i };
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const float x = *io[ch];
+                    s.exLp[ch] += (x - s.exLp[ch]) * c;
+                    if (a > 0.0f)
+                        *io[ch] = x + 0.5f * a * std::tanh (3.0f * (x - s.exLp[ch]));
+                }
+            }
+            break;
+        }
+        case Repeat:
+        case Reverse:
+        case TapeStop:
+        case Freeze:
+        case HalfSpeed:
+        {
+            // the last seconds are always written; each step that starts marks where its read begins. Repetidor: the
+            // first slice of the step again and again; Reverse: the time before the step, back to front; Frenado: the
+            // tape slowing to a stop by the step's end; Congelar: a short window held, looped with two crossfading
+            // taps; Media vel.: the step at half speed (an octave down). The jumps go through 3 ms crossfades.
+            const int size = (int) s.tape[0].size();
+            const int fadeN = std::max (8, (int) (0.003 * rate));
+            const double span = (double) size - 64.0;
+            const double sliceSamples = currentBpm > 0.0 ? 60.0 / currentBpm * rate : rate;
+            const double freezeN = freezeSeconds * rate;
+            for (int i = 0; i < n; ++i)
+            {
+                const long long now = s.written;
+                const int w = (int) (now % size);
+                s.tape[0][(size_t) w] = L[i];
+                s.tape[1][(size_t) w] = R[i];
+                if (chunkStarts[(size_t) i] != 0 || (double) (now - s.origin) > span * 0.45)
+                {
+                    s.oldPos = s.readPos + s.speed;
+                    s.oldSpeed = s.speed;
+                    s.fadeLeft = fadeN;
+                    s.origin = now;
+                    s.readPos = (double) now;
+                    s.speed = 1.0;
+                    s.slices = 0;
+                }
+                const float a = juce::jlimit (0.0f, 1.0f, v[i]);
+                const double t = (double) (now - s.origin);
+                float out[2];
+                if (lane.target == Freeze)
+                {
+                    out[0] = out[1] = 0.0f;
+                    for (int tap = 0; tap < 2; ++tap)
+                    {
+                        double ph = t / freezeN + 0.5 * tap;
+                        ph -= std::floor (ph);
+                        const float g = std::sin ((float) ph * pi);
+                        const double pos = (double) s.origin - freezeN + ph * freezeN;
+                        for (int c = 0; c < 2; ++c)
+                            out[c] += g * g * tapeAt (c, s, pos);
+                    }
+                    s.readPos = (double) now;
+                    s.speed = 1.0;
+                }
+                else
+                {
+                    double pos = (double) now;
+                    if (lane.target == Repeat)
+                    {
+                        const double slice = std::max (32.0, sliceBeats[sliceIndex (a)] * sliceSamples);
+                        const int k = (int) std::floor (t / slice);
+                        if (k != s.slices)
+                        {
+                            s.oldPos = s.readPos + 1.0;
+                            s.oldSpeed = 1.0;
+                            s.fadeLeft = fadeN;
+                            s.slices = k;
+                        }
+                        pos = (double) s.origin + (t - k * slice);
+                        s.speed = 1.0;
+                    }
+                    else if (lane.target == Reverse)
+                    {
+                        const double most = std::min (span * 0.45, std::max (64.0, (double) chunkSteps[(size_t) i]));
+                        const int k = (int) std::floor (t / most);
+                        if (k != s.slices)
+                        {
+                            s.oldPos = s.readPos - 1.0;
+                            s.oldSpeed = -1.0;
+                            s.fadeLeft = fadeN;
+                            s.slices = k;
+                        }
+                        pos = (double) s.origin - 1.0 - (t - k * most);
+                        s.speed = -1.0;
+                    }
+                    else if (lane.target == TapeStop)
+                    {
+                        s.speed = std::max (0.0, 1.0 - (double) a * chunkFrac[(size_t) i]);
+                        pos = std::min ((double) now, s.readPos + (t > 0.0 ? s.speed : 0.0));
+                    }
+                    else
+                    {
+                        pos = (double) s.origin + 0.5 * t;
+                        s.speed = 0.5;
+                    }
+                    s.readPos = pos;
+                    for (int c = 0; c < 2; ++c)
+                        out[c] = tapeAt (c, s, pos);
+                }
+                if (s.fadeLeft > 0)
+                {
+                    const float g = (float) s.fadeLeft / (float) fadeN;
+                    s.oldPos = std::min ((double) now, s.oldPos);
+                    for (int c = 0; c < 2; ++c)
+                        out[c] += g * (tapeAt (c, s, s.oldPos) - out[c]);
+                    s.oldPos += s.oldSpeed;
+                    --s.fadeLeft;
+                }
+                const float wet = lane.target == Repeat || lane.target == TapeStop ? juce::jlimit (0.0f, 1.0f, a * 10.0f) : a;
+                if (wet > 0.0f)
+                {
+                    L[i] += wet * (out[0] - L[i]);
+                    R[i] += wet * (out[1] - R[i]);
+                }
+                s.written = now + 1;
+            }
+            break;
+        }
+        case Phaser:
+        {
+            // four all-pass stages a side with feedback, their corner set by the step (150 Hz to 6 kHz, the right side
+            // a little higher), half and half with the dry signal; the first tenth fades in from dry
+            float coef[2] = { 0.0f, 0.0f };
+            for (int i = 0; i < n; ++i)
+            {
+                if ((i & 15) == 0)
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        const float tn = std::tan (pi * juce::jlimit (20.0f, 0.45f * (float) rate, phaserHzOf (v[i]) * (c == 0 ? 1.0f : 1.25f)) / (float) rate);
+                        coef[c] = (tn - 1.0f) / (tn + 1.0f);
+                    }
+                const float wet = juce::jlimit (0.0f, 1.0f, v[i] * 10.0f);
+                float* io[] = { L + i, R + i };
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float x = *io[c];
+                    float yv = x + 0.5f * s.apFb[c];
+                    for (int st = 0; st < 4; ++st)
+                    {
+                        const float o = coef[c] * yv + s.apZ[c][st];
+                        s.apZ[c][st] = yv - coef[c] * o;
+                        yv = o;
+                    }
+                    s.apFb[c] = yv;
+                    if (wet > 0.0f)
+                        *io[c] = x + 0.5f * wet * (yv - x);
+                }
+            }
+            break;
+        }
+        case Formant:
+        {
+            // three band-passes on the first formants of a vowel, the step going a, e, i, o, u; the first tenth fades in
+            constexpr float gains[3] = { 1.0f, 0.55f, 0.3f };
+            constexpr float makeUp = 2.4f;
+            for (int i = 0; i < n; ++i)
+            {
+                if ((i & 15) == 0)
+                {
+                    const float pv = vowelOf (v[i]);
+                    if (pv != s.lastVowel)
+                    {
+                        const int i0 = juce::jlimit (0, 3, (int) pv);
+                        const float fr = pv - (float) i0;
+                        for (int f = 0; f < 3; ++f)
+                            s.formant[f].set (vowels[i0][f] + fr * (vowels[i0 + 1][f] - vowels[i0][f]), 6.0f + 2.0f * f, (float) rate);
+                        s.lastVowel = pv;
+                    }
+                }
+                const float wet = juce::jlimit (0.0f, 1.0f, v[i] * 10.0f);
+                float yl = 0.0f, yr = 0.0f;
+                for (int f = 0; f < 3; ++f)
+                {
+                    float bl = L[i], br = R[i];
+                    s.formant[f].process (bl, br, Svf::Band);
+                    yl += gains[f] * bl;
+                    yr += gains[f] * br;
+                }
+                if (wet > 0.0f)
+                {
+                    L[i] += wet * (makeUp * yl - L[i]);
+                    R[i] += wet * (makeUp * yr - R[i]);
+                }
+            }
+            break;
+        }
+        case Width:
+            // mid and side: the side scaled (0 mono, the middle as it is, the top 2.5 times)
+            for (int i = 0; i < n; ++i)
+            {
+                if (v[i] == 0.5f)
+                    continue;
+                const float w = widthOf (v[i]);
+                const float m = 0.5f * (L[i] + R[i]), sd = 0.5f * (L[i] - R[i]) * w;
+                L[i] = m + sd;
+                R[i] = m - sd;
+            }
+            break;
+        case EchoTime:
+        case EchoFeedback:
+        {
+            // Eco tiempo: an echo whose time is the step's (1/32 to 1/2 at the song's tempo, 0 sends nothing, the tail
+            // rings on; a new time crossfades in 10 ms). Eco realim.: a dotted eighth whose feedback is the step's
+            // (more: longer tails, up to 95 %), dark in the loop
+            const bool timed = lane.target == EchoTime;
+            const int size = (int) s.delay[0].size();
+            const double beatSamples = 60.0 / currentBpm * rate;
+            const int fadeN = std::max (8, (int) (0.01 * rate));
+            const float lpCoef = 1.0f - std::exp (-2.0f * pi * (timed ? 6000.0f : 3500.0f) / (float) rate);
+            for (int i = 0; i < n; ++i)
+            {
+                const float a = juce::jlimit (0.0f, 1.0f, v[i]);
+                double wanted = timed ? (a > 0.0f ? echoBeats[echoIndex (a)] * beatSamples : s.echoDelay) : 0.75 * beatSamples;
+                if (wanted < 0.0)
+                    wanted = 0.75 * beatSamples;
+                wanted = juce::jlimit (1.0, (double) size - 2.0, wanted);
+                if (s.echoDelay < 0.0)
+                    s.echoDelay = wanted;
+                if (wanted != s.echoDelay && s.echoFade == 0)
+                {
+                    s.echoOld = s.echoDelay;
+                    s.echoDelay = wanted;
+                    s.echoFade = fadeN;
+                }
+                const auto tap = [&] (int c, double d)
+                {
+                    const double pos = s.delayWrite - d + size;
+                    const int i0 = (int) pos % size, i1 = (i0 + 1) % size;
+                    const float fr = (float) (pos - std::floor (pos));
+                    return s.delay[c][(size_t) i0] + fr * (s.delay[c][(size_t) i1] - s.delay[c][(size_t) i0]);
+                };
+                float wv[2];
+                for (int c = 0; c < 2; ++c)
+                {
+                    wv[c] = tap (c, s.echoDelay);
+                    if (s.echoFade > 0)
+                        wv[c] += ((float) s.echoFade / (float) fadeN) * (tap (c, s.echoOld) - wv[c]);
+                    s.delayLp[c] += (wv[c] - s.delayLp[c]) * lpCoef;
+                }
+                if (s.echoFade > 0)
+                    --s.echoFade;
+                const float send = timed ? juce::jlimit (0.0f, 1.0f, a * 20.0f) : juce::jlimit (0.0f, 1.0f, a * 10.0f);
+                const float fb = timed ? 0.45f : (a > 0.0f ? 0.35f + 0.6f * a : 0.35f);
+                s.delay[0][(size_t) s.delayWrite] = L[i] * send + fb * s.delayLp[0];
+                s.delay[1][(size_t) s.delayWrite] = R[i] * send + fb * s.delayLp[1];
+                s.delayWrite = (s.delayWrite + 1) % size;
+                L[i] += 0.6f * wv[0];
+                R[i] += 0.6f * wv[1];
+            }
+            break;
+        }
         default:
             break;
     }
+}
+
+float Processor::tapeAt (int c, const LaneState& s, double pos) const noexcept
+{
+    const int size = (int) s.tape[(size_t) c].size();
+    const long long ip = (long long) std::floor (pos);
+    const float fr = (float) (pos - (double) ip);
+    const int i0 = (int) (((ip % size) + size) % size), i1 = (i0 + 1) % size;
+    const auto& d = s.tape[(size_t) c];
+    return d[(size_t) i0] + fr * (d[(size_t) i1] - d[(size_t) i0]);
 }
 }

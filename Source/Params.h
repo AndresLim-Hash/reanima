@@ -109,6 +109,8 @@ enum Id : int
     // the modulation of ENV 2, the LFOs and the macros), MATRIZ (every row) and FX (the whole rack) let through untouched.
     // ARP · SEQ and STEP FX use their own ArpOn and StepFxOn.
     SecFilterMod, SecMatrix, SecFx,
+    // 07-12-2026: STEP FX's XY pad (0 to 1 each; the destinations are in the pattern). At the top right by default.
+    StepFxX, StepFxY,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase

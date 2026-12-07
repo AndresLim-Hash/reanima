@@ -238,6 +238,8 @@ std::array<Def, Count> buildDefs()
     b (SecFilterMod, "secFilterMod", "FILTRO · MOD", true);
     b (SecMatrix, "secMatrix", "MATRIZ", true);
     b (SecFx, "secFx", "FX", true);
+    f (StepFxX, "stepFxX", "XY: X", 0, 1, 1);
+    f (StepFxY, "stepFxY", "XY: Y", 0, 1, 1);
 
     // Slot ids and names must outlive the defs, so they live in static storage.
     static std::vector<std::string> strings;

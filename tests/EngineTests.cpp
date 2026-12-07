@@ -198,7 +198,8 @@ struct StepFxRun
 };
 
 StepFxRun runStepFx (const StepFx::Pattern& pattern, int start, double seconds, bool playing, double bpm,
-                     const std::vector<int>& noteAt = {}, int block = 512, float hz = 220.0f, bool on = true)
+                     const std::vector<int>& noteAt = {}, int block = 512, float hz = 220.0f, bool on = true,
+                     float padX = 1.0f, float padY = 1.0f)
 {
     StepFx::Processor fxp;
     fxp.prepare (sr);
@@ -222,7 +223,7 @@ StepFxRun runStepFx (const StepFx::Pattern& pattern, int start, double seconds, 
         clock.playing = playing;
         clock.ppq = playing ? pos * bpm / 60.0 / sr : -1.0;
         clock.bpm = bpm;
-        fxp.process (l.data() + pos, r.data() + pos, n, on, start, clock, pattern);
+        fxp.process (l.data() + pos, r.data() + pos, n, on, start, clock, pattern, padX, padY);
         out.shown.push_back (fxp.shownStep[0].load());
     }
     out.left = std::move (l);
@@ -360,6 +361,233 @@ void stepFxChecks (std::shared_ptr<const SampleData> pluck)
         const auto up = runStepFx (pp, StepFx::Free, 1.0, false, 120.0, {}, 512, 200.0f);
         check (std::abs (peakHz (up.left, 0.3) - 400.0f) < 6.0f, "STEP FX Tono +12 st: 200 Hz comes out at 400",
                juce::String (peakHz (up.left, 0.3), 1) + " Hz");
+
+        // 07-12-2026: the processors of Logic's Step FX that were missing
+        const auto ratio = [&] (const StepFxRun& o) { return rmsOf (o.left, 4800, 48000) / dryRms; };
+        const auto dB = [] (double r) { return juce::String (juce::Decibels::gainToDecibels (r), 1) + " dB"; };
+        const float at220 = std::log (220.0f / 20.0f) / std::log (1000.0f);
+        const auto bpOn = oneStep (StepFx::BandPass, at220), bpOff = oneStep (StepFx::BandPass, 0.7f);
+        check (ratio (bpOn) > 0.8 && ratio (bpOff) < 0.3, "STEP FX Paso banda: keeps its band (220 Hz), takes the rest down",
+               dB (ratio (bpOn)) + " / " + dB (ratio (bpOff)));
+        const auto notch = oneStep (StepFx::Notch, at220);
+        check (ratio (notch) < 0.3, "STEP FX Muesca at 220 Hz takes the tone out", dB (ratio (notch)));
+        const auto peak = oneStep (StepFx::Peak, at220);
+        check (ratio (peak) > 2.4 && ratio (peak) < 3.3, "STEP FX Pico at 220 Hz: about +9 dB", dB (ratio (peak)));
+        const float comb220 = std::log (220.0f / 40.0f) / std::log (100.0f);
+        const auto combIn = oneStep (StepFx::Comb, comb220), combOut = oneStep (StepFx::Comb, 0.30f);
+        check (ratio (combIn) > 0.8 && ratio (combIn) < 1.25 && ratio (combOut) < 0.3,
+               "STEP FX Peine: tuned to the tone keeps its level, out of tune takes it down", dB (ratio (combIn)) + " / " + dB (ratio (combOut)));
+        const auto ring = oneStep (StepFx::Ring, 0.5f);         // a 300 Hz sine: 80 and 520 Hz
+        check (std::abs (peakHz (ring.left, 0.3) - 220.0f) > 40.0f && ratio (ring) < 1.0, "STEP FX Anillo moves the tone away from 220 Hz",
+               juce::String (peakHz (ring.left, 0.3), 1) + " Hz");
+        for (const int t : { (int) StepFx::Bitcrush, (int) StepFx::Downsample, (int) StepFx::Chorus, (int) StepFx::Flanger, (int) StepFx::Exciter,
+                             (int) StepFx::Phaser, (int) StepFx::Formant })
+        {
+            const auto got = oneStep (t, 1.0f);
+            double d = 0.0;
+            for (int i = 4800; i < 48000; ++i)
+                d += std::abs (got.left[(size_t) i] - dry.left[(size_t) i]);
+            check (d / 43200.0 > 0.005 && ratio (got) < 2.0,
+                   ("STEP FX " + juce::String::fromUTF8 (StepFx::targetName (t)) + " changes the sound, without a jump in level").toRawUTF8(),
+                   juce::String (d / 43200.0, 4) + ", " + dB (ratio (got)));
+        }
+    }
+
+    // 2b. 07-12-2026, the user's list: Repetidor, Reverse, Frenado, Congelar, Media vel., Anchura and the two echoes.
+    {
+        StepFx::Pattern neutral;
+        neutral.lane[0].target = StepFx::Off;
+        neutral.lane[1].target = StepFx::Off;
+        const auto dry = runStepFx (neutral, StepFx::Free, 1.0, false, 120.0);
+        const double dryRms = rmsOf (dry.left, 4800, 48000);
+        const auto quarter = [&] (int target, float v, int rate = 2)
+        {
+            StepFx::Pattern pt;
+            pt.lane[1].target = StepFx::Off;
+            pt.lane[0].target = target;
+            pt.lane[0].rate = rate;             // 1/4: a step of 24000 samples at 120
+            pt.lane[0].value.fill (v);
+            return runStepFx (pt, StepFx::Free, 1.0, false, 120.0);
+        };
+        const auto segDiff = [] (const std::vector<float>& a, int from, const std::vector<float>& b, int bFrom, int n, int dir = 1)
+        {
+            double s = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double d = a[(size_t) (from + i)] - b[(size_t) (bFrom + dir * i)];
+                s += d * d;
+            }
+            return std::sqrt (s / n);
+        };
+        // Repetidor at 1/16 (6000 samples): the first sixteenth of the step again and again
+        const auto rep = quarter (StepFx::Repeat, 0.3f);
+        check (segDiff (rep.left, 6400, rep.left, 400, 5200) < 0.02 * dryRms && segDiff (rep.left, 12400, dry.left, 12400, 5200) > 0.3 * dryRms,
+               "STEP FX Repetidor 1/16: the step's first sixteenth over and over", juce::String (segDiff (rep.left, 6400, rep.left, 400, 5200) / dryRms, 4));
+        // Reverse: the second step plays the first one back to front
+        const auto rev = quarter (StepFx::Reverse, 1.0f);
+        check (segDiff (rev.left, 24000 + 300, dry.left, 24000 - 1 - 300, 20000, -1) < 0.02 * dryRms,
+               "STEP FX Reverse: a step is the one before it, back to front", juce::String (segDiff (rev.left, 24300, dry.left, 23699, 20000, -1) / dryRms, 4));
+        // Frenado: by the end of the step the tape has nearly stopped (little movement from sample to sample)
+        const auto tape = quarter (StepFx::TapeStop, 1.0f);
+        double moveEnd = 0.0, moveDry = 0.0;
+        for (int i = 45000; i < 47500; ++i)
+        {
+            moveEnd += std::abs (tape.left[(size_t) i] - tape.left[(size_t) i - 1]);
+            moveDry += std::abs (dry.left[(size_t) i] - dry.left[(size_t) i - 1]);
+        }
+        check (moveEnd < 0.25 * moveDry && rmsOf (tape.left, 25000, 30000) > 0.5 * dryRms, "STEP FX Frenado: the tape slows to a stop by the step's end",
+               juce::String (moveEnd / moveDry, 3));
+        // Congelar: the window before the step, looped (90 ms) at its level
+        const auto frz = quarter (StepFx::Freeze, 1.0f);
+        const int loop = (int) (0.09 * sr);
+        check (segDiff (frz.left, 30000, frz.left, 30000 + loop, 8000) < 0.02 * dryRms && rmsOf (frz.left, 26000, 46000) > 0.6 * dryRms
+                   && rmsOf (frz.left, 26000, 46000) < 1.4 * dryRms,
+               "STEP FX Congelar: holds a 90 ms window, at its level", juce::String (rmsOf (frz.left, 26000, 46000) / dryRms, 3));
+        // Media vel.: a step of 1/1 (2 s): the 220 Hz tone comes out an octave down
+        const auto half = quarter (StepFx::HalfSpeed, 1.0f, 0);
+        check (std::abs (peakHz (half.left, 0.4) - 110.0f) < 4.0f, "STEP FX Media vel.: 220 Hz comes out at 110", juce::String (peakHz (half.left, 0.4), 1) + " Hz");
+        // Anchura: a signal all side (left = -right) is silent at 0 (mono) and louder at the top
+        {
+            const auto sideRun = [] (float v)
+            {
+                StepFx::Processor fxp;
+                fxp.prepare (sr);
+                StepFx::Pattern pw;
+                pw.lane[1].target = StepFx::Off;
+                pw.lane[0].target = StepFx::Width;
+                pw.lane[0].value.fill (v);
+                std::vector<float> l (24000), r (24000);
+                for (int i = 0; i < 24000; ++i)
+                {
+                    l[(size_t) i] = 0.3f * std::sin (6.2831853f * 220.0f * (float) i / (float) sr);
+                    r[(size_t) i] = -l[(size_t) i];
+                }
+                for (int pos = 0; pos < 24000; pos += 512)
+                    fxp.process (l.data() + pos, r.data() + pos, std::min (512, 24000 - pos), true, StepFx::Free, StepFx::Clock(), pw);
+                return rmsOf (l, 2400, 24000);
+            };
+            const double mono = sideRun (0.0f), wide = sideRun (1.0f), same = sideRun (0.5f);
+            check (mono < 1.0e-4 && wide > 2.3 * same, "STEP FX Anchura: 0 is mono, the top widens the sides 2.5 times", juce::String (wide / same, 2));
+        }
+        // Eco tiempo at 1/8 (250 ms = 12000 samples): nothing before, its echo after
+        const auto echo = quarter (StepFx::EchoTime, 4.5f / 9.0f, 5);
+        check (rmsOf (minus (echo.left, dry.left), 600, 11800) < 1.0e-6 && rmsOf (minus (echo.left, dry.left), 12400, 48000) > 0.3 * dryRms,
+               "STEP FX Eco tiempo 1/8: the echo comes 250 ms later", "");
+        // Eco realim.: more feedback, more repeats piling up while the step lasts (a step of 1/1 = 2 s)
+        const auto tail = [&] (float v)
+        {
+            StepFx::Pattern pt;
+            pt.lane[1].target = StepFx::Off;
+            pt.lane[0].target = StepFx::EchoFeedback;
+            pt.lane[0].rate = 0;
+            pt.lane[0].value.fill (v);
+            // (200 Hz: 75 whole cycles in the 375 ms echo, so the repeats add up instead of cancelling)
+            const auto o = runStepFx (pt, StepFx::Free, 2.0, false, 120.0, {}, 512, 200.0f);
+            const auto d = runStepFx (neutral, StepFx::Free, 2.0, false, 120.0, {}, 512, 200.0f);
+            return rmsOf (minus (o.left, d.left), 60000, 72000);
+        };
+        const double longTail = tail (1.0f), shortTail = tail (0.2f);
+        check (longTail > 1.5 * shortTail, "STEP FX Eco realim.: more feedback, longer tails", juce::String (longTail / std::max (1.0e-9, shortTail), 2));
+        // each one keeps its level in reason (no jump of more than 6 dB)
+        for (const int t : { (int) StepFx::Repeat, (int) StepFx::Reverse, (int) StepFx::TapeStop, (int) StepFx::Freeze, (int) StepFx::HalfSpeed,
+                             (int) StepFx::EchoTime, (int) StepFx::EchoFeedback })
+        {
+            const double lvl = rmsOf (quarter (t, 1.0f, 5).left, 4800, 48000) / dryRms;
+            check (lvl < 2.0 && lvl > 0.2, ("STEP FX " + juce::String::fromUTF8 (StepFx::targetName (t)) + ": its level in reason").toRawUTF8(),
+                   juce::String (juce::Decibels::gainToDecibels (lvl), 1) + " dB");
+        }
+    }
+
+    // 2c. 07-12-2026, the modulator: Swing, Duración, the envelope (Ataque, Caída), Ligado, the operations and the XY pad.
+    {
+        StepFx::Pattern gate;
+        gate.lane[1].target = StepFx::Off;
+        gate.lane[0].target = StepFx::Volume;
+        for (int i = 0; i < StepFx::maxSteps; ++i)
+            gate.lane[0].value[(size_t) i] = (i % 2 == 0) ? 1.0f : 0.0f;
+        // Swing at the top: the second sixteenth starts at 1.5 (9000 samples) and lasts half (to 12000)
+        auto swung = gate;
+        swung.lane[0].swing = 1.0f;
+        const auto sw = runStepFx (swung, StepFx::Free, 1.0, false, 120.0);
+        check (rmsOf (sw.left, 6300, 8600) > 0.1 && rmsOf (sw.left, 9800, 11800) < 1.0e-4 && rmsOf (sw.left, 12800, 14800) > 0.1,
+               "STEP FX Swing: the second step starts three quarters of the way, 75 %", "");
+        // Duración 0.5 on silent steps: the first half shut, the second open (neutral)
+        StepFx::Pattern shut;
+        shut.lane[1].target = StepFx::Off;
+        shut.lane[0].target = StepFx::Volume;
+        shut.lane[0].value.fill (0.0f);
+        auto halfGate = shut;
+        halfGate.lane[0].gate.fill (0.5f);
+        const auto hg = runStepFx (halfGate, StepFx::Free, 1.0, false, 120.0);
+        check (rmsOf (hg.left, 700, 2800) < 1.0e-4 && rmsOf (hg.left, 3700, 5800) > 0.1, "STEP FX Duración 0.5: the step acts on its first half", "");
+        // Ataque all the step: the cut comes in gradually (the start louder than the end)
+        auto att = shut;
+        att.lane[0].attack = 1.0f;
+        att.lane[0].rate = 2;
+        const auto at = runStepFx (att, StepFx::Free, 1.0, false, 120.0);
+        check (rmsOf (at.left, 1000, 5000) > 3.0 * rmsOf (at.left, 19000, 23000) && rmsOf (at.left, 19000, 23000) > 1.0e-3,
+               "STEP FX Ataque: the effect comes in through the step", "");
+        // Mantener half, Caída the rest: the cut goes away through the second half
+        auto rel = shut;
+        rel.lane[0].hold = 0.5f;
+        rel.lane[0].release = 0.5f;
+        rel.lane[0].rate = 2;
+        const auto re = runStepFx (rel, StepFx::Free, 1.0, false, 120.0);
+        check (rmsOf (re.left, 1000, 11000) < 1.0e-4 && rmsOf (re.left, 20000, 23500) > 3.0 * rmsOf (re.left, 12500, 15000),
+               "STEP FX Mantener and Caída: the effect holds, then goes back to neutral", "");
+        // Ligado: a silent step tied to an open one slides open through the step
+        auto tied = gate;
+        for (int i = 0; i < StepFx::maxSteps; ++i)
+            tied.lane[0].value[(size_t) i] = (i % 2 == 0) ? 0.0f : 1.0f;
+        tied.lane[0].tie[0] = 1;
+        tied.lane[0].rate = 2;
+        const auto ti = runStepFx (tied, StepFx::Free, 1.0, false, 120.0);
+        check (rmsOf (ti.left, 16000, 23500) > 3.0 * rmsOf (ti.left, 500, 6000), "STEP FX Ligado: the step slides to the next one's value", "");
+        // the operations
+        StepFx::Pattern ops;
+        ops.lane[0].length = 4;
+        ops.lane[0].value[0] = 0.1f; ops.lane[0].value[1] = 0.2f; ops.lane[0].value[2] = 0.3f; ops.lane[0].value[3] = 0.9f;
+        ops.lane[0].gate[1] = 0.5f;
+        ops.lane[0].tie[0] = 1;
+        auto r = ops;
+        StepFx::reverse (r, 0);
+        auto sh = ops;
+        StepFx::shift (sh, 0, 1);
+        auto du = ops;
+        StepFx::duplicate (du, 0);
+        auto inv = ops;
+        StepFx::invert (inv, 0);
+        check (r.lane[0].value[0] == 0.9f && r.lane[0].gate[2] == 0.5f && r.lane[0].tie[2] == 1 && r.lane[0].value[4] == ops.lane[0].value[4]
+                   && sh.lane[0].value[0] == 0.9f && sh.lane[0].value[1] == 0.1f && sh.lane[0].tie[1] == 1
+                   && du.lane[0].length == 8 && du.lane[0].value[5] == 0.2f && du.lane[0].gate[5] == 0.5f
+                   && std::abs (inv.lane[0].value[0] - 0.9f) < 1.0e-6f && std::abs (inv.lane[0].value[3] - 0.1f) < 1.0e-6f,
+               "STEP FX operations: reverse, shift, double and invert move values, Duración and Ligado together", "");
+        // the XY pad: Mezcla at the bottom = dry; Profundidad 1 at the left = nothing
+        StepFx::Pattern neutral;
+        neutral.lane[0].target = StepFx::Off;
+        neutral.lane[1].target = StepFx::Off;
+        const auto dry = runStepFx (neutral, StepFx::Free, 1.0, false, 120.0);
+        auto mixed = gate;
+        mixed.xy = { StepFx::XyNone, StepFx::XyNone, StepFx::XyMix, StepFx::XyNone };
+        const auto mx0 = runStepFx (mixed, StepFx::Free, 1.0, false, 120.0, {}, 512, 220.0f, true, 1.0f, 0.0f);
+        const auto mx1 = runStepFx (mixed, StepFx::Free, 1.0, false, 120.0, {}, 512, 220.0f, true, 1.0f, 1.0f);
+        check (largestDifference (mx0.left, dry.left) < 1.0e-3 && mx1.left == runStepFx (gate, StepFx::Free, 1.0, false, 120.0).left,
+               "STEP FX XY Mezcla: at the bottom dry, at the top as drawn", juce::String (largestDifference (mx0.left, dry.left), 5));
+        auto deep = gate;
+        deep.xy = { StepFx::XyDepth1, StepFx::XyNone, StepFx::XyNone, StepFx::XyNone };
+        check (runStepFx (deep, StepFx::Free, 1.0, false, 120.0, {}, 512, 220.0f, true, 0.0f, 1.0f).left == dry.left,
+               "STEP FX XY Profundidad 1 at the left = nothing", "");
+        // saved and read back with the modulator and the pad; untouched lanes keep the old text
+        auto full = swung;
+        full.lane[0].attack = 0.25f;
+        full.lane[0].hold = 0.5f;
+        full.lane[0].release = 0.125f;
+        full.lane[0].gate[3] = 0.5f;
+        full.lane[0].tie[5] = 1;
+        full.xy = { StepFx::XyMix, StepFx::XySwing2, StepFx::XyDepth3, StepFx::XyGlide1 };
+        check (StepFx::Pattern::fromString (full.toString()) == full && ! StepFx::Pattern().toString().contains (";")
+                   && ! StepFx::Pattern().toString().contains ("xy"),
+               "STEP FX the modulator and the XY pad saved and read back; untouched, the text as before", "");
     }
 
     // 3. Where the steps start. A gate (volume 1, 0, 1, 0...) at 1/16 = 125 ms at 120.

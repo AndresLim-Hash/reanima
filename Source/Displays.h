@@ -132,7 +132,14 @@ private:
     juce::Point<float> placeOf (const LiveTelemetry::Frame::Note& n, float age, const Layout& l, int& stage) const;
     juce::Path segment (const Layout& l, int stage) const;
     juce::Path releaseFrom (const Layout& l, float from) const;
+    static const char* stageLetter (int stage) noexcept;
+    static juce::Rectangle<float> letterArea (const Layout& l, int stage);
     StillLayer still;
+    // a released note's dashed release, made once (createDashedStroke each frame was costly): remade when its start,
+    // the drawing's size or the still image (its parameters) change
+    struct GhostPath { juce::Path path; float from = -2.0f; juce::Rectangle<float> area; int stamp = -1; };
+    std::array<GhostPath, NoteDots::maxNotes> ghostCache;
+    int stillStamp = 0;
     juce::Point<float> dot;
     bool dotOn = false;
     LiveTrail trail;

@@ -352,13 +352,17 @@ const char* controlHelp (int index)
                                    "apagada, el sonido pasa limpio.";
         case MstCircuit:    return "Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; "
                                    "respeta los ataques. Denso: dos etapas en serie y una vía saturada en paralelo (con Color): pegado y lleno, entre los dos.";
-        case StepFxOn:      return "Enciende STEP FX: tres carriles de pasos que mueven efectos (filtro, volumen, panorama, distorsión, delay, reverb, tono) "
+        case StepFxOn:      return "Enciende STEP FX: tres carriles de pasos que mueven efectos (filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb) "
                                    "sobre la suma de las voces, después de los FX y antes del MASTER.";
         case StepFxStart:   return "Desde dónde cuentan los pasos. Transporte: los compases de la canción (con el DAW parado, como Libre). "
                                    "Cada nota: vuelven al primer paso con cada nota que tocas. Libre: un reloj propio que no se reinicia.";
         case SecFilterMod:  return "Enciende o apaga la pestaña FILTRO · MOD entera: apagada, el filtro no actúa y ENV 2, los LFO y las macros "
                                    "no modulan nada. Sale y entra con un fundido corto, sin clics.";
         case SecMatrix:     return "Enciende o apaga la MATRIZ entera: apagada, ninguna fila modula nada. Sale y entra con un fundido corto, sin clics.";
+        case StepFxX:       return "El pad XY de STEP FX, de izquierda a derecha: mueve los dos destinos que elijas para X "
+                                   "(la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX).";
+        case StepFxY:       return "El pad XY de STEP FX, de abajo arriba: mueve los dos destinos que elijas para Y "
+                                   "(la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX).";
         case SecFx:         return "Enciende o apaga la pestaña FX entera (cadena Main y los dos buses): apagada, el sonido pasa limpio al STEP FX y al MASTER. "
                                    "Cruza con un fundido corto, sin clics.";
         case MstColour:     return "Color de Denso: qué parte del sonido satura su vía paralela. Graves: el bajo engorda. Plano: todo. "

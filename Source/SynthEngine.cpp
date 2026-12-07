@@ -5657,7 +5657,8 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         clock.playing = hostPlaying;
         clock.ppq = hostPlaying ? hostPpq : -1.0;
         clock.bpm = tempoKnown ? bpm : 120.0;
-        stepFx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, p[P::StepFxOn] > 0.5f, (int) p[P::StepFxStart], clock, stepFxPattern);
+        stepFx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, p[P::StepFxOn] > 0.5f, (int) p[P::StepFxStart], clock, stepFxPattern,
+                        p[P::StepFxX], p[P::StepFxY]);
     }
     if (originalVoices)
     {
