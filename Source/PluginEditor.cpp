@@ -178,6 +178,10 @@ void PresetBar::refresh()
             {
                 const auto& f = Factory::presets()[(size_t) i];
                 tip = P::u8 (f.category) + P::u8 (" · ") + P::u8 (f.why) + P::u8 ("\nPara: ") + P::u8 (f.use);
+                if (f.arp != nullptr)
+                    tip << P::u8 ("\nARP · SEQ: ") << P::u8 (f.arp);
+                if (f.stepFx != nullptr)
+                    tip << P::u8 ("\nSTEP FX: ") << P::u8 (f.stepFx);
             }
         name.setTooltip (tip);
     }
@@ -360,7 +364,11 @@ juce::PopupMenu PresetBar::buildMenu (const juce::StringArray& favs, const juce:
             if (juce::String (factory[(size_t) i].category) != juce::String (category))
                 continue;
             const auto presetName = ReanimaProcessor::factoryPresetName (i);
-            auto item = presetItem (presetName, 2000 + i, presetName == proc.getPresetName(), P::u8 (factory[(size_t) i].name));
+            // the ones that bring a pattern say so
+            const auto& f = factory[(size_t) i];
+            const auto label = P::u8 (f.name) + (f.arp != nullptr ? P::u8 ("  ·  ARP") : juce::String())
+                                              + (f.stepFx != nullptr ? P::u8 ("  ·  STEP FX") : juce::String());
+            auto item = presetItem (presetName, 2000 + i, presetName == proc.getPresetName(), label);
             current = current || item.isTicked;
             sub.addItem (std::move (item));
         }
@@ -1884,21 +1892,51 @@ public:
 
     PatternPresetBox (ReanimaProcessor& p, Kind k) : proc (p), kind (k)
     {
-        juce::String category;
-        for (int i = 0; i < count(); ++i)
+        // a submenu per category; ARP · SEQ first splits into Arpegiador and Secuenciador
+        const auto categoryMenus = [this] (int mode)
         {
-            if (categoryOf (i) != category)
+            std::vector<std::pair<juce::String, juce::PopupMenu>> menus;
+            for (int i = 0; i < count(); ++i)
             {
-                category = categoryOf (i);
-                box.addSectionHeading (category);
+                if (mode >= 0 && PatternPresets::arp()[(size_t) i].mode != mode)
+                    continue;
+                const auto category = categoryOf (i);
+                auto it = std::find_if (menus.begin(), menus.end(), [&] (const auto& m) { return m.first == category; });
+                if (it == menus.end())
+                {
+                    menus.push_back ({ category, juce::PopupMenu() });
+                    it = menus.end() - 1;
+                }
+                it->second.addItem (i + 1, nameOf (i));
             }
-            box.addItem (nameOf (i), i + 1);
+            return menus;
+        };
+        auto* root = box.getRootMenu();
+        if (kind == StepFxPresets)
+        {
+            for (auto& [category, menu] : categoryMenus (-1))
+                root->addSubMenu (category + "  (" + juce::String (menu.getNumItems()) + ")", menu);
+        }
+        else
+        {
+            for (int mode = 0; mode < 2; ++mode)
+            {
+                juce::PopupMenu modeMenu;
+                int n = 0;
+                for (auto& [category, menu] : categoryMenus (mode))
+                {
+                    n += menu.getNumItems();
+                    modeMenu.addSubMenu (category + "  (" + juce::String (menu.getNumItems()) + ")", menu);
+                }
+                root->addSubMenu ((mode == 0 ? P::u8 ("Arpegiador") : P::u8 ("Secuenciador")) + "  (" + juce::String (n) + ")", modeMenu);
+            }
         }
         box.setTextWhenNothingSelected (P::u8 ("Personalizado"));
-        box.setTooltip (kind == StepFxPresets
-                            ? P::u8 ("Presets de STEP FX: elige uno y STEP FX se enciende con sus tres carriles. Inicio se queda como lo tengas.")
-                            : P::u8 ("Presets de ARP · SEQ: elige uno y el módulo se enciende con su patrón, modo, estilo o dirección, ritmo, octavas, "
-                                     "swing y gate. La tonalidad, Sync, Tempo, Latch y Densidad se quedan como los tengas: las notas siguen tu tonalidad."));
+        generalTip = kind == StepFxPresets
+                         ? P::u8 ("Presets de STEP FX: elige uno y STEP FX se enciende con sus tres carriles. Inicio se queda como lo tengas.")
+                         : P::u8 ("Presets de ARP · SEQ: elige uno y el módulo se enciende con su patrón, modo, estilo o dirección, ritmo, octavas, "
+                                  "swing y gate. La tonalidad, Sync, Tempo, Latch y Densidad se quedan como los tengas: las notas siguen tu tonalidad.");
+        box.setTooltip (generalTip);
         box.onChange = [this]
         {
             if (const int id = box.getSelectedId(); id > 0 && ! syncing)
@@ -1933,10 +1971,12 @@ private:
     juce::TextButton previous, next;
     int last = -1;
     bool syncing = false;
+    juce::String generalTip;
 
     int count() const { return kind == StepFxPresets ? (int) PatternPresets::stepFx().size() : (int) PatternPresets::arp().size(); }
     juce::String nameOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].name : PatternPresets::arp()[(size_t) i].name; }
     juce::String categoryOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].category : PatternPresets::arp()[(size_t) i].category; }
+    juce::String whyOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].why : PatternPresets::arp()[(size_t) i].why; }
     int current() const { return kind == StepFxPresets ? proc.currentStepFxPreset() : proc.currentArpPreset(); }
 
     void choose (int index)
@@ -1966,6 +2006,10 @@ private:
         }
         else if (box.getSelectedId() != 0)
             box.setSelectedId (0, juce::dontSendNotification);
+        // the tooltip tells what the chosen preset follows
+        const auto tip = now >= 0 ? nameOf (now) + ": " + whyOf (now) + "\n\n" + generalTip : generalTip;
+        if (box.getTooltip() != tip)
+            box.setTooltip (tip);
     }
     void timerCallback() override { sync(); }
 };

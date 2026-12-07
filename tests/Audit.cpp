@@ -8279,7 +8279,8 @@ void auditSectionBypass()
 
 void auditPatternPresets()
 {
-    title ("Presets de STEP FX y ARP · SEQ (50 + 50) y guardado en dos versiones");
+    title ("Presets de STEP FX y ARP · SEQ (200 + 200) y guardado en dos versiones");
+    const int nFx = 200, nArp = 200;
     const double rate = 48000.0;
     const auto setP = [] (ReanimaProcessor& p, int index, float v)
     {
@@ -8301,8 +8302,13 @@ void auditPatternPresets()
         bool neutral = false;
         for (const auto& p : fxList)
             neutral = neutral || p.pattern == StepFx::Pattern();
-        check (fxList.size() == 50 && names.size() == 50 && patterns.size() == 50 && ! neutral,
-               "STEP FX: 50 presets, nombres y patrones distintos, ninguno neutro",
+        bool drive = false;
+        for (const auto& p : fxList)
+            for (const auto& lane : p.pattern.lane)
+                drive = drive || (lane.target == StepFx::Drive && lane.depth > 0.0f);
+        check (! drive, "STEP FX: ningún preset usa Distorsión", "");
+        check ((int) fxList.size() == nFx && names.size() == nFx && patterns.size() == nFx && ! neutral,
+               "STEP FX: 200 presets, nombres y patrones distintos, ninguno neutro",
                juce::String ((int) fxList.size()) + " presets, " + juce::String (names.size()) + " nombres, " + juce::String (patterns.size())
                    + " patrones, " + juce::String (categories.size()) + " categorías");
     }
@@ -8323,8 +8329,18 @@ void auditPatternPresets()
                     ++rates;
                     break;
                 }
-        check (arpList.size() == 50 && names.size() == 50 && sets.size() == 50,
-               "ARP · SEQ: 50 presets, nombres y ajustes distintos",
+        int seqs = 0;
+        for (const auto& a : arpList)
+            seqs += a.mode == 1 ? 1 : 0;
+        bool described = true;
+        for (const auto& a : arpList)
+            described = described && a.why.length() > 20;
+        for (const auto& p : fxList)
+            described = described && p.why.length() > 20;
+        check (described, "Cada preset de STEP FX y de ARP · SEQ tiene su descripción", "");
+        check (seqs == nArp / 2, "ARP · SEQ: tantos de Arp como de Seq", juce::String (nArp - seqs) + " Arp, " + juce::String (seqs) + " Seq");
+        check ((int) arpList.size() == nArp && names.size() == nArp && sets.size() == nArp,
+               "ARP · SEQ: 200 presets, nombres y ajustes distintos",
                juce::String ((int) arpList.size()) + " presets, " + juce::String (names.size()) + " nombres, " + juce::String (sets.size()) + " distintos, "
                    + juce::String (categories.size()) + " categorías, " + juce::String (rates) + " de 12 ritmos");
     }
@@ -8347,8 +8363,8 @@ void auditPatternPresets()
             other.setStateInformation (state.getData(), (int) state.getSize());
             back += other.currentStepFxPreset() == i && other.stepFxPattern() == fxList[(size_t) i].pattern && other.paramValue (P::StepFxOn) > 0.5f ? 1 : 0;
         }
-        check (found == 50 && on == 50 && back == 50, "STEP FX: cada preset se aplica (enciende STEP FX), se reconoce en el menú y vuelve igual con el proyecto",
-               juce::String (found) + "/50 reconocidos, " + juce::String (on) + "/50 encendidos, " + juce::String (back) + "/50 iguales en otra instancia");
+        check (found == nFx && on == nFx && back == nFx, "STEP FX: cada preset se aplica (enciende STEP FX), se reconoce en el menú y vuelve igual con el proyecto",
+               juce::String (found) + "/" + juce::String (nFx) + " reconocidos, " + juce::String (on) + " encendidos, " + juce::String (back) + " iguales en otra instancia");
 
         found = back = on = 0;
         int keyKept = 0;
@@ -8369,9 +8385,9 @@ void auditPatternPresets()
             other.setStateInformation (state.getData(), (int) state.getSize());
             back += other.currentArpPreset() == i && other.seqPattern() == arpList[(size_t) i].pattern ? 1 : 0;
         }
-        check (found == 50 && on == 50 && back == 50, "ARP · SEQ: cada preset se aplica (enciende el módulo), se reconoce en el menú y vuelve igual con el proyecto",
-               juce::String (found) + "/50 reconocidos, " + juce::String (on) + "/50 encendidos, " + juce::String (back) + "/50 iguales en otra instancia");
-        check (keyKept == 50, "ARP · SEQ: un preset no toca la tonalidad ni Sync", juce::String (keyKept) + "/50");
+        check (found == nArp && on == nArp && back == nArp, "ARP · SEQ: cada preset se aplica (enciende el módulo), se reconoce en el menú y vuelve igual con el proyecto",
+               juce::String (found) + "/" + juce::String (nArp) + " reconocidos, " + juce::String (on) + " encendidos, " + juce::String (back) + " iguales en otra instancia");
+        check (keyKept == nArp, "ARP · SEQ: un preset no toca la tonalidad ni Sync", juce::String (keyKept) + "/" + juce::String (nArp));
         // a step changed by hand: no preset is shown any more
         auto changed = proc.seqPattern();
         changed.value[StepSeq::Velocity][0] = 33.0f;
@@ -8382,9 +8398,10 @@ void auditPatternPresets()
         check (proc.currentArpPreset() < 0 && proc.currentStepFxPreset() < 0, "Cambiado a mano: el menú dice Personalizado", "");
     }
 
-    // --- STEP FX heard: a pad chord through each preset, 2 bars at 120 from bar 1 (Transporte)
+    // --- STEP FX heard: a pad chord through each preset, 8 bars at 120 from bar 1 (Transporte): the ones that act at
+    // the end of a 4-bar phrase too
     {
-        const int n = (int) (4.0 * rate), block = 256;
+        const int n = (int) (16.0 * rate), block = 256;
         Audio dry (2, n);
         for (int i = 0; i < n; ++i)
         {
@@ -8402,11 +8419,11 @@ void auditPatternPresets()
                     e += (double) a.getSample (c, i) * a.getSample (c, i);
             return e;
         };
-        const auto distance = [] (const Audio& a, const Audio& b)
+        const auto distance = [] (const Audio& a, const Audio& b, int stride = 1)
         {
             double d = 0.0, e = 0.0;
             for (int c = 0; c < 2; ++c)
-                for (int i = 0; i < a.getNumSamples(); ++i)
+                for (int i = 0; i < a.getNumSamples(); i += stride)
                 {
                     const double x = (double) a.getSample (c, i) - b.getSample (c, i);
                     d += x * x;
@@ -8417,7 +8434,8 @@ void auditPatternPresets()
         std::vector<Audio> outs;
         bool finite = true;
         double leastFromDry = 0.0, loudest = -200.0;
-        juce::String leastName;
+        juce::String leastName, peakName;
+        double peakRise = -200.0;
         for (const auto& preset : fxList)
         {
             StepFx::Processor fx;
@@ -8442,16 +8460,31 @@ void auditPatternPresets()
                 leastName = preset.name;
             }
             loudest = std::max (loudest, 10.0 * std::log10 (energy (y) / energy (dry)));
+            const double rise = 20.0 * std::log10 ((y.getMagnitude (0, n) + 1.0e-9) / dry.getMagnitude (0, n));
+            if (std::getenv ("FX_LEVELS") != nullptr)
+                std::printf ("%s;%.2f;%.2f\n", preset.name.toRawUTF8(), rise, 10.0 * std::log10 (energy (y) / energy (dry)));
+            if (rise > peakRise)
+            {
+                peakRise = rise;
+                peakName = preset.name;
+            }
             outs.push_back (y);
         }
-        double closest = 0.0;
+        // two presets are told apart by how much they differ against how much each one changes the dry sound: two
+        // subtle ones are near the dry and so near each other, but still differ by as much as they do from the dry
+        std::vector<double> fromDry;
+        for (const auto& y : outs)
+            fromDry.push_back (distance (y, dry, 5));
+        double closest = 0.0, margin = 0.0;
         juce::String pair;
         for (size_t a = 0; a < outs.size(); ++a)
             for (size_t b = a + 1; b < outs.size(); ++b)
             {
-                const double d = distance (outs[a], outs[b]);
-                if ((a == 0 && b == 1) || d < closest)
+                const double d = distance (outs[a], outs[b], 5);     // every fifth sample: 20 000 pairs
+                const double m = d - std::min (-20.0, std::min (fromDry[a], fromDry[b]));
+                if ((a == 0 && b == 1) || m < margin)
                 {
+                    margin = m;
                     closest = d;
                     pair = fxList[a].name + " / " + fxList[b].name;
                 }
@@ -8459,7 +8492,12 @@ void auditPatternPresets()
         check (finite && leastFromDry > -40.0, "STEP FX: cada preset cambia el sonido (la diferencia con la señal seca, sin valores raros)",
                P::u8 ("el más cercano a la seca: ") + leastName + " " + juce::String (leastFromDry, 1) + " dB; el que más sube el nivel: "
                    + juce::String (loudest, 1) + " dB");
-        check (closest > -20.0, "STEP FX: los 50 presets suenan distintos entre sí", P::u8 ("los dos más parecidos: ") + pair + " " + juce::String (closest, 1) + " dB");
+        // the level: sends add to the dry, at most 2 dB of loudness; the peak of this saw chord also rises through a
+        // filter's phase (a paso alto), so its bound is looser
+        check (peakRise < 6.0 && loudest < 2.0, "STEP FX: ningún preset sube el nivel más de 2 dB ni el pico más de 6 dB (sin saturar lo que sigue)",
+               P::u8 ("el pico más alto: ") + peakName + " " + juce::String (peakRise, 1) + " dB; nivel " + juce::String (loudest, 1) + " dB");
+        check (margin > -6.0, "STEP FX: los 200 presets suenan distintos entre sí (a menos de -20 dB, al menos lo que cada uno cambia la seca menos 6 dB)",
+               P::u8 ("los dos más parecidos: ") + pair + " " + juce::String (closest, 1) + " dB (margen " + juce::String (margin, 1) + " dB)");
     }
 
     // --- ARP · SEQ played: 2 bars at 120 with the DAW from bar 1, in C major (C-E-G held) and D dorian (D-F-A held)
@@ -8550,11 +8588,75 @@ void auditPatternPresets()
                     }
             distinct.addIfNotAlreadyThere (takes[t]);
         }
-        check (sounding == 50 && freeSounding == 50, "ARP · SEQ: cada preset toca, con el DAW en marcha y con su propio reloj",
-               juce::String (sounding) + "/50 con el DAW, " + juce::String (freeSounding) + "/50 sin él");
-        check (inKey == 50, "ARP · SEQ: todas las notas de cada preset en la tonalidad (Do mayor y Re dórico)", juce::String (inKey) + "/50" + (outName.isEmpty() ? juce::String() : ", fuera: " + outName));
+        check (sounding == nArp && freeSounding == nArp, "ARP · SEQ: cada preset toca, con el DAW en marcha y con su propio reloj",
+               juce::String (sounding) + "/" + juce::String (nArp) + " con el DAW, " + juce::String (freeSounding) + " sin él");
+        check (inKey == nArp, "ARP · SEQ: todas las notas de cada preset en la tonalidad (Do mayor y Re dórico)", juce::String (inKey) + "/" + juce::String (nArp) + (outName.isEmpty() ? juce::String() : ", fuera: " + outName));
         check (onBeat == firstOn && firstOn > 0, "ARP · SEQ: con el DAW, la primera nota cae en el compás 1 (menos de 1 ms)", juce::String (onBeat) + "/" + juce::String (firstOn));
-        check (distinct.size() == 50, "ARP · SEQ: los 50 presets tocan distinto (notas, momentos, velocidades y duraciones)", juce::String (distinct.size()) + " tomas distintas de 50" + (twins.isEmpty() ? juce::String() : ": " + twins.joinIntoString ("; ")));
+        check (distinct.size() == nArp, "ARP · SEQ: los 200 presets tocan distinto (notas, momentos, velocidades y duraciones)", juce::String (distinct.size()) + " tomas distintas de 200" + (twins.isEmpty() ? juce::String() : ": " + twins.joinIntoString ("; ")));
+    }
+
+    // --- the general presets that bring a pattern (06-12-2026): 300, each named pattern exists, applying one turns
+    // its module on with that pattern; one that turns ARP on without naming one plays the plain pattern; none of the
+    // 50 new ones distorts
+    {
+        const auto& factory = Factory::presets();
+        int withArp = 0, withFx = 0, arpOk = 0, fxOk = 0, plainOk = 0, plain = 0, clean = 0, fresh = 0;
+        juce::String bad;
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 256);
+        proc.prepareToPlay (rate, 256);
+        for (int i = 0; i < (int) factory.size(); ++i)
+        {
+            const auto& f = factory[(size_t) i];
+            bool turnsArpOn = false;
+            for (const auto& v : f.values)
+                turnsArpOn = turnsArpOn || (v.param == P::ArpOn && v.value > 0.5f);
+            if (f.arp == nullptr && f.stepFx == nullptr && ! turnsArpOn)
+                continue;
+            // something else left before, so the preset has to set it
+            proc.applyArpPreset (arpList.size() > 7 ? 7 : 0);
+            proc.applyStepFxPreset (3);
+            proc.applyFactoryPreset (i);
+            if (f.arp != nullptr)
+            {
+                ++withArp;
+                const int k = PatternPresets::findArp (juce::String::fromUTF8 (f.arp));
+                arpOk += k >= 0 && proc.currentArpPreset() == k && proc.paramValue (P::ArpOn) > 0.5f ? 1 : 0;
+            }
+            else if (turnsArpOn)
+            {
+                ++plain;
+                plainOk += proc.seqPattern() == StepSeq::Pattern() ? 1 : 0;
+            }
+            if (f.stepFx != nullptr)
+            {
+                ++withFx;
+                const int k = PatternPresets::findStepFx (juce::String::fromUTF8 (f.stepFx));
+                fxOk += k >= 0 && proc.currentStepFxPreset() == k && proc.paramValue (P::StepFxOn) > 0.5f ? 1 : 0;
+            }
+            if (f.arp != nullptr || f.stepFx != nullptr)
+            {
+                ++fresh;
+                bool ok = true;
+                for (const auto& e : f.fx)
+                    ok = ok && e.type != Fx::Distortion;
+                for (const auto& e : f.effects)
+                    ok = ok && e.first != Fx::Distortion;
+                for (const auto& v : f.values)
+                    ok = ok && ! ((v.param == P::FltDrive || v.param == P::MstValveOn) && v.value > 0.0f) && ! (v.param == P::Bits && v.value < 16.0f);
+                clean += ok ? 1 : 0;
+                if (! ok && bad.isEmpty())
+                    bad = juce::String::fromUTF8 (f.name);
+            }
+        }
+        check (factory.size() == 300 && withArp >= 30 && withFx >= 30 && arpOk == withArp && fxOk == withFx,
+               "Presets generales: 300; los que traen ARP · SEQ o STEP FX encienden su módulo con su patrón",
+               juce::String ((int) factory.size()) + " presets; ARP " + juce::String (arpOk) + "/" + juce::String (withArp) + ", STEP FX "
+                   + juce::String (fxOk) + "/" + juce::String (withFx));
+        check (plainOk == plain && plain > 0, "Presets generales con ARP sin patrón: tocan el patrón simple (no lo que quedaba de antes)",
+               juce::String (plainOk) + "/" + juce::String (plain));
+        check (clean == fresh && fresh >= 50, "Presets generales con patrón: ninguno usa Distorsión, válvula, Drive de filtro ni Bits",
+               juce::String (clean) + "/" + juce::String (fresh) + (bad.isEmpty() ? juce::String() : ", " + bad));
     }
 
     // --- the preset saved in two versions

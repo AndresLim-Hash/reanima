@@ -9,7 +9,7 @@ constexpr int Mechanism_RealPiano = 6, Mechanism_RealPick = 7, Mechanism_RealGui
 
 const std::vector<const char*>& categories()
 {
-    static const std::vector<const char*> list { "Natural", "Transformado", "Híbrido", "Sintético", "Rítmico", "Percusivo", "Agresivo", "Industrial", "Cinemático", "Oscuro",
+    static const std::vector<const char*> list { "Natural", "Transformado", "Híbrido", "Sintético", "Rítmico", "Arpegios", "Secuencias", "Efectos a ritmo", "Percusivo", "Agresivo", "Industrial", "Cinemático", "Oscuro",
                                                  "Atmósfera", "Evolutivo", "Experimental" };
     return list;
 }
@@ -444,6 +444,7 @@ const std::vector<Preset>& presets()
                 { main1 + 1, Fx::Reverb, 0.25f, { { 0, 0 }, { 2, 2.5f } } } } },
 #include "FactoryBank.inc"     // the 150 of the expansion (research/presets/banco150.py)
 #include "FactoryBank2.inc"    // the 44 of 29-11-2026, to 250 (research/presets/banco250.py)
+#include "FactoryBank3.inc"    // the 50 of 06-12-2026, to 300, with ARP · SEQ and STEP FX (research/presets/banco300.py)
     };
     applyLevels (l);
     return l; }();

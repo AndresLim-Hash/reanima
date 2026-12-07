@@ -31,6 +31,8 @@ struct Preset
     std::vector<Setting> values;                    // parameter and value, in the units of its knob
     std::vector<std::pair<int, float>> effects;     // effect type and mix, in chain order (Main)
     std::vector<FxSetting> fx {};                   // effects set in detail, in any chain
+    const char* arp = nullptr;                      // an ARP · SEQ preset by name (PatternPresets), turned on with it
+    const char* stepFx = nullptr;                   // a STEP FX preset by name, turned on with it
 };
 
 const std::vector<Preset>& presets();

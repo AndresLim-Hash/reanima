@@ -2906,6 +2906,20 @@ void ReanimaProcessor::applyFactoryPreset (int index)
     const auto& preset = Factory::presets()[(size_t) juce::jlimit (0, (int) Factory::presets().size() - 1, index)];
     commitHistory (true);       // what was done just before is its own step, not part of the preset's
     applySetup (preset.values, preset.effects, preset.fx, false);
+    // its ARP · SEQ and STEP FX patterns (06-12-2026). An ARP preset sets its mode, rhythm and lanes; what the preset
+    // itself lists of ARP still wins. A preset that turns ARP on without naming one plays the plain pattern, as it
+    // always has on a fresh instance (not whatever pattern was left from before).
+    if (preset.arp != nullptr)
+    {
+        applyArpPreset (PatternPresets::findArp (juce::String::fromUTF8 (preset.arp)));
+        for (const auto& v : preset.values)
+            if (v.param >= P::ArpOn && v.param <= P::ArpDensity)
+                setParam (v.param, v.value);
+    }
+    else if (paramValue (P::ArpOn) > 0.5f)
+        setSeqPattern (StepSeq::Pattern());
+    if (preset.stepFx != nullptr)
+        applyStepFxPreset (PatternPresets::findStepFx (juce::String::fromUTF8 (preset.stepFx)));
     knownEnvMode = (int) paramValue (P::EnvMode);     // the template's ADSR is not replaced
     knownPlayMode = (int) paramValue (P::PlayMode);
     apvts.state.setProperty ("presetName", factoryPresetName (index), nullptr);

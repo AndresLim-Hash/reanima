@@ -1886,7 +1886,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
                 {
                     if (! ch->isVisible())          // only into what is visible: the page shown
                         continue;
-                    if (auto* box = dynamic_cast<juce::ComboBox*> (ch); box != nullptr && box->getTooltip().startsWith (juce::String::fromUTF8 (tip)))
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (ch); box != nullptr && box->getTooltip().contains (juce::String::fromUTF8 (tip)))
                         found = box;
                     walk (*ch);
                 }
@@ -1900,7 +1900,8 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         shot ("step_fx_preset");
         {
             auto* menu = presetMenu ("Presets de STEP FX");
-            check (menu != nullptr && menu->getText() == PatternPresets::stepFx()[12].name && menu->getNumItems() == 50,
+            check (menu != nullptr && menu->getText() == PatternPresets::stepFx()[12].name && menu->getNumItems() == 200
+                       && menu->getTooltip().contains (PatternPresets::stepFx()[12].why),
                    P::u8 ("STEP FX: el menú de presets está en su pestaña y muestra el elegido"), menu != nullptr ? menu->getText() + ", " + juce::String (menu->getNumItems()) + " presets" : "no está");
         }
         set (P::StepFxOn, 0.0f);
@@ -1910,8 +1911,22 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         shot ("arp_seq_preset");
         {
             auto* menu = presetMenu ("Presets de ARP");
-            check (menu != nullptr && menu->getText() == PatternPresets::arp()[21].name && menu->getNumItems() == 50,
+            check (menu != nullptr && menu->getText() == PatternPresets::arp()[21].name && menu->getNumItems() == 200
+                       && menu->getTooltip().contains (PatternPresets::arp()[21].why),
                    P::u8 ("ARP · SEQ: el menú de presets está en su pestaña y muestra el elegido"), menu != nullptr ? menu->getText() + ", " + juce::String (menu->getNumItems()) + " presets" : "no está");
+            // two submenus, Arpegiador and Secuenciador, each with its categories and 100 presets
+            juce::StringArray tops;
+            if (menu != nullptr)
+                for (juce::PopupMenu::MenuItemIterator it (*menu->getRootMenu()); it.next();)
+                {
+                    int n = 0;
+                    if (auto* sub = it.getItem().subMenu.get())
+                        for (juce::PopupMenu::MenuItemIterator in (*sub, true); in.next();)
+                            n += in.getItem().itemID != 0 ? 1 : 0;
+                    tops.add (it.getItem().text.upToFirstOccurrenceOf ("  (", false, false) + " " + juce::String (n));
+                }
+            check (tops.joinIntoString (", ") == "Arpegiador 100, Secuenciador 100",
+                   P::u8 ("ARP · SEQ: el menú se divide en Arpegiador y Secuenciador, con 100 presets cada uno"), tops.joinIntoString (", "));
         }
         set (P::ArpOn, 0.0f);
         p.setSeqPattern (StepSeq::Pattern());

@@ -1,4 +1,4 @@
-REANIMA 2.3.0 para Mac (Blackpanda)
+REANIMA 2.4.0 para Mac (Blackpanda)
 Funciona en Mac con Apple Silicon (M1, M2, M3...) y en Mac Intel.
 
 INSTALAR
