@@ -49,6 +49,36 @@ int main (int argc, char* argv[])
     const auto events = phrase();
     const double seconds = 13.0;
 
+    // DUMP=1: no audio; every preset's knobs as loaded (normalised 0..1, every parameter and effect slot) and its
+    // patterns, one line each, for the comparison of the presets (research/presets/parecidos.py)
+    if (std::getenv ("DUMP") != nullptr)
+    {
+        const juce::File file (juce::String::fromUTF8 (argv[2]));
+        auto csv = out.getChildFile ("parametros.tsv");
+        juce::String text ("index\tname\tcategory\tarp\tstepfx");
+        for (int k = 0; k < P::Count; ++k)
+            text << "\t" << P::defs()[(size_t) k].id;
+        text << "\n";
+        for (int preset = 0; preset < (int) Factory::presets().size(); ++preset)
+        {
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, rate, block);
+            proc.prepareToPlay (rate, block);
+            proc.loadSampleNow (file);
+            proc.applyFactoryPreset (preset);
+            const auto& f = Factory::presets()[(size_t) preset];
+            text << preset << "\t" << juce::String::fromUTF8 (f.name) << "\t" << juce::String::fromUTF8 (f.category) << "\t"
+                 << (f.arp != nullptr ? juce::String::fromUTF8 (f.arp) : juce::String()) << "\t"
+                 << (f.stepFx != nullptr ? juce::String::fromUTF8 (f.stepFx) : juce::String());
+            for (int k = 0; k < P::Count; ++k)
+                text << "\t" << juce::String (proc.apvts.getParameter (P::defs()[(size_t) k].id)->getValue(), 4);
+            text << "\n";
+        }
+        csv.replaceWithText (text, false, false, "\n");
+        std::printf ("%s\n", csv.getFullPathName().toRawUTF8());
+        return 0;
+    }
+
     for (int a = 2; a < argc; ++a)
     {
         const juce::File file (juce::String::fromUTF8 (argv[a]));

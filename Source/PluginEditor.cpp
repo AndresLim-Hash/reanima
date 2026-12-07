@@ -281,19 +281,23 @@ void PresetBar::apply (const juce::String& presetName)
         }
 }
 
-// The factory templates come first, then the user's presets.
+// The factory templates come first, in the menu's order (category after category: from the last preset of one, the
+// next arrow goes to the first of the next), then the user's presets.
 void PresetBar::step (int direction)
 {
     const auto presets = proc.getPresets();
-    const int factory = (int) Factory::presets().size(), total = factory + presets.size();
+    const auto& order = Factory::menuOrder();
+    const int factory = (int) order.size(), total = factory + presets.size();
+    if (total == 0)
+        return;
 
     int index = -1;
-    for (int i = 0; i < total; ++i)
-        if ((i < factory ? ReanimaProcessor::factoryPresetName (i) : presets[i - factory].getFileNameWithoutExtension()) == proc.getPresetName())
+    for (int i = 0; i < total && index < 0; ++i)
+        if ((i < factory ? ReanimaProcessor::factoryPresetName (order[(size_t) i]) : presets[i - factory].getFileNameWithoutExtension()) == proc.getPresetName())
             index = i;
     index = index < 0 ? (direction > 0 ? 0 : total - 1) : (index + direction + total) % total;
     if (index < factory)
-        proc.applyFactoryPreset (index);
+        proc.applyFactoryPreset (order[(size_t) index]);
     else
         openPreset (presets[index - factory]);
     refresh();
@@ -1911,6 +1915,24 @@ public:
             }
             return menus;
         };
+        // the arrows walk the presets as the menu shows them, submenu after submenu
+        const auto addOrder = [this] (int mode)
+        {
+            std::vector<juce::String> seen;
+            for (int i = 0; i < count(); ++i)
+                if ((mode < 0 || PatternPresets::arp()[(size_t) i].mode == mode) && std::find (seen.begin(), seen.end(), categoryOf (i)) == seen.end())
+                {
+                    seen.push_back (categoryOf (i));
+                    for (int j = 0; j < count(); ++j)
+                        if ((mode < 0 || PatternPresets::arp()[(size_t) j].mode == mode) && categoryOf (j) == seen.back())
+                            order.push_back (j);
+                }
+        };
+        if (kind == StepFxPresets)
+            addOrder (-1);
+        else
+            for (int mode = 0; mode < 2; ++mode)
+                addOrder (mode);
         auto* root = box.getRootMenu();
         if (kind == StepFxPresets)
         {
@@ -1972,6 +1994,7 @@ private:
     int last = -1;
     bool syncing = false;
     juce::String generalTip;
+    std::vector<int> order;     // the presets in the menu's order
 
     int count() const { return kind == StepFxPresets ? (int) PatternPresets::stepFx().size() : (int) PatternPresets::arp().size(); }
     juce::String nameOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].name : PatternPresets::arp()[(size_t) i].name; }
@@ -1990,8 +2013,13 @@ private:
     }
     void step (int delta)
     {
+        const int n = (int) order.size();
+        if (n == 0)
+            return;
         const int from = current() >= 0 ? current() : last;
-        choose (from < 0 ? (delta > 0 ? 0 : count() - 1) : (from + delta + count()) % count());
+        const auto at = std::find (order.begin(), order.end(), from);
+        const int pos = at == order.end() ? (delta > 0 ? -1 : n) : (int) (at - order.begin());
+        choose (order[(size_t) ((pos + delta + n) % n)]);
     }
     void sync()
     {
@@ -2033,6 +2061,11 @@ public:
                 s->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
                 s->setRange (0.0, 1.0, 0.01);
                 addAndMakeVisible (*s);
+            }
+            for (auto* s : { &depth[(size_t) k], &glide[(size_t) k] })
+            {
+                s->setColour (juce::Slider::trackColourId, laneColour (k));
+                s->setColour (juce::Slider::thumbColourId, laneColour (k).brighter (0.25f));
             }
             depth[(size_t) k].setTooltip (P::u8 ("Profundidad: cuánto se aleja el efecto de neutro en cada paso (0: nada; 100 %: lo dibujado)."));
             glide[(size_t) k].setTooltip (P::u8 ("Deslizar: de un paso al siguiente, el cambio de golpe (0) o deslizando durante todo el paso."));
@@ -2077,11 +2110,29 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        // the step numbers over the lanes (one per beat of 4 steps)
+        g.setFont (Theme::font (9.5f));
+        for (int i = 0; i < StepFx::maxSteps; i += 4)
+        {
+            const auto c = cellArea (0, i);
+            g.setColour (i % 16 == 0 ? Theme::text.withAlpha (0.75f) : Theme::dim);
+            g.drawText (juce::String (i + 1), c.getX(), 0, 40, rulerHeight - 2, juce::Justification::bottomLeft);
+        }
         for (int k = 0; k < StepFx::numLanes; ++k)
         {
             const auto& lane = pattern.lane[(size_t) k];
+            const auto colour = laneColour (k);
+            const bool laneOn = lane.target != StepFx::Off;
+            const auto card = cardArea (k).toFloat();
             const auto r = rowArea (k);
-            g.setColour (Theme::dim);
+            // each lane on its own card, edged and marked with its colour
+            g.setColour (Theme::panel.interpolatedWith (colour, laneOn ? 0.05f : 0.02f));
+            g.fillRoundedRectangle (card, 5.0f);
+            g.setColour (colour.withAlpha (laneOn ? 0.45f : 0.2f));
+            g.drawRoundedRectangle (card.reduced (0.5f), 5.0f, 1.0f);
+            g.setColour (colour.withAlpha (laneOn ? 1.0f : 0.4f));
+            g.fillRoundedRectangle (card.withWidth (3.0f).reduced (0.0f, 6.0f), 1.5f);
+            g.setColour (laneOn ? colour : Theme::dim);
             g.setFont (Theme::caps (10.0f));
             g.drawText ("CARRIL " + juce::String (k + 1), r.withHeight (14).withWidth (headWidth), juce::Justification::centredLeft);
             for (int part = 0; part < 3; ++part)
@@ -2089,6 +2140,8 @@ public:
                 const auto box = menuArea (k, part);
                 g.setColour (Theme::well);
                 g.fillRoundedRectangle (box.toFloat(), 3.0f);
+                g.setColour (colour.withAlpha (laneOn ? 0.55f : 0.25f));
+                g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 3.0f, 1.0f);
                 g.setColour (Theme::text);
                 g.setFont (Theme::font (11.0f));
                 const juce::String text = part == 0 ? juce::String::fromUTF8 (StepFx::targetName (lane.target))
@@ -2202,9 +2255,12 @@ public:
     }
 
 private:
-    static constexpr int headWidth = 170;
-    int laneHeight() const { return std::max (60, (getHeight() - 36) / StepFx::numLanes - 6); }
-    juce::Rectangle<int> rowArea (int k) const { return { 0, k * (laneHeight() + 6), getWidth(), laneHeight() }; }
+    // a colour per lane (rosa = STEP FX, then turquesa and amarillo; docs/colores_modulos.md)
+    static juce::Colour laneColour (int k) { return k == 0 ? Theme::pink : k == 1 ? Theme::teal : Theme::warning; }
+    static constexpr int headWidth = 166, rulerHeight = 16, laneGap = 10, padX = 8, padY = 6;
+    int laneHeight() const { return std::max (92, (getHeight() - rulerHeight - 38 - (StepFx::numLanes - 1) * laneGap) / StepFx::numLanes); }
+    juce::Rectangle<int> cardArea (int k) const { return { 0, rulerHeight + k * (laneHeight() + laneGap), getWidth(), laneHeight() }; }
+    juce::Rectangle<int> rowArea (int k) const { return cardArea (k).reduced (padX, padY); }
     juce::Rectangle<int> menuArea (int k, int part) const
     {
         const auto r = rowArea (k);
@@ -2216,8 +2272,8 @@ private:
     }
     juce::Rectangle<int> dieArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 46, r.getY() - 1, 18, 18 }; }
     juce::Rectangle<int> eraseArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 24, r.getY() - 1, 18, 18 }; }
-    int cellsLeft() const { return headWidth; }
-    float cellWidth() const { return (float) (getWidth() - headWidth) / (float) StepFx::maxSteps; }
+    int cellsLeft() const { return padX + headWidth; }
+    float cellWidth() const { return (float) (getWidth() - 2 * padX - headWidth) / (float) StepFx::maxSteps; }
     juce::Rectangle<int> cellArea (int k, int i) const
     {
         const auto r = rowArea (k);
@@ -2253,12 +2309,12 @@ private:
     {
         const auto& lane = pattern.lane[(size_t) k];
         const bool inLength = i < lane.length;
-        const auto colour = Theme::pink.withAlpha (lane.target == StepFx::Off ? 0.15f : (inLength ? 1.0f : 0.25f));
+        const auto colour = laneColour (k).withAlpha (lane.target == StepFx::Off ? 0.15f : (inLength ? 0.9f : 0.22f));
         g.setColour (Theme::well.brighter (i % 4 == 0 ? 0.12f : 0.0f));
         g.fillRect (r);
         if (playing)
         {
-            g.setColour (Theme::accent2);
+            g.setColour (Theme::text);
             g.drawRect (r, 1.5f);
         }
         const auto inner = r.reduced (1.0f, 2.0f);

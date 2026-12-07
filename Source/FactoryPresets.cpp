@@ -9,9 +9,24 @@ constexpr int Mechanism_RealPiano = 6, Mechanism_RealPick = 7, Mechanism_RealGui
 
 const std::vector<const char*>& categories()
 {
-    static const std::vector<const char*> list { "Natural", "Transformado", "Híbrido", "Sintético", "Rítmico", "Arpegios", "Secuencias", "Efectos a ritmo", "Percusivo", "Agresivo", "Industrial", "Cinemático", "Oscuro",
+    static const std::vector<const char*> list { "Natural", "Transformado", "Híbrido", "Sintético", "Rítmico", "Arpegios", "Secuencias", "Efectos a ritmo", "Urbano latino", "Garage y bass", "Club", "Hip-hop y trap", "Percusivo", "Agresivo", "Industrial", "Cinemático", "Oscuro",
                                                  "Atmósfera", "Evolutivo", "Experimental" };
     return list;
+}
+
+const std::vector<int>& menuOrder()
+{
+    static const std::vector<int> order = []
+    {
+        std::vector<int> o;
+        const auto& list = presets();
+        for (const auto* category : categories())
+            for (int i = 0; i < (int) list.size(); ++i)
+                if (std::strcmp (list[(size_t) i].category, category) == 0)
+                    o.push_back (i);
+        return o;
+    }();
+    return order;
 }
 
 // Ganancia (SampleGain) trims each preset to the common loudness; where a preset of 0.9.5 already used it,
@@ -54,11 +69,6 @@ const std::vector<Preset>& presets()
           "Comparar, y empezar cualquier sonido desde el original.",
           {}, {} },
 
-        { "Piano de verdad", "Natural", "Golpe original intacto, cola que se oscurece al soltar y con la fuerza, macillo real y apagador.",
-          "Pianos, Rhodes, Wurlitzer y clavinet: teclados reales.",
-          { { Engine, EngineHybrid }, { VelBright, 0.8f }, { RelDark, 0.8f }, { RelNoise, 0.39f }, { MechType, Mechanism_RealPiano },
-            { VelAmp, 0.85f }, { AmpR, 900.0f }, { Variation, 0.15f }, { SampleGain, 1.7f } },
-          {}, { { main1, Fx::Reverb, 0.18f, { { 0, 1 }, { 2, 1.8f }, { 3, 15 }, { 5, 150 }, { 6, 8000 } } } } },
 
         { "Cuerdas con arco", "Natural", "Ataque lento que empieza oscuro, roce de arco real y vibrato con el aftertouch y la rueda.",
           "Cuerdas y vientos sostenidos, líneas lentas, colchones con arco.",
@@ -67,11 +77,6 @@ const std::vector<Preset>& presets()
             { Breath, 0.6f }, { SampleGain, -2.5f } },
           {}, { { main1, Fx::Reverb, 0.3f, { { 0, 1 }, { 1, 0.75f }, { 2, 3.2f }, { 3, 30 }, { 5, 180 } } } } },
 
-        { "Arpa pulsada", "Natural", "El golpe de un arpa o un pizzicato de verdad sobre tu sonido, con cola que se apaga como una cuerda.",
-          "Arpegios, ostinatos y plucks acústicos.",
-          { { Engine, EngineHybrid }, { MechType, Mechanism_RealPick }, { RelNoise, 0.45f }, { VelBright, 0.7f }, { RelDark, 0.7f },
-            { VelAmp, 0.8f }, { AmpFade, 6.0f }, { AmpR, 1200.0f }, { Variation, 0.12f }, { SampleGain, 2.1f } },
-          { { Fx::Reverb, 0.22f } } },
 
         { "Guitarra de púa", "Natural", "Púa de guitarra real, nota que se apaga como una cuerda pulsada y un amplificador que la ensucia un poco.",
           "Riffs, rasgueos y líneas de guitarra con un sample de cuerda o de sinte.",
@@ -92,12 +97,6 @@ const std::vector<Preset>& presets()
           { { Fx::Reverb, 0.25f } } },
 
         // Híbrido ---------------------------------------------------------------------------------
-        { "Teclado eléctrico", "Híbrido", "Macillo real, brillo que muerde con la fuerza y un trémolo estéreo lento: un eléctrico hecho de tu sample.",
-          "Acordes de soul, neo-soul y lo-fi; voicings largos.",
-          { { Engine, EngineRebuild }, { MechType, Mechanism_RealPiano }, { RelNoise, 0.3f }, { VelBright, 0.85f }, { RelDark, 0.6f },
-            { AmpR, 700.0f }, { Lfo1Rate, 4.5f }, { Lfo1Shape, 0.0f }, { M1Src, SrcLfo1 }, { M1Dst, DstPan }, { M1Amt, 0.35f },
-            { SampleGain, 3.9f } },
-          { { Fx::Phaser, 0.2f }, { Fx::Chorus, 0.2f }, { Fx::Reverb, 0.15f } } },
 
         { "Órgano de iglesia", "Híbrido", "El sample resintetizado y sostenido como tubos de órgano, con el clic de la tecla y una nave enorme.",
           "Corales, acordes sostenidos, música sacra y épica.",
@@ -105,11 +104,6 @@ const std::vector<Preset>& presets()
             { MechType, 3 }, { RelNoise, 0.3f }, { Unison, 2.0f }, { UniDetune, 6.0f }, { UniWidth, 0.6f }, { SampleGain, 2.7f } },
           { { Fx::Reverb, 0.45f } } },
 
-        { "Marimba de madera", "Híbrido", "Pocos armónicos, golpe de baqueta y caída rápida: tu sample convertido en láminas de madera.",
-          "Patrones de percusión melódica, tropical, minimalismo.",
-          { { Engine, EngineResynth }, { EnvMode, EnvSynth }, { AmpA, 1.0f }, { AmpD, 700.0f }, { AmpS, 0.0f }, { AmpR, 400.0f },
-            { Partials, 24.0f }, { MechType, 3 }, { RelNoise, 0.35f }, { VelBright, 0.8f }, { VelAmp, 0.85f }, { SampleGain, 4.5f } },
-          { { Fx::Reverb, 0.15f } } },
 
         { "Clavinet funky", "Híbrido", "Ataque mordido, notas cortas y un filtro que se abre con cada golpe: un clavinet con wah automático.",
           "Funk, riffs rítmicos, groove.",
@@ -193,12 +187,6 @@ const std::vector<Preset>& presets()
                 { bus1, Fx::Delay, 1.0f, { { 0, 1 }, { 3, 4 }, { 4, 6 }, { 5, 0 }, { 6, 0.55f }, { 7, 0 }, { 8, 1200 }, { 9, 2 } } },
                 { bus1 + 1, Fx::Chorus, 0.5f, { { 0, 0.6f }, { 1, 12 }, { 2, 18 }, { 3, 0.35f } } } } },
 
-        { "Ping-pong de semicorcheas", "Rítmico", "Golpes cortos y abiertos que rebotan de lado a lado en semicorcheas, con una placa corta detrás.",
-          "Secuencias, arpegios rápidos, house y trance.",
-          { { Engine, EngineResynth }, { EnvMode, EnvSynth }, { AmpA, 1.0f }, { AmpD, 200.0f }, { AmpS, 0.0f }, { AmpR, 120.0f },
-            { Unison, 2.0f }, { UniDetune, 10.0f }, { SampleGain, 8.2f } },
-          {}, { { main1, Fx::Delay, 0.3f, { { 0, 1 }, { 3, 2 }, { 4, 2 }, { 6, 0.45f }, { 7, 1 }, { 8, 4000 }, { 9, 4 } } },
-                { main1 + 1, Fx::Reverb, 0.15f, { { 0, 0 }, { 2, 1.2f } } } } },
 
         { "Puerta trance", "Rítmico", "Un pad ancho cortado en semicorcheas al tempo, con phaser y un eco en paralelo: el gate de trance.",
           "Trance, progressive, rellenos rítmicos sobre acordes largos.",
@@ -217,13 +205,6 @@ const std::vector<Preset>& presets()
           {}, { { main1, Fx::Distortion, 0.6f, { { 0, 15 }, { 1, 0.35f } } },
                 { main1 + 1, Fx::Delay, 0.15f, { { 0, 1 }, { 3, 6 }, { 4, 6 }, { 6, 0.3f }, { 7, 1 } } } } },
 
-        { "Wobble", "Rítmico", "Un bajo de una voz con el filtro barrido en corcheas, recortado y comprimido: el wobble del dubstep.",
-          "Dubstep, drum and bass, bajos que hablan.",
-          { { Engine, EngineRebuild }, { EnvMode, EnvSynth }, { AmpA, 2.0f }, { AmpS, 1.0f }, { AmpR, 120.0f }, { PolyMode, Mono },
-            { SnapC, 1.0f }, { FltOn, 1.0f }, { FltType, LP }, { FltSlope, 1.0f }, { FltCircuit, MS2 }, { FltFreq, 300.0f }, { FltRes, 0.5f },
-            { Lfo1Sync, 1.0f }, { Lfo1Div, 4.0f }, { Lfo1Shape, SawDown }, { M1Src, SrcLfo1 }, { M1Dst, DstCutoff }, { M1Amt, 0.6f }, { SampleGain, 1.5f } },
-          {}, { { main1, Fx::Distortion, 0.7f, { { 0, 2 }, { 1, 0.5f }, { 3, 2 }, { 4, 0 }, { 5, 6000 } } },
-                { main1 + 1, Fx::Compressor, 1.0f, { { 0, -20 }, { 1, 4 }, { 4, 4 } } } } },
 
         { "Hi-hats granulares", "Rítmico", "Granos diminutos y brillantes que cambian de sitio en cada semicorchea y saltan por el estéreo.",
           "Hats, shakers y ritmos hechos con cualquier sonido.",
@@ -233,11 +214,6 @@ const std::vector<Preset>& presets()
             { M2Src, SrcRandom }, { M2Dst, DstPan }, { M2Amt, 0.5f }, { SampleGain, 9.0f } },
           {}, { { main1, Fx::Delay, 0.3f, { { 0, 1 }, { 3, 1 }, { 4, 1 }, { 6, 0.3f }, { 7, 1 }, { 8, 8000 } } } } },
 
-        { "Golpes en multi-tap", "Rítmico", "Un golpe corto, un toque metálico desplazado y repeticiones en semicorcheas que se van apagando.",
-          "Percusión melódica, IDM, patrones que se multiplican solos.",
-          { { Engine, EngineRebuild }, { EnvMode, EnvSynth }, { AmpA, 1.0f }, { AmpD, 250.0f }, { AmpS, 0.0f }, { AmpR, 150.0f }, { Punch, 0.6f }, { SampleGain, 7.8f } },
-          {}, { { main1, Fx::Bode, 0.3f, { { 0, 300 }, { 1, 0.4f }, { 2, 0.3f } } },
-                { main1 + 1, Fx::Delay, 0.35f, { { 0, 1 }, { 3, 2 }, { 4, 2 }, { 6, 0.35f }, { 7, 2 }, { 8, 2500 } } } } },
 
         { "Latido de tráiler", "Rítmico", "Un golpe grave que cae de tono, con un eco oscuro en negras y una sala enorme, los dos en paralelo.",
           "Tráileres, intros épicas, pulsos de tensión.",
@@ -247,12 +223,6 @@ const std::vector<Preset>& presets()
                 { bus1, Fx::Delay, 1.0f, { { 0, 1 }, { 3, 6 }, { 4, 6 }, { 6, 0.45f }, { 7, 0 }, { 8, 900 }, { 9, 2 } } },
                 { bus2, Fx::Reverb, 1.0f, { { 0, 1 }, { 1, 0.9f }, { 2, 6 }, { 3, 30 }, { 5, 100 } } } } },
 
-        { "Arpegio de cristal", "Rítmico", "Notas brillantes una octava arriba, cada una en otro sitio del estéreo, con eco en semicorcheas y una cueva de reverb.",
-          "Arpegiadores, música de videojuegos, ambient rítmico.",
-          { { Engine, EngineResynth }, { EnvMode, EnvSynth }, { AmpA, 1.0f }, { AmpD, 600.0f }, { AmpS, 0.0f }, { AmpR, 500.0f },
-            { Transpose, 12.0f }, { VelBright, 0.9f }, { M1Src, SrcRandom }, { M1Dst, DstPan }, { M1Amt, 0.5f }, { FxBus2Send, 0.35f }, { SampleGain, 3.8f } },
-          {}, { { main1, Fx::Delay, 0.3f, { { 0, 1 }, { 3, 2 }, { 4, 2 }, { 6, 0.5f }, { 7, 1 }, { 8, 5000 } } },
-                { bus2, Fx::Reverb, 1.0f, { { 0, 4 }, { 1, 0.9f }, { 2, 7 } } } } },
 
         { "Trémolo surf", "Rítmico", "Púa de guitarra, trémolo que late y una reverb vintage corta y brillante, con un slapback detrás.",
           "Surf, rockabilly, guitarras de western y spaghetti.",
@@ -338,11 +308,6 @@ const std::vector<Preset>& presets()
             { M1Amt, 0.3f }, { SampleGain, 6.9f } },
           { { Fx::Chorus, 0.2f }, { Fx::Reverb, 0.45f } } },
 
-        { "Instante congelado", "Atmósfera", "Un momento del sample congelado y respirando, que entra despacio y se repite en ecos.",
-          "Fondos estáticos, pausas, transiciones suaves.",
-          { { Engine, EngineReenvelope }, { SustainType, SustainHold }, { SustainMode, SustainFreeze }, { AmpA, 1500.0f },
-            { AmpS, 1.0f }, { AmpR, 3000.0f }, { Breath, 0.7f }, { FltOn, 1.0f }, { FltType, LP }, { FltFreq, 3000.0f }, { SampleGain, -1.3f } },
-          { { Fx::Delay, 0.25f }, { Fx::Reverb, 0.4f } } },
 
         { "Cinta que se arrastra", "Atmósfera", "Un pad con la afinación ondulante de una cinta gastada, un eco oscuro libre y una reverb vintage.",
           "Lo-fi, chillwave, recuerdos, fondos nostálgicos.",
@@ -437,14 +402,10 @@ const std::vector<Preset>& presets()
             { FltType, Vowel }, { FltMorph, 0.5f }, { FltMix, 0.6f }, { Lfo1Sync, 1.0f }, { Lfo1Div, 2.0f }, { Lfo1Shape, SampleHold },
             { M1Src, SrcLfo1 }, { M1Dst, DstMorph }, { M1Amt, 0.6f }, { Bits, 14.0f }, { SampleGain, 8.6f } },
           { { Fx::Delay, 0.15f } } },
-        { "Espiral de Bode", "Experimental", "Un desplazador de frecuencia con mucho feedback: el sonido sube o baja sin fin, como una escalera imposible.",
-          "Transiciones, efectos de ciencia ficción, rarezas.",
-          { { Engine, EngineRebuild }, { AmpR, 1500.0f }, { SampleGain, 1.7f } },
-          {}, { { main1, Fx::Bode, 0.6f, { { 0, 40 }, { 1, 0.6f }, { 2, 0.7f } } },
-                { main1 + 1, Fx::Reverb, 0.25f, { { 0, 0 }, { 2, 2.5f } } } } },
 #include "FactoryBank.inc"     // the 150 of the expansion (research/presets/banco150.py)
 #include "FactoryBank2.inc"    // the 44 of 29-11-2026, to 250 (research/presets/banco250.py)
 #include "FactoryBank3.inc"    // the 50 of 06-12-2026, to 300, with ARP · SEQ and STEP FX (research/presets/banco300.py)
+#include "FactoryBank4.inc"    // the 50 of 07-12-2026 that replace the 50 most redundant (research/presets/banco_actual.py)
     };
     applyLevels (l);
     return l; }();

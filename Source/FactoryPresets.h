@@ -37,4 +37,7 @@ struct Preset
 
 const std::vector<Preset>& presets();
 const std::vector<const char*>& categories();      // in the order the browser shows them
+// The presets in the order the menu shows them (category by category, as categories() lists them): the order the
+// arrows walk (07-12-2026; they used to walk the list as written, which jumps between categories).
+const std::vector<int>& menuOrder();
 } // namespace Factory

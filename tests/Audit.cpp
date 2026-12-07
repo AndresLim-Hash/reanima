@@ -8757,6 +8757,45 @@ void auditPatternPresets()
         for (int k = 0; k < 600 && c->isLoading(); ++k) { c->serviceMessageThread(); juce::Thread::sleep (10); }
         c->serviceMessageThread();
         check (c->sampleFileName() == "tono A.wav" && (int) c->paramValue (P::Engine) == P::EngineResynth, "Los presets de antes se siguen cargando igual", "");
+
+        // 07-12-2026: the 50 new factory presets (Urbano latino, Garage y bass, Club, Hip-hop y trap), each saved as a
+        // user preset and loaded in another instance: every knob, effect slot and pattern as it was
+        {
+            int tried = 0, same = 0;
+            juce::String firstBad;
+            const auto& list = Factory::presets();
+            for (int i = 0; i < (int) list.size(); ++i)
+            {
+                const juce::String cat = juce::String::fromUTF8 (list[(size_t) i].category);
+                if (cat != P::u8 ("Urbano latino") && cat != "Garage y bass" && cat != "Club" && cat != P::u8 ("Hip-hop y trap"))
+                    continue;
+                ++tried;
+                a->applyFactoryPreset (i);
+                const auto name = "Nuevo " + juce::String (i);
+                a->savePresetVersions (name, true, false);
+                auto d = fresh (fileB);
+                d->loadPreset (fileOf (name + P::u8 (" — Parámetros")));
+                for (int k = 0; k < 600 && d->isLoading(); ++k) { d->serviceMessageThread(); juce::Thread::sleep (10); }
+                d->serviceMessageThread();
+                bool ok = a->currentArpPreset() == d->currentArpPreset() && a->currentStepFxPreset() == d->currentStepFxPreset()
+                          && a->seqPattern() == d->seqPattern();
+                if (! ok && firstBad.isEmpty())
+                    firstBad = juce::String::fromUTF8 (list[(size_t) i].name) + P::u8 (": patrón");
+                for (int k = 0; k < P::Count && ok; ++k)
+                {
+                    const auto id = juce::String (P::defs()[(size_t) k].id);
+                    // what belongs to the sample (its start, end, loop) stays with the instance's sample
+                    if (id == "startPos" || id == "endPos" || id == "loopStart" || id == "loopEnd")
+                        continue;
+                    ok = std::abs (a->paramValue (k) - d->paramValue (k)) < 1.0e-3f * std::max (1.0f, std::abs (a->paramValue (k)));
+                    if (! ok && firstBad.isEmpty())
+                        firstBad = juce::String::fromUTF8 (list[(size_t) i].name) + ": " + id;
+                }
+                same += ok ? 1 : 0;
+            }
+            check (tried == 50 && same == tried, "Los 50 presets nuevos se guardan como preset propio y se recuperan iguales (mandos, efectos y patrones)",
+                   juce::String (same) + "/" + juce::String (tried) + (firstBad.isEmpty() ? juce::String() : ", " + firstBad));
+        }
         base.deleteRecursively();
     }
 }

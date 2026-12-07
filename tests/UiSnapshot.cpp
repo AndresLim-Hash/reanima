@@ -1517,7 +1517,7 @@ void checkAudit (const juce::File& sampleFile)
             p.prepareToPlay (48000.0, 512);
             p.loadSampleNow (sampleFile);
             waitFor ([&] { return ! p.isLoading(); });
-            p.applyFactoryPreset (factoryIndex ("Vaivén estéreo"));
+            p.applyFactoryPreset (factoryIndex ("Puerta trance"));
             wait (200);
             p.serviceMessageThread();
             waitFor ([&] { return ! p.isLoading(); });
@@ -1930,6 +1930,122 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         }
         set (P::ArpOn, 0.0f);
         p.setSeqPattern (StepSeq::Pattern());
+
+        // 07-12-2026: the arrows walk the presets as the menus show them, category after category, both ways
+        {
+            const auto visibleButton = [&] (const char* tip) -> juce::Button*
+            {
+                juce::Button* found = nullptr;
+                std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                {
+                    for (auto* ch : c.getChildren())
+                    {
+                        if (! ch->isVisible())
+                            continue;
+                        if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getTooltip() == juce::String::fromUTF8 (tip))
+                            found = b;
+                        walk (*ch);
+                    }
+                };
+                walk (*editor);
+                return found;
+            };
+            // the general presets
+            const auto& order = Factory::menuOrder();
+            const auto& list = Factory::presets();
+            juce::StringArray names;
+            for (int i = 0; i < (int) list.size(); ++i)
+                names.addIfNotAlreadyThere (juce::String::fromUTF8 (list[(size_t) i].name));
+            bool orderOk = (int) order.size() == (int) list.size() && names.size() == (int) list.size();
+            for (size_t i = 1; i < order.size(); ++i)
+            {
+                const auto& cats = Factory::categories();
+                const auto rank = [&] (int k) { return (int) (std::find_if (cats.begin(), cats.end(), [&] (const char* c) { return std::strcmp (c, list[(size_t) k].category) == 0; }) - cats.begin()); };
+                orderOk = orderOk && rank (order[i]) >= rank (order[i - 1]);
+            }
+            auto* nextB = visibleButton ("Preset siguiente.");
+            auto* prevB = visibleButton ("Preset anterior.");
+            int forward = 0, backward = 0, wrongParams = 0, crossings = 0;
+            juce::String firstBad;
+            if (nextB != nullptr && prevB != nullptr && ! order.empty())
+            {
+                p.applyFactoryPreset (order.front());
+                for (size_t i = 1; i < order.size(); ++i)
+                {
+                    nextB->onClick();
+                    if (p.getPresetName() == ReanimaProcessor::factoryPresetName (order[i]))
+                        ++forward;
+                    else if (firstBad.isEmpty())
+                        firstBad = P::u8 ("tras ") + ReanimaProcessor::factoryPresetName (order[i - 1]) + P::u8 (" vino ") + p.getPresetName();
+                    crossings += std::strcmp (list[(size_t) order[i]].category, list[(size_t) order[i - 1]].category) != 0 ? 1 : 0;
+                    // the sound loaded is the preset's: every knob as choosing it from the menu leaves it
+                    std::vector<float> byArrow, byMenu;
+                    for (int k = 0; k < P::FxSlotBase; ++k)
+                        byArrow.push_back (p.paramValue (k));
+                    p.applyFactoryPreset (order[i]);
+                    for (int k = 0; k < P::FxSlotBase; ++k)
+                        byMenu.push_back (p.paramValue (k));
+                    wrongParams += byArrow != byMenu ? 1 : 0;
+                }
+                for (size_t i = order.size() - 1; i > 0; --i)
+                {
+                    prevB->onClick();
+                    if (p.getPresetName() == ReanimaProcessor::factoryPresetName (order[i - 1]))
+                        ++backward;
+                    else if (firstBad.isEmpty())
+                        firstBad = P::u8 ("hacia atrás, tras ") + ReanimaProcessor::factoryPresetName (order[i]) + P::u8 (" vino ") + p.getPresetName();
+                }
+            }
+            const int steps = (int) order.size() - 1;
+            check (orderOk && forward == steps && backward == steps,
+                   P::u8 ("Presets generales: SIGUIENTE y ANTERIOR recorren los ") + juce::String ((int) order.size()) + P::u8 (" en el orden del menú, sin saltos ni repeticiones"),
+                   juce::String (forward) + "/" + juce::String (steps) + P::u8 (" adelante, ") + juce::String (backward) + "/" + juce::String (steps)
+                       + P::u8 (" atrás, ") + juce::String (crossings) + P::u8 (" cambios de categoría, nombres únicos ") + juce::String (names.size()) + " " + firstBad);
+            check (wrongParams == 0, P::u8 ("Presets generales: con las flechas se carga el sonido del preset que se muestra"), juce::String (wrongParams) + P::u8 (" distintos"));
+
+            // the pattern presets: STEP FX and ARP · SEQ
+            for (int kind = 0; kind < 2; ++kind)
+            {
+                tabs->setCurrentTabIndex (kind == 0 ? TabGuides::TabStepFx : TabGuides::TabArp);
+                auto* box = presetMenu (kind == 0 ? "Presets de STEP FX" : "Presets de ARP");
+                auto* nb = visibleButton ("Preset siguiente");
+                auto* pb = visibleButton ("Preset anterior");
+                const int n = kind == 0 ? (int) PatternPresets::stepFx().size() : (int) PatternPresets::arp().size();
+                // the menu's order: the ids as the submenus list them
+                std::vector<int> menuIds;
+                if (box != nullptr)
+                    for (juce::PopupMenu::MenuItemIterator it (*box->getRootMenu(), true); it.next();)
+                        if (it.getItem().itemID > 0)
+                            menuIds.push_back (it.getItem().itemID - 1);
+                const auto now = [&] { return kind == 0 ? p.currentStepFxPreset() : p.currentArpPreset(); };
+                int fw = 0, bw = 0;
+                juce::String bad;
+                if (box != nullptr && nb != nullptr && pb != nullptr && (int) menuIds.size() == n)
+                {
+                    kind == 0 ? p.applyStepFxPreset (menuIds.front()) : p.applyArpPreset (menuIds.front());
+                    for (int i = 1; i <= n; ++i)        // once round, back to the first
+                    {
+                        nb->onClick();
+                        if (now() == menuIds[(size_t) (i % n)]) ++fw;
+                        else if (bad.isEmpty()) bad = P::u8 ("adelante en ") + juce::String (i);
+                    }
+                    for (int i = n - 1; i >= 0; --i)
+                    {
+                        pb->onClick();
+                        if (now() == menuIds[(size_t) i]) ++bw;
+                        else if (bad.isEmpty()) bad = P::u8 ("atrás en ") + juce::String (i);
+                    }
+                }
+                check (fw == n && bw == n,
+                       (kind == 0 ? P::u8 ("STEP FX") : P::u8 ("ARP · SEQ")) + P::u8 (": las flechas recorren los ") + juce::String (n)
+                           + P::u8 (" presets en el orden de sus submenús, en los dos sentidos"),
+                       juce::String (fw) + "/" + juce::String (n) + P::u8 (" adelante, ") + juce::String (bw) + "/" + juce::String (n) + P::u8 (" atrás ") + bad);
+            }
+            set (P::StepFxOn, 0.0f);
+            p.setStepFxPattern (StepFx::Pattern());
+            set (P::ArpOn, 0.0f);
+            p.setSeqPattern (StepSeq::Pattern());
+        }
 
         juce::TextButton* saveButton = nullptr;
         std::function<void (juce::Component&)> findSave = [&] (juce::Component& c)
