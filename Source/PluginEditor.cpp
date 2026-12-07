@@ -4,6 +4,7 @@
 #include "CalibrationPanel.h"
 #include "FactoryPresets.h"
 #include "Mechanism.h"
+#include "Dice.h"
 
 namespace
 {
@@ -130,8 +131,10 @@ PresetBar::PresetBar (ReanimaProcessor& p) : proc (p)
     next.onClick = [this] { step (1); };
     name.onClick = [this] { showMenu(); };
     save.onClick = [this] { askName(); };
-    dice.setTooltip (P::u8 ("Dado: un sonido al azar con motores, envolvente, timbre, filtro, modulación y efectos; se iguala de volumen "
-                            "y se descarta si saldría mudo. Respeta tu sample, Snap a C y el candado de la envolvente. Deshacer lo recupera."));
+    dice.setTooltip (P::u8 ("Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas "
+                            "tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna "
+                            "tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, "
+                            "tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."));
     dice.onClick = [this] { proc.randomize(); refresh(); };
     for (auto* b : { &previous, &name, &next, &save })
         addAndMakeVisible (b);
@@ -231,7 +234,7 @@ bool PresetBar::autoFavourites() { return settings().getBoolValue ("autoFavourit
 // automatic marking on, one used five times becomes a favourite, unless it was taken out by hand.
 void PresetBar::countUse (const juce::String& presetName, const juce::String& print)
 {
-    if (presetName.isEmpty() || presetName == P::u8 ("Dado"))
+    if (presetName.isEmpty() || presetName == P::u8 ("Dado") || presetName == P::u8 ("Suerte") || (presetName.startsWith (P::u8 ("Dado ")) && presetName.containsChar ('/')))
         return;
     PresetUsage (settings()).countUse (presetName, print, autoFavourites());
 }
@@ -733,7 +736,7 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     tabs.addTab (P::u8 ("EDICIÓN"), Theme::bg, &editPage, false);
     tabs.addTab (P::u8 ("FILTRO · MOD"), Theme::bg, &filterPage, false);
     tabs.addTab ("MATRIZ", Theme::bg, &matrixPage, false);
-    tabs.addTab (P::u8 ("ARP · SEQ"), Theme::bg, &arpPage, false);
+    tabs.addTab (P::u8 ("CHD · ARP · SEQ"), Theme::bg, &arpPage, false);
     tabs.addTab ("FX", Theme::bg, &fxPage, false);
     tabs.addTab ("STEP FX", Theme::bg, &stepFxPage, false);
     jassert (tabs.getNumTabs() == TabGuides::numTabs);
@@ -1034,7 +1037,7 @@ void ReanimaEditor::startWelcome()
         "EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original.",
         "FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado.",
         "MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover.",
-        "ARP · SEQ: la tonalidad, el arpegiador y el secuenciador.",
+        "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador.",
         "FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador).",
         "STEP FX: tres carriles de pasos que mueven filtro, volumen, panorama, distorsión, delay, reverb o tono a ritmo." };
     static_assert (std::size (tabText) == (size_t) TabGuides::numTabs, "a text for each tab");
@@ -1728,7 +1731,8 @@ void ReanimaEditor::buildFilterPage()
 
 namespace
 {
-// TONALIDAD: the key in use, and what the sample and the notes say, with how sure.
+// DETECCIÓN (07-12-2026, compact for the column of three blocks): the key in use, the three estimates, the chord
+// you play («Tocas») and the one CHD makes of it («CHD genera»), and the progression.
 class KeyView : public juce::Component, private juce::Timer
 {
 public:
@@ -1746,94 +1750,99 @@ public:
     }
     void resized() override
     {
-        fix.setBounds (getWidth() - 74, getHeight() - 30, 70, 26);
-        clearChords.setBounds (getWidth() - 74, progressionTop, 70, 22);
+        fix.setBounds (getWidth() - 84, 2, 80, 22);
+        clearChords.setBounds (getWidth() - 64, getHeight() - 26, 60, 22);
     }
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().reduced (4, 2);
         const auto k = lastInUse;
-        g.setColour (Theme::text);
-        g.setFont (Theme::font (22.0f, true));
-        g.drawText (juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + " " + juce::String::fromUTF8 (StepSeq::scaleName (k.scale)), r.removeFromTop (30), juce::Justification::centredLeft);
-        g.setFont (Theme::font (12.0f));
-        g.setColour (k.doubtful ? Theme::warning : Theme::dim);
-        const int source = (int) proc.paramValue (P::KeySource);
-        g.drawText (source == 0 ? P::u8 ("en uso: elegida a mano")
-                    : k.doubtful ? P::u8 ("en uso: la última segura (la estimación de ahora es dudosa)")
-                                 : P::u8 ("en uso: la estimada"),
-                    r.removeFromTop (18), juce::Justification::centredLeft);
-        r.removeFromTop (8);
-        const auto line = [&g, &r] (const juce::String& what, const juce::String& text, juce::Colour c)
+        const auto keyName = juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + " " + juce::String::fromUTF8 (StepSeq::scaleName (k.scale));
         {
-            auto row = r.removeFromTop (36);
+            auto row = r.removeFromTop (24).withTrimmedRight (90);
+            g.setColour (Theme::text);
+            g.setFont (Theme::font (18.0f, true));
+            const int w = std::min (row.getWidth() - 60, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), keyName) + 10);
+            g.drawFittedText (keyName, row.removeFromLeft (w), juce::Justification::centredLeft, 1, 0.8f);
+            const int source = (int) proc.paramValue (P::KeySource);
+            g.setFont (Theme::font (11.0f));
+            g.setColour (k.fromLive ? Theme::good : k.doubtful || k.liveWaiting || k.liveScaleOff ? Theme::warning : Theme::dim);
+            g.drawFittedText (k.fromLive ? P::u8 ("en uso: la de Live")
+                              : source == 0 ? P::u8 ("en uso: elegida a mano")
+                              : k.doubtful ? P::u8 ("en uso: la última segura")
+                                           : P::u8 ("en uso: la estimada"),
+                              row, juce::Justification::centredLeft, 1, 0.8f);
+        }
+        r.removeFromTop (2);
+        // a line: its name on the left, its text beside it
+        const auto line = [&g, &r] (const juce::String& what, const juce::String& text, juce::Colour c, float size = 11.5f, bool bold = false)
+        {
+            auto row = r.removeFromTop (16);
             g.setColour (Theme::dim);
-            g.setFont (Theme::caps (10.0f));
-            g.drawText (what, row.removeFromTop (14), juce::Justification::centredLeft);
+            g.setFont (Theme::caps (9.5f));
+            g.drawText (what, row.removeFromLeft (86), juce::Justification::centredLeft);
             g.setColour (c);
-            g.setFont (Theme::font (12.5f));
-            g.drawFittedText (text, row, juce::Justification::topLeft, 2, 0.9f);
+            g.setFont (Theme::font (size, bold));
+            g.drawFittedText (text, row, juce::Justification::centredLeft, 1, 0.75f);
         };
         const auto s = sampleEstimate;
         line ("SAMPLE", s.root < 0 ? P::u8 ("sin tonalidad clara")
                         : s.fromName ? s.text() + P::u8 (" · por su nombre")
                         : s.text() + P::u8 (" · por el sonido: acierta unas ") + juce::String (juce::roundToInt (KeyDetect::measuredReliability (s.confidence) * 10.0f))
-                              + P::u8 (" de cada 10 veces (sugerencia)"),
+                              + P::u8 (" de cada 10"),
               s.fromName ? Theme::text : Theme::warning);
         const auto m = midiEstimate;
         line ("MIDI", m.root < 0 || m.confidence <= 0.0f ? P::u8 ("toca unas notas...")
                       : m.text() + " · " + juce::String (juce::roundToInt (m.confidence * 100.0f)) + " %" + (m.confidence < ReanimaProcessor::keySure ? P::u8 (" (dudosa)") : juce::String()),
               m.confidence >= ReanimaProcessor::keySure ? Theme::text : Theme::warning);
         const auto x = externalEstimate;
-        line ("AUDIO EXTERNO", ! proc.hasSidechain() ? P::u8 ("sin entrada lateral (sólo en el plugin, no en la aplicación)")
-                               : x.root < 0 || proc.externalSeconds() < 1.0 ? P::u8 ("elige una pista en el panel Sidechain del dispositivo...")
-                               : x.text() + " · " + juce::String (juce::roundToInt (x.confidence * 100.0f)) + " %"
-                                     + (x.confidence < ReanimaProcessor::keySure ? P::u8 (" (dudosa, escuchados ") + juce::String (juce::roundToInt (proc.externalSeconds())) + " s)"
-                                                                                  : juce::String()),
+        line ("AUDIO EXT.", ! proc.hasSidechain() ? P::u8 ("sin entrada lateral (sólo en el plugin)")
+                            : x.root < 0 || proc.externalSeconds() < 1.0 ? P::u8 ("elige una pista en el panel Sidechain...")
+                            : x.text() + " · " + juce::String (juce::roundToInt (x.confidence * 100.0f)) + " %"
+                                  + (x.confidence < ReanimaProcessor::keySure ? P::u8 (" (dudosa, ") + juce::String (juce::roundToInt (proc.externalSeconds())) + " s)"
+                                                                               : juce::String()),
               x.confidence >= ReanimaProcessor::keySure ? Theme::text : Theme::warning);
 
-        // The chord: the one played (exact), else the one the sidechain's sound suggests; its degree in the key in
-        // use; the last ones played or heard.
-        r.removeFromTop (10);
-        const auto keyName = juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + " " + juce::String::fromUTF8 (StepSeq::scaleName (k.scale));
+        // the chord played (exact), else the one the sidechain's sound suggests, and its degree in the key in use
+        r.removeFromTop (3);
         {
-            auto row = r.removeFromTop (44);
-            g.setColour (Theme::dim);
-            g.setFont (Theme::caps (10.0f));
-            g.drawText ("ACORDE", row.removeFromTop (14), juce::Justification::centredLeft);
             const bool played = playedChord.root >= 0;
             const auto& c = played ? playedChord : heardChord;
             if (c.root < 0)
-            {
-                g.setColour (Theme::dim);
-                g.setFont (Theme::font (12.5f));
-                g.drawText (P::u8 ("toca un acorde (3 notas o más)..."), row, juce::Justification::topLeft);
-            }
+                line ("TOCAS", P::u8 ("toca un acorde (3 notas o más)..."), Theme::dim);
+            else
+                line ("TOCAS", c.name() + "   " + c.degreeIn (k.root) + (played ? juce::String() : P::u8 (" · audio externo (sugerencia)")),
+                      played ? Theme::text : Theme::warning, 12.5f, true);
+        }
+        // what CHD makes of it: the chord's name, else its notes (an extended chord without a name of its own)
+        {
+            juce::String text;
+            if (! chdOn)
+                text = P::u8 ("CHD apagado");
+            else if (chdNotes.empty())
+                text = P::u8 ("pulsa una tecla...");
+            else if (chdChord.root >= 0)
+                text = chdChord.name() + "   " + chdChord.degreeIn (k.root);
             else
             {
-                g.setColour (played ? Theme::text : Theme::warning);
-                g.setFont (Theme::font (18.0f, true));
-                g.drawText (c.name(), row.removeFromTop (22), juce::Justification::centredLeft);
-                g.setFont (Theme::font (11.5f));
-                g.drawText (c.degreeIn (k.root) + P::u8 (" en ") + keyName
-                                + (played ? P::u8 (" · tocado") : P::u8 (" · audio externo (sugerencia: acierta unas 7 de cada 10 veces)")),
-                            row, juce::Justification::centredLeft, true);
+                juce::StringArray names;
+                for (const int n : chdNotes)
+                    names.addIfNotAlreadyThere (juce::String::fromUTF8 (KeyDetect::noteName (n % 12)));
+                text = names.joinIntoString (" ");
             }
+            line ("CHD GENERA", text, chdOn && ! chdNotes.empty() ? Theme::text : Theme::dim, 12.5f, chdOn && ! chdNotes.empty());
         }
+
+        r.removeFromTop (3);
         {
-            auto row = r.removeFromTop (48);
-            if (row.getY() + 14 != progressionTop)
-            {
-                progressionTop = row.getY() + 14;
-                clearChords.setBounds (getWidth() - 74, progressionTop, 70, 22);
-            }
+            auto row = r.removeFromTop (32).withTrimmedRight (68);
             g.setColour (Theme::dim);
-            g.setFont (Theme::caps (10.0f));
-            g.drawText (P::u8 ("PROGRESIÓN"), row.removeFromTop (14), juce::Justification::centredLeft);
+            g.setFont (Theme::caps (9.5f));
+            g.drawText (P::u8 ("PROGRESIÓN"), row.removeFromLeft (86).removeFromTop (16), juce::Justification::centredLeft);
             if (progression.empty())
             {
-                g.setFont (Theme::font (12.0f));
-                g.drawText (P::u8 ("los acordes que toques irán apareciendo aquí"), row, juce::Justification::topLeft);
+                g.setFont (Theme::font (11.0f));
+                g.drawFittedText (P::u8 ("los acordes que toques irán apareciendo aquí"), row.removeFromTop (16), juce::Justification::centredLeft, 1, 0.75f);
             }
             else
             {
@@ -1844,13 +1853,11 @@ public:
                     degrees.add (c.degreeIn (k.root));
                 }
                 g.setColour (Theme::text);
-                g.setFont (Theme::font (12.5f, true));
-                g.drawFittedText (names.joinIntoString (juce::String::fromUTF8 (" – ")), row.removeFromTop (17).withTrimmedRight (78),
-                                  juce::Justification::centredLeft, 1, 0.8f);
+                g.setFont (Theme::font (12.0f, true));
+                g.drawFittedText (names.joinIntoString (juce::String::fromUTF8 (" – ")), row.removeFromTop (16), juce::Justification::centredLeft, 1, 0.75f);
                 g.setColour (Theme::dim);
-                g.setFont (Theme::font (11.5f));
-                g.drawFittedText (degrees.joinIntoString (juce::String::fromUTF8 (" – ")), row.removeFromTop (16).withTrimmedRight (78),
-                                  juce::Justification::centredLeft, 1, 0.8f);
+                g.setFont (Theme::font (11.0f));
+                g.drawFittedText (degrees.joinIntoString (juce::String::fromUTF8 (" – ")), row.removeFromTop (16), juce::Justification::centredLeft, 1, 0.75f);
             }
         }
     }
@@ -1866,11 +1873,14 @@ private:
         heardChord = proc.externalChord();
         if (heardChord.confidence < ReanimaProcessor::chordHeardSure)
             heardChord = {};
+        chdOn = proc.paramValue (P::ChdOn) > 0.5f;
+        chdNotes = proc.chdNotes();
+        chdChord = KeyDetect::chordFromNotes (chdNotes);
         progression = proc.chordProgression();
         clearChords.setVisible (! progression.empty());
         const int source = (int) proc.paramValue (P::KeySource);
         shown = source == 2 ? midiEstimate : source == 3 ? externalEstimate : sampleEstimate;
-        fix.setEnabled (source != 0 && shown.root >= 0);
+        fix.setEnabled (source != 0 && shown.root >= 0 && ! lastInUse.fromLive);
         fix.setButtonText (source == 2 ? "Fijar MIDI" : source == 3 ? "Fijar audio" : "Fijar");
         repaint();
     }
@@ -1878,10 +1888,170 @@ private:
     juce::TextButton fix;
     ReanimaProcessor::KeyInUse lastInUse;
     KeyDetect::Estimate sampleEstimate, midiEstimate, externalEstimate, shown;
-    KeyDetect::Chord playedChord, heardChord;
+    KeyDetect::Chord playedChord, heardChord, chdChord;
+    bool chdOn = false;
+    std::vector<int> chdNotes;
     std::vector<KeyDetect::Chord> progression;
     juce::TextButton clearChords;
-    int progressionTop = 268;       // where the progression's line is (paint sets it)
+};
+
+// CHD's eleven buttons (07-12-2026): the types (Mayor ... Dis, one or none: Auto) and the extensions. Each lights as
+// it acts now, with what the keyboard presses (Do2 to La#2): held in Hold, switched in Latch.
+class ChdButtonRow : public juce::Component, private juce::Timer
+{
+public:
+    ChdButtonRow (ReanimaProcessor& p, bool typeRow) : proc (p), types (typeRow)
+    {
+        static const char* typeNames[] = { "Mayor", "Menor", "Sus2", "Sus4", "Dis" };
+        static const char* extNames[] = { "6", "7", "maj7", "9", "11", "13" };
+        static const char* keyNames[] = { "Do2", "Do#2", "Re2", "Re#2", "Mi2", "Fa2", "Fa#2", "Sol2", "Sol#2", "La2", "La#2" };
+        const int count = types ? Chd::numTypeButtons : Chd::numExtButtons;
+        for (int i = 0; i < count; ++i)
+        {
+            auto* b = buttons.add (new juce::TextButton (types ? typeNames[i] : extNames[i]));
+            const int button = (types ? 0 : Chd::numTypeButtons) + i;
+            b->setComponentID ("chdButton" + juce::String (button));
+            b->setClickingTogglesState (false);
+            const juce::String key = P::u8 (" En el teclado: ") + P::u8 (keyNames[button]) + P::u8 (" (con CHD encendido).");
+            b->setTooltip (types ? P::u8 ("Fuerza este tipo de acorde en cualquier tecla; pulsado otra vez, vuelve a Auto.") + key
+                                 : Help::forParam (extParam (i)) + key);
+            b->onClick = [this, i] { clicked (i); };
+            addAndMakeVisible (b);
+        }
+        startTimerHz (20);
+    }
+    void resized() override
+    {
+        const int n = buttons.size(), gap = 6;
+        const int w = (getWidth() - gap * (n - 1)) / n;
+        for (int i = 0; i < n; ++i)
+            buttons[i]->setBounds (i * (w + gap), 0, i == n - 1 ? getWidth() - i * (w + gap) : w, getHeight());
+    }
+
+private:
+    static int extParam (int i)
+    {
+        static const int params[] = { P::Chd6, P::Chd7, P::ChdMaj7, P::Chd9, P::Chd11, P::Chd13 };
+        return params[i];
+    }
+    void write (int index, float value)
+    {
+        if (auto* param = proc.apvts.getParameter (P::defs()[(size_t) index].id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (value));
+            param->endChangeGesture();
+        }
+    }
+    void clicked (int i)
+    {
+        if (types)
+            write (P::ChdType, (int) proc.paramValue (P::ChdType) == Chd::TypeMajor + i ? (float) Chd::TypeAuto : (float) (Chd::TypeMajor + i));
+        else
+            write (extParam (i), proc.paramValue (extParam (i)) > 0.5f ? 0.0f : 1.0f);
+    }
+    void timerCallback() override
+    {
+        // what acts: the keyboard's (the audio thread publishes it), else the parameters (CHD off, or before any block)
+        int bits = proc.chdButtonsShown();
+        if (proc.paramValue (P::ChdOn) < 0.5f)
+        {
+            bits = 0;
+            const int type = (int) proc.paramValue (P::ChdType);
+            if (type >= Chd::TypeMajor)
+                bits |= 1 << (type - Chd::TypeMajor);
+            for (int x = 0; x < Chd::numExtButtons; ++x)
+                if (proc.paramValue (extParam (x)) > 0.5f)
+                    bits |= 1 << (Chd::numTypeButtons + x);
+        }
+        for (int i = 0; i < buttons.size(); ++i)
+        {
+            const bool on = (bits >> ((types ? 0 : Chd::numTypeButtons) + i)) & 1;
+            if (buttons[i]->getToggleState() != on)
+                buttons[i]->setToggleState (on, juce::dontSendNotification);
+        }
+    }
+    ReanimaProcessor& proc;
+    const bool types;
+    juce::OwnedArray<juce::TextButton> buttons;
+};
+
+// SYNC DAW (07-12-2026): the key follows Live's, through the REANIMA Link device. Saved with the project, never with
+// a preset (so it is a property of the state, not a parameter).
+class KeySyncButton : public juce::TextButton, private juce::Timer
+{
+public:
+    explicit KeySyncButton (ReanimaProcessor& p) : proc (p)
+    {
+        setButtonText ("SYNC DAW");
+        setComponentID ("keySync");
+        setClickingTogglesState (true);
+        setToggleState (proc.keySync(), juce::dontSendNotification);
+        setTooltip (P::u8 ("SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). "
+                           "Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\n"
+                           "Sin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. "
+                           "Se guarda con el proyecto, no con los presets."));
+        onClick = [this] { proc.setKeySync (getToggleState()); };
+        startTimerHz (4);
+    }
+
+private:
+    void timerCallback() override
+    {
+        if (getToggleState() != proc.keySync())         // a project that set it
+            setToggleState (proc.keySync(), juce::dontSendNotification);
+    }
+    ReanimaProcessor& proc;
+};
+
+// The state of SYNC DAW: what comes from Live, or why nothing does.
+class KeySyncStatus : public juce::Component, private juce::Timer
+{
+public:
+    explicit KeySyncStatus (ReanimaProcessor& p) : proc (p) { startTimerHz (4); }
+    void paint (juce::Graphics& g) override
+    {
+        if (text.isEmpty())
+            return;
+        g.setColour (colour);
+        g.setFont (Theme::font (11.0f));
+        g.drawFittedText (text, getLocalBounds().reduced (2, 0), juce::Justification::centredLeft, 2, 0.8f);
+    }
+
+private:
+    void timerCallback() override
+    {
+        juce::String t;
+        auto c = Theme::dim;
+        if (proc.keySync())
+        {
+            const auto k = proc.keyInUse();
+            if (k.fromLive)
+            {
+                t = P::u8 ("Live: ") + juce::String::fromUTF8 (KeyDetect::noteName (k.root)) + " " + juce::String::fromUTF8 (StepSeq::scaleName (k.scale));
+                c = Theme::good;
+            }
+            else if (k.liveScaleOff)
+            {
+                t = P::u8 ("Live tiene el modo Escala apagado");
+                c = Theme::warning;
+            }
+            else
+            {
+                t = P::u8 ("Sin señal de REANIMA Link");
+                c = Theme::warning;
+            }
+        }
+        if (t != text || c != colour)
+        {
+            text = t;
+            colour = c;
+            repaint();
+        }
+    }
+    ReanimaProcessor& proc;
+    juce::String text;
+    juce::Colour colour;
 };
 
 // ARP · SEQ: the lanes of the pattern. Each row a lane (its name, its length, a die), sixteen cells; the step
@@ -1974,6 +2144,25 @@ public:
         next.setButtonText (P::u8 ("▶"));
         previous.onClick = [this] { step (-1); };
         next.onClick = [this] { step (1); };
+        // 07-12-2026: the module's own die, beside its presets
+        die.setDieColour (kind == StepFxPresets ? Theme::pink : Theme::accent);
+        die.setTooltip (kind == StepFxPresets
+                            ? P::u8 ("Dado de STEP FX: tres carriles nuevos al azar con sentido rítmico (gates, bombeo, filtros en secuencia, "
+                                     "stutter, envíos de eco y reverb, paneo, lo-fi, subidas, texturas, polirritmos...). No repite ninguna "
+                                     "tirada hasta haber salido todas. Solo cambia STEP FX (y lo enciende); Inicio se queda como lo "
+                                     "tengas. Deshacer lo recupera.")
+                            : P::u8 ("Dado de ARP · SEQ: un patrón nuevo al azar con su modo, estilo o dirección, ritmo, octavas, swing y gate "
+                                     "(arpegios, acordes, tresillos, repeticiones, bajos, melodías, acid, secuencias, polirritmos...). No repite "
+                                     "ninguna tirada hasta haber salido todas. Las notas son grados de tu tonalidad; "
+                                     "Sync, Tempo, Latch y Densidad se quedan como los tengas. Solo cambia ARP · SEQ (y lo enciende). Deshacer lo recupera."));
+        die.onClick = [this]
+        {
+            const auto where = kind == StepFxPresets ? proc.rollStepFx() : proc.rollArp();
+            juce::ignoreUnused (where);
+            box.setTextWhenNothingSelected (P::u8 ("Suerte"));
+            sync();
+        };
+        addAndMakeVisible (die);
         sync();
         startTimerHz (8);
     }
@@ -1981,6 +2170,8 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        die.setBounds (r.removeFromRight (24));
+        r.removeFromRight (2);
         previous.setBounds (r.removeFromLeft (22));
         next.setBounds (r.removeFromRight (22));
         box.setBounds (r.reduced (3, 0));
@@ -1991,6 +2182,7 @@ private:
     Kind kind;
     juce::ComboBox box;
     juce::TextButton previous, next;
+    DiceButton die;
     int last = -1;
     bool syncing = false;
     juce::String generalTip;
@@ -2005,6 +2197,7 @@ private:
     void choose (int index)
     {
         last = index;
+        box.setTextWhenNothingSelected (P::u8 ("Personalizado"));
         if (kind == StepFxPresets)
             proc.applyStepFxPreset (index);
         else
@@ -2098,7 +2291,7 @@ public:
         {
             juce::Random rng;
             for (int k = 0; k < StepFx::numLanes; ++k)
-                StepFx::generate (pattern, k, rng);
+                Dice::makeStepFxLane (pattern, k, rng);
             commit();
         };
         clearButton.onClick = [this] { pattern = StepFx::Pattern(); commit(); };
@@ -2247,6 +2440,18 @@ public:
         const bool used = pattern.xy != std::array<int, 4> {};
         g.setColour (Theme::pink.withAlpha (used ? 1.0f : 0.4f));
         g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (dot));
+        // the matrix moving it (XY: X, XY: Y): a ring where it is now, joined to the knob's own point
+        const float mx = proc.engine.modShown[(size_t) P::DstXyX].load (std::memory_order_relaxed);
+        const float my = proc.engine.modShown[(size_t) P::DstXyY].load (std::memory_order_relaxed);
+        if (std::abs (mx) > 1.0e-4f || std::abs (my) > 1.0e-4f)
+        {
+            const float qx = juce::jlimit (0.0f, 1.0f, px + mx), qy = juce::jlimit (0.0f, 1.0f, py + my);
+            const auto moved = juce::Point<float> (pad.getX() + 6.0f + (pad.getWidth() - 12.0f) * qx, pad.getBottom() - 6.0f - (pad.getHeight() - 12.0f) * qy);
+            g.setColour (Theme::pink.withAlpha (0.5f));
+            g.drawLine ({ dot, moved }, 1.0f);
+            g.setColour (Theme::pink);
+            g.drawEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (moved), 1.6f);
+        }
         g.setColour (Theme::dim);
         g.setFont (Theme::caps (9.0f));
         g.drawText ("XY", pad.reduced (4.0f), juce::Justification::topLeft);
@@ -2312,7 +2517,7 @@ public:
             if (dieArea (k).contains (pos))
             {
                 juce::Random rng;
-                StepFx::generate (pattern, k, rng);
+                Dice::makeStepFxLane (pattern, k, rng);
                 commit();
                 return;
             }
@@ -2758,9 +2963,11 @@ public:
         {
             const auto row = rowArea (lane);
             const auto head = row.withWidth (headWidth);
-            g.setColour (Theme::dim);
+            // each lane its colour (07-12-2026: all were blue): a mark at its edge, its name and its steps
+            g.setColour (laneColour (lane));
+            g.fillRoundedRectangle (head.toFloat().withWidth (3.0f).reduced (0.0f, 2.0f), 1.5f);
             g.setFont (Theme::caps (10.0f));
-            g.drawText (StepSeq::laneName (lane), head.withHeight (14), juce::Justification::centredLeft);
+            g.drawText (StepSeq::laneName (lane), head.withHeight (14).withTrimmedLeft (8), juce::Justification::centredLeft);
             g.setFont (Theme::font (11.0f));
             const auto lenBox = lengthArea (lane);
             g.setColour (Theme::well);
@@ -2772,7 +2979,7 @@ public:
             {
                 g.setColour (Theme::dim);
                 g.setFont (Theme::font (9.0f));
-                g.drawText (seq ? P::u8 ("grados desde la tecla") : P::u8 ("grados sobre la nota"), head.withTrimmedTop (head.getHeight() - 12), juce::Justification::centredLeft);
+                g.drawText (seq ? P::u8 ("grados desde la tecla") : P::u8 ("grados sobre la nota"), head.withTrimmedTop (head.getHeight() - 12).withTrimmedLeft (8), juce::Justification::centredLeft);
             }
 
             const int playing = proc.seqPlayer().shownStep[(size_t) lane].load (std::memory_order_relaxed);
@@ -2832,10 +3039,25 @@ public:
 private:
 
     static constexpr int headWidth = 132;
+    // the module's blue for the steps that sound, then one colour of the palette for each lane
+    static juce::Colour laneColour (int lane)
+    {
+        switch (lane)
+        {
+            case StepSeq::On:       return Theme::accent;
+            case StepSeq::Note:     return Theme::good;
+            case StepSeq::Octave:   return Theme::violet;
+            case StepSeq::Velocity: return Theme::accent2;
+            case StepSeq::Gate:     return Theme::teal;
+            case StepSeq::Chance:   return Theme::warning;
+            case StepSeq::Ratchet:  return Theme::pink;
+            default:                return Theme::accent;
+        }
+    }
     int laneHeight() const { return std::max (20, (getHeight() - 36) / StepSeq::numLanes - 4); }
     juce::Rectangle<int> rowArea (int lane) const { return { 0, lane * (laneHeight() + 4), getWidth(), laneHeight() }; }
-    juce::Rectangle<int> lengthArea (int lane) const { const auto r = rowArea (lane); return { r.getX(), r.getY() + 16, 74, 18 }; }
-    juce::Rectangle<int> dieArea (int lane) const { const auto r = rowArea (lane); return { r.getX() + 80, r.getY() + 15, 20, 20 }; }
+    juce::Rectangle<int> lengthArea (int lane) const { const auto r = rowArea (lane); return { r.getX() + 8, r.getY() + 16, 74, 18 }; }
+    juce::Rectangle<int> dieArea (int lane) const { const auto r = rowArea (lane); return { r.getX() + 88, r.getY() + 15, 20, 20 }; }
     int cellsLeft() const { return headWidth; }
     int cellWidth() const { return (getWidth() - headWidth) / StepSeq::maxSteps; }
     juce::Rectangle<int> cellArea (int lane, int k) const
@@ -2868,12 +3090,12 @@ private:
         const auto range = StepSeq::laneRange (lane);
         const float v = pattern.at (lane, k);
         const bool inLength = k < pattern.length[(size_t) lane];
-        const auto colour = Theme::accent.withAlpha (inLength ? 1.0f : 0.25f);
+        const auto colour = laneColour (lane).withAlpha (inLength ? 1.0f : 0.25f);
         g.setColour (Theme::well.brighter (k % 4 == 0 ? 0.12f : 0.0f));
         g.fillRoundedRectangle (r, 3.0f);
         if (playing)
         {
-            g.setColour (Theme::accent2);
+            g.setColour (Theme::text);
             g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 1.5f);
         }
         const auto inner = r.reduced (2.0f);
@@ -2894,12 +3116,15 @@ private:
             g.setColour (colour);
             g.fillRect (juce::Rectangle<float>::leftTopRightBottom (inner.getX(), std::min (y, zero), inner.getRight(), std::max (y, zero) + 1.0f));
         }
-        else
+        bool covered = false;           // the number sits on the bar: dark on it, to read on the light colours
+        if (range.lo >= 0.0f)
         {
             const float frac = (v - range.lo) / (range.hi - range.lo);
-            g.fillRect (inner.withTop (inner.getBottom() - std::max (1.0f, inner.getHeight() * frac)));
+            const float top = inner.getBottom() - std::max (1.0f, inner.getHeight() * frac);
+            g.fillRect (inner.withTop (top));
+            covered = inLength && top < r.getY() + 12.0f;
         }
-        g.setColour (Theme::text.withAlpha (inLength ? 0.9f : 0.35f));
+        g.setColour (covered ? Theme::well.withAlpha (0.9f) : Theme::text.withAlpha (inLength ? 0.9f : 0.35f));
         g.setFont (Theme::font (9.0f));
         juce::String text;
         switch (lane)
@@ -3015,22 +3240,52 @@ private:
 void ReanimaEditor::buildArpPage()
 {
     auto& st = proc.apvts;
-    const int keyWidth = 300;
-    auto& key = addSection (arpPage, "TONALIDAD", { margin, gap, keyWidth, pageHeight }, Theme::violet);
+    // the left column (07-12-2026): three blocks, TONALIDAD (where the key comes from, SYNC DAW), DETECCIÓN (what is
+    // heard and played, and what CHD makes of it) and CHD (the chords)
+    const int keyWidth = 384, keyHeight = 172, chdHeight = 282;
+    const int detectHeight = pageHeight - keyHeight - chdHeight - 2 * gap;
+    auto& key = addSection (arpPage, "TONALIDAD", { margin, gap, keyWidth, keyHeight }, Theme::violet);
+    const auto fromLive = [this] { return proc.keySync() && proc.linkHeard(); };
     key.row (46);
-    key.add (make<Choice> (st, P::KeySource));
+    dimUnless (key.add (make<Choice> (st, P::KeySource), 1.4f), [fromLive] { return ! fromLive(); });
+    key.add (std::make_unique<KeySyncButton> (proc), 1.0f, 26);
     key.row (46);
-    const auto byHand = [this] { return (int) proc.paramValue (P::KeySource) == 0; };
+    const auto byHand = [this, fromLive] { return (int) proc.paramValue (P::KeySource) == 0 && ! fromLive(); };
     dimUnless (key.add (make<Choice> (st, P::KeyRoot)), byHand);
     dimUnless (key.add (make<Choice> (st, P::KeyScale)), byHand);
     // Ajustar a la escala: dimmed (and idle) with a key taken from the very notes it would move
-    key.row (30);
-    dimUnless (key.add (make<Toggle> (st, P::KeySnap)), [this] { return (int) proc.paramValue (P::KeySource) != 2; });
-    key.row (0, 1.0f);
-    key.add (std::make_unique<KeyView> (proc));
+    key.row (28);
+    dimUnless (key.add (make<Toggle> (st, P::KeySnap)), [this, fromLive] { return (int) proc.paramValue (P::KeySource) != 2 || fromLive(); });
+    key.add (std::make_unique<KeySyncStatus> (proc), 1.4f);
+
+    auto& detect = addSection (arpPage, P::u8 ("DETECCIÓN"), { margin, gap + keyHeight + gap, keyWidth, detectHeight }, Theme::violet);
+    detect.row (0, 1.0f);
+    detect.add (std::make_unique<KeyView> (proc));
+
+    auto& chd = addSection (arpPage, "CHD", { margin, gap + keyHeight + gap + detectHeight + gap, keyWidth, chdHeight }, Theme::violet);
+    const auto chdOn = [this] { return proc.paramValue (P::ChdOn) > 0.5f; };
+    chd.row (46);
+    chd.add (make<Toggle> (st, P::ChdOn), 0.7f, 26);
+    dimUnless (chd.add (make<Choice> (st, P::ChdMode)), chdOn);
+    dimUnless (chd.add (make<Choice> (st, P::ChdButtons)), chdOn);
+    dimUnless (chd.add (make<Toggle> (st, P::ChdPerStep), 1.3f, 26), [this, chdOn] { return chdOn() && proc.paramValue (P::ArpOn) > 0.5f; });
+    // the eleven buttons, also on the keyboard (Do2 to La#2)
+    chd.row (26);
+    dimUnless (chd.add (std::make_unique<ChdButtonRow> (proc, true)), chdOn);
+    chd.row (26);
+    dimUnless (chd.add (std::make_unique<ChdButtonRow> (proc, false)), chdOn);
+    chd.row (70);
+    dimUnless (chd.add (make<Knob> (st, P::ChdVoicing)), chdOn);
+    dimUnless (chd.add (make<Toggle> (st, P::ChdLead), 1.3f, 26), chdOn);
+    dimUnless (chd.add (make<Knob> (st, P::ChdStrum)), chdOn);
+    dimUnless (chd.add (make<Knob> (st, P::ChdHumanize)), chdOn);
+    chd.row (46);
+    dimUnless (chd.add (make<Choice> (st, P::ChdBass)), chdOn);
+    dimUnless (chd.add (make<Choice> (st, P::ChdBassOct)), [this, chdOn] { return chdOn() && proc.paramValue (P::ChdBass) > 0.5f; });
+    dimUnless (chd.add (make<Choice> (st, P::ChdStrumDir)), [this, chdOn] { return chdOn() && proc.paramValue (P::ChdStrum) > 0.5f; });
 
     auto& arp = addSection (arpPage, P::u8 ("ARPEGIADOR · SECUENCIADOR"), { margin + keyWidth + gap, gap, pageWidth - keyWidth - gap, pageHeight }, Theme::accent);
-    arp.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::ArpPresets), 280);
+    arp.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::ArpPresets), 306);
     const auto arpMode = [this] { return proc.paramValue (P::ArpMode) < 0.5f; };
     const auto seqMode = [this] { return proc.paramValue (P::ArpMode) > 0.5f; };
     arp.row (46);
@@ -3055,7 +3310,7 @@ void ReanimaEditor::buildStepFxPage()
 {
     auto& st = proc.apvts;
     auto& section = addSection (stepFxPage, "STEP FX", { margin, gap, pageWidth, pageHeight }, Theme::pink);
-    section.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::StepFxPresets), 280);
+    section.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::StepFxPresets), 306);
     section.row (46);
     section.add (make<Toggle> (st, P::StepFxOn), 0.8f, 30);
     section.add (make<Choice> (st, P::StepFxStart), 1.0f);

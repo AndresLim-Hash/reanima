@@ -259,8 +259,54 @@ double rateBeats (int choice) noexcept
     return beats[juce::jlimit (0, (int) std::size (beats) - 1, choice)];
 }
 
+namespace
+{
+std::atomic<int> liveMask { 0xAB5 };        // major until Live says
+struct MaskScales
+{
+    std::array<Scale, 4096> byMask {};
+    MaskScales()
+    {
+        for (int m = 0; m < 4096; ++m)
+        {
+            auto& s = byMask[(size_t) m];
+            s.count = 0;
+            for (int n = 0; n < 12; ++n)
+                if (((m | 1) >> n) & 1)
+                    s.steps[s.count++] = n;
+        }
+    }
+};
+const MaskScales& maskScales() { static const MaskScales m; return m; }
+}
+
+void setLiveScaleMask (int mask) noexcept { liveMask.store ((mask & 0xFFF) | 1, std::memory_order_relaxed); }
+int liveScaleMask() noexcept { return liveMask.load (std::memory_order_relaxed); }
+
+int maskOf (int scale) noexcept
+{
+    const auto& s = scaleOf (scale);
+    int m = 0;
+    for (int i = 0; i < s.count; ++i)
+        m |= 1 << s.steps[i];
+    return m;
+}
+
+int scaleForMask (int mask) noexcept
+{
+    mask = (mask & 0xFFF) | 1;
+    for (int i = 0; i < numScales; ++i)
+        if (maskOf (i) == mask)
+            return i;
+    setLiveScaleMask (mask);
+    return ScaleLive;
+}
+
 const Scale& scaleOf (int scale) noexcept
 {
+    if (scale == ScaleLive)
+        return maskScales().byMask[(size_t) liveScaleMask()];
+    {
     static const Scale scales[numScales] = {
         { { 0, 2, 4, 5, 7, 9, 11 }, 7 },     // mayor (jónica)
         { { 0, 2, 3, 5, 7, 8, 10 }, 7 },     // menor natural (eólica)
@@ -307,6 +353,7 @@ const Scale& scaleOf (int scale) noexcept
         { { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }, 12 },
     };
     return scales[juce::jlimit (0, (int) numScales - 1, scale)];
+    }
 }
 
 const char* scaleName (int scale) noexcept
@@ -346,6 +393,8 @@ const char* scaleName (int scale) noexcept
                                             "egipcia",
                                             "prometeo",
                                             "crom\xc3\xa1tica" };
+    if (scale == ScaleLive)
+        return "de Live";
     return names[juce::jlimit (0, (int) numScales - 1, scale)];
 }
 

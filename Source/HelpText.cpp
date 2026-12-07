@@ -306,14 +306,16 @@ const char* controlHelp (int index)
         case KeySource:     return "De dónde sale la tonalidad que siguen el arpegiador, el secuenciador y Ajustar a la escala.\n"
                                    "A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. "
                                    "Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\n"
-                                   "Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano.";
+                                   "Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano.\n"
+                                   "Con SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live.";
         case KeyRoot:       return "Tónica de la tonalidad.\nCon Tonalidad de: A mano.";
         case KeyScale:      return "Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, "
                                    "escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.\n"
                                    "Con Tonalidad de: A mano (las estimadas son mayor o menor).";
         case KeySnap:       return "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. "
                                    "Para improvisar sin notas falsas.\n"
-                                   "No actúa con Tonalidad de: MIDI.";
+                                   "Con CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\n"
+                                   "No actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW).";
 
         // ARP · SEQ
         case ArpOn:         return "Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo.";
@@ -330,6 +332,32 @@ const char* controlHelp (int index)
         case ArpSync:       return "Tempo: DAW sigue el tempo del proyecto (y sus compases con el transporte en marcha). Propio usa BPM propio y empieza al pulsar.";
         case ArpBpm:        return "BPM propio: el tempo con Tempo en Propio.";
         case ArpDensity:    return "Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO).";
+
+        // CHD
+        case ChdOn:         return "CHD: cada tecla toca un acorde entero. Desde Do3 las teclas blancas son los grados de la tonalidad en uso (Do3 = I, Re3 = II... Do4 = I una octava más arriba); las negras no suenan. Si2 cambia los botones entre Hold y Latch. De Do2 a La#2, blancas y negras, están los once botones: Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11 y 13; al pulsarlos se encienden en el panel. Las teclas por debajo de Do2 no suenan.\n"
+                                   "Con varias teclas manda la última; al soltarla vuelve la anterior que sigue pulsada.\n"
+                                   "Al cambiar de acorde, las notas que comparten siguen sonando y sólo empiezan las nuevas.";
+        case ChdMode:       return "Tonalidad: el acorde del grado de la tecla en la tonalidad en uso (Re en Do mayor: Re menor). Una tecla fuera de la escala "
+                                   "toca un acorde prestado de un modo de la misma tónica (Lab en Do mayor viene de Do menor).\n"
+                                   "Fijo: todas las teclas tocan el tipo elegido.";
+        case ChdType:       return "Tipo: Auto deja que la tonalidad decida (en Fijo, Auto es Mayor). Mayor, Menor, Sus2, Sus4 o Dis fuerzan ese acorde en cualquier tecla.";
+        case Chd6:          return "6: añade la sexta (en Tonalidad, la de la escala).";
+        case Chd7:          return "7: añade la séptima (en Tonalidad, la de la escala: la 7 de Sol en Do mayor es Fa; en Fijo, la menor).";
+        case ChdMaj7:       return "maj7: añade la séptima mayor.";
+        case Chd9:          return "9: añade la novena (en Tonalidad, la de la escala).";
+        case Chd11:         return "11: añade la oncena (en Tonalidad, la de la escala).";
+        case Chd13:         return "13: añade la trecena (en Tonalidad, la de la escala).";
+        case ChdVoicing:    return "Voicing: cada paso hacia arriba sube una octava la nota más grave; hacia abajo baja la más aguda. Recorre las inversiones "
+                                   "del acorde por el registro.";
+        case ChdLead:       return "Conducción suave: de los voicings cercanos al elegido, toca el que menos mueve las notas desde el acorde anterior.";
+        case ChdBass:       return "Bajo: añade una nota grave bajo el acorde: la fundamental, la quinta o la nota más grave del acorde (Inversión).";
+        case ChdBassOct:    return "Octava del bajo: una o dos octavas por debajo del acorde.";
+        case ChdStrum:      return "Rasgueo: las notas nuevas del acorde empiezan una tras otra, separadas este tiempo, como en una guitarra. A 0 ms, a la vez.";
+        case ChdStrumDir:   return "Dirección del rasgueo: de la nota más grave a la más aguda (Arriba) o al revés (Abajo).";
+        case ChdHumanize:   return "Humanizar: pequeños cambios de tiempo y de fuerza en cada nota del acorde, para que no suene a máquina.";
+        case ChdButtons:    return "Botones del teclado (Do2 a La#2): Hold, el botón actúa mientras mantienes la tecla y al soltarla vuelve lo de antes (con varios tipos pulsados manda el último). Latch, cada pulsación enciende o apaga el botón y se queda así, como un clic en el panel. Con CHD encendido, Si2 en el teclado cambia de uno a otro.";
+        case ChdPerStep:    return "Acordes por paso: con el ARP · SEQ encendido, CHD va después: cada paso toca un acorde (la tecla elige la nota del paso "
+                                   "y CHD la convierte en acorde).\nApagado, CHD va antes: el ARP · SEQ arpegia o secuencia el acorde de CHD.";
 
         // MATRIZ: Sidechain
         case ScSens:        return "Sensibilidad: sube o baja la señal lateral antes de seguirla. Con una pista floja, súbela; si la fuente se queda en 100 %, bájala.";

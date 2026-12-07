@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(REANIMA VERSION 2.6.1)
+project(REANIMA VERSION 2.7.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -78,6 +78,7 @@ target_sources(Reanima
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -95,6 +96,7 @@ target_sources(Reanima
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -137,6 +139,7 @@ target_sources(ReanimaTests
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -168,6 +171,7 @@ target_sources(ReanimaSnapshot
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -185,6 +189,7 @@ target_sources(ReanimaSnapshot
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -216,6 +221,7 @@ target_sources(ReanimaRtCheck
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -233,6 +239,7 @@ target_sources(ReanimaRtCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -264,6 +271,7 @@ target_sources(ReanimaCpuBench
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -281,6 +289,7 @@ target_sources(ReanimaCpuBench
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -312,6 +321,7 @@ target_sources(ReanimaPresetRender
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -329,6 +339,7 @@ target_sources(ReanimaPresetRender
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -360,6 +371,7 @@ target_sources(ReanimaClickCheck
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -377,6 +389,7 @@ target_sources(ReanimaClickCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -398,6 +411,56 @@ target_link_libraries(ReanimaClickCheck
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# The dice (07-12-2026): the decks, their cycles and what every roll sounds like (level, phase, clicks).
+juce_add_console_app(ReanimaDiceCheck PRODUCT_NAME "ReanimaDiceCheck")
+
+target_sources(ReanimaDiceCheck
+    PRIVATE
+        tests/DiceCheck.cpp
+        Source/Params.cpp
+        Source/PluginProcessor.cpp
+        Source/FactoryPresets.cpp
+        Source/Randomizer.cpp
+        Source/Dice.cpp
+        Source/PluginEditor.cpp
+        Source/PresetUsage.cpp
+        Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
+        Source/TonalAnalysis.cpp
+        Source/CalibrationPanel.cpp
+        Source/Displays.cpp
+        Source/EditPage.cpp
+        Source/Guide.cpp
+        Source/TabGuides.cpp
+        Source/FxPage.cpp
+        Source/FxRack.cpp
+        Source/HelpText.cpp
+        Source/Reconstruct.cpp
+        Source/SampleAnalysis.cpp
+        Source/KeyDetect.cpp
+        Source/StepSeq.cpp
+        Source/ChordGen.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
+        Source/SynthEngine.cpp
+        Source/Mechanism.cpp
+        Source/DroneStretch.cpp
+        Source/WaveformView.cpp)
+
+target_include_directories(ReanimaDiceCheck PRIVATE Source)
+target_compile_options(ReanimaDiceCheck PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(ReanimaDiceCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
+
+target_link_libraries(ReanimaDiceCheck
+    PRIVATE
+        ReanimaMechanism
+        signalsmith_stretch
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # Listening demos of engine D, with the numbers that matter for each one.
 juce_add_console_app(ReanimaDemos PRODUCT_NAME "ReanimaDemos")
 
@@ -410,6 +473,7 @@ target_sources(ReanimaDemos
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -443,6 +507,7 @@ target_sources(ReanimaBatch
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -477,6 +542,7 @@ target_sources(ReanimaKeyLab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -508,6 +574,7 @@ target_sources(ReanimaRelease
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -539,6 +606,7 @@ target_sources(ReanimaAudit
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -556,6 +624,7 @@ target_sources(ReanimaAudit
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -591,6 +660,7 @@ target_sources(ReanimaMasterLab
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -608,6 +678,7 @@ target_sources(ReanimaMasterLab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -640,6 +711,7 @@ target_sources(ReanimaEngineALab
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -657,6 +729,7 @@ target_sources(ReanimaEngineALab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp
@@ -715,6 +788,7 @@ target_sources(ReanimaResizeCheck
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
+        Source/Dice.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -732,6 +806,7 @@ target_sources(ReanimaResizeCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
         Source/SynthEngine.cpp

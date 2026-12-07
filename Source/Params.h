@@ -111,6 +111,11 @@ enum Id : int
     SecFilterMod, SecMatrix, SecFx,
     // 07-12-2026: STEP FX's XY pad (0 to 1 each; the destinations are in the pattern). At the top right by default.
     StepFxX, StepFxY,
+    // 07-12-2026: CHD, the chord generator (ChordGen.h): on, Tonalidad or Fijo, the chord's type (Auto: the key's),
+    // the extensions, the voicing dial and the smooth voice leading, the bass (which note, how low), the strum (its
+    // time, its direction), humanising, and the order with ARP · SEQ (off: CHD first; on: a chord on every step).
+    ChdOn, ChdMode, ChdType, Chd6, Chd7, ChdMaj7, Chd9, Chd11, Chd13, ChdVoicing, ChdLead, ChdBass, ChdBassOct,
+    ChdStrum, ChdStrumDir, ChdHumanize, ChdPerStep, ChdButtons,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase
@@ -167,6 +172,7 @@ enum ModDest
 {
     DstNone, DstPitch, DstVolume, DstPan, DstCutoff, DstRes, DstDrive, DstMorph,
     DstStart, DstSpray, DstGrain, DstDetune, DstLfo1Rate, DstLfo2Rate, DstTransient, DstBow, DstBreath, DstFine,
+    DstXyX, DstXyY,     // 07-12-2026: STEP FX's XY pad (after the voices: the newest note's modulation, or the sources that need none)
     NumDests
 };
 

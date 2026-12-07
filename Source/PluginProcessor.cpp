@@ -8,6 +8,7 @@
 #include "FactoryPresets.h"
 #include "MechanismData.h"
 #include "Randomizer.h"
+#include "Dice.h"
 
 namespace
 {
@@ -122,6 +123,10 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     // (with 4096, a bounce in blocks of 8192 played Impronta and the Sidechain source without their sidechain).
     sideCopy.setSize (2, std::max (65536, samplesPerBlock));
     arp.prepare (sampleRate);
+    chd.prepare (sampleRate);
+    chdKeys.reset();
+    for (auto* b : { &chdMidi, &chdInMidi, &chdTail, &chdMove, &chdPre, &chdKeysMidi, &linkMidi })
+        b->ensureSize (8192);
     arpMidi.ensureSize (8192);
     snapMidi.ensureSize (8192);
     arpInMidi.ensureSize (8192);
@@ -894,6 +899,34 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (! neutral)
             midi.swapWith (calibratedMidi);
     }
+    // REANIMA Link: Live's key, as controllers 102 to 105 (each sent as 127 and then its value, so that a value equal
+    // to the last one still comes through the host). They never reach the engine.
+    {
+        bool any = false;
+        for (const auto meta : midi)
+            if (const auto msg = meta.getMessage(); msg.isController() && msg.getControllerNumber() >= 102 && msg.getControllerNumber() <= 105)
+                any = true;
+        if (any)
+        {
+            linkMidi.clear();
+            for (const auto meta : midi)
+            {
+                const auto msg = meta.getMessage();
+                const int cc = msg.isController() ? msg.getControllerNumber() : -1;
+                if (cc < 102 || cc > 105)
+                {
+                    linkMidi.addEvent (msg, meta.samplePosition);
+                    continue;
+                }
+                const int v = msg.getControllerValue();
+                if (v == 127)
+                    continue;
+                (cc == 102 ? linkRoot : cc == 103 ? linkMode : cc == 104 ? linkLow : linkHigh).store (cc == 102 ? v % 12 : v & 63, std::memory_order_relaxed);
+                linkCount.fetch_add (1, std::memory_order_release);
+            }
+            midi.swapWith (linkMidi);
+        }
+    }
     std::array<float, Drone::curvePoints> curve;
     for (size_t i = 0; i < curve.size(); ++i)
         curve[i] = droneCurve[i].load (std::memory_order_relaxed);
@@ -916,6 +949,71 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
             for (auto& k : keysDown)
                 k.store (0, std::memory_order_relaxed);
+    }
+    // CHD (07-12-2026): each key becomes a chord, before ARP · SEQ (which then plays the chord), or after it with Acordes
+    // por paso (each step a chord). With Ajustar a la escala the keys are moved to the key before; the chord's own
+    // notes (borrowed, or of a type forced) are never moved after.
+    const int chdRoot = keyRootNow.load (std::memory_order_relaxed), chdScale = keyScaleNow.load (std::memory_order_relaxed);
+    // the keyboard with CHD on: Do2..La#2 press its buttons, from Do3 the white keys are the degrees (before ARP · SEQ
+    // too: with Acordes por paso the steps play the degrees)
+    auto chdSet = chdSettings (audioParams);
+    chdKeys.process (midi, chdKeysMidi, chdSet, audioParams[(size_t) P::ChdButtons] > 0.5f, chdRoot, chdScale);
+    midi.swapWith (chdKeysMidi);
+    chdSet = chdKeys.effective (chdSet);
+    const bool perStep = audioParams[(size_t) P::ChdPerStep] > 0.5f && (audioParams[(size_t) P::ArpOn] > 0.5f || arp.active());
+    chdTail.clear();
+    bool chdMoved = false;
+    if (perStep != chdPerStepWas)
+    {
+        // CHD moved (before or after ARP · SEQ, mostly when ARP · SEQ is switched): its chord ends where it was, and
+        // it starts anew in its new place with the keys still down
+        chdInMidi.clear();
+        chd.process (chdInMidi, chdTail, buffer.getNumSamples(), Chd::Settings(), chdRoot, chdScale);
+        chdMove.clear();
+        chdPre.clear();
+        if (perStep)
+        {
+            // now after: ARP · SEQ lets go of the chord and takes the keys as they are played
+            chdMove.addEvents (chdTail, 0, -1, 0);
+            chd.heldAsEvents (chdMove);
+            chdMove.addEvents (midi, 0, -1, 0);
+            midi.swapWith (chdMove);
+            chdTail.clear();
+        }
+        else
+        {
+            // now before: the keys (which ARP · SEQ played) go into CHD, and what follows lets go of them
+            for (int n = 0; n < 128; ++n)
+                if (keyHeldVelocity[(size_t) n] > 0)
+                {
+                    chdMove.addEvent (juce::MidiMessage::noteOn (keyHeldChannel[(size_t) n], n, keyHeldVelocity[(size_t) n]), 0);
+                    chdPre.addEvent (juce::MidiMessage::noteOff (keyHeldChannel[(size_t) n], n), 0);
+                }
+            chdMove.addEvents (midi, 0, -1, 0);
+            midi.swapWith (chdMove);
+            chdMoved = true;
+        }
+        chd.reset();
+        chdPerStepWas = perStep;
+    }
+    snapBypass = false;
+    if (! perStep)
+    {
+        const juce::MidiBuffer* into = &midi;
+        if (chdSet.on && keySnapNow.load (std::memory_order_relaxed))
+        {
+            snapToKey (midi, chdInMidi);
+            into = &chdInMidi;
+        }
+        const bool was = chd.active();
+        chd.process (*into, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale);
+        if (chdMoved)
+        {
+            chdPre.addEvents (chdMidi, 0, -1, 0);
+            chdMidi.swapWith (chdPre);
+        }
+        midi.swapWith (chdMidi);            // from here on, the chord's notes are the keys
+        snapBypass = chdSet.on || was;
     }
     // ARP · SEQ: the keys pressed become the steps' notes, always in the key (off: the MIDI as it came, or with Ajustar
     // a la escala each note moved to the key's nearest)
@@ -972,6 +1070,16 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         engineMidi = &snapMidi;
     }
     arpWasOn = arpOn;
+    if (perStep)
+    {
+        chd.process (*engineMidi, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale);
+        engineMidi = &chdMidi;
+    }
+    if (! chdTail.isEmpty())
+    {
+        chdTail.addEvents (*engineMidi, 0, -1, 0);
+        engineMidi = &chdTail;
+    }
     // the keys down after this block (for a later switch of ARP · SEQ)
     for (const auto meta : midi)
     {
@@ -1083,12 +1191,36 @@ void ReanimaProcessor::serviceKey()
     }
     // ARP · SEQ: the key in use and the pattern, for the audio thread
     {
+        // CHD's buttons pressed on the keyboard in Latch: written in the parameters (the chord already follows them)
+        if (const unsigned seq = chdKeys.requestSeq.load (std::memory_order_acquire); seq != chdKeysApplied)
+        {
+            const int type = chdKeys.requestType.load(), mask = chdKeys.requestExtMask.load(), on = chdKeys.requestExtOn.load();
+            const auto write = [this] (int index, float value)
+            {
+                if (auto* param = apvts.getParameter (P::defs()[(size_t) index].id))
+                {
+                    param->beginChangeGesture();
+                    param->setValueNotifyingHost (param->convertTo0to1 (value));
+                    param->endChangeGesture();
+                }
+            };
+            if (type >= 0)
+                write (P::ChdType, (float) type);
+            if (const int latch = chdKeys.requestLatch.load(); latch >= 0)
+                write (P::ChdButtons, (float) latch);
+            const int exts[] = { P::Chd6, P::Chd7, P::ChdMaj7, P::Chd9, P::Chd11, P::Chd13 };
+            for (int x = 0; x < 6; ++x)
+                if ((mask >> x) & 1)
+                    write (exts[x], (float) ((on >> x) & 1));
+            chdKeysApplied = seq;
+            chdKeys.ackSeq.store (seq, std::memory_order_release);
+        }
         const auto k = keyInUse();
         keyRootNow.store (k.root);
         keyMinorNow.store (k.minor);
         keyScaleNow.store (k.scale);
         // the notes played adjusted: when asked, and not with a key that comes from those same notes
-        keySnapNow.store (paramValue (P::KeySnap) > 0.5f && (int) paramValue (P::KeySource) != 2);
+        keySnapNow.store (paramValue (P::KeySnap) > 0.5f && (k.fromLive || (int) paramValue (P::KeySource) != 2));
         const auto text = apvts.state.getProperty ("seqPattern").toString();
         if (text != arpPatternText)
         {
@@ -1187,9 +1319,74 @@ KeyDetect::Estimate ReanimaProcessor::sampleKey() const
     return sampleKeyEstimate;
 }
 
+bool ReanimaProcessor::linkHeard()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    if (const unsigned c = linkCount.load (std::memory_order_acquire); c != linkCountSeen)
+    {
+        linkCountSeen = c;
+        linkSeenAt = now;
+    }
+    return now - linkSeenAt < 2.5;
+}
+
+KeyDetect::Chord ReanimaProcessor::chdChord() const
+{
+    return KeyDetect::chordFromNotes (chdNotes());
+}
+
+std::vector<int> ReanimaProcessor::chdNotes() const
+{
+    std::vector<int> notes;
+    for (int n = 0; n < 128; ++n)
+        if ((chd.shown[(size_t) (n / 64)].load (std::memory_order_relaxed) >> (n % 64)) & 1u)
+            notes.push_back (n);
+    return notes;
+}
+
+Chd::Settings ReanimaProcessor::chdSettings (const ParamSnapshot& p) noexcept
+{
+    const auto on = [&p] (int i) { return p[(size_t) i] > 0.5f; };
+    Chd::Settings s;
+    s.on = on (P::ChdOn);
+    s.mode = (int) p[(size_t) P::ChdMode];
+    s.type = (int) p[(size_t) P::ChdType];
+    s.ext6 = on (P::Chd6);
+    s.ext7 = on (P::Chd7);
+    s.extMaj7 = on (P::ChdMaj7);
+    s.ext9 = on (P::Chd9);
+    s.ext11 = on (P::Chd11);
+    s.ext13 = on (P::Chd13);
+    s.voicing = juce::roundToInt (p[(size_t) P::ChdVoicing]);
+    s.lead = on (P::ChdLead);
+    s.bass = (int) p[(size_t) P::ChdBass];
+    s.bassOctaves = (int) p[(size_t) P::ChdBassOct] + 1;
+    s.strumMs = p[(size_t) P::ChdStrum];
+    s.strumDown = (int) p[(size_t) P::ChdStrumDir] == 1;
+    s.humanize = p[(size_t) P::ChdHumanize] / 100.0f;
+    return s;
+}
+
 ReanimaProcessor::KeyInUse ReanimaProcessor::keyInUse()
 {
     KeyInUse k;
+    // SYNC DAW: Live's key when REANIMA Link is heard and Live's Scale Mode is on; else the key of Tonalidad de (and
+    // the panel says why: never a key made up)
+    if (keySync())
+    {
+        const bool heard = linkHeard();
+        const int root = linkRoot.load(), mode = linkMode.load(), low = linkLow.load(), high = linkHigh.load();
+        if (heard && mode == 1 && root >= 0 && low >= 0 && high >= 0)
+        {
+            k.root = root;
+            k.scale = StepSeq::scaleForMask (low | (high << 6));
+            k.minor = k.scale == StepSeq::ScaleMinor;
+            k.fromLive = true;
+            return k;
+        }
+        k.liveWaiting = ! heard;
+        k.liveScaleOff = heard && mode == 0;
+    }
     const int source = (int) paramValue (P::KeySource);
     if (source == 0)
     {
@@ -1247,7 +1444,7 @@ StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p) const n
 void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept
 {
     out.clear();
-    const bool on = keySnapNow.load (std::memory_order_relaxed);
+    const bool on = keySnapNow.load (std::memory_order_relaxed) && ! snapBypass;
     const int root = keyRootNow.load (std::memory_order_relaxed), scale = keyScaleNow.load (std::memory_order_relaxed);
     for (const auto meta : in)
     {
@@ -2851,12 +3048,13 @@ bool ReanimaProcessor::loadPreset (const juce::File& file, PresetLoad* result)
     xml->removeAttribute ("samplePrint");
     juce::MemoryBlock state;
     copyXmlToBinary (*xml, state);
-    const bool pinned = snapPinned(), welcomed = welcomeShown();
+    const bool pinned = snapPinned(), welcomed = welcomeShown(), synced = keySync();
     presetLoading = true;           // a preset is a step of the history; a project being opened is not
     setStateInformation (state.getData(), (int) state.getSize());
     presetLoading = false;
     apvts.state.setProperty ("snapPinned", pinned, nullptr);       // the user's, not the preset's
     apvts.state.setProperty ("welcomeShown", welcomed, nullptr);   // the instance's, not the preset's
+    apvts.state.setProperty ("keySync", synced, nullptr);           // the project's (SYNC DAW), not the preset's
     if (settingsOnly)
     {
         for (size_t k = 0; k < keptParams.size(); ++k)
@@ -2992,7 +3190,7 @@ void ReanimaProcessor::setSnapPreference (bool on)
 
 // A note of the middle of the keyboard played now on a copy of the engine, with the effects: how loud it is
 // (RMS over the note) and its peak.
-std::pair<float, float> ReanimaProcessor::measure() const
+std::pair<float, float> ReanimaProcessor::measure (float* loudest, bool chord, float* monoLoss) const
 {
     auto s = uiSample;
     if (s == nullptr)
@@ -3005,28 +3203,71 @@ std::pair<float, float> ReanimaProcessor::measure() const
     e.prepare (rate);
     e.setSample (s);
     e.prepareFx (p);
+    e.stepFxPattern = stepFxPattern();          // STEP FX as set (07-12-2026: it was left out of the measure)
+    // ARP · SEQ as set, on a chord (07-12-2026: it was left out of the measure too); off, the single note as always
+    const auto seq = seqSettings (p);
+    StepSeq::Player player;
+    const auto pattern = seqPattern();
+    player.prepare (rate);
+    player.setSeed (1);
+    juce::MidiBuffer arpOut;
     juce::AudioBuffer<float> b (2, block);
     double sum = 0.0;
     float peak = 0.0f;
     const int blocks = (int) (2.0 * rate / block), off = (int) (1.4 * rate / block);
+    std::vector<double> energy ((size_t) blocks, 0.0);
+    double midSum = 0.0;
     for (int k = 0; k < blocks; ++k)
     {
         juce::MidiBuffer midi;
-        if (k == 0)
-            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
-        if (k == off)
-            midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+        for (const int note : seq.on || chord ? std::initializer_list<int> { 60, 64, 67 } : std::initializer_list<int> { 60 })
+        {
+            if (k == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+            if (k == off)
+                midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+        }
+        if (seq.on)
+        {
+            arpOut.clear();
+            player.process (midi, arpOut, block, seq, pattern, false, 0.0, 120.0);
+            midi.swapWith (arpOut);
+        }
         b.clear();
         e.process (b, midi, p, 120.0);
+        double here = 0.0;
         for (int c = 0; c < 2; ++c)
         {
             const float* x = b.getReadPointer (c);
             for (int i = 0; i < block; ++i)
-                sum += (double) x[i] * x[i];
+                here += (double) x[i] * x[i];
         }
+        if (monoLoss != nullptr)
+        {
+            const float* l = b.getReadPointer (0);
+            const float* r = b.getReadPointer (1);
+            for (int i = 0; i < block; ++i)
+                midSum += 0.25 * ((double) l[i] + r[i]) * ((double) l[i] + r[i]);
+        }
+        sum += here;
+        energy[(size_t) k] = here;
         peak = std::max (peak, b.getMagnitude (0, block));
     }
     const float rms = (float) std::sqrt (sum / (2.0 * blocks * block));
+    if (monoLoss != nullptr)        // what summing to mono takes away (dB; 0: nothing, as a centred sound)
+        *monoLoss = sum > 0.0 ? (float) (10.0 * std::log10 (std::max (1.0e-12, midSum / (0.5 * sum)))) : 0.0f;
+    if (loudest != nullptr)
+    {
+        // the loudest 400 ms: what the ear calls louder (an echo or a reverb filling the silences raises the average)
+        const int w = std::max (1, (int) (0.4 * rate / block));
+        double best = 0.0, run = 0.0;
+        for (int k = 0; k < blocks; ++k)
+        {
+            run += energy[(size_t) k] - (k >= w ? energy[(size_t) (k - w)] : 0.0);
+            best = std::max (best, run);
+        }
+        *loudest = juce::Decibels::gainToDecibels ((float) std::sqrt (best / (2.0 * w * block)), -200.0f);
+    }
     return { juce::Decibels::gainToDecibels (rms, -200.0f), juce::Decibels::gainToDecibels (peak, -200.0f) };
 }
 
@@ -3044,13 +3285,19 @@ void ReanimaProcessor::randomize()
     const auto [refRms, refPeak] = measure();
 
     // B, C and D need more of the analysis than engine A: until it is there they cannot be heard (or measured),
-    // so they are drawn less often and not measured.
+    // so they are not measured. 07-12-2026: each roll is the next of the deck (Dice: 1000, none twice in a cycle).
     const bool analysed = uiSample->forAllEngines;
+    Dice::Draw drawn;
     for (int attempt = 0; attempt < 8; ++attempt)
     {
-        const int engines = analysed || dice.nextFloat() < 0.3f ? 0x3f : 0x31;
-        const auto r = Randomizer::make (dice, keepEnvelope, engines);
+        drawn = Dice::draw (Dice::Global);
+        juce::Random rng (drawn.seed);
+        const auto r = Randomizer::make (rng, false, 0x3f);
         applySetup (r.values, {}, r.fx, keepEnvelope);
+        if (r.arp)
+            setSeqPattern (r.arpPattern);
+        if (r.stepFx)
+            setStepFxPattern (r.stepFxPattern);
         const int chosen = (int) paramValue (P::Engine);
         if (! analysed && chosen != P::EngineRebuild && chosen != P::EngineGranular && chosen != P::EngineDrone)
             break;
@@ -3061,15 +3308,200 @@ void ReanimaProcessor::randomize()
         float gain = juce::jlimit (-18.0f, 18.0f, refRms - rms);
         gain = std::min (gain, refPeak + 3.0f - peak);
         setParam (P::SampleGain, juce::jlimit (-24.0f, 24.0f, gain));
-        const auto [rms2, peak2] = measure();
-        if (rms2 > refRms - 12.0f && peak2 < std::max (refPeak + 6.0f, -1.0f))
+        float mono = 0.0f;
+        const auto [rms2, peak2] = measure (nullptr, false, &mono);
+        // (07-12-2026) and it must hold up in mono: more than 3.5 dB lost summing to mono, another roll
+        if (rms2 > refRms - 12.0f && peak2 < std::max (refPeak + 6.0f, -1.0f) && mono > -3.5f)
             break;
     }
     knownEnvMode = (int) paramValue (P::EnvMode);
     knownPlayMode = (int) paramValue (P::PlayMode);
-    apvts.state.setProperty ("presetName", P::u8 ("Dado"), nullptr);
+    lastRoll = drawn;
+    apvts.state.setProperty ("presetName", P::u8 ("Suerte"), nullptr);
     touched = true;
     sendChangeMessage();
+}
+
+juce::String ReanimaProcessor::rollFx()
+{
+    commitHistory (true);
+    const bool measured = uiSample != nullptr;
+    // the sound without effects is the reference: the rack may colour it, not make it louder
+    // the reference is the quieter of the sound as it is heard now and the sound without effects: the rack may
+    // colour it, not make it louder than either (a preset whose own rack keeps it low does not jump up)
+    // (a chord too: a preset can answer a chord quite unlike a single note, a mono legato bass through a compressor)
+    float nowLoud = 0.0f, refLoud = 0.0f, nowChord = 0.0f, refChord = 0.0f;
+    const auto [nowRms, nowPeak] = measured ? measure (&nowLoud) : std::pair<float, float> { 0.0f, 0.0f };
+    if (measured) measure (&nowChord, true);
+    setParam (P::SecFx, 0.0f);
+    float refMono = 0.0f;
+    auto [refRms, refPeak] = measured ? measure (&refLoud, false, &refMono) : std::pair<float, float> { 0.0f, 0.0f };
+    if (measured) measure (&refChord, true);
+    if (measured && nowRms > -100.0f)
+    {
+        refRms = std::min (refRms, nowRms);
+        refPeak = std::min (refPeak, nowPeak);
+        refLoud = std::min (refLoud, nowLoud);
+        refChord = std::min (refChord, nowChord);
+    }
+    Dice::Draw drawn;
+    for (int attempt = 0; attempt < 6; ++attempt)
+    {
+        drawn = Dice::draw (Dice::Effects);
+        juce::Random rng (drawn.seed);
+        const auto r = Dice::makeFx (rng, Dice::AnyFlavour, nullptr, 6);
+        for (int slot = 0; slot < P::numFxSlots; ++slot)
+            if (paramValue (P::fxType (slot)) > 0.5f)
+                setFxSlotType (slot, Fx::Empty);
+        for (int i : { P::FxMainLevel, P::FxBus1Send, P::FxBus2Send, P::FxBus1Level, P::FxBus2Level, P::FxBus1ToMain, P::FxBus2ToMain })
+            setParam (i, P::defs()[(size_t) i].def);
+        for (const auto& e : r.fx)
+        {
+            setFxSlotType (e.slot, e.type);
+            setParam (P::fxMix (e.slot), e.mix);
+            const auto& spec = Fx::spec (e.type);
+            for (const auto& [k, v] : e.params)
+                if (k >= 0 && k < (int) spec.params.size() && k < P::fxParamsPerSlot)
+                    setParam (P::fxParam (e.slot, k), Fx::toNorm (spec.params[(size_t) k], v));
+        }
+        for (const auto& [param, v] : r.values)
+            setParam (param, v);
+        setParam (P::SecFx, 1.0f);
+        if (! measured)
+            break;
+        // never louder than the sound without effects (1 dB of grace) nor peaking 2 dB over it: the chains' levels
+        // brought down together; far quieter, another roll
+        float loud = 0.0f, chordLoud = 0.0f, mono = 0.0f;
+        const auto [rms, peak] = measure (&loud, false, &mono);
+        measure (&chordLoud, true);
+        // far quieter, or far worse in mono than the sound without effects (a widener on a wide pad): another roll
+        if ((rms < refRms - 12.0f || (mono < -3.5f && mono < refMono - 1.5f)) && attempt < 5)
+            continue;
+        const float over = std::max ({ rms - (refRms + 1.0f), loud - (refLoud + 1.0f), chordLoud - (refChord + 1.0f), peak - (refPeak + 2.0f) });
+        if (over > 0.0f)
+        {
+            const float gain = std::max (0.1f, juce::Decibels::decibelsToGain (-over));
+            for (int i : { P::FxMainLevel, P::FxBus1Level, P::FxBus2Level })
+                setParam (i, paramValue (i) * gain);
+        }
+        break;
+    }
+    lastRoll = drawn;
+    touched = true;
+    sendChangeMessage();
+    return juce::String (drawn.number) + "/" + juce::String (drawn.total);
+}
+
+juce::String ReanimaProcessor::rollArp()
+{
+    commitHistory (true);
+    const bool measured = uiSample != nullptr;
+    // the sound played as it is set now (arpeggiated or not) is the reference: a roll that leaves it nearly mute
+    // (short notes on a slow attack, rests on a sound that needs time) is put aside and another one drawn
+    const float refRms = measured ? measure().first : 0.0f;
+    // a slow attack (a pad's 300 ms) never opens on short notes: the notes held longer (the gate, an ARP setting)
+    const float attack = paramValue (P::AmpA);
+    const float minGate = attack > 60.0f ? juce::jlimit (100.0f, 200.0f, 100.0f + attack / 4.0f) : 0.0f;
+    Dice::Draw drawn, best;
+    float bestRms = -1000.0f;
+    for (int attempt = 0; attempt < 6; ++attempt)
+    {
+        drawn = Dice::draw (Dice::ArpSeq);
+        juce::Random rng (drawn.seed);
+        const auto r = Dice::makeArp (rng);
+        for (const auto& [param, v] : r.values)
+            setParam (param, v);
+        if (paramValue (P::ArpGate) < minGate)
+            setParam (P::ArpGate, minGate);
+        setSeqPattern (r.pattern);
+        if (! measured)
+            break;
+        // nearly mute (short notes on a slow attack) or far louder (notes piling up on a long release): another
+        // roll; none in range, the one nearest to the sound as it was
+        const float rms = measure().first;
+        if (rms >= refRms - 15.0f && rms <= refRms + 4.0f)
+        {
+            best = drawn;
+            break;
+        }
+        const float miss = rms < refRms ? refRms - 15.0f - rms : rms - refRms - 4.0f;
+        if (-miss > bestRms)
+        {
+            bestRms = -miss;
+            best = drawn;
+        }
+    }
+    if (measured && best.seed != drawn.seed)
+    {
+        // none was loud enough: the most audible of them stays
+        juce::Random rng (best.seed);
+        const auto r = Dice::makeArp (rng);
+        for (const auto& [param, v] : r.values)
+            setParam (param, v);
+        if (paramValue (P::ArpGate) < minGate)
+            setParam (P::ArpGate, minGate);
+        setSeqPattern (r.pattern);
+        drawn = best;
+    }
+    lastRoll = drawn;
+    touched = true;
+    sendChangeMessage();
+    return juce::String (drawn.number) + "/" + juce::String (drawn.total);
+}
+
+juce::String ReanimaProcessor::rollStepFx()
+{
+    commitHistory (true);
+    const bool measured = uiSample != nullptr;
+    // the reference: the quieter of the sound as heard now (its own lanes may keep it low, a wobble, a gate) and the
+    // sound without STEP FX; a chord as well as a note
+    float nowLoud = 0.0f, nowChord = 0.0f, refLoud = 0.0f, refChord = 0.0f;
+    const auto [nowRms, nowPeak] = measured ? measure (&nowLoud) : std::pair<float, float> { 0.0f, 0.0f };
+    if (measured) measure (&nowChord, true);
+    setParam (P::StepFxOn, 0.0f);
+    auto [refRms, refPeak] = measured ? measure (&refLoud) : std::pair<float, float> { 0.0f, 0.0f };
+    if (measured) measure (&refChord, true);
+    if (measured && nowRms > -100.0f)
+    {
+        refRms = std::min (refRms, nowRms);
+        refPeak = std::min (refPeak, nowPeak);
+        refLoud = std::min (refLoud, nowLoud);
+        refChord = std::min (refChord, nowChord);
+    }
+    Dice::Draw drawn;
+    for (int attempt = 0; attempt < 6; ++attempt)
+    {
+        drawn = Dice::draw (Dice::Steps);
+        juce::Random rng (drawn.seed);
+        auto pattern = Dice::makeStepFx (rng);
+        setParam (P::StepFxX, 1.0f);
+        setParam (P::StepFxY, 1.0f);
+        setParam (P::StepFxOn, 1.0f);
+        setStepFxPattern (pattern);
+        if (! measured)
+            break;
+        // a gate makes it quieter, as it should; louder than the dry sound (a drive, a comb) or peaking over it: the
+        // lanes' depths brought down until it is not
+        bool silent = false;
+        for (int pass = 0; pass < 5; ++pass)
+        {
+            float loud = 0.0f, chordLoud = 0.0f;
+            const auto [rms, peak] = measure (&loud);
+            measure (&chordLoud, true);
+            silent = rms < refRms - 30.0f;
+            if (silent || (rms <= refRms + 2.0f && loud <= refLoud + 2.0f && chordLoud <= refChord + 2.0f && peak <= refPeak + 3.0f))
+                break;
+            for (auto& l : pattern.lane)
+                l.depth *= 0.7f;
+            setStepFxPattern (pattern);
+        }
+        if (! silent)
+            break;
+    }
+    lastRoll = drawn;
+    touched = true;
+    sendChangeMessage();
+    return juce::String (drawn.number) + "/" + juce::String (drawn.total);
 }
 
 void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)

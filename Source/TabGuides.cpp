@@ -544,9 +544,9 @@ void arpPage (Writer& w)
 {
     w.level = 1;
     w.add ("La tonalidad",
-           "Arriba, la tonalidad en uso; debajo, lo que dicen el sample, tus notas y la entrada lateral, con lo seguras que son. "
-           "El arpegiador, el secuenciador y Ajustar a la escala la siguen.",
-           w.section ("TONALIDAD"),
+           "Arriba, de dónde sale la tonalidad; en DETECCIÓN, la que está en uso y lo que dicen el sample, tus notas y la entrada lateral, "
+           "con lo seguras que son. CHD, el arpegiador, el secuenciador y Ajustar a la escala la siguen.",
+           either (w.section ("DETECCIÓN"), w.section ("TONALIDAD")),
            "", "", "mira qué dice de tu sample.");
     w.add ("De dónde sale",
            "Puedes elegirla a mano o dejar que Reanima la estime del sample, de lo que tocas o de otra pista.",
@@ -554,6 +554,12 @@ void arpPage (Writer& w)
            "elige Sample con un sample cuyo nombre diga su tonalidad (por ejemplo «_Cm»).",
            "la tonalidad en uso pasa a la del nombre del archivo.",
            "sin tonalidad en el nombre, mejor A mano.");
+    w.add ("Acordes con una tecla",
+           "Con CHD encendido, cada tecla toca un acorde de la tonalidad en uso. DETECCIÓN dice qué tocas y qué acorde genera.",
+           w.param (P::ChdOn),
+           "enciende CHD y toca Re con Do mayor en uso.",
+           "suena Re menor (Re-Fa-La): el acorde de ese grado.",
+           "sube 7 para la cuatriada.");
     w.add ("El arpegiador",
            "Con Arp/Seq encendido, las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo.",
            w.param (P::ArpOn),
@@ -579,9 +585,21 @@ void arpPage (Writer& w)
            "elige MIDI y toca unos compases de los acordes de tu tema.",
            "la tonalidad en uso aparece en cuanto la estimación es segura; Fijar la deja quieta.",
            "unas 16 notas bastan.");
+    w.add ("Voicing y rasgueo",
+           "Voicing reparte el acorde por el registro (inversiones); Conducción suave elige el que menos se mueve. Rasgueo separa las notas "
+           "como una guitarra y Humanizar les quita la rigidez.",
+           w.param (P::ChdVoicing),
+           "con CHD encendido, gira Voicing mientras mantienes una tecla.",
+           "el acorde sube o baja nota a nota sin cambiar de nombre.");
+    w.add ("La escala de Live",
+           "Con SYNC DAW y el dispositivo REANIMA Link delante de Reanima, la tonalidad sigue a la escala del transporte de Ableton Live.",
+           either (w.id ("keySync"), w.section ("TONALIDAD")),
+           "pon REANIMA Link en la pista, enciende SYNC DAW y cambia la escala de Live.",
+           "la tonalidad en uso cambia con ella y dice «la de Live».",
+           "sin señal, se usa la de Tonalidad de.");
     w.add ("El acorde y la progresión",
-           "Mientras mantienes tres notas o más, ACORDE dice qué acorde es y su grado en la tonalidad. PROGRESIÓN guarda los últimos ocho.",
-           w.section ("TONALIDAD"),
+           "Mientras mantienes tres notas o más, TOCAS dice qué acorde es y su grado en la tonalidad. PROGRESIÓN guarda los últimos ocho.",
+           w.section ("DETECCIÓN"),
            "toca Do, Lam, Fa y Sol.",
            "la progresión muestra I – vi – IV – V.");
     w.add ("Receta: una frase con el secuenciador",
@@ -688,7 +706,7 @@ Area Targets::area (const juce::String& name) const
 
 juce::String tabName (int tab)
 {
-    const char* names[] { "SAMPLE", "EDICIÓN", "FILTRO · MOD", "MATRIZ", "ARP · SEQ", "FX", "STEP FX" };
+    const char* names[] { "SAMPLE", "EDICIÓN", "FILTRO · MOD", "MATRIZ", "CHD · ARP · SEQ", "FX", "STEP FX" };
     static_assert (std::size (names) == (size_t) numTabs, "a name for each tab");
     return P::u8 (names[juce::jlimit (0, numTabs - 1, tab)]);
 }

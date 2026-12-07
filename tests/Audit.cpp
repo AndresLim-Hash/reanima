@@ -6116,6 +6116,284 @@ bool balanced (const std::vector<ArpEvent>& e)
 }
 }
 
+// CHD and REANIMA Link through the plug-in (07-12-2026): Live's key by controllers, SYNC DAW kept by the project and
+// not by presets, the chord the detector shows, ARP · SEQ switched with a chord held (no note hung), no allocation.
+void auditChdLink()
+{
+    title ("CHD y REANIMA Link en el plugin: escala de Live por CC, SYNC DAW, acordes con ARP · SEQ, sin notas colgadas");
+    const double rate = 48000.0;
+    const auto toneFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Chd tono C.wav");
+    toneFile.deleteFile();
+    {
+        const int n = (int) (2.0 * rate);
+        juce::AudioBuffer<float> tone (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = (float) (0.3 * std::min (1.0, i / 96.0) * std::sin (2.0 * juce::MathConstants<double>::pi * 261.63 * i / rate));
+            tone.setSample (0, i, v);
+            tone.setSample (1, i, v);
+        }
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (toneFile);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+            w->writeFromAudioSampleBuffer (tone, 0, n);
+    }
+    ReanimaProcessor proc;
+    proc.setPlayConfigDetails (0, 2, rate, 256);
+    proc.prepareToPlay (rate, 256);
+    proc.loadSampleNow (toneFile);
+    for (int k = 0; k < 400 && proc.isLoading(); ++k)
+    {
+        juce::Thread::sleep (10);
+        proc.serviceMessageThread();
+    }
+    proc.serviceMessageThread();
+    const auto set = [&] (const char* id, float v)
+    {
+        if (auto* param = proc.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+        proc.serviceMessageThread();
+    };
+    juce::AudioBuffer<float> buf (2, 256);
+    long allocations = 0;
+    const auto block = [&] (juce::MidiBuffer m)
+    {
+        buf.clear();
+        allocationCount = 0;
+        countingAllocations = true;
+        proc.processBlock (buf, m);
+        countingAllocations = false;
+        allocations += allocationCount.load();
+        return buf.getMagnitude (0, 256);
+    };
+    // Live's key as REANIMA Link sends it: each value after a 127, channel 16
+    const auto link = [&] (int root, int mode, int mask)
+    {
+        juce::MidiBuffer m;
+        int at = 0;
+        for (const auto& [cc, v] : { std::pair<int, int> { 102, root }, { 103, mode }, { 104, mask & 63 }, { 105, mask >> 6 } })
+        {
+            m.addEvent (juce::MidiMessage::controllerEvent (16, cc, 127), at++);
+            m.addEvent (juce::MidiMessage::controllerEvent (16, cc, v), at++);
+        }
+        block (m);
+        proc.serviceMessageThread();
+    };
+
+    // 1. SYNC DAW off: Live's signal changes nothing
+    set ("keySource", 0.0f);
+    set ("keyRoot", 0.0f);
+    set ("keyScale", 0.0f);
+    link (2, 1, 1709);              // Re dórica
+    auto k = proc.keyInUse();
+    check (! k.fromLive && k.root == 0 && k.scale == StepSeq::ScaleMajor, "SYNC DAW apagado: la señal de Live no cambia la tonalidad (Do mayor a mano)", "");
+    // 2. on: Live's key; a scale Reanima has (dórica), one it has not (Live's own notes), Scale mode off
+    proc.setKeySync (true);
+    link (2, 1, 1709);
+    k = proc.keyInUse();
+    check (k.fromLive && k.root == 2 && k.scale == StepSeq::ScaleDorian, "SYNC DAW: Re dórica de Live pasa a ser la tonalidad en uso",
+           juce::String (k.root) + " " + StepSeq::scaleName (k.scale));
+    const int odd = 1 | (1 << 1) | (1 << 4) | (1 << 6) | (1 << 9);      // no scale of Reanima's
+    link (7, 1, odd);
+    k = proc.keyInUse();
+    check (k.fromLive && k.root == 7 && k.scale == StepSeq::ScaleLive && StepSeq::maskOf (StepSeq::ScaleLive) == odd,
+           "SYNC DAW: una escala que Reanima no tiene se usa con sus notas exactas («de Live»)", StepSeq::scaleName (k.scale));
+    link (7, 0, odd);
+    k = proc.keyInUse();
+    check (! k.fromLive && k.liveScaleOff && k.root == 0, "Modo Escala de Live apagado: se usa la de Tonalidad de, y lo dice", "");
+    link (9, 1, 1453);
+    k = proc.keyInUse();
+    check (k.fromLive && k.root == 9 && k.minor, "La menor de Live: tónica La, menor", "");
+    // the same value twice in a row still comes through (the 127 between)
+    link (9, 1, 1453);
+    check (proc.keyInUse().fromLive, "Reenviar el mismo valor no corta la señal", "");
+    // 3. SYNC DAW goes with the project, not with presets
+    {
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        ReanimaProcessor reopened;
+        reopened.setStateInformation (state.getData(), (int) state.getSize());
+        check (reopened.keySync(), "SYNC DAW se guarda con el proyecto", "");
+        juce::MemoryBlock other;
+        reopened.setKeySync (false);
+        reopened.getStateInformation (other);
+        juce::ignoreUnused (other);
+    }
+    {
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Chd presets prueba");
+        folder.deleteRecursively();
+        folder.createDirectory();
+        proc.setPresetFolder (folder);
+        proc.setKeySync (false);
+        set ("chdOn", 1.0f);
+        set ("chd7", 1.0f);
+        proc.savePreset ("Chd", false);
+        const auto presetFile = folder.getChildFile ("Chd.reanimapreset");
+        proc.setKeySync (true);
+        set ("chdOn", 0.0f);
+        set ("chd7", 0.0f);
+        proc.loadPreset (presetFile);
+        proc.serviceMessageThread();
+        check (proc.keySync() && proc.paramValue (P::ChdOn) > 0.5f && proc.paramValue (P::Chd7) > 0.5f,
+               "Un preset trae los ajustes de CHD y no toca SYNC DAW", "");
+        folder.deleteRecursively();
+        set ("chd7", 0.0f);
+    }
+    // 4. without signal for 2.5 s: back to Tonalidad de, saying so
+    juce::Thread::sleep (2700);
+    k = proc.keyInUse();
+    check (! k.fromLive && k.liveWaiting && k.root == 0, "Sin señal de REANIMA Link 2,5 s: vuelve a Tonalidad de y lo dice", "");
+    proc.setKeySync (false);
+    proc.serviceMessageThread();
+
+    // 5. CHD in the plug-in: Re in Do mayor plays Re menor; the detector sees it; the key ends it
+    set ("ampR", 20.0f);
+    set ("chdOn", 1.0f);
+    {
+        juce::MidiBuffer on;
+        on.addEvent (juce::MidiMessage::noteOn (1, 62, 0.8f), 0);
+        block (on);
+        for (int b = 0; b < 4; ++b)
+            block ({});
+        const auto c = proc.chdChord();
+        check (c.name() == "Rem", "CHD en el plugin: Re en Do mayor suena Re menor, y DETECCIÓN lo dice", c.name());
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::noteOff (1, 62), 0);
+        block (off);
+        float tail = 1.0f;
+        for (int b = 0; b < (int) (1.0 * rate / 256); ++b)
+            tail = block ({});
+        check (proc.chdNotes().empty() && tail < 1.0e-4f, "Al soltar la tecla el acorde termina y se apaga", juce::String (juce::Decibels::gainToDecibels (tail), 1) + " dB");
+    }
+    // 6. a chord held while ARP · SEQ and Acordes por paso switch on and off, keys pressed and let go: silence after
+    {
+        set ("chdPerStep", 1.0f);
+        set ("arpSync", 1.0f);
+        set ("arpBpm", 140.0f);
+        juce::Random rng (5);
+        std::array<bool, 128> down {};
+        for (int b = 0; b < 3000; ++b)
+        {
+            juce::MidiBuffer m;
+            if (rng.nextInt (6) == 0)
+            {
+                const int n = 48 + rng.nextInt (24);
+                m.addEvent (down[(size_t) n] ? juce::MidiMessage::noteOff (1, n) : juce::MidiMessage::noteOn (1, n, 0.7f), rng.nextInt (256));
+                down[(size_t) n] = ! down[(size_t) n];
+            }
+            if (b % 97 == 0)
+                set ("arpOn", rng.nextBool() ? 1.0f : 0.0f);
+            if (b % 151 == 0)
+                set ("chdPerStep", rng.nextBool() ? 1.0f : 0.0f);
+            if (b % 211 == 0)
+                set ("chdOn", rng.nextInt (4) > 0 ? 1.0f : 0.0f);
+            if (b % 53 == 0)
+                set ("chdVoicing", (float) (rng.nextInt (13) - 6));
+            if (b % 300 == 0)
+                set ("keySnap", rng.nextBool() ? 1.0f : 0.0f);
+            if (b % 173 == 0)
+                set ("chdButtons", rng.nextBool() ? 1.0f : 0.0f);
+            block (m);
+        }
+        juce::MidiBuffer release;
+        for (int n = 0; n < 128; ++n)
+            if (down[(size_t) n])
+                release.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+        block (release);
+        set ("arpOn", 0.0f);
+        float tail = 1.0f;
+        for (int b = 0; b < (int) (1.5 * rate / 256); ++b)
+            tail = block ({});
+        check (tail < 1.0e-4f && proc.chdNotes().empty(),
+               "3000 bloques tocando con ARP · SEQ, Acordes por paso, CHD, Voicing y Ajustar cambiando: al soltar todo, silencio (ninguna nota colgada)",
+               juce::String (juce::Decibels::gainToDecibels (tail), 1) + " dB");
+    }
+    // 7. the keyboard's buttons (Do2..La#2) in the plug-in: Hold acts while held, Latch writes the parameter
+    {
+        set ("chdOn", 1.0f);
+        set ("chdPerStep", 0.0f);
+        set ("chdType", 0.0f);
+        set ("chdMode", 0.0f);
+        set ("chdVoicing", 0.0f);
+        for (const char* id : { "chd6", "chd7", "chdMaj7", "chd9", "chd11", "chd13" })
+            set (id, 0.0f);
+        set ("keySnap", 0.0f);
+        const auto key = [&] (int note, bool down)
+        {
+            juce::MidiBuffer m;
+            m.addEvent (down ? juce::MidiMessage::noteOn (1, note, 0.8f) : juce::MidiMessage::noteOff (1, note), 0);
+            block (m);
+            for (int b = 0; b < 3; ++b)
+                block ({});
+            proc.serviceMessageThread();
+        };
+        set ("chdButtons", 0.0f);                       // Hold
+        key (49, true);                                 // Do#2: Menor
+        key (60, true);                                 // Do3: I
+        const auto held = proc.chdChord().name();
+        const bool lit = proc.chdButtonsShown() == 2;
+        key (60, false);
+        key (49, false);
+        key (60, true);
+        const auto after = proc.chdChord().name();
+        key (60, false);
+        check (held == "Dom" && lit && after == "Do" && (int) proc.paramValue (P::ChdType) == Chd::TypeAuto,
+               "Teclado en Hold: Do#2 mantenido hace menor el Do3 (y enciende Menor); al soltarlo vuelve Do mayor sin tocar el parámetro",
+               held + " / " + after + (lit ? " lit" : " not lit"));
+        set ("chdButtons", 1.0f);                       // Latch
+        key (49, true);
+        key (49, false);
+        for (int b = 0; b < 4; ++b)
+        {
+            block ({});
+            proc.serviceMessageThread();
+        }
+        key (65, true);                                 // Fa3: IV, now forced menor
+        const auto latched = proc.chdChord().name();
+        key (65, false);
+        const bool written = (int) proc.paramValue (P::ChdType) == Chd::TypeMinor;
+        key (49, true);
+        key (49, false);
+        for (int b = 0; b < 4; ++b)
+        {
+            block ({});
+            proc.serviceMessageThread();
+        }
+        check (written && latched.upToFirstOccurrenceOf ("/", false, false) == "Fam" && (int) proc.paramValue (P::ChdType) == Chd::TypeAuto && proc.chdButtonsShown() == 0,
+               "Teclado en Latch: Do#2 deja Menor puesto (escribe Tipo) y otra pulsación vuelve a Auto",
+               latched + juce::String (written ? " written" : " not written"));
+        key (58, true);                                 // La#2: 13
+        key (58, false);
+        for (int b = 0; b < 4; ++b)
+        {
+            block ({});
+            proc.serviceMessageThread();
+        }
+        check (proc.paramValue (P::Chd13) > 0.5f && (proc.chdButtonsShown() >> 10 & 1) == 1, "Teclado en Latch: La#2 enciende 13 (parámetro y botón)", "");
+        key (59, true);                                 // Si2: back to Hold, written in the parameter
+        key (59, false);
+        for (int b = 0; b < 4; ++b)
+        {
+            block ({});
+            proc.serviceMessageThread();
+        }
+        const bool hold = proc.paramValue (P::ChdButtons) < 0.5f;
+        key (59, true);
+        key (59, false);
+        for (int b = 0; b < 4; ++b)
+        {
+            block ({});
+            proc.serviceMessageThread();
+        }
+        check (hold && proc.paramValue (P::ChdButtons) > 0.5f && proc.chdNotes().empty(), "Teclado: Si2 cambia Botones del teclado entre Hold y Latch y no suena", "");
+        set ("chd13", 0.0f);
+        set ("chdButtons", 0.0f);
+        set ("chdOn", 0.0f);
+    }
+    check (allocations == 0, "CHD y REANIMA Link no reservan memoria en el hilo de audio", juce::String (allocations) + " reservas");
+    toneFile.deleteFile();
+}
+
 void auditArp()
 {
     title ("ARP · SEQ: el motor de pasos (al compás, swing, gate, repeticiones, probabilidad, carriles, Seq, latch) y el plugin");
@@ -10354,6 +10632,8 @@ int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
+    // the dice deal from a deck kept in a file: the tests' own, not the user's (07-12-2026)
+    Dice::setStoreFile (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_pruebas.dados"));
 
     if (argc > 4 && juce::String (argv[1]) == "fx")
     {
@@ -11368,6 +11648,12 @@ int main (int argc, char* argv[])
         }
         std::printf ("bien\n");
         return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "chd")
+    {
+        auditChdLink();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
     }
     if (argc > 1 && juce::String (argv[1]) == "arp")
     {

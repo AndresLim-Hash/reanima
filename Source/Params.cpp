@@ -9,7 +9,7 @@ namespace
 constexpr const char* lfoDivs = "1/32|1/16T|1/16|1/8T|1/8|1/4T|1/4|1/2|1 comp|2 comp|4 comp";
 constexpr const char* lfoShapes = "Seno|Triángulo|Sierra ↑|Sierra ↓|Cuadrada|S&H|Deriva";
 constexpr const char* sources = "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión";
-constexpr const char* dests = "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino";
+constexpr const char* dests = "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y";
 
 using K = Def::Kind;
 
@@ -235,6 +235,24 @@ std::array<Def, Count> buildDefs()
     c (MstColour, "mstColour", "Color", "Graves|Plano|Agudos", 1);
     b (StepFxOn, "stepFxOn", "STEP FX", false);
     c (StepFxStart, "stepFxStart", "Inicio", "Transporte|Cada nota|Libre");
+    b (ChdOn, "chdOn", "CHD", false);
+    c (ChdMode, "chdMode", "Modo", "Tonalidad|Fijo");
+    c (ChdType, "chdType", "Tipo", "Auto|Mayor|Menor|Sus2|Sus4|Dis");
+    b (Chd6, "chd6", "6", false);
+    b (Chd7, "chd7", "7", false);
+    b (ChdMaj7, "chdMaj7", "maj7", false);
+    b (Chd9, "chd9", "9", false);
+    b (Chd11, "chd11", "11", false);
+    b (Chd13, "chd13", "13", false);
+    f (ChdVoicing, "chdVoicing", "Voicing", -12, 12, 0, 0, "", 1);
+    b (ChdLead, "chdLead", "Conducción suave", true);
+    c (ChdBass, "chdBass", "Bajo", "Sin bajo|Fundamental|Quinta|Inversión");
+    c (ChdBassOct, "chdBassOct", "Octava del bajo", "-1 oct|-2 oct");
+    f (ChdStrum, "chdStrum", "Rasgueo", 0, 200, 0, 40, "ms");
+    c (ChdStrumDir, "chdStrumDir", "Dirección", "Arriba|Abajo");
+    f (ChdHumanize, "chdHumanize", "Humanizar", 0, 100, 0, 0, "%");
+    b (ChdPerStep, "chdPerStep", "Acordes por paso", false);
+    c (ChdButtons, "chdButtons", "Botones del teclado", "Hold|Latch");
     b (SecFilterMod, "secFilterMod", "FILTRO · MOD", true);
     b (SecMatrix, "secMatrix", "MATRIZ", true);
     b (SecFx, "secFx", "FX", true);

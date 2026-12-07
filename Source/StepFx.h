@@ -127,6 +127,7 @@ private:
     struct LaneState
     {
         float smooth = -1.0f;        // the value glided to
+        float depthNow = -1.0f;      // the depth the last chunk ended at
         Svf svf;
         float lastCut = -1.0f, lastQ = -1.0f;
         std::vector<float> comb[2], mod[2];

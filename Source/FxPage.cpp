@@ -248,6 +248,19 @@ FxPage::FxPage (ReanimaProcessor& p) : proc (p), editor ({}, chainColour (0)), m
     }
 
     chains[0]->addToTitle (std::make_unique<Knob> (st, P::FxMainLevel, juce::String(), juce::Slider::LinearHorizontal), 190);
+    // 07-12-2026: the die of FX, beside Main's level
+    auto& die = chains[0]->addToTitle (std::make_unique<DiceButton>(), 26);
+    die.setDieColour (Theme::violet);
+    die.setComponentID ("fx-dice");
+    die.setTooltip (P::u8 ("Dado de FX: efectos nuevos al azar en Main, Bus 1 y Bus 2, con sus ajustes, mezclas, envíos y orden "
+                           "(pulido, salas, ecos, modulación, saturación cálida o dura, lo-fi, paralelo, dub, ambiente, radio...). "
+                           "No repite ninguna tirada hasta haber salido todas. Solo cambia FX (y lo enciende), "
+                           "y su nivel no pasa del sonido sin efectos. Deshacer lo recupera."));
+    die.onClick = [this]
+    {
+        proc.rollFx();
+        rebuildEditor();
+    };
 
     const auto busRouting = [&] (Section& bus, int send, int level, int toMain, juce::Colour colour)
     {

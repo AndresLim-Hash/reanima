@@ -154,6 +154,7 @@ public:
     LiveTelemetry live;
     // An LFO's wave as the voices make it (phase 0-1; S&H: its held value), for the drawings.
     static float lfoShapeValue (int shape, double phase, float sampleHold) noexcept;
+    std::pair<float, float> xyModulation (const ParamSnapshot& p) const noexcept;    // the matrix's XY: X and XY: Y now
     // An LFO's rate in cycles per second, without its modulation.
     static double lfoRate (const ParamSnapshot& p, int lfo, double bpm) noexcept;
     // The destination that moves a knob's parameter (DstNone: none), and its value moved by `amount` of that

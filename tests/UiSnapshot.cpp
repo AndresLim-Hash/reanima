@@ -2241,6 +2241,8 @@ int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
+    // the dice deal from a deck kept in a file: the tests' own, not the user's (07-12-2026)
+    Dice::setStoreFile (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_pruebas.dados"));
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     const juce::File out (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     out.createDirectory();
@@ -2494,6 +2496,22 @@ int main (int argc, char* argv[])
         tabs->setCurrentTabIndex (t);
         wait (100);
         shot (names[t]);
+        // 07-12-2026: every die on show takes the click itself (nothing over it)
+        std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+        {
+            if (auto* die = dynamic_cast<DiceButton*> (&c); die != nullptr && die->isShowing())
+            {
+                const auto at = editor->getLocalPoint (die, die->getLocalBounds().getCentre());
+                auto* hit = editor->getComponentAt (at);
+                const bool ok = hit == die || (hit != nullptr && die->isParentOf (hit));
+                check (ok, (juce::String ("el dado de ") + names[t] + " recibe el clic").toRawUTF8(),
+                       hit == nullptr ? juce::String ("nada") : juce::String (typeid (*hit).name()) + " " + hit->getBounds().toString()
+                                                                  + " en " + juce::String (hit->getParentComponent() != nullptr ? typeid (*hit->getParentComponent()).name() : ""));
+            }
+            for (auto* child : c.getChildren())
+                visit (*child);
+        };
+        visit (*editor);
     }
     // 29-11-2026: the keyboard calibration; 30-11-2026 opened from the ? menu (no icon on the tab row any more)
     {

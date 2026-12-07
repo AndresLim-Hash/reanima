@@ -8,10 +8,12 @@
 #include "HitEdits.h"
 #include "KeyDetect.h"
 #include "StepSeq.h"
+#include "ChordGen.h"
 #include "PatternPresets.h"
 #include "KeyboardCalibration.h"
 #include "DspUtil.h"
 #include "FactoryPresets.h"
+#include "Dice.h"
 
 class ReanimaProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,
@@ -172,7 +174,19 @@ public:
 
     // The dice: a random sound (Randomizer), checked and levelled by playing a note offline first; a sound
     // that comes out silent or far too loud is thrown away and another made. One step of the history.
+    // 07-12-2026: the rolls come from a deck of 1000 (Dice.h), none twice in a cycle; the preset's name says which.
     void randomize();
+    // The dice of the tabs (07-12-2026), each from its own deck of 500 and touching only its own module (and turning
+    // it on): FX (the three chains, the sends and levels; its level matched to the sound without effects), ARP · SEQ
+    // (how it plays and its pattern; the key, Sync, Tempo, Latch and Densidad stay the user's) and STEP FX (its three
+    // lanes and the pad's destinations; Inicio stays the user's). One step of the history each. They return the
+    // roll's place in its cycle ("12/500").
+    juce::String rollFx();
+    juce::String rollArp();
+    std::pair<float, float> measure (float* loudest = nullptr, bool chord = false, float* monoLoss = nullptr) const;  // loudness (RMS dB) and peak (dB) of a note played now, offline
+                                                                    // (a chord when ARP · SEQ is on); loudest: its loudest 400 ms (dB)
+    juce::String rollStepFx();
+    Dice::Draw lastRoll;            // the last roll of any die (its seed: for the tests)
 
     // Snap a C as the user's own choice: once turned on it stays on through presets, the dice, other
     // changes and saving, and is saved with the project. Off, each preset decides as before.
@@ -221,8 +235,22 @@ public:
     bool hasSidechain() const { return getBusCount (true) > 0; }
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &vst3Extensions; }
     // scale: a StepSeq::ScaleId (by hand any of them; estimated, major or minor)
-    struct KeyInUse { int root = 0; bool minor = false; int scale = 0; bool doubtful = false; KeyDetect::Estimate estimate; };
+    // fromLive: Live's key (SYNC DAW with REANIMA Link's signal); liveWaiting: SYNC DAW on and no signal (the key is
+    // then the one of Tonalidad de); liveScaleOff: the signal says Live's Scale Mode is off (same).
+    struct KeyInUse { int root = 0; bool minor = false; int scale = 0; bool doubtful = false; KeyDetect::Estimate estimate;
+                      bool fromLive = false, liveWaiting = false, liveScaleOff = false; };
     KeyInUse keyInUse();
+    // SYNC DAW (07-12-2026): the key follows Live's (Live sends it to the REANIMA Link device, a MIDI effect of Max for
+    // Live before Reanima, which passes it on as controllers 102 to 105). The project's, never a preset's.
+    bool keySync() const { return (bool) apvts.state.getProperty ("keySync", false); }
+    void setKeySync (bool on) { apvts.state.setProperty ("keySync", on, nullptr); }
+    bool linkHeard();                                   // REANIMA Link's signal in the last 2.5 s
+    // CHD: the notes it plays now, as a chord (for the detector), and the notes themselves.
+    KeyDetect::Chord chdChord() const;
+    std::vector<int> chdNotes() const;
+    // CHD's eleven buttons as they act now (bit per button: Mayor ... Dis, 6 ... 13), with the keyboard's
+    int chdButtonsShown() const noexcept { return chdKeys.shown.load (std::memory_order_relaxed); }
+    static Chd::Settings chdSettings (const ParamSnapshot& p) noexcept;
     void fixKey (const KeyDetect::Estimate& e);       // the estimate set by hand (Tonalidad de: A mano)
     static constexpr float keySure = 0.6f;
     // ARP · SEQ: the pattern (message thread; saved with the project and the preset), the player's steps for
@@ -338,7 +366,6 @@ private:
     std::array<float, monoScratchSize> monoScratch {};
     void applySetup (const std::vector<Factory::Setting>& values, const std::vector<std::pair<int, float>>& effects,
                      const std::vector<Factory::FxSetting>& fx, bool keepEnvelope);
-    std::pair<float, float> measure() const;       // loudness (RMS dB) and peak (dB) of a note played now, offline
     juce::Random dice;
     int demoCountdown = 4;          // timer ticks (0,1 s) before the demo is offered
     bool demoSettled = false;       // the demo was loaded, or something else came first
@@ -461,6 +488,17 @@ private:
     KeyboardCalibration::Settings keyboardCalibration;
     KeyboardCalibration::Maps calibrationMaps;
     void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept;
+    // CHD's player, before ARP · SEQ (or after it: Acordes por paso); the notes it plays are not moved to the key again
+    Chd::Player chd;
+    Chd::Keyboard chdKeys;             // Do2..La#2 the buttons, from Do3 the degrees (CHD on)
+    unsigned chdKeysApplied = 0;
+    juce::MidiBuffer chdMidi, chdInMidi, chdTail, chdMove, chdPre, chdKeysMidi, linkMidi;
+    bool chdPerStepWas = false, snapBypass = false;
+    // REANIMA Link: Live's tonic, Scale Mode and the scale's notes (two halves of 6 bits), as last received; -1: none yet
+    std::atomic<int> linkRoot { -1 }, linkMode { -1 }, linkLow { -1 }, linkHigh { -1 };
+    std::atomic<unsigned> linkCount { 0 };
+    unsigned linkCountSeen = 0;
+    double linkSeenAt = -100.0;
     StepSeq::Settings seqSettings (const ParamSnapshot& p) const noexcept;
     // the sidechain: mono, from the audio thread through a ring (some 2.7 s at 48 kHz) to the key's stream
     // The sidechain of the block, copied before the engine writes its output over the same channels (the input and

@@ -8,6 +8,8 @@
 #include "Mechanism.h"
 #include "Filters.h"
 #include "StepFx.h"
+#include "ChordGen.h"
+#include "StepSeq.h"
 #include <juce_dsp/juce_dsp.h>
 #include <cstdio>
 
@@ -262,6 +264,537 @@ int differing (const std::vector<float>& a, const std::vector<float>& b)
     for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
         count += a[i] != b[i] ? 1 : 0;
     return count + (int) (a.size() > b.size() ? a.size() - b.size() : b.size() - a.size());
+}
+
+// 07-12-2026: every source of the matrix reaches every destination. Each destination is first tried on the six
+// engines with a macro (the engines where it does something are where it belongs: Arco only where there is a bow);
+// then every source is routed to it there, and the sound must change.
+void matrixChecks (std::shared_ptr<const SampleData> pad)
+{
+    const auto render = [&] (int engine, int src, int dst, float amount)
+    {
+        auto p = defaultsFor (*pad);
+        p[P::Engine] = (float) engine;
+        p[P::M1Src] = (float) src;
+        p[P::M1Dst] = (float) dst;
+        p[P::M1Amt] = amount;
+        p[P::Macro1] = p[P::Macro2] = p[P::Macro3] = p[P::Macro4] = 1.0f;
+        p[P::E2A] = 200.0f; p[P::E2D] = 500.0f; p[P::E2S] = 0.5f;
+        p[P::Lfo1Rate] = 3.0f; p[P::Lfo1Rate + P::lfoStride] = 4.0f; p[P::Lfo1Rate + 2 * P::lfoStride] = 5.0f;
+        p[P::FltOn] = 1.0f; p[P::FltFreq] = 1500.0f; p[P::FltRes] = 0.3f;
+        if (dst == P::DstMorph) p[P::FltType] = (float) P::Morph;
+        if (dst == P::DstDrive) p[P::FltCircuit] = (float) P::OSR;              // Clean does not saturate (its knob neither)
+        if (dst == P::DstBreath) p[P::SustainType] = (float) P::SustainHold;   // Respiración lives in the held part
+        p[P::Unison] = 3.0f; p[P::UniDetune] = 20.0f;
+        if (dst == P::DstLfo1Rate || dst == P::DstLfo2Rate)
+        {
+            // an LFO's speed is heard through what that LFO moves
+            p[P::M2Src] = (float) (dst == P::DstLfo1Rate ? P::SrcLfo1 : P::SrcLfo2);
+            p[P::M2Dst] = (float) P::DstPitch;
+            p[P::M2Amt] = 0.05f;
+        }
+        SynthEngine e;
+        e.prepare (sr);
+        if (dst == P::DstXyX || dst == P::DstXyY)
+        {
+            // a gate on lane 1 whose depth the pad's axis moves
+            p[P::StepFxOn] = 1.0f;
+            p[P::StepFxX] = p[P::StepFxY] = 0.5f;
+            StepFx::Pattern sp;
+            sp.lane[0].target = StepFx::Volume;
+            for (int k = 0; k < StepFx::maxSteps; ++k)
+                sp.lane[0].value[(size_t) k] = k % 2 == 0 ? 1.0f : 0.0f;
+            sp.lane[1].target = sp.lane[2].target = StepFx::Off;
+            sp.xy[dst == P::DstXyX ? 0 : 2] = StepFx::XyDepth1;
+            e.stepFxPattern = sp;
+        }
+        e.prepareFx (p);
+        e.setSample (pad);
+        std::vector<float> side (512);
+        std::vector<float> out;
+        juce::AudioBuffer<float> buf (2, 512);
+        for (int pos = 0; pos < (int) (1.5 * sr); pos += 512)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0)
+            {
+                midi.addEvent (juce::MidiMessage::controllerEvent (1, 1, 127), 0);
+                midi.addEvent (juce::MidiMessage::channelPressureChange (1, 127), 0);
+                midi.addEvent (juce::MidiMessage::noteOn (1, 76, 1.0f), 0);
+            }
+            for (int i = 0; i < 512; ++i)       // the sidechain: a tone pulsing four times a second
+                side[(size_t) i] = 0.5f * (float) std::sin (0.05 * (pos + i)) * (std::fmod ((pos + i) / sr * 4.0, 1.0) < 0.5 ? 1.0f : 0.0f);
+            e.setSidechain (side.data(), side.data(), 512);
+            e.process (buf, midi, p, 120.0);
+            out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512);
+            out.insert (out.end(), buf.getReadPointer (1), buf.getReadPointer (1) + 512);
+        }
+        return out;
+    };
+    const auto changeDb = [] (const std::vector<float>& a, const std::vector<float>& b)
+    {
+        double d = 0.0, s = 0.0;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            d += (double) (a[i] - b[i]) * (a[i] - b[i]);
+            s += (double) b[i] * b[i];
+        }
+        return 10.0 * std::log10 (std::max (1.0e-20, d) / std::max (1.0e-20, s));
+    };
+    const char* engineNames = "ABCDEF";
+    juce::String table;
+    int unreached = 0;
+    for (int dst = 1; dst < P::NumDests; ++dst)
+    {
+        std::vector<int> engines;
+        juce::String where;
+        for (int engine = 0; engine < 6; ++engine)
+            if (changeDb (render (engine, P::SrcMacro1, dst, 0.6f), render (engine, P::SrcMacro1, dst, 0.0f)) > -50.0)
+            {
+                engines.push_back (engine);
+                where << engineNames[engine];
+            }
+        table << juce::String::fromUTF8 (P::choicesOf (P::M1Dst)[dst].toRawUTF8()) << " " << (where.isEmpty() ? "-" : where) << " · ";
+        check (! engines.empty(), ("matrix: " + P::choicesOf (P::M1Dst)[dst] + " moves the sound on some engine").toRawUTF8(), where);
+        if (engines.empty())
+            continue;
+        juce::StringArray deaf;
+        for (int src = 1; src < P::NumSources; ++src)
+        {
+            bool heard = false;
+            for (const int engine : engines)
+                for (const float amount : { 0.6f, -0.6f })      // a source below zero (Aleatorio) on a one-way destination
+                    if (! heard)
+                        heard = changeDb (render (engine, src, dst, amount), render (engine, src, dst, 0.0f)) > -60.0;
+            if (! heard)
+                deaf.add (P::choicesOf (P::M1Src)[src]);
+        }
+        unreached += deaf.size();
+        check (deaf.isEmpty(), ("matrix: every source reaches " + P::choicesOf (P::M1Dst)[dst]).toRawUTF8(), deaf.joinIntoString (", "));
+    }
+    std::printf ("(info) matrix destinations and the engines they act on: %s\n", table.toRawUTF8());
+    check (unreached == 0, "matrix: all sources x all destinations connect", juce::String (unreached) + " pairs not heard");
+}
+
+// CHD (07-12-2026): the chords of each key, the player's notes (never hung, never twice on), and its cost.
+juce::String namesOf (const Chd::Notes& n)
+{
+    juce::String s;
+    for (int i = 0; i < n.count; ++i)
+        s << n.note[(size_t) i] << " ";
+    return s.trim();
+}
+
+Chd::Notes chordOf (int key, const Chd::Settings& s, int keyRoot, int keyScale)
+{
+    Chd::Notes voices, none;
+    int bass = -1;
+    Chd::build (key, s, keyRoot, keyScale, none, voices, bass);
+    if (bass >= 0)
+        voices.add (bass);
+    voices.sort();
+    return voices;
+}
+
+bool pitchClassesAre (const Chd::Notes& n, std::initializer_list<int> pcs)
+{
+    std::array<bool, 12> want {}, got {};
+    for (const int p : pcs)
+        want[(size_t) p] = true;
+    for (int i = 0; i < n.count; ++i)
+        got[(size_t) (n.note[(size_t) i] % 12)] = true;
+    return want == got;
+}
+
+// Plays events (sample, note, velocity; 0 = off) through a Player in blocks, and counts what goes wrong: a note on
+// twice without its off between, an off for a note not on, and the notes still on at the end.
+struct ChdRun
+{
+    int doubled = 0, strayOffs = 0, hung = 0, ons = 0;
+    std::vector<std::pair<int, int>> firstOns;        // (sample, note) of the first block of note-ons
+};
+
+ChdRun runPlayer (const Chd::Settings& s, std::vector<std::array<int, 3>> events, int total, int keyRoot = 0, int keyScale = StepSeq::ScaleMajor,
+                  const std::function<void (Chd::Settings&, int)>& change = {})
+{
+    Chd::Player p;
+    p.prepare (sr);
+    ChdRun r;
+    std::array<int, 128> on {};
+    juce::MidiBuffer in, out;
+    auto set = s;
+    for (int at = 0; at < total; at += 256)
+    {
+        in.clear();
+        for (const auto& e : events)
+            if (e[0] >= at && e[0] < at + 256)
+                in.addEvent (e[2] > 0 ? juce::MidiMessage::noteOn (1, e[1], (juce::uint8) e[2]) : juce::MidiMessage::noteOff (1, e[1]), e[0] - at);
+        if (change)
+            change (set, at);
+        p.process (in, out, 256, set, keyRoot, keyScale);
+        for (const auto meta : out)
+        {
+            const auto m = meta.getMessage();
+            const int n = m.getNoteNumber();
+            if (m.isNoteOn())
+            {
+                ++r.ons;
+                if (on[(size_t) n] > 0)
+                    ++r.doubled;
+                on[(size_t) n] = 1;
+                r.firstOns.push_back ({ at + meta.samplePosition, n });
+            }
+            else if (m.isNoteOff())
+            {
+                if (on[(size_t) n] == 0)
+                    ++r.strayOffs;
+                on[(size_t) n] = 0;
+            }
+        }
+    }
+    for (const int o : on)
+        r.hung += o;
+    return r;
+}
+
+void chdChecks()
+{
+    using namespace StepSeq;
+    Chd::Settings key;
+    key.on = true;
+
+    // Tonalidad: the degree's chord in the key
+    {
+        juce::String bad;
+        const int degrees[7][3] = { { 0, 4, 7 }, { 2, 5, 9 }, { 4, 7, 11 }, { 5, 9, 0 }, { 7, 11, 2 }, { 9, 0, 4 }, { 11, 2, 5 } };
+        const int keys[7] = { 60, 62, 64, 65, 67, 69, 71 };
+        for (int d = 0; d < 7; ++d)
+        {
+            const auto c = chordOf (keys[d], key, 0, ScaleMajor);
+            if (! pitchClassesAre (c, { degrees[d][0], degrees[d][1], degrees[d][2] }) || c.count != 3)
+                bad << keys[d] << ": " << namesOf (c) << "  ";
+        }
+        check (bad.isEmpty(), "CHD Tonalidad: each white key in Do mayor plays its degree's triad (Re = Re menor, Si = Si disminuido)", bad);
+    }
+    // in La menor: Mi is Mi menor (natural minor), Sol is Sol mayor
+    check (pitchClassesAre (chordOf (64, key, 9, ScaleMinor), { 4, 7, 11 }) && pitchClassesAre (chordOf (67, key, 9, ScaleMinor), { 7, 11, 2 }),
+           "CHD Tonalidad in La menor: Mi = Mi menor, Sol = Sol mayor", namesOf (chordOf (64, key, 9, ScaleMinor)));
+    // all twelve keys of every scale: three notes or more, root included, in 0..127, sorted, no duplicates
+    {
+        int bad = 0;
+        juce::String first;
+        for (int scale = 0; scale < numScales; ++scale)
+            for (int root = 0; root < 12; ++root)
+                for (const int note : { 0, 36, 61, 96, 127 })
+                {
+                    const auto c = chordOf (note, key, root, scale);
+                    bool ok = c.count >= 2 && c.count <= Chd::maxNotes;
+                    bool hasRoot = false;
+                    for (int i = 0; i < c.count; ++i)
+                    {
+                        ok = ok && c.note[(size_t) i] >= 0 && c.note[(size_t) i] <= 127 && (i == 0 || c.note[(size_t) i] > c.note[(size_t) i - 1]);
+                        hasRoot = hasRoot || c.note[(size_t) i] % 12 == note % 12;
+                    }
+                    if (! ok || ! hasRoot)
+                    {
+                        if (bad++ == 0)
+                            first << scaleName (scale) << " " << root << " key " << note << ": " << namesOf (c);
+                    }
+                }
+        check (bad == 0, "CHD: every key of every scale and tonic, low to high, gives a chord with its root, in range, no note twice",
+               juce::String (bad) + " bad " + first);
+    }
+    // a key out of the scale: borrowed (Lab in Do mayor = Lab mayor, from Do menor; Sib = Sib mayor)
+    check (pitchClassesAre (chordOf (68, key, 0, ScaleMajor), { 8, 0, 3 }) && pitchClassesAre (chordOf (70, key, 0, ScaleMajor), { 10, 2, 5 }),
+           "CHD: an out-of-scale key plays a borrowed chord (Lab and Sib in Do mayor come from Do menor)",
+           namesOf (chordOf (68, key, 0, ScaleMajor)) + " / " + namesOf (chordOf (70, key, 0, ScaleMajor)));
+    // a forced type, and Fijo
+    {
+        auto forced = key;
+        forced.type = Chd::TypeMajor;
+        auto fixed = key;
+        fixed.mode = Chd::ModeFixed;
+        fixed.type = Chd::TypeSus4;
+        check (pitchClassesAre (chordOf (62, forced, 0, ScaleMajor), { 2, 6, 9 }) && pitchClassesAre (chordOf (63, fixed, 0, ScaleMajor), { 3, 8, 10 }),
+               "CHD: Tipo Mayor forces Re mayor in Do mayor; Fijo Sus4 on Mib = Mib-Lab-Sib", "");
+    }
+    // extensions in the key: Sol7 in Do mayor (Fa, not Fa#); Cmaj7; Dm9 (Mi)
+    {
+        auto s7 = key;
+        s7.ext7 = true;
+        auto m7 = key;
+        m7.extMaj7 = true;
+        auto n9 = key;
+        n9.ext9 = true;
+        const auto g7 = chordOf (67, s7, 0, ScaleMajor), cmaj7 = chordOf (60, m7, 0, ScaleMajor), dm9 = chordOf (62, n9, 0, ScaleMajor);
+        check (pitchClassesAre (g7, { 7, 11, 2, 5 }) && pitchClassesAre (cmaj7, { 0, 4, 7, 11 }) && pitchClassesAre (dm9, { 2, 5, 9, 4 }),
+               "CHD extensions in the key: Sol7 (Fa), Domaj7 (Si), Rem9 (Mi)", namesOf (g7) + " / " + namesOf (cmaj7) + " / " + namesOf (dm9));
+        auto all = key;
+        all.ext6 = all.ext7 = all.ext9 = all.ext11 = all.ext13 = true;
+        const auto big = chordOf (60, all, 0, ScaleMajor);
+        check (big.count >= 6 && big.count <= Chd::maxNotes, "CHD: all extensions at once stay within the notes it can hold", namesOf (big));
+    }
+    // Voicing: the same notes (pitch classes), the lowest note moving up step by step
+    {
+        bool same = true, rising = true;
+        int lastLow = -1;
+        for (int v = -6; v <= 6; ++v)
+        {
+            auto s = key;
+            s.voicing = v;
+            const auto c = chordOf (60, s, 0, ScaleMajor);
+            same = same && pitchClassesAre (c, { 0, 4, 7 });
+            rising = rising && c.note[0] > lastLow;
+            lastLow = c.note[0];
+        }
+        check (same && rising, "CHD Voicing: -6..+6 keeps Do-Mi-Sol and climbs the register inversion by inversion", "");
+    }
+    // Conducción suave: Do then Fa moves less with it than without it
+    {
+        const auto moved = [] (bool lead)
+        {
+            Chd::Settings s;
+            s.on = true;
+            s.lead = lead;
+            Chd::Notes none, c1, c2;
+            int b = -1;
+            Chd::build (60, s, 0, ScaleMajor, none, c1, b);
+            Chd::build (65, s, 0, ScaleMajor, c1, c2, b);
+            int d = 0;
+            for (int i = 0; i < std::min (c1.count, c2.count); ++i)
+                d += std::abs (c2.note[(size_t) i] - c1.note[(size_t) i]);
+            return d;
+        };
+        check (moved (true) < moved (false), "CHD Conducción suave: Do to Fa moves the voices less", juce::String (moved (true)) + " vs " + juce::String (moved (false)));
+    }
+    // Bajo: root, fifth, one or two octaves under the chord
+    {
+        auto s = key;
+        s.bass = Chd::BassRoot;
+        Chd::Notes none, v;
+        int b = -1;
+        Chd::build (62, s, 0, ScaleMajor, none, v, b);
+        const bool rootOk = b >= 0 && b % 12 == 2 && b < v.note[0];
+        s.bass = Chd::BassFifth;
+        s.bassOctaves = 2;
+        int b2 = -1;
+        Chd::build (62, s, 0, ScaleMajor, none, v, b2);
+        check (rootOk && b2 % 12 == 9 && b2 <= v.note[0] - 12, "CHD Bajo: Fundamental Re under Rem; Quinta (La) two octaves under", juce::String (b) + " " + juce::String (b2));
+    }
+
+    // The player
+    {
+        // one key: three notes on, all off after it
+        auto r = runPlayer (key, { { { 100, 60, 100 } }, { { 20000, 60, 0 } } }, 30000);
+        check (r.ons == 3 && r.hung == 0 && r.doubled == 0 && r.strayOffs == 0, "CHD player: one key = 3 notes, all end with it", juce::String (r.ons) + " on");
+        // the last pressed rules, letting it go brings back the one held; common notes go on (Do then La menor: Do, Mi stay)
+        r = runPlayer (key, { { { 0, 60, 100 } }, { { 5000, 69, 100 } }, { { 10000, 69, 0 } }, { { 15000, 60, 0 } } }, 20000);
+        check (r.hung == 0 && r.doubled == 0 && r.strayOffs == 0 && r.ons == 3 + 1 + 1,
+               "CHD player: the last key rules, release brings back the one held; shared notes are not struck again", juce::String (r.ons) + " note-ons");
+        // a storm: 400 random presses and releases with every setting moving: never hung, never twice on
+        juce::Random rng (11);
+        std::vector<std::array<int, 3>> ev;
+        std::array<bool, 128> held {};
+        for (int i = 0; i < 400; ++i)
+        {
+            const int n = 36 + rng.nextInt (48);
+            ev.push_back ({ i * 600, n, held[(size_t) n] ? 0 : 1 + rng.nextInt (127) });
+            held[(size_t) n] = ! held[(size_t) n];
+        }
+        for (int n = 0; n < 128; ++n)
+            if (held[(size_t) n])
+                ev.push_back ({ 400 * 600, n, 0 });
+        auto storm = key;
+        storm.strumMs = 60.0f;
+        storm.humanize = 1.0f;
+        storm.bass = Chd::BassInversion;
+        r = runPlayer (storm, ev, 400 * 600 + 48000, 2, ScaleDorian, [&rng] (Chd::Settings& s, int at)
+        {
+            if (at % 4096 == 0)
+            {
+                s.voicing = rng.nextInt (25) - 12;
+                s.ext7 = rng.nextBool();
+                s.ext9 = rng.nextBool();
+                s.type = rng.nextInt (6);
+                s.mode = rng.nextInt (2);
+                s.bass = rng.nextInt (4);
+                s.bassOctaves = 1 + rng.nextInt (2);
+                s.lead = rng.nextBool();
+                s.on = rng.nextInt (10) > 0;
+            }
+        });
+        check (r.hung == 0 && r.doubled == 0 && r.strayOffs == 0, "CHD player: 400 presses with every control moving (and on/off): no note hung, none twice",
+               juce::String (r.hung) + " hung, " + juce::String (r.doubled) + " twice, " + juce::String (r.strayOffs) + " stray offs, " + juce::String (r.ons) + " on");
+        // Rasgueo: 40 ms between notes, upwards
+        auto strum = key;
+        strum.strumMs = 40.0f;
+        r = runPlayer (strum, { { { 0, 60, 100 } }, { { 30000, 60, 0 } } }, 40000);
+        const bool spaced = r.firstOns.size() == 3 && std::abs (r.firstOns[1].first - r.firstOns[0].first - 1920) <= 1
+                            && r.firstOns[0].second < r.firstOns[1].second && r.firstOns[1].second < r.firstOns[2].second;
+        check (spaced && r.hung == 0, "CHD Rasgueo 40 ms: the notes 1920 samples apart, low to high, all ending", "");
+        // released before the strum ends: the notes not yet started never start, nothing hangs
+        strum.strumMs = 200.0f;
+        r = runPlayer (strum, { { { 0, 60, 100 } }, { { 3000, 60, 0 } } }, 40000);
+        check (r.ons == 1 && r.hung == 0 && r.strayOffs == 0, "CHD Rasgueo: a key let go mid-strum ends it (no late notes)", juce::String (r.ons) + " on");
+        // off: what comes in goes out
+        Chd::Settings off;
+        r = runPlayer (off, { { { 0, 60, 100 } }, { { 3000, 60, 0 } } }, 6000);
+        check (r.ons == 1 && r.hung == 0, "CHD off: the keys as they came", "");
+    }
+    // the cost: a chord with everything, 10 keys held, strum and humanize, per 256-sample block
+    {
+        Chd::Player p;
+        p.prepare (sr);
+        auto s = key;
+        s.ext7 = s.ext9 = s.ext11 = true;
+        s.bass = Chd::BassRoot;
+        s.strumMs = 30.0f;
+        s.humanize = 0.5f;
+        juce::MidiBuffer in, out;
+        in.ensureSize (4096);
+        out.ensureSize (4096);
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        constexpr int blocks = 20000;
+        for (int b = 0; b < blocks; ++b)
+        {
+            in.clear();
+            in.addEvent (juce::MidiMessage::noteOn (1, 48 + (b % 10), (juce::uint8) 100), 0);
+            if (b > 10)
+                in.addEvent (juce::MidiMessage::noteOff (1, 48 + ((b - 10) % 10)), 128);
+            s.voicing = (b / 50) % 7 - 3;
+            p.process (in, out, 256, s, 0, StepSeq::ScaleMajor);
+        }
+        const double seconds = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+        const double percent = 100.0 * seconds / (blocks * 256.0 / sr);
+        check (percent < 0.5, "CHD costs under 0.5 % of one core (a new chord every block, all controls on)", juce::String (percent, 3) + " %");
+    }
+
+    // the keyboard (07-12-2026): from Do3 the white keys are the degrees, Do2..La#2 the eleven buttons
+    {
+        juce::String bad;
+        const int keys[] = { 60, 62, 64, 65, 67, 69, 71, 72, 84 };
+        const int doMajor[] = { 60, 62, 64, 65, 67, 69, 71, 72, 84 };
+        const int reMajor[] = { 62, 64, 66, 67, 69, 71, 73, 74, 86 };
+        const int pentaMinor[] = { 60, 63, 65, 67, 70, 72, 75, 72, 84 };    // Do pentatónica menor: do mib fa sol sib, then do mib
+        for (size_t i = 0; i < std::size (keys); ++i)
+        {
+            if (Chd::degreeNote (keys[i], 0, ScaleMajor) != doMajor[i])
+                bad << "Do " << keys[i] << " -> " << Chd::degreeNote (keys[i], 0, ScaleMajor) << "  ";
+            if (Chd::degreeNote (keys[i], 2, ScaleMajor) != reMajor[i])
+                bad << "Re " << keys[i] << " -> " << Chd::degreeNote (keys[i], 2, ScaleMajor) << "  ";
+            if (Chd::degreeNote (keys[i], 0, ScalePentaMinor) != pentaMinor[i])
+                bad << "penta " << keys[i] << " -> " << Chd::degreeNote (keys[i], 0, ScalePentaMinor) << "  ";
+        }
+        for (const int silent : { 0, 47, 59, 61, 63, 66, 68, 70, 73 })
+            if (Chd::degreeNote (silent, 0, ScaleMajor) >= 0)
+                bad << "silent " << silent << " sounds  ";
+        check (bad.isEmpty(), "CHD teclado: from Do3 the white keys are the key's degrees (Do3 = I, Do4 = I an octave up), the black keys are silent", bad);
+    }
+    {
+        // feeds the keyboard one event and returns what came out
+        Chd::Keyboard kb;
+        juce::MidiBuffer in, out;
+        const auto send = [&] (int note, bool down, const Chd::Settings& s, bool latch)
+        {
+            in.clear();
+            in.addEvent (down ? juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, note), 0);
+            kb.process (in, out, s, latch, 0, ScaleMajor);
+            return out.getNumEvents();
+        };
+        auto s = key;
+        juce::String bad;
+        // Hold: the button acts while held, the last type wins, letting go returns what was
+        if (send (48, true, s, false) != 0) bad << "button sounded  ";
+        if (kb.effective (s).type != Chd::TypeMajor || kb.shown.load() != 1) bad << "Mayor not held  ";
+        send (49, true, s, false);
+        if (kb.effective (s).type != Chd::TypeMinor || kb.shown.load() != 2) bad << "Menor did not win  ";
+        send (49, false, s, false);
+        if (kb.effective (s).type != Chd::TypeMajor) bad << "back to Mayor failed  ";
+        send (55, true, s, false);                                  // Sol2: maj7
+        if (! kb.effective (s).extMaj7 || (kb.shown.load() >> (Chd::numTypeButtons + 2) & 1) == 0) bad << "maj7 not held  ";
+        send (55, false, s, false);
+        send (48, false, s, false);
+        if (kb.effective (s).type != Chd::TypeAuto || kb.effective (s).extMaj7 || kb.shown.load() != 0) bad << "not released  ";
+        // the degree keys sound their note, the others nothing
+        if (send (62, true, s, false) != 1 || out.getFirstEventTime() != 0 || (*out.begin()).getMessage().getNoteNumber() != 62) bad << "Re3 not Re  ";
+        if (send (62, false, s, false) != 1) bad << "Re3 off lost  ";
+        if (send (61, true, s, false) != 0 || send (61, false, s, false) != 0 || send (40, true, s, false) != 0 || send (40, false, s, false) != 0)
+            bad << "a silent key sounded  ";
+        check (bad.isEmpty(), "CHD teclado Hold: Do2..La#2 act while held (last type wins), light their buttons, and do not sound", bad);
+
+        // Latch: each press switches; it waits for the parameters (written by the message thread), then follows them
+        bad = {};
+        kb.reset();
+        send (50, true, s, true);                                   // Re2: Sus2
+        send (50, false, s, true);
+        if (kb.requestType.load() != Chd::TypeSus2 || kb.requestSeq.load() == 0) bad << "no request  ";
+        if (kb.effective (s).type != Chd::TypeSus2 || kb.shown.load() != 1 << 2) bad << "not lit while pending  ";
+        s.type = Chd::TypeSus2;                                     // as the message thread writes it
+        kb.ackSeq.store (kb.requestSeq.load());
+        send (60, false, s, true);
+        if (kb.requestType.load() != -1 || kb.effective (s).type != Chd::TypeSus2) bad << "ack not taken  ";
+        send (50, true, s, true);                                   // again: back to Auto
+        send (50, false, s, true);
+        if (kb.requestType.load() != Chd::TypeAuto || kb.effective (s).type != Chd::TypeAuto) bad << "second press did not return to Auto  ";
+        s.type = Chd::TypeAuto;
+        kb.ackSeq.store (kb.requestSeq.load());
+        send (58, true, s, true);                                   // La#2: 13 on
+        send (58, false, s, true);
+        if (! kb.effective (s).ext13 || (kb.requestExtMask.load() & (1 << 5)) == 0 || (kb.requestExtOn.load() & (1 << 5)) == 0) bad << "13 not asked  ";
+        check (bad.isEmpty(), "CHD teclado Latch: a press switches the button and stays (asked of the parameters), again returns to Auto", bad);
+
+        // Si2: switches Hold <-> Latch at once (silent), asking the parameter
+        bad = {};
+        kb.reset();
+        s = key;
+        if (send (59, true, s, false) != 0 || send (59, false, s, false) != 0) bad << "Si2 sounded  ";
+        if (kb.requestLatch.load() != 1 || ! kb.latchNow (false)) bad << "not switched to Latch  ";
+        send (51, true, s, false);                                  // Re#2: Sus4, latched although the parameter still says Hold
+        send (51, false, s, false);
+        if (kb.effective (s).type != Chd::TypeSus4) bad << "Sus4 did not stay  ";
+        kb.ackSeq.store (kb.requestSeq.load());                     // the message thread wrote Latch and Sus4
+        s.type = Chd::TypeSus4;
+        send (60, false, s, true);
+        if (kb.requestLatch.load() != -1 || ! kb.latchNow (true)) bad << "ack not taken  ";
+        send (59, true, s, true);
+        send (59, false, s, true);
+        if (kb.requestLatch.load() != 0 || kb.latchNow (true)) bad << "not back to Hold  ";
+        check (bad.isEmpty(), "CHD teclado Si2: switches Hold and Latch at once, silent, and asks the parameter", bad);
+
+        // a storm of keys, with CHD switched on and off: nothing hangs, no off without its on
+        kb.reset();
+        juce::Random rng (77);
+        std::array<int, 128> on {}, down {};
+        int stray = 0, doubled = 0, hung = 0;
+        auto set = key;
+        for (int i = 0; i < 20000; ++i)
+        {
+            if (i % 997 == 0)
+                set.on = ! set.on;
+            const int n = 36 + rng.nextInt (60);
+            const bool d = down[(size_t) n] == 0 ? rng.nextFloat() < 0.7f : rng.nextFloat() < 0.1f;
+            if (d) down[(size_t) n] = 1; else down[(size_t) n] = 0;
+            send (n, d, set, rng.nextBool());
+            for (const auto meta : out)
+            {
+                const auto m = meta.getMessage();
+                const int x = m.getNoteNumber();
+                if (m.isNoteOn()) { doubled += on[(size_t) x] > 0; on[(size_t) x] = 1; }
+                else if (m.isNoteOff()) { stray += on[(size_t) x] == 0; on[(size_t) x] = 0; }
+            }
+        }
+        for (int n = 0; n < 128; ++n)
+            if (down[(size_t) n] != 0)
+            {
+                send (n, false, set, false);
+                for (const auto meta : out)
+                    if (meta.getMessage().isNoteOff()) { stray += on[(size_t) meta.getMessage().getNoteNumber()] == 0; on[(size_t) meta.getMessage().getNoteNumber()] = 0; }
+            }
+        for (const int o : on)
+            hung += o;
+        check (hung == 0 && stray == 0, "CHD teclado: a storm of keys with CHD switched on and off leaves nothing hung and no stray note-off",
+               juce::String (hung) + " hung, " + juce::String (stray) + " stray, " + juce::String (doubled) + " twice (allowed: two keys, one note)");
+    }
 }
 
 void stepFxChecks (std::shared_ptr<const SampleData> pluck)
@@ -687,6 +1220,12 @@ void stepFxChecks (std::shared_ptr<const SampleData> pluck)
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (std::getenv ("SOLO_CHD") != nullptr)      // only CHD's checks (quick)
+    {
+        chdChecks();
+        std::printf ("\n%s (%d failures)\n", failures == 0 ? "ALL PASSED" : "SOME CHECKS FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
 
     // --- Pluck (A3 = 220 Hz = MIDI 57) -------------------------------------
     const auto pluckAudio = makePluck (220.0f, 2.0);
@@ -1609,6 +2148,8 @@ int main()
         }
     check (warpWorst < 20.0, "Warp on 16 voices costs little more", warpDetail + "(% of one core more)");
     stepFxChecks (pluck);
+    chdChecks();
+    matrixChecks (SampleAnalysis::analyse (makePad (220.0f, 2.0), sr, "pad", false));
     std::printf ("(info) engine A 16 voices x 4 unison: %.0f %% of one core\n", cpuPercent (16, 4, P::EngineRebuild));
     std::printf ("(info) extreme case 32 voices x 8 unison: %.0f %% of one core\n", cpuPercent (32, 8, P::EngineHybrid));
 

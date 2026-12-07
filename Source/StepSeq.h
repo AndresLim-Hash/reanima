@@ -69,6 +69,13 @@ enum ScaleId { ScaleMajor, ScaleMinor, ScaleDorian, ScalePhrygian, ScaleLydian, 
                // 29-11-2026, after the first eleven (their numbers stay: saved projects keep their scale)
                ScaleBluesMinor, ScaleBluesMajor, ScaleHarmonicMajor, ScalePhrygianDominant, ScaleLydianDominant, ScaleAltered, ScaleLydianAugmented, ScaleDorianSharp4, ScaleLocrianNatural2, ScaleMixolydianFlat6, ScaleDoubleHarmonic, ScaleHungarianMinor, ScaleHungarianMajor, ScaleNeapolitanMinor, ScaleNeapolitanMajor, ScaleEnigmatic, ScalePersian, ScaleArabian, ScaleWholeTone, ScaleDiminishedWH, ScaleDiminishedHW, ScaleAugmented, ScaleBebopDominant, ScaleBebopMajor, ScaleHirajoshi, ScaleInSen, ScaleIwato, ScaleKumoi, ScalePelog, ScaleEgyptian, ScalePrometheus, ScaleChromatic, numScales };
 struct Scale { int steps[12]; int count; };
+// 07-12-2026: the scale Live gives (REANIMA Link) when none of Reanima's has the same notes: its notes as a mask (bit
+// n: n semitones over the tonic). Outside the Escala choice; shared by every instance (one Live set, one scale).
+constexpr int ScaleLive = numScales;
+void setLiveScaleMask (int mask) noexcept;
+int liveScaleMask() noexcept;
+int maskOf (int scale) noexcept;                     // bit n: n semitones over the tonic
+int scaleForMask (int mask) noexcept;                // Reanima's scale with those notes, else ScaleLive (set to them)
 const Scale& scaleOf (int scale) noexcept;
 const char* scaleName (int scale) noexcept;          // "mayor", "dórica"... (UTF-8)
 bool inScale (int note, int keyRoot, int scale) noexcept;

@@ -433,6 +433,7 @@ void Processor::reset() noexcept
     for (auto& s : lanes)
     {
         s.smooth = -1.0f;
+        s.depthNow = -1.0f;
         s.svf.reset();
         s.lastCut = s.lastQ = -1.0f;
         for (auto& d : s.delay)
@@ -569,7 +570,12 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
                 continue;
             }
             const double stepBeats = rateBeats (lane.rate);
-            const float glide = glideOf[(size_t) k], depth = depthOf[(size_t) k], sw = 0.5f * swingOf[(size_t) k];
+            const float glide = glideOf[(size_t) k], sw = 0.5f * swingOf[(size_t) k];
+            // the depth glides across the chunk from where the last one left it (the XY pad moved by hand or by the
+            // matrix: no steps at the blocks' edges); unchanged, as it always was
+            const float depthTo = depthOf[(size_t) k];
+            const float depthFrom = s.depthNow < 0.0f ? depthTo : s.depthNow;
+            s.depthNow = depthTo;
             const float glideCoef = glide <= 0.0f ? 1.0f - std::exp (-1.0f / (0.002f * (float) rate))
                                                    : 1.0f - std::exp (-1.0f / std::max (0.002f, (float) (glide * stepBeats * 60.0 / bpm)) / (float) rate);
             const double samplesPerStep = stepBeats / beatsPerSample;
@@ -632,6 +638,7 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
                 if (s.smooth < 0.0f)
                     s.smooth = target;
                 s.smooth += (target - s.smooth) * glideCoef;
+                const float depth = depthFrom == depthTo ? depthTo : depthFrom + (depthTo - depthFrom) * (float) (i + 1) / (float) m;
                 chunkValues[(size_t) i] = effective (lane.target, s.smooth, depth);
                 shown = step;
             }

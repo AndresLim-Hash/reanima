@@ -1853,6 +1853,7 @@ public:
             {
                 ln.pos = juce::jlimit (0.0, (double) s.length - 1.0, s.readingPosition (p[P::GrainPos] + mod[P::DstStart]));
                 ln.levelGain = levelFor (s, ln.pos);
+                granScan = mod[P::DstStart];
             }
             ln.amp.fill (0.0f);
             if (usesPartials)
@@ -2798,7 +2799,7 @@ private:
     CloudSettings granularCloud (const SampleData& s, const ParamSnapshot& p) const
     {
         CloudSettings c;
-        c.size = std::max (16, (int) (p[P::GrainMs] * 0.001f * (float) hostRate));
+        c.size = grainLength (p);       // the matrix's Grano too (07-12-2026: the cloud read the knob alone)
         c.interval = hostRate / std::max (1.0f, p[P::GrainDensity]);
         // Ritmo (CP9): grains born on the host's tempo, at exact intervals.
         if (const int sync = (int) p[P::GrainSync]; sync > 0)
@@ -2853,6 +2854,20 @@ private:
     {
         const auto cloud = granularCloud (s, p);
         const double speed = juce::jlimit (-1.0f, 1.0f, p[P::GranSpeed]);
+        // (07-12-2026) the matrix's Inicio scans the cloud while the note sounds (an LFO, an envelope moving where it
+        // reads), from where the note began; with nothing routed it never moves, as before
+        if (const float scan = mod[P::DstStart]; scan != granScan)
+        {
+            const double shift = s.readingPosition (p[P::GrainPos] + scan) - s.readingPosition (p[P::GrainPos] + granScan);
+            granScan = scan;
+            for (int k = 0; k < numLanes; ++k)
+            {
+                auto& ln = lanes[(size_t) k];
+                ln.pos = std::fmod (ln.pos + shift, (double) s.length);
+                if (ln.pos < 0.0)
+                    ln.pos += s.length;
+            }
+        }
 
         for (int k = 0; k < numLanes; ++k)
         {
@@ -4913,6 +4928,7 @@ private:
     std::array<bool, P::numLfos> lfoFresh {};
     float randomValue = 0, variationCents = 0, variationGain = 1, variationDark = 0;
     std::array<float, P::NumDests> mod {};
+    float granScan = 0.0f;                  // engine E: the Inicio modulation the cloud's reading follows
 
     std::array<Lane, 16> lanes;
     int numLanes = 1;
@@ -5341,6 +5357,8 @@ int SynthEngine::destOf (int id) noexcept
         case P::TransientGain:  return P::DstTransient;
         case P::Bow:            return P::DstBow;
         case P::Breath:         return P::DstBreath;
+        case P::StepFxX:        return P::DstXyX;
+        case P::StepFxY:        return P::DstXyY;
         default:                return P::DstNone;
     }
 }
@@ -5657,8 +5675,9 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         clock.playing = hostPlaying;
         clock.ppq = hostPlaying ? hostPpq : -1.0;
         clock.bpm = tempoKnown ? bpm : 120.0;
+        const auto xy = xyModulation (p);
         stepFx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, p[P::StepFxOn] > 0.5f, (int) p[P::StepFxStart], clock, stepFxPattern,
-                        p[P::StepFxX], p[P::StepFxY]);
+                        modulated (P::StepFxX, p[P::StepFxX], xy.first), modulated (P::StepFxY, p[P::StepFxY], xy.second));
     }
     if (originalVoices)
     {
@@ -5848,6 +5867,50 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
 }
 
 float SynthEngine::lfoShapeValue (int shape, double phase, float sampleHold) noexcept { return lfoValue (shape, phase, sampleHold); }
+
+// The matrix on STEP FX's XY pad, which works on the sum of the voices: the newest note's modulation (its LFOs,
+// envelopes, velocity, key... as on any destination); with none sounding, the sources that need no note (the LFOs'
+// free phases, the wheel, the pressure, the macros, the sidechain, the pedal).
+std::pair<float, float> SynthEngine::xyModulation (const ParamSnapshot& p) const noexcept
+{
+    bool used = false;
+    for (int slot = 0; slot < P::numSlots; ++slot)
+    {
+        const int dst = (int) p[(size_t) (P::M1Src + slot * P::slotStride + 1)];
+        used = used || dst == P::DstXyX || dst == P::DstXyY;
+    }
+    if (! used)
+        return { 0.0f, 0.0f };
+    const Voice* newest = nullptr;
+    for (const auto& v : voices)
+        if (v->isActive() && ! v->isFading() && (newest == nullptr || (juce::int32) (v->startOrder() - newest->startOrder()) > 0))
+            newest = v.get();
+    if (newest != nullptr)
+        return { newest->modulationOf (P::DstXyX), newest->modulationOf (P::DstXyY) };
+    float sources[P::NumSources] {};
+    for (int l = 0; l < P::numLfos; ++l)
+    {
+        const int shape = (int) p[(size_t) (P::Lfo1Rate + l * P::lfoStride + 3)];
+        sources[P::SrcLfo1 + l] = shape == P::Drift ? 0.0f : lfoValue (shape, globalLfoPhase[(size_t) l], globalSampleHold[(size_t) l]);
+    }
+    sources[P::SrcModWheel] = modWheel;
+    sources[P::SrcAftertouch] = aftertouch;
+    for (int m = 0; m < 4; ++m)
+        sources[P::SrcMacro1 + m] = p[(size_t) (P::Macro1 + m)];
+    sources[P::SrcSidechain] = sideValue;
+    sources[P::SrcExpression] = exprNow;
+    std::pair<float, float> out { 0.0f, 0.0f };
+    for (int slot = 0; slot < P::numSlots; ++slot)
+    {
+        const int base = P::M1Src + slot * P::slotStride;
+        const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
+        if (src <= 0 || src >= P::NumSources)
+            continue;
+        if (dst == P::DstXyX) out.first += sources[src] * p[(size_t) base + 2];
+        if (dst == P::DstXyY) out.second += sources[src] * p[(size_t) base + 2];
+    }
+    return out;
+}
 double SynthEngine::lfoRate (const ParamSnapshot& p, int lfo, double bpm) noexcept { return lfoRateHz (p, lfo, bpm); }
 
 void SynthEngine::setDroneHitAsIs (bool on) noexcept

@@ -26,85 +26,73 @@ struct Gen
         return list.begin()->first;
     }
     void set (int param, float value) { out.values.push_back ({ param, value }); }
+    float valueOf (int param) const     // the last value set (its default if none)
+    {
+        for (auto it = out.values.rbegin(); it != out.values.rend(); ++it)
+            if (it->param == param)
+                return it->value;
+        return P::defs()[(size_t) param].def;
+    }
     float sign() { return chance (0.5f) ? 1.0f : -1.0f; }
 };
-
-using FxP = std::vector<std::pair<int, float>>;
-
-FxP reverb (Gen& g)
-{
-    return { { 0, (float) g.rng.nextInt (5) }, { 1, g.uni (0.3f, 1.0f) }, { 2, g.logu (0.8f, 8.0f) }, { 3, g.uni (0, 80) },
-             { 5, g.logu (80, 300) } };
-}
-
-FxP delay (Gen& g)
-{
-    if (g.chance (0.85f))
-    {
-        const int l = g.pick ({ 2, 3, 4, 5, 6 });
-        const bool link = g.chance (0.6f);
-        return { { 0, 1 }, { 3, (float) l }, { 4, (float) (link ? l : g.pick ({ 2, 3, 4, 5, 6, 7 })) }, { 5, link ? 1.0f : 0.0f },
-                 { 6, g.uni (0.2f, 0.6f) }, { 7, (float) g.weighted ({ { 0, 1 }, { 1, 2 }, { 2, 1 } }) }, { 8, g.logu (800, 6000) },
-                 { 9, g.uni (1, 6) } };
-    }
-    return { { 0, 0 }, { 1, g.logu (80, 700) }, { 2, g.logu (80, 700) }, { 5, 0 }, { 6, g.uni (0.1f, 0.5f) }, { 7, 0 },
-             { 8, g.logu (800, 5000) } };
-}
-
-FxP shaper (Gen& g, int type)
-{
-    switch (type)
-    {
-        case Fx::Chorus:     return { { 0, g.logu (0.2f, 2) }, { 1, g.uni (5, 15) }, { 2, g.uni (8, 25) }, { 3, g.uni (0.2f, 0.7f) }, { 4, g.uni (0, 0.3f) } };
-        case Fx::Phaser:     return { { 0, g.logu (0.05f, 2) }, { 1, g.uni (0.4f, 0.9f) }, { 2, g.logu (300, 3000) }, { 3, g.uni (-0.7f, 0.7f) },
-                                      { 5, (float) g.rng.nextInt (5) } };
-        case Fx::Flanger:    return { { 0, g.logu (0.05f, 2) }, { 1, g.uni (0.4f, 0.9f) }, { 2, g.uni (-0.8f, 0.8f) } };
-        case Fx::Distortion:
-        {
-            FxP p { { 0, (float) g.rng.nextInt (16) }, { 1, g.uni (0.15f, 0.7f) } };
-            if (g.chance (0.5f))
-                p.insert (p.end(), { { 3, 2 }, { 4, 0 }, { 5, g.logu (2000, 8000) } });
-            return p;
-        }
-        case Fx::Compressor: return { { 0, g.uni (-30, -12) }, { 1, g.uni (2, 6) }, { 2, g.logu (1, 30) }, { 3, g.logu (50, 300) }, { 4, g.uni (0, 6) } };
-        case Fx::Bode:       return { { 0, g.sign() * g.logu (5, 300) }, { 1, g.uni (0, 0.5f) }, { 2, g.uni (0, 0.5f) } };
-        case Fx::HyperDim:   return { { 0, g.logu (0.2f, 2) }, { 1, g.uni (0.2f, 0.5f) }, { 2, (float) g.pick ({ 2, 3, 4, 5, 6 }) } };
-        // 29-11-2026: a tone shaping EQ (a shelf or a bell each side), the effect filter swept by its own settings, and
-        // a width
-        case Fx::EQ:         return { { 0, (float) g.pick ({ 0, 1 }) }, { 1, g.logu (80, 400) }, { 2, g.uni (-4, 4) },
-                                      { 4, (float) g.pick ({ 0, 1 }) }, { 5, g.logu (2000, 10000) }, { 6, g.uni (-5, 4) } };
-        case Fx::Filter:     return { { 0, (float) g.pick ({ 0, 0, 1, 2 }) }, { 1, (float) g.rng.nextInt (2) }, { 2, (float) g.rng.nextInt (5) },
-                                      { 3, g.logu (400, 6000) }, { 4, g.uni (0.1f, 0.6f) }, { 5, g.chance (0.3f) ? g.uni (0, 8) : 0.0f } };
-        case Fx::Utility:    return { { 2, g.uni (0.8f, 1.6f) } };
-        default:             return {};
-    }
-}
-
-float shaperMix (Gen& g, int type)
-{
-    switch (type)
-    {
-        case Fx::Distortion: return g.uni (0.3f, 0.8f);
-        case Fx::Compressor: case Fx::EQ: case Fx::Utility: return 1.0f;
-        case Fx::Filter:     return g.uni (0.6f, 1.0f);
-        case Fx::HyperDim:   return g.uni (0.5f, 1.0f);
-        case Fx::Bode:       return g.uni (0.2f, 0.5f);
-        default:             return g.uni (0.25f, 0.6f);
-    }
-}
 
 // 29-11-2026: what kind of sound the roll aims at first. Each one leans the engine, the envelope, the voice, the
 // filter, the movement and the effects its own way, so that a roll is a pad, a pluck, a bass... that holds together,
 // and every kind can come out of every sample.
 enum Kind { Pad, Pluck, Keys, Bass, Lead, Drone, Perc, Texture, Rhythm, Lofi, numKinds };
+
+// What the module recipes lean to for each kind (Dice::Flavour).
+int flavourOf (int kind)
+{
+    switch (kind)
+    {
+        case Pad: case Keys: return Dice::Soft;
+        case Pluck: case Rhythm: return Dice::Rhythmic;
+        case Bass: return Dice::Bass;
+        case Lead: return Dice::Lead;
+        case Drone: case Texture: return Dice::Ambient;
+        case Perc: return Dice::Percussive;
+        default: return Dice::Lofi;
+    }
+}
+
+int hashOf (const std::vector<int>& v)
+{
+    juce::uint32 h = 2166136261u;
+    for (int x : v)
+    {
+        h ^= (juce::uint32) x;
+        h *= 16777619u;
+    }
+    return (int) (h & 0x7fffffff);
+}
 } // namespace
 
-Result make (juce::Random& rng, bool keepEnvelope, int engines)
+Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature* sig)
 {
     using namespace P;
     Gen g { rng, {} };
     const int kind = g.weighted ({ { Pad, 2.0f }, { Pluck, 2.0f }, { Keys, 1.5f }, { Bass, 1.5f }, { Lead, 1.5f }, { Drone, 1.0f },
                                    { Perc, 1.0f }, { Texture, 1.2f }, { Rhythm, 1.2f }, { Lofi, 0.8f } });
+    const int flavour = flavourOf (kind);
+
+    // 07-12-2026: whether the roll plays through ARP · SEQ and moves with STEP FX, decided first (an arpeggio wants a
+    // shorter envelope). About four rolls in ten have each, more where they belong (a rhythm, a texture).
+    float arpChance, stepChance;
+    switch (kind)
+    {
+        case Pad:     arpChance = 0.30f; stepChance = 0.50f; break;
+        case Pluck:   arpChance = 0.55f; stepChance = 0.40f; break;
+        case Keys:    arpChance = 0.45f; stepChance = 0.35f; break;
+        case Bass:    arpChance = 0.45f; stepChance = 0.40f; break;
+        case Lead:    arpChance = 0.40f; stepChance = 0.35f; break;
+        case Drone:   arpChance = 0.12f; stepChance = 0.55f; break;
+        case Perc:    arpChance = 0.45f; stepChance = 0.50f; break;
+        case Texture: arpChance = 0.30f; stepChance = 0.65f; break;
+        case Rhythm:  arpChance = 0.85f; stepChance = 0.65f; break;
+        default:      arpChance = 0.45f; stepChance = 0.55f; break;
+    }
+    const bool arp = g.chance (arpChance), stepFx = g.chance (stepChance);
 
     // The engine, leaning by kind, and its own controls.
     int engine = EngineRebuild;
@@ -194,11 +182,9 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
         default: break;
     }
 
-    // Envelope, by kind.
-    if (! keepEnvelope)
+    // Envelope, by kind (made also when it is locked, so that a roll is the same either way; then not set).
+    const bool synth = engine <= EngineHybrid && g.chance (kind == Lead || kind == Bass ? 0.6f : 0.35f);
     {
-        const bool synth = engine <= EngineHybrid && g.chance (kind == Lead || kind == Bass ? 0.6f : 0.35f);
-        if (synth) g.set (EnvMode, EnvSynth);
         float a, d, s, r;
         switch (kind)
         {
@@ -212,15 +198,28 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
             default:              a = g.chance (0.3f) ? g.logu (200, 2500) : g.logu (1, 60); d = g.logu (100, 3000);
                                   s = g.chance (0.3f) ? 0.0f : g.uni (0.3f, 1); r = g.logu (60, 3000); break;
         }
-        g.set (AmpA, a);
-        g.set (AmpD, d);
-        g.set (AmpS, s);
-        g.set (AmpR, r);
-        g.set (AmpCurve, g.uni (0.5f, 2));
-        if (kind == Pluck || kind == Perc || kind == Keys)
-            g.set (AmpFade, g.chance (0.5f) ? g.uni (1, 20) : 0.0f);
-        if (sampled && (kind == Pad || kind == Lead || kind == Drone || g.chance (0.3f))) g.set (SustainType, SustainHold);
-        if (g.chance (0.3f)) g.set (VelAttack, g.uni (0.2f, 0.8f));
+        // an arpeggio of a slow sound: its notes must still be heard one by one
+        if (arp && a > 120.0f)
+        {
+            a = std::min (a, g.logu (5, 120));
+            r = std::min (r, 1500.0f);
+        }
+        const float curve = g.uni (0.5f, 2);
+        const float fade = (kind == Pluck || kind == Perc || kind == Keys) && g.chance (0.5f) ? g.uni (1, 20) : 0.0f;
+        const bool hold = sampled && (kind == Pad || kind == Lead || kind == Drone || g.chance (0.3f));
+        const float velAttack = g.chance (0.3f) ? g.uni (0.2f, 0.8f) : 0.0f;
+        if (! keepEnvelope)
+        {
+            if (synth) g.set (EnvMode, EnvSynth);
+            g.set (AmpA, a);
+            g.set (AmpD, d);
+            g.set (AmpS, s);
+            g.set (AmpR, r);
+            g.set (AmpCurve, curve);
+            if (fade > 0.0f) g.set (AmpFade, fade);
+            if (hold) g.set (SustainType, SustainHold);
+            if (velAttack > 0.0f) g.set (VelAttack, velAttack);
+        }
     }
 
     // Voice. Unison costs a voice per copy: fewer of them with Warp.
@@ -228,18 +227,21 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
                                                   : g.weighted ({ { Poly, 8 }, { Mono, 1 }, { Legato, 1 } });
     g.set (PolyMode, (float) poly);
     if (poly != Poly) g.set (Glide, g.logu (20, 200));
-    const int unison = kind == Pad || kind == Lead ? g.pick ({ 1, 2, 3, 4 }) : (g.chance (0.6f) ? 1 : g.pick ({ 2, 3 }));
-    g.set (Unison, (float) std::min (unison, warp == WarpRepitch ? 4 : 2));
+    int unison = kind == Pad || kind == Lead ? g.pick ({ 1, 2, 3, 4 }) : (g.chance (0.6f) ? 1 : g.pick ({ 2, 3 }));
+    unison = std::min (unison, warp == WarpRepitch ? 4 : 2);
+    g.set (Unison, (float) unison);
     if (unison > 1)
     {
         g.set (UniDetune, g.uni (5, 35));
         g.set (UniWidth, g.uni (0.5f, 1));
         g.set (UniBlend, g.uni (0.3f, 0.8f));
     }
+    int transpose = 0;
     if (kind == Bass)
-        g.set (Transpose, (float) g.pick ({ -12, -12, -24 }));
+        transpose = g.pick ({ -12, -12, -24 });
     else if (g.chance (0.25f))
-        g.set (Transpose, (float) g.pick ({ -12, -12, 12, -7, 7, -24 }));
+        transpose = g.pick ({ -12, -12, 12, -7, 7, -24 });
+    if (transpose != 0) g.set (Transpose, (float) transpose);
     if (kind == Lead && g.chance (0.6f))
     {
         g.set (VibDepth, g.uni (0.2f, 0.7f));
@@ -247,19 +249,22 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
         g.set (AtAmount, g.uni (0.4f, 0.9f));
     }
 
-    // Timbre and Mecanismo (the real recordings among them).
+    // Timbre and Mecanismo (the real recordings among them), and the saturation of Bits.
     g.set (VelBright, g.uni (0.2f, 0.9f));
     g.set (RelDark, g.uni (0.2f, 0.9f));
     if (g.chance (0.25f)) g.set (Bow, g.uni (0.2f, 0.9f));
     if (g.chance (0.4f)) g.set (Variation, g.uni (0, 0.35f));
-    if (kind == Lofi || g.chance (0.08f))
+    const bool lofiBits = kind == Lofi || g.chance (0.08f);
+    if (lofiBits)
     {
         g.set (Bits, (float) g.pick ({ 6, 8, 10, 12 }));
         g.set (Downsample, g.uni (1, 4));
     }
+    int mech = -1;
     if (g.chance (kind == Keys || kind == Pluck ? 0.6f : 0.3f))
     {
-        g.set (MechType, (float) g.rng.nextInt (11));
+        mech = g.rng.nextInt (11);
+        g.set (MechType, (float) mech);
         g.set (RelNoise, g.uni (0.2f, 0.55f));
         if (g.chance (0.3f)) g.set (MechAdapt, g.uni (0.4f, 1.0f));
     }
@@ -271,14 +276,15 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
 
     // Filter, the harmonic one and the follower among them.
     const bool filter = g.chance (kind == Bass || kind == Lead || kind == Rhythm ? 0.85f : 0.6f);
-    int ftype = LP;
+    int ftype = -1, circuit = -1;
     if (filter)
     {
         ftype = g.weighted ({ { LP, 5 }, { HP, 1.2f }, { BP, 1.3f }, { Morph, 1 }, { DJ, 0.5f }, { Comb, 0.7f }, { Vowel, 1 }, { Harmonic, 1.2f } });
+        circuit = g.rng.nextInt (5);
         g.set (FltOn, 1);
         g.set (FltType, (float) ftype);
         g.set (FltSlope, (float) g.rng.nextInt (2));
-        g.set (FltCircuit, (float) g.rng.nextInt (5));
+        g.set (FltCircuit, (float) circuit);
         g.set (FltFreq, ftype == HP ? g.logu (80, 1500) : ftype == Harmonic ? g.logu (200, 3000) : g.logu (400, 8000));
         g.set (FltRes, g.uni (0, 0.6f));
         g.set (FltDrive, g.chance (0.4f) ? g.uni (0, 10) : 0.0f);
@@ -306,7 +312,8 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
         }
     }
 
-    // Modulation: up to four routes, each to something in use, with amounts that move it audibly but sanely.
+    // Modulation (MATRIZ): up to five routes, each to something in use, with amounts that move it audibly but
+    // sanely; and (07-12-2026) the macros, now and then, each a knob that moves what matters most in the sound.
     struct Dest { int id; float lo, hi; bool bipolar; };
     std::vector<Dest> dests { { DstPitch, 0.003f, 0.03f, true }, { DstVolume, 0.1f, 0.35f, false }, { DstPan, 0.2f, 0.7f, true },
                               { DstFine, 0.1f, 0.4f, true }, { DstLfo1Rate, 0.2f, 0.6f, true } };
@@ -314,26 +321,31 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
     {
         dests.push_back ({ DstCutoff, 0.2f, 0.6f, true });
         dests.push_back ({ DstRes, 0.1f, 0.3f, false });
-        dests.push_back ({ DstDrive, 0.1f, 0.4f, false });
+        if (circuit != Clean || ftype == Harmonic)      // Clean does not saturate: Drive would do nothing there
+            dests.push_back ({ DstDrive, 0.1f, 0.4f, false });
         if (ftype == Morph || ftype == DJ || ftype == Vowel || ftype == Comb || ftype == Harmonic) dests.push_back ({ DstMorph, 0.2f, 0.5f, true });
     }
     if (sampled) dests.push_back ({ DstStart, 0.1f, 0.4f, false });
     if (engine == EngineHybrid || engine == EngineResynth) dests.push_back ({ DstTransient, 0.1f, 0.4f, true });
     if (engine == EngineReenvelope || engine == EngineHybrid) dests.push_back ({ DstBreath, 0.2f, 0.6f, false });
+    if (engine == EngineReenvelope || engine == EngineHybrid) dests.push_back ({ DstBow, 0.2f, 0.6f, false });
+    dests.push_back ({ DstLfo2Rate, 0.2f, 0.6f, true });
     if (engine == EngineGranular || engine == EngineReenvelope || engine == EngineHybrid || engine == EngineDrone) dests.push_back ({ DstSpray, 0.2f, 0.6f, false });
     if (engine == EngineGranular) dests.push_back ({ DstGrain, 0.2f, 0.5f, true });
     if (unison > 1) dests.push_back ({ DstDetune, 0.2f, 0.5f, false });
-    const int routes = g.weighted ({ { 0, 1 }, { 1, 3 }, { 2, 3 }, { 3, 2 }, { 4, 1 } });
+    const int routes = g.weighted ({ { 0, 1 }, { 1, 3 }, { 2, 3 }, { 3, 2.5f }, { 4, 1.5f }, { 5, 0.7f } });
     std::vector<int> used;
+    int slot = 0, firstSrc = -1, firstDst = -1;
     for (int r = 0; r < routes; ++r)
     {
-        const int src = g.pick ({ SrcLfo1, SrcLfo1, SrcLfo2, SrcLfo3, SrcEnv2, SrcVelocity, SrcModWheel, SrcAftertouch, SrcRandom, SrcNote,
-                                  SrcExpression, SrcMacro1 });
+        const int src = g.pick ({ SrcLfo1, SrcLfo1, SrcLfo2, SrcLfo3, SrcEnv2, SrcAmpEnv, SrcVelocity, SrcModWheel, SrcAftertouch, SrcRandom, SrcNote,
+                                  SrcExpression });
         const auto& d = dests[(size_t) g.rng.nextInt ((int) dests.size())];
         if (std::find (used.begin(), used.end(), d.id) != used.end())
             continue;
         used.push_back (d.id);
-        const int base = M1Src + r * slotStride;
+        if (firstSrc < 0) { firstSrc = src; firstDst = d.id; }
+        const int base = M1Src + slot++ * slotStride;
         g.set (base, (float) src);
         g.set (base + 1, (float) d.id);
         g.set (base + 2, g.uni (d.lo, d.hi) * (d.bipolar ? g.sign() : 1.0f));
@@ -357,73 +369,148 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines)
             g.set (E2D, g.logu (80, 2000));
             g.set (E2S, g.uni (0, 0.8f));
         }
-        if (src == SrcMacro1)
-            g.set (Macro1, g.uni (0.2f, 0.8f));
     }
-
-    // A rhythmic roll may play through the arpeggiator, in the key of the song (the key is the user's).
-    if (kind == Rhythm && g.chance (0.35f))
+    // MACROS: one to three of them, each on its own destination, set halfway so that both ways are there to play.
+    int macros = 0;
+    if (g.chance (0.45f))
     {
-        g.set (ArpOn, 1);
-        g.set (ArpStyle, (float) g.rng.nextInt (6));
-        g.set (ArpRate, (float) g.pick ({ 6, 7, 9, 10 }));
-        g.set (ArpOctaves, (float) g.pick ({ 1, 1, 2, 3 }));
-        g.set (ArpGate, g.uni (40, 110));
-        if (g.chance (0.3f)) g.set (ArpSwing, g.uni (10, 45));
-    }
-
-    // Effects: one to four in Main (shapers first, then time, or now and then the other way round), and the
-    // buses for an echo or a room in parallel, sometimes with a shaper of their own.
-    std::vector<int> shapers { Fx::Chorus, Fx::Phaser, Fx::Flanger, Fx::Distortion, Fx::Compressor, Fx::Bode, Fx::HyperDim,
-                               Fx::EQ, Fx::Filter, Fx::Utility };
-    std::vector<int> chain;
-    const int count = g.weighted ({ { 1, 3 }, { 2, 4 }, { 3, 3 }, { 4, 1 } });
-    for (int i = 0; i < count; ++i)
-    {
-        int t;
-        do
-            t = g.chance (kind == Pad || kind == Drone || kind == Texture ? 0.55f : 0.42f) ? g.pick ({ Fx::Delay, Fx::Reverb })
-                                                                                          : shapers[(size_t) g.rng.nextInt ((int) shapers.size())];
-        while (std::find (chain.begin(), chain.end(), t) != chain.end());
-        chain.push_back (t);
-    }
-    std::stable_sort (chain.begin(), chain.end(), [] (int a, int b) { return (a == Fx::Delay || a == Fx::Reverb) < (b == Fx::Delay || b == Fx::Reverb); });
-    if (g.chance (0.2f))
-        std::reverse (chain.begin(), chain.end());
-    for (size_t i = 0; i < chain.size(); ++i)
-    {
-        const int t = chain[i];
-        const bool time = t == Fx::Delay || t == Fx::Reverb;
-        g.out.fx.push_back ({ Factory::main1 + (int) i, t, time ? g.uni (0.12f, 0.35f) : shaperMix (g, t),
-                              t == Fx::Delay ? delay (g) : t == Fx::Reverb ? reverb (g) : shaper (g, t) });
-    }
-    if (g.chance (0.35f))
-    {
-        const int t = g.pick ({ Fx::Delay, Fx::Reverb });
-        g.out.fx.push_back ({ Factory::bus1, t, 1.0f, t == Fx::Delay ? delay (g) : reverb (g) });
-        if (g.chance (0.4f))
+        macros = g.weighted ({ { 1, 3 }, { 2, 2 }, { 3, 1 } });
+        for (int m = 0; m < macros && slot < numSlots; ++m)
         {
-            const int s = g.pick ({ Fx::Chorus, Fx::Distortion, Fx::Phaser, Fx::Flanger, Fx::Filter });
-            g.out.fx.push_back ({ Factory::bus1 + 1, s, shaperMix (g, s), shaper (g, s) });
+            const auto& d = dests[(size_t) g.rng.nextInt ((int) dests.size())];
+            if (std::find (used.begin(), used.end(), d.id) != used.end())
+                continue;
+            used.push_back (d.id);
+            const int base = M1Src + slot++ * slotStride;
+            g.set (base, (float) (SrcMacro1 + m));
+            g.set (base + 1, (float) d.id);
+            g.set (base + 2, g.uni (d.lo, d.hi) * 1.5f * (d.bipolar ? g.sign() : 1.0f));
+            g.set (Macro1 + m, g.uni (0.25f, 0.6f));
         }
-        g.set (FxBus1Send, g.uni (0.2f, 0.5f));
     }
-    if (g.chance (0.25f))
+
+    // ARP · SEQ and STEP FX, with recipes for the kind (Dice).
+    Dice::Signature arpSig, stepSig, fxSig;
+    if (arp)
     {
-        g.out.fx.push_back ({ Factory::bus2, Fx::Reverb, 1.0f, reverb (g) });
-        if (g.chance (0.3f))
-            g.out.fx.push_back ({ Factory::bus2 + 1, Fx::Chorus, shaperMix (g, Fx::Chorus), shaper (g, Fx::Chorus) });
-        g.set (FxBus2Send, g.uni (0.15f, 0.4f));
+        const auto r = Dice::makeArp (g.rng, flavour, &arpSig);
+        g.out.values.insert (g.out.values.end(), r.values.begin(), r.values.end());
+        g.out.arp = true;
+        g.out.arpPattern = r.pattern;
+    }
+    if (stepFx)
+    {
+        g.out.stepFx = true;
+        g.out.stepFxPattern = Dice::makeStepFx (g.rng, flavour, &stepSig);
+        g.set (StepFxOn, 1);
+    }
+
+    // (07-12-2026) The matrix on STEP FX's XY pad, now and then: an LFO, an envelope, the velocity, a macro... moving
+    // the depth of a lane (or its glide, or the mix) around where the lane has it, so the pattern breathes.
+    int xyRoutes = 0, xySrc = -1;
+    if (stepFx && slot < numSlots && g.chance (0.45f))
+    {
+        auto& pat = g.out.stepFxPattern;
+        std::vector<int> lanesOn;
+        for (int k = 0; k < StepFx::numLanes; ++k)
+            if (pat.lane[(size_t) k].target != StepFx::Off)
+                lanesOn.push_back (k);
+        if (! lanesOn.empty())
+        {
+            // the pad's axes: kept when the pattern already uses them, otherwise X on a lane's depth, Y on another
+            // lane's depth, a glide or the mix
+            if (pat.xy == std::array<int, 4> {})
+            {
+                const int a = lanesOn[(size_t) g.rng.nextInt ((int) lanesOn.size())];
+                pat.xy[0] = StepFx::XyDepth1 + a;
+                const int b = lanesOn[(size_t) g.rng.nextInt ((int) lanesOn.size())];
+                pat.xy[2] = b != a ? StepFx::XyDepth1 + b : g.pick ({ (int) StepFx::XyGlide1 + a, (int) StepFx::XyMix });
+            }
+            // each axis rests where the lane already was (its depth, its glide; the mix near the top)
+            const auto restOf = [&] (int d)
+            {
+                if (d >= StepFx::XyDepth1 && d <= StepFx::XyDepth3) return pat.lane[(size_t) (d - StepFx::XyDepth1)].depth;
+                if (d >= StepFx::XyGlide1 && d <= StepFx::XyGlide3) return juce::jlimit (0.1f, 0.9f, pat.lane[(size_t) (d - StepFx::XyGlide1)].glide + 0.2f);
+                if (d >= StepFx::XySwing1 && d <= StepFx::XySwing3) return pat.lane[(size_t) (d - StepFx::XySwing1)].swing;
+                return 0.85f;
+            };
+            const int dx = pat.xy[0] != StepFx::XyNone ? pat.xy[0] : pat.xy[1];
+            const int dy = pat.xy[2] != StepFx::XyNone ? pat.xy[2] : pat.xy[3];
+            g.set (StepFxX, dx != StepFx::XyNone ? juce::jlimit (0.25f, 0.85f, restOf (dx)) : 0.5f);
+            g.set (StepFxY, dy != StepFx::XyNone ? juce::jlimit (0.25f, 0.85f, restOf (dy)) : 0.5f);
+            const int wanted = dy != StepFx::XyNone && g.chance (0.45f) ? 2 : 1;
+            for (int axis = 0; axis < wanted && slot < numSlots; ++axis)
+            {
+                const int dst = axis == 0 && dx != StepFx::XyNone ? DstXyX : DstXyY;
+                const int d = dst == DstXyX ? dx : dy;
+                if (d == StepFx::XyNone || std::find (used.begin(), used.end(), dst) != used.end())
+                    continue;
+                used.push_back (dst);
+                const int freeMacro = macros < 4 ? SrcMacro1 + macros : SrcNone;
+                int src = g.pick ({ SrcLfo1, SrcLfo2, SrcLfo3, SrcLfo2, SrcEnv2, SrcAmpEnv, SrcVelocity, SrcModWheel, SrcRandom, SrcExpression });
+                if (freeMacro != SrcNone && g.chance (0.2f))
+                    src = freeMacro;
+                const int base = M1Src + slot++ * slotStride;
+                g.set (base, (float) src);
+                g.set (base + 1, (float) dst);
+                // the mix only dips; a depth or a glide goes both ways around its rest
+                const float amount = d == StepFx::XyMix ? -g.uni (0.2f, 0.45f) : g.uni (0.15f, 0.4f) * g.sign();
+                g.set (base + 2, amount);
+                if (src >= SrcMacro1 && src <= SrcMacro4)
+                {
+                    g.set (Macro1 + (src - SrcMacro1), g.uni (0.25f, 0.6f));
+                    ++macros;
+                }
+                if (src >= SrcLfo1 && src <= SrcLfo3)
+                {
+                    // a rhythmic LFO of its own (one already routed keeps its settings): bars or beats, in time
+                    const int lfo = Lfo1Rate + (src - SrcLfo1) * lfoStride;
+                    bool routed = false;
+                    for (int s = 0; s < slot - 1; ++s)
+                        routed = routed || (int) g.valueOf (M1Src + s * slotStride) == src;
+                    if (! routed)
+                    {
+                        g.set (lfo + 1, 1);
+                        g.set (lfo + 2, (float) g.pick ({ 4, 6, 7, 8, 9 }));      // 1/8 to 2 bars
+                        g.set (lfo + 3, (float) g.pick ({ Sine, Triangle, SawDown, SampleHold, Drift }));
+                    }
+                }
+                if (src == SrcEnv2 && ! filter)
+                {
+                    g.set (E2A, g.logu (50, 2000));
+                    g.set (E2D, g.logu (300, 4000));
+                    g.set (E2S, g.uni (0.2f, 0.8f));
+                }
+                if (xySrc < 0)
+                    xySrc = src;
+                ++xyRoutes;
+            }
+        }
+    }
+
+    // Effects: a recipe for the kind (Dice::makeFx), up to four in Main and the buses for an echo or a room.
+    {
+        const auto r = Dice::makeFx (g.rng, flavour, &fxSig, 4);
+        g.out.fx = r.fx;
+        g.out.values.insert (g.out.values.end(), r.values.begin(), r.values.end());
     }
 
     // The valve of the MASTER, now and then, Suave or Intenso.
-    if (g.chance (kind == Lofi || kind == Bass ? 0.45f : 0.18f))
+    const bool valve = g.chance (kind == Lofi || kind == Bass ? 0.45f : 0.18f);
+    if (valve)
     {
         g.set (MstValveOn, 1);
         g.set (MstAmount, g.uni (20, 75));
         g.set (MstCharacter, g.uni (20, 90));
         g.set (MstCircuit, g.chance (0.4f) ? 1.0f : 0.0f);
     }
+
+    if (sig != nullptr)
+        *sig = { kind, engine, warp, poly, unison, ftype, circuit, routes, firstSrc, firstDst, macros,
+                 fxSig.empty() ? -1 : fxSig[0], hashOf (fxSig) % 1009, valve ? 1 : 0,
+                 arpSig.empty() ? -1 : arpSig[0], arpSig.empty() ? -1 : hashOf (arpSig) % 1009,
+                 stepSig.empty() ? -1 : stepSig[0], stepSig.empty() ? -1 : hashOf (stepSig) % 1009,
+                 transpose, mech, lofiBits ? 1 : 0, synth ? 1 : 0, xyRoutes, xySrc };
     return g.out;
 }
 } // namespace Randomizer
