@@ -264,17 +264,177 @@ struct FxBuild
 };
 
 enum FxRecipe { Polish, Hall_, Echo, Modulation, Warmth, Aggressive, LoFi, Experimental, Parallel, MovingFilter, Wide, Ambience,
-                Radio, Dub, Shine, SubtleMotion, TwoBuses, Crystal, numFxRecipes };
+                Radio, Dub, Shine, SubtleMotion, TwoBuses, Crystal, Free, numFxRecipes };
+
+// Libre (08-12-2026): a chain built from roles, not a fixed recipe. Main gets 0 to 6 effects in the order a
+// mixing engineer would use (tone, dynamics, drive, filter, movement, echo, space, final tone), now and then
+// turned around on purpose (a room into a distortion, an echo before the modulation); each bus gets a character
+// of its own (space, echo, parallel crush, shimmer, modulation wash, resonator, lo-fi, pump) with 1 to 4 effects.
+// Limits keep it sound: one reverb per chain and two in all, one comb, one Bode and one PhaseDist per chain, at
+// most two drives in a row; the roll is then measured by rollFx (loudness, peaks, mono) like any other.
+void buildFree (Gen& g, FxBuild& b, int maxMain)
+{
+    enum Role { RTone, RDyn, RDrive, RFilter, RMove, RTime, RSpace, RPost };
+    int reverbs = 0, combs = 0;
+    const auto emit = [&] (int chain, int role, std::array<int, 8>& used)
+    {
+        ++used[(size_t) role];
+        switch (role)
+        {
+            case RTone:   if (g.chance (0.7f)) b.addEq (chain, g.pick ({ EqClean, EqWarm, EqBright, EqScoop, EqPhone })); else b.addFilter (chain, FTone); break;
+            case RDyn:    b.addComp (chain, g.chance (0.45f)); break;
+            case RDrive:
+            {
+                const int k = g.weighted ({ { 0, 3.0f }, { 1, 2.0f }, { 2, 2.0f }, { 3, used[(size_t) RDrive] > 1 ? 0.0f : 1.2f }, { 4, 1.0f } });
+                if (k == 0) b.addDist (chain, Warm);
+                else if (k == 1) b.addDist (chain, Harsh);
+                else if (k == 2) b.addDist (chain, Crushed);
+                else if (k == 3) b.addPhaseDist (chain);
+                else b.addBode (chain, true);
+                break;
+            }
+            case RFilter:
+            {
+                const bool comb = combs == 0 && g.chance (0.3f);
+                combs += comb ? 1 : 0;
+                b.addFilter (chain, comb ? FComb : g.pick ({ FBand, FMorph, FMorph, FTone }));
+                break;
+            }
+            case RMove:   b.addMod (chain, g.pick ({ Fx::Chorus, Fx::Phaser, Fx::Flanger, Fx::HyperDim })); break;
+            case RTime:   b.addDelay (chain, g.pick ({ Straight, PingPong, Poly, Slap, Tap })); break;
+            case RSpace:  ++reverbs; b.addReverb (chain, g.pick ({ Room, Plate, Hall, Huge })); break;
+            default:      if (g.chance (0.6f)) b.addEq (chain, g.pick ({ EqClean, EqBright, EqWarm })); else b.addUtility (chain); break;
+        }
+    };
+
+    // Main
+    const int length = g.chance (0.08f) ? 0 : std::min (maxMain, g.weighted ({ { 1, 0.06f }, { 2, 0.16f }, { 3, 0.24f }, { 4, 0.26f }, { 5, 0.17f }, { 6, 0.11f } }));
+    std::vector<int> roles;
+    {
+        std::array<int, 8> count {};
+        for (int tries = 0; (int) roles.size() < length && tries < 60; ++tries)
+        {
+            const int r = g.weighted ({ { RTone, 1.0f }, { RDyn, 0.9f }, { RDrive, 1.5f }, { RFilter, 1.2f }, { RMove, 1.5f }, { RTime, 1.4f },
+                                        { RSpace, 1.2f }, { RPost, 0.5f } });
+            const int limit = r == RSpace || r == RDyn || r == RPost || r == RTone ? 1 : 2;
+            if (count[(size_t) r] >= limit)
+                continue;
+            ++count[(size_t) r];
+            roles.push_back (r);
+        }
+        std::sort (roles.begin(), roles.end());
+        // on purpose out of the usual order, now and then: space or echo before the drive or the movement
+        if (roles.size() >= 3 && g.chance (0.28f))
+        {
+            const auto late = std::find_if (roles.begin(), roles.end(), [] (int r) { return r == RSpace || r == RTime; });
+            const auto early = std::find_if (roles.begin(), roles.end(), [] (int r) { return r == RDrive || r == RMove || r == RFilter; });
+            if (late != roles.end() && early != roles.end() && early < late)
+            {
+                std::rotate (early, late, late + 1);
+                b.order (2);
+            }
+        }
+        else if (roles.size() >= 2 && g.chance (0.2f))
+        {
+            const int k = g.below ((int) roles.size() - 1);
+            std::swap (roles[(size_t) k], roles[(size_t) k + 1]);
+            b.order (3 + k);
+        }
+        std::array<int, 8> used {};
+        for (const int r : roles)
+            emit (0, r, used);
+    }
+
+    // The buses: characters, never the same twice
+    enum Character { CSpace, CEcho, CCrush, CShimmer, CWash, CResonator, CLofi, CPump, numCharacters };
+    const bool bus1 = length == 0 || g.chance (0.88f);
+    const bool bus2 = length == 0 || g.chance (bus1 ? 0.78f : 0.6f);
+    int first = -1;
+    for (const int bus : { 1, 2 })
+    {
+        if ((bus == 1 && ! bus1) || (bus == 2 && ! bus2))
+            continue;
+        int c = 0;
+        do
+            c = g.weighted ({ { CSpace, reverbs >= 2 ? 0.0f : 2.0f }, { CEcho, 2.0f }, { CCrush, 1.6f }, { CShimmer, reverbs >= 2 ? 0.0f : 1.0f },
+                              { CWash, 1.2f }, { CResonator, combs > 0 || reverbs >= 2 ? 0.0f : 0.8f }, { CLofi, 1.0f }, { CPump, 0.8f } });
+        while (c == first);
+        first = c;
+        b.variant (1000 + bus * 10 + c);
+        std::array<int, 8> used {};
+        switch (c)
+        {
+            case CSpace:
+                if (g.chance (0.4f)) b.addEq (bus, g.pick ({ EqClean, EqWarm, EqBright }));
+                if (g.chance (0.35f)) b.addMod (bus, g.pick ({ Fx::Chorus, Fx::HyperDim }));
+                ++reverbs; b.addReverb (bus, g.pick ({ Plate, Hall, Huge }));
+                if (g.chance (0.3f)) b.addFilter (bus, FTone);
+                b.send (bus, 0.12f, 0.38f);
+                break;
+            case CEcho:
+                if (g.chance (0.35f)) b.addFilter (bus, g.pick ({ FBand, FTone }));
+                b.addDelay (bus, g.pick ({ Straight, PingPong, Poly, Tap }));
+                if (g.chance (0.3f)) b.addDist (bus, Warm);
+                if (reverbs < 2 && g.chance (0.35f)) { ++reverbs; b.addReverb (bus, g.pick ({ Plate, Hall })); }
+                b.send (bus, 0.12f, 0.35f);
+                break;
+            case CCrush:
+                b.addDist (bus, g.pick ({ Harsh, Crushed, Warm }));
+                b.addEq (bus, g.pick ({ EqScoop, EqPhone, EqWarm }));
+                if (g.chance (0.5f)) b.addComp (bus, true);
+                if (g.chance (0.25f)) emit (bus, RMove, used);
+                b.send (bus, 0.18f, 0.45f);
+                break;
+            case CShimmer:
+                b.addBode (bus, false);
+                ++reverbs; b.addReverb (bus, Huge);
+                if (g.chance (0.5f)) b.addMod (bus, Fx::Chorus);
+                b.send (bus, 0.1f, 0.3f);
+                break;
+            case CWash:
+                b.addMod (bus, g.pick ({ Fx::Flanger, Fx::Phaser, Fx::HyperDim }));
+                b.addDelay (bus, g.pick ({ PingPong, Straight, Slap }));
+                if (g.chance (0.35f)) b.addMod (bus, Fx::Chorus);
+                b.send (bus, 0.12f, 0.35f);
+                break;
+            case CResonator:
+                ++combs; b.addFilter (bus, FComb);
+                if (g.chance (0.5f)) b.addFilter (bus, FTone);
+                ++reverbs; b.addReverb (bus, g.pick ({ Plate, Hall }));
+                b.send (bus, 0.1f, 0.28f);
+                break;
+            case CLofi:
+                b.addDist (bus, Crushed);
+                b.addFilter (bus, g.pick ({ FBand, FTone }));
+                if (g.chance (0.5f)) b.addMod (bus, Fx::Chorus);
+                if (g.chance (0.3f)) b.addDelay (bus, Tap);
+                b.send (bus, 0.15f, 0.4f);
+                break;
+            default:    // CPump: a squashed copy under the dry one (parallel compression)
+                b.addComp (bus, true);
+                if (g.chance (0.5f)) b.addDist (bus, Warm);
+                b.addEq (bus, g.pick ({ EqWarm, EqScoop, EqClean }));
+                b.send (bus, 0.2f, 0.45f);
+                break;
+        }
+        // now and then the bus goes on through Main instead of straight out (its echo or crush then coloured too)
+        if (length > 0 && g.chance (0.15f))
+        {
+            b.set (bus == 1 ? P::FxBus1ToMain : P::FxBus2ToMain, 1.0f);
+            b.variant (1100 + bus);
+        }
+    }
+}
 
 std::vector<std::pair<int, float>> fxWeights (int flavour)
 {
     std::vector<std::pair<int, float>> w;
     for (int r = 0; r < numFxRecipes; ++r)
-        w.push_back ({ r, r == Experimental ? 0.8f : 1.0f });
+        w.push_back ({ r, r == Experimental ? 0.8f : r == Free ? 22.0f : 1.0f });     // Libre: about half the rolls
     const auto lean = [&w] (std::initializer_list<std::pair<int, float>> list)
     {
         for (auto& [r, x] : w)
-            x = 0.15f;
+            x = r == Free ? 4.0f : 0.15f;          // Libre: a fifth of the rolls of a kind of sound
         for (const auto& [r, x] : list)
             w[(size_t) r].second = x;
     };
@@ -1544,6 +1704,9 @@ FxRoll makeFx (juce::Random& rng, int flavour, Signature* sig, int maxMain)
             b.addMod (2, Fx::Chorus);
             b.send (2, 0.15f, 0.3f);
             break;
+        case Free:
+            buildFree (g, b, maxMain);
+            break;
         default:        // Crystal
             if (g.chance (0.4f)) b.addMod (0, g.pick ({ Fx::Chorus, Fx::HyperDim }));
             b.addReverb (0, g.pick ({ Hall, Huge }));
@@ -1556,7 +1719,7 @@ FxRoll makeFx (juce::Random& rng, int flavour, Signature* sig, int maxMain)
     {
         *sig = { recipe };
         sig->insert (sig->end(), b.types.begin(), b.types.end());
-        for (int k = 0; k < 4; ++k)
+        for (int k = 0; k < 8; ++k)
             sig->push_back (k < (int) b.variants.size() ? b.variants[(size_t) k] : -1);
     }
     return b.out;
@@ -1635,7 +1798,17 @@ const std::vector<int>& catalogue (int kind)
     // most of it): as many of each as there is room for, then the rest from any recipe. The general die keeps the
     // weights of its kinds of sound.
     const int recipes = kind == Effects ? numFxRecipes : kind == ArpSeq ? numArpRecipes : kind == Steps ? numSfxRecipes : 0;
-    const int quota = recipes > 0 ? (n + recipes - 1) / recipes : n;
+    // (08-12-2026) the FX die by its recipes' weights: Libre, built anew each time, takes about half the deck
+    std::vector<int> quotas ((size_t) std::max (1, recipes), recipes > 0 ? (n + recipes - 1) / recipes : n);
+    if (kind == Effects)
+    {
+        const auto w = fxWeights (AnyFlavour);
+        float total = 0.0f;
+        for (const auto& [r, x] : w)
+            total += x;
+        for (const auto& [r, x] : w)
+            quotas[(size_t) r] = (int) std::ceil ((float) n * x / total);
+    }
     std::vector<Signature> kept;
     std::vector<int> perRecipe ((size_t) std::max (1, recipes), 0);
     std::vector<bool> taken ((size_t) n * 60, false);
@@ -1646,7 +1819,7 @@ const std::vector<int>& catalogue (int kind)
             if (taken[(size_t) i])
                 continue;
             const auto s = signatureOf (kind, i);
-            if (pass == 0 && recipes > 0 && perRecipe[(size_t) juce::jlimit (0, recipes - 1, s[0])] >= quota)
+            if (pass == 0 && recipes > 0 && perRecipe[(size_t) juce::jlimit (0, recipes - 1, s[0])] >= quotas[(size_t) juce::jlimit (0, recipes - 1, s[0])])
                 continue;
             bool unlike = true;
             for (const auto& other : kept)
@@ -1675,7 +1848,7 @@ const std::vector<int>& catalogue (int kind)
 juce::String describe (int kind, juce::int64 seed)
 {
     static const char* fxNames[] = { "Pulido", "Sala", "Eco", "Modulación", "Calidez", "Agresivo", "Lo-fi", "Experimental", "Paralelo",
-                                     "Filtro en movimiento", "Ancho", "Ambiente", "Radio", "Dub", "Brillo", "Movimiento sutil", "Dos buses", "Cristal" };
+                                     "Filtro en movimiento", "Ancho", "Ambiente", "Radio", "Dub", "Brillo", "Movimiento sutil", "Dos buses", "Cristal", "Libre" };
     static const char* arpNames[] = { "Arpegio clásico", "Arpegio roto", "Acordes rítmicos", "Trance", "Tresillos", "Repeticiones", "Generativo",
                                       "Polirritmo", "Lento", "Saltos de octava", "Groove", "Bajo", "Melodía", "Nota repetida", "Acid", "Berlín",
                                       "Riff", "Escalas", "Pedal", "Secuencia generativa", "Polirritmo melódico", "Notas del acorde" };

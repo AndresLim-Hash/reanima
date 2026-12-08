@@ -2237,6 +2237,173 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
 
 #include "UiLiveChecks.h"
 
+// historial (08-12-2026): every control the user can reach, tab by tab, moved once; what it changed must come back
+// exactly with Deshacer and go again with Rehacer (the parameters and the state's own texts: patterns, slices, hits,
+// SYNC DAW, the preset's name). Controls that change nothing (tabs, help, views) are listed, not judged.
+struct HistoryState
+{
+    std::vector<float> params;
+    juce::StringArray props;
+};
+
+HistoryState historyState (ReanimaProcessor& p)
+{
+    HistoryState s;
+    for (int i = 0; i < P::Count; ++i)
+        s.params.push_back (p.paramValue (i));
+    for (const char* id : { "seqPattern", "stepFxPattern", "sliceMarks", "sliceOrder", "hitEdits", "presetName", "keySync" })
+        s.props.add (p.apvts.state.getProperty (id).toString());
+    return s;
+}
+
+juce::String historyDiff (const HistoryState& a, const HistoryState& b)
+{
+    juce::String d;
+    int shown = 0;
+    for (int i = 0; i < P::Count; ++i)
+    {
+        const auto& def = P::defs()[(size_t) i];
+        const float range = std::max (1.0e-6f, def.max - def.min);
+        if (std::abs (a.params[(size_t) i] - b.params[(size_t) i]) > 1.0e-4f * std::max (1.0f, range) && shown++ < 4)
+            d << def.id << " " << a.params[(size_t) i] << "->" << b.params[(size_t) i] << "; ";
+    }
+    static const char* ids[] = { "seqPattern", "stepFxPattern", "sliceMarks", "sliceOrder", "hitEdits", "presetName", "keySync" };
+    for (int k = 0; k < a.props.size(); ++k)
+        if (a.props[k] != b.props[k])
+            d << ids[k] << "; ";
+    return d;
+}
+
+juce::String controlName (juce::Component& c)
+{
+    juce::String n;
+    if (auto* b = dynamic_cast<juce::Button*> (&c)) n = b->getButtonText();
+    if (n.isEmpty() && dynamic_cast<juce::ComboBox*> (&c) != nullptr) n = "combo " + dynamic_cast<juce::ComboBox*> (&c)->getText();
+    if (n.isEmpty()) n = c.getName();
+    if (n.isEmpty()) n = c.getComponentID();
+    if (n.isEmpty())
+        if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (&c))
+            n = t->getTooltip().upToFirstOccurrenceOf (":", false, false).substring (0, 30);
+    return n.isEmpty() ? juce::String ("(sin nombre)") : n;
+}
+
+int sweepHistory (ReanimaProcessor& p, const juce::File& out)
+{
+    ReanimaEditor::offerWelcome = false;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
+    editor->setVisible (true);
+    wait (500);
+    auto* tabs = findChild<juce::TabbedComponent> (*editor);
+    if (tabs == nullptr)
+        return 1;
+    const auto settle = [&p] { wait (150); waitFor ([&p] { return ! p.isLoading(); }, 20000); wait (100); };
+    const auto same = [] (const HistoryState& a, const HistoryState& b) { return historyDiff (a, b).isEmpty(); };
+    // what opens a window, a file or the browser, or is the history itself, is left out
+    const juce::StringArray skip { "cargar", "guardar", "arrastrar", "deshacer", "rehacer", "exportar", "explorar", "borrar preset",
+                                   "eliminar", "calibr", "?" };
+    int restored = 0, failed = 0;
+    juce::StringArray unchanged, failures;
+    std::set<juce::Component*> done;
+    const auto sweep = [&] (juce::Component& root, const juce::String& where)
+    {
+        std::vector<juce::Component*> controls;
+        std::function<void (juce::Component&)> collect = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (! ch->isShowing() || ! ch->isEnabled())
+                    continue;
+                if (dynamic_cast<juce::TabbedButtonBar*> (ch) != nullptr)
+                    continue;
+                if (dynamic_cast<juce::Slider*> (ch) != nullptr || dynamic_cast<juce::Button*> (ch) != nullptr || dynamic_cast<juce::ComboBox*> (ch) != nullptr)
+                {
+                    if (done.insert (ch).second)
+                        controls.push_back (ch);
+                    continue;           // a ComboBox's own label, a Slider's own text box: not separate controls
+                }
+                collect (*ch);
+            }
+        };
+        collect (root);
+        for (auto* c : controls)
+        {
+            const auto name = controlName (*c);
+            bool skipped = false;
+            for (const auto& s : skip)
+                skipped = skipped || name.toLowerCase().contains (s) || c->getName().toLowerCase().contains (s);
+            if (skipped || ! c->isShowing() || ! c->isEnabled())
+                continue;
+            settle();
+            const auto before = historyState (p);
+            if (auto* s = dynamic_cast<juce::Slider*> (c))
+            {
+                juce::MouseWheelDetails w {};
+                w.deltaY = 0.35f;
+                const auto at = s->getLocalBounds().getCentre().toFloat();
+                s->mouseWheelMove (mouseAt (*s, at, at, {}), w);
+            }
+            else if (auto* b = dynamic_cast<juce::Button*> (c))
+                b->triggerClick();
+            else if (auto* box = dynamic_cast<juce::ComboBox*> (c))
+            {
+                if (box->getNumItems() < 2)
+                    continue;
+                box->setSelectedItemIndex ((box->getSelectedItemIndex() + 1) % box->getNumItems(), juce::sendNotificationSync);
+            }
+            wait (80);
+            settle();
+            // a popup menu or a window it opened: closed
+            juce::PopupMenu::dismissAllActiveMenus();
+            for (int k = juce::Desktop::getInstance().getNumComponents(); --k >= 0;)
+                if (auto* top = juce::Desktop::getInstance().getComponent (k); top != nullptr && top != editor.get() && top->isOnDesktop()
+                        && dynamic_cast<juce::TooltipWindow*> (top) == nullptr)
+                    top->setVisible (false);
+            const auto after = historyState (p);
+            const juce::String label = where + ": " + name;
+            if (same (before, after))
+            {
+                unchanged.add (label);
+                continue;
+            }
+            const bool undid = p.undo();
+            settle();
+            const auto back = historyState (p);
+            const bool redid = p.redo();
+            settle();
+            const auto again = historyState (p);
+            const bool ok = undid && same (back, before) && redid && same (again, after);
+            p.undo();
+            settle();
+            if (ok)
+                ++restored;
+            else
+            {
+                ++failed;
+                failures.add (label + (undid ? "" : " [sin paso]") + " deshacer: " + historyDiff (before, back) + " rehacer: " + historyDiff (after, again));
+            }
+        }
+    };
+    sweep (*editor, "cabecera");
+    for (int t = 0; t < tabs->getNumTabs(); ++t)
+    {
+        tabs->setCurrentTabIndex (t);
+        wait (250);
+        sweep (*tabs->getCurrentContentComponent(), tabs->getTabNames()[t]);
+    }
+    juce::String report;
+    report << "controles que cambian el estado: " << (restored + failed) << ", restaurados exactos: " << restored << ", fallos: " << failed << "\n";
+    for (const auto& f : failures) report << "  FALLO " << f << "\n";
+    report << "sin cambio de estado (" << unchanged.size() << "):\n";
+    for (const auto& u : unchanged) report << "  " << u << "\n";
+    out.getChildFile ("historial.txt").replaceWithText (report);
+    check (failed == 0 && restored > 100, "historial: cada control que cambia algo se deshace y rehace exacto",
+           juce::String (restored) + " bien, " + juce::String (failed) + " mal, " + juce::String (unchanged.size()) + " sin cambio");
+    editor.reset();
+    return failures.isEmpty() ? 0 : 1;
+}
+
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
@@ -2254,6 +2421,8 @@ int main (int argc, char* argv[])
     const auto sampleFile = writePluck (out);
     std::printf ("load: %s\n", proc.loadSampleNow (sampleFile) ? "ok" : "FAILED");
 
+    if (argc > 2 && juce::String (argv[2]) == "historial")
+        return sweepHistory (proc, out);
     if (argc > 2 && juce::String (argv[2]) == "glifo")
     {
         for (const char* text : { "^", "\xe2\x86\x91", "\xe2\x96\xb8 a", "\xe2\x98\x85 a", "\xc2\xb7", "\xe2\x86\x92" })

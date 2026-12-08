@@ -17,6 +17,7 @@
 #include "FxRack.h"
 #include <cstdio>
 #include <map>
+#include <array>
 #include <set>
 
 namespace
@@ -166,6 +167,51 @@ void usage (const std::vector<int>& kinds)
                          kind == Dice::Effects ? "efectos" : kind == Dice::Steps ? "efectos de carril" : "ritmos", (int) parts.size());
             if (kind == Dice::Steps)
                 check ((int) parts.size() >= StepFx::numTargets - 1, "STEP FX: no usa todos sus efectos");
+            // the FX die's variety (08-12-2026): how often each bus is used, how long the chains are, and how many
+            // different chains (the effects in their order, per chain) the deck holds
+            if (kind == Dice::Effects)
+            {
+                int b1 = 0, b2 = 0, both = 0, over3 = 0, toMain = 0, n = 0, longest = 0;
+                std::map<int, int> totals;
+                std::map<juce::String, int> shapes, mains;
+                for (int i : list)
+                {
+                    juce::Random rng (Dice::seedOf (kind, i));
+                    const auto r = Dice::makeFx (rng, Dice::AnyFlavour, nullptr, 6);
+                    std::array<juce::String, 3> chain;
+                    std::array<int, 3> count {};
+                    for (const auto& e : r.fx)
+                    {
+                        const int c = e.slot < P::fxMainSlots ? 0 : e.slot < P::fxMainSlots + P::fxBusSlots ? 1 : 2;
+                        chain[(size_t) c] << e.type << ".";
+                        ++count[(size_t) c];
+                    }
+                    for (const auto& [param, v] : r.values)
+                        toMain += (param == P::FxBus1ToMain || param == P::FxBus2ToMain) && v > 0.5f ? 1 : 0;
+                    b1 += count[1] > 0;
+                    b2 += count[2] > 0;
+                    both += count[1] > 0 && count[2] > 0;
+                    over3 += count[0] > 3 || count[0] + count[1] + count[2] > 4;
+                    totals[count[0] + count[1] + count[2]]++;
+                    longest = std::max (longest, count[0]);
+                    shapes[chain[0] + "|" + chain[1] + "|" + chain[2]]++;
+                    mains[chain[0]]++;
+                    ++n;
+                }
+                int mostRepeated = 0;
+                for (auto& [k, c] : shapes)
+                    mostRepeated = std::max (mostRepeated, c);
+                juce::String t;
+                for (auto& [k, c] : totals)
+                    t << k << ":" << c << " ";
+                std::printf ("fx: BUS 1 %d %%, BUS 2 %d %%, los dos %d %%, Main > 3 o total > 4: %d %%, Bus -> Main %d, Main más larga %d\n"
+                             "    efectos por tirada: %s\n    cadenas distintas %d de %d (Main sola: %d), la más repetida %d veces\n",
+                             b1 * 100 / n, b2 * 100 / n, both * 100 / n, over3 * 100 / n, toMain, longest, t.toRawUTF8(),
+                             (int) shapes.size(), n, (int) mains.size(), mostRepeated);
+                check (b1 * 100 / n >= 60 && b2 * 100 / n >= 45, "fx: los buses se usan poco");
+                check (over3 * 100 / n >= 30 && longest >= 6, "fx: casi nunca pasa de tres efectos");
+                check ((int) shapes.size() >= n * 7 / 10 && mostRepeated <= 10, "fx: las cadenas se repiten demasiado");
+            }
         }
         juce::String r ("  recetas:");
         for (auto& [name, c] : recipes)

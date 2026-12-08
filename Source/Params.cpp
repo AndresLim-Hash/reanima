@@ -253,6 +253,7 @@ std::array<Def, Count> buildDefs()
     f (ChdHumanize, "chdHumanize", "Humanizar", 0, 100, 0, 0, "%");
     b (ChdPerStep, "chdPerStep", "Acordes por paso", false);
     c (ChdButtons, "chdButtons", "Botones del teclado", "Hold|Latch");
+    f (ChdOctave, "chdOctave", "Octava", -3, 3, 0, 0, "oct", 1);
     b (SecFilterMod, "secFilterMod", "FILTRO · MOD", true);
     b (SecMatrix, "secMatrix", "MATRIZ", true);
     b (SecFx, "secFx", "FX", true);

@@ -32,7 +32,8 @@
 #include <new>
 
 // Counts every allocation, so that a single one during process() fails the audit.
-static std::atomic<bool> countingAllocations { false };
+// Only on the thread that set it (the one calling process()): background threads may allocate freely.
+static thread_local std::atomic<bool> countingAllocations { false };
 static std::atomic<long> allocationCount { 0 };
 
 void* operator new (std::size_t size)
@@ -1712,6 +1713,9 @@ void auditParameters()
             return true;
         // ARP · SEQ: it acts on the notes played, not on a held note (auditArp).
         if (id >= P::ArpOn && id <= P::ArpDensity)
+            return true;
+        // 07-12-2026: CHD builds chords from the notes played; off by default, it changes no held note (auditChdLink).
+        if (id >= P::ChdOn && id <= P::ChdOctave)
             return true;
         // 06-12-2026: the tabs' switches only take out what their section holds (an empty matrix, an empty rack):
         // auditSectionBypass.
@@ -6391,6 +6395,205 @@ void auditChdLink()
         set ("chdOn", 0.0f);
     }
     check (allocations == 0, "CHD y REANIMA Link no reservan memoria en el hilo de audio", juce::String (allocations) + " reservas");
+    toneFile.deleteFile();
+}
+
+// The history (08-12-2026): what is not a parameter goes back too (ARP · SEQ's steps, STEP FX's lanes, the slices
+// and hits, SYNC DAW), the dice are one step each with their patterns, automation is no step, a new change after
+// Deshacer drops what could be redone, and the history keeps at most 100 steps.
+void auditHistory()
+{
+    title ("Deshacer / Rehacer: patrones, cortes, golpes, SYNC DAW, dados, automatización, tope de memoria");
+    const double rate = 48000.0;
+    const auto toneFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Historial tono.wav");
+    {
+        const int n = (int) (2.0 * rate);
+        juce::AudioBuffer<float> tone (2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float env = (float) std::exp (-3.0 * (i % 24000) / 24000.0);       // four hits
+            const float v = (float) (0.3 * env * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * i / rate));
+            tone.setSample (0, i, v);
+            tone.setSample (1, i, v);
+        }
+        toneFile.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (toneFile);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+            w->writeFromAudioSampleBuffer (tone, 0, n);
+    }
+    ReanimaProcessor proc;
+    proc.setPlayConfigDetails (0, 2, rate, 256);
+    proc.prepareToPlay (rate, 256);
+    proc.loadSampleNow (toneFile);
+    const auto settle = [&]
+    {
+        for (int k = 0; k < 600; ++k)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            proc.serviceMessageThread();
+            if (! proc.isLoading() && k > 3)
+                break;
+        }
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);      // past the 250 ms a step waits
+        proc.serviceMessageThread();
+    };
+    settle();
+    const auto prop = [&] (const char* id) { return proc.apvts.state.getProperty (id).toString(); };
+    const auto undoRedo = [&] (const char* id, const juce::String& before, const juce::String& after, const char* what)
+    {
+        settle();
+        const bool changed = prop (id) == after && after != before;
+        const bool undone = proc.undo() && (settle(), prop (id) == before);
+        const bool redone = proc.redo() && (settle(), prop (id) == after);
+        check (changed && undone && redone, juce::String ("Deshacer / Rehacer: ") + what, changed ? (undone ? "" : "no vuelve") : "no cambió");
+    };
+
+    // ARP · SEQ: a step drawn by hand
+    {
+        const auto before = prop ("seqPattern");
+        auto p = proc.seqPattern();
+        p.value[0][3] = p.value[0][3] > 0.5f ? 0.0f : 1.0f;
+        p.value[1][5] = 7.0f;
+        proc.setSeqPattern (p);
+        undoRedo ("seqPattern", before, prop ("seqPattern"), "un paso de ARP · SEQ dibujado");
+    }
+    // a drag over many steps: one step of the history
+    {
+        const auto before = prop ("seqPattern");
+        auto p = proc.seqPattern();
+        for (int k = 0; k < 16; ++k)
+        {
+            p.value[2][(size_t) k] = (float) (k % 3);
+            proc.setSeqPattern (p);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        }
+        const auto after = prop ("seqPattern");
+        settle();
+        check (proc.undo() && (settle(), prop ("seqPattern") == before), "Un arrastre sobre 16 pasos se deshace de una vez", "");
+        proc.redo();
+        settle();
+        check (prop ("seqPattern") == after, "y se rehace de una vez", "");
+    }
+    // STEP FX: a lane switched on and drawn
+    {
+        const auto before = prop ("stepFxPattern");
+        auto p = proc.stepFxPattern();
+        p.lane[1].target = StepFx::Pan;
+        p.lane[1].value[4] = 0.9f;
+        proc.setStepFxPattern (p);
+        undoRedo ("stepFxPattern", before, prop ("stepFxPattern"), "un carril de STEP FX");
+    }
+    // EDICIÓN: slices by hand, a hit, their order
+    {
+        const auto before = prop ("sliceMarks");
+        proc.setSliceMarks ({ 12000, 36000, 60000 });
+        undoRedo ("sliceMarks", before, prop ("sliceMarks"), "los cortes a mano");
+        HitEdits e;
+        e.add (30000, HitEdits::tolerance (rate));
+        const auto hitsBefore = prop ("hitEdits");
+        proc.setHitEdits (e);
+        undoRedo ("hitEdits", hitsBefore, prop ("hitEdits"), "un golpe añadido");
+        const auto orderBefore = prop ("sliceOrder");
+        proc.setSliceOrder ({ 2, 0, 1, 3 });
+        undoRedo ("sliceOrder", orderBefore, prop ("sliceOrder"), "el orden de los cortes");
+    }
+    // SYNC DAW
+    {
+        const auto before = prop ("keySync");
+        proc.setKeySync (true);
+        undoRedo ("keySync", before, prop ("keySync"), "SYNC DAW");
+        proc.setKeySync (false);
+        settle();
+    }
+    // the dice: each roll one step, with what it set beyond the parameters (the patterns)
+    {
+        settle();
+        const auto seqBefore = prop ("seqPattern");
+        const float rateBefore = proc.paramValue (P::ArpRate), modeBefore = proc.paramValue (P::ArpMode);
+        proc.rollArp();
+        settle();
+        const auto seqAfter = prop ("seqPattern");
+        const bool undone = proc.undo() && (settle(), prop ("seqPattern") == seqBefore && proc.paramValue (P::ArpRate) == rateBefore
+                                                        && proc.paramValue (P::ArpMode) == modeBefore);
+        const bool redone = proc.redo() && (settle(), prop ("seqPattern") == seqAfter);
+        check (seqAfter != seqBefore && undone && redone, "El dado de ARP · SEQ se deshace entero (pasos y ajustes) y se rehace", "");
+
+        const auto fxPatBefore = prop ("stepFxPattern");
+        proc.rollStepFx();
+        settle();
+        const auto fxPatAfter = prop ("stepFxPattern");
+        check (fxPatAfter != fxPatBefore && proc.undo() && (settle(), prop ("stepFxPattern") == fxPatBefore) && proc.redo()
+                   && (settle(), prop ("stepFxPattern") == fxPatAfter),
+               "El dado de STEP FX se deshace entero y se rehace", "");
+
+        std::vector<float> fxBefore;
+        for (int i = P::FxSlotBase; i < P::Count; ++i) fxBefore.push_back (proc.paramValue (i));
+        proc.rollFx();
+        settle();
+        bool same = proc.undo();
+        settle();
+        for (int i = P::FxSlotBase; i < P::Count; ++i) same = same && proc.paramValue (i) == fxBefore[(size_t) (i - P::FxSlotBase)];
+        check (same, "El dado de FX se deshace entero (todas las ranuras)", "");
+        proc.redo();
+        settle();
+
+        // three rolls in a row: three steps, undone one by one
+        std::vector<juce::String> seqs { prop ("seqPattern") };
+        for (int k = 0; k < 3; ++k)
+        {
+            proc.randomize();
+            settle();
+            seqs.push_back (prop ("seqPattern") + "|" + juce::String (proc.paramValue (P::Engine)) + "|" + juce::String (proc.paramValue (P::FltFreq)));
+        }
+        bool ordered = true;
+        for (int k = 2; k >= 0; --k)
+        {
+            ordered = ordered && proc.undo();
+            settle();
+            if (k > 0)
+                ordered = ordered && prop ("seqPattern") + "|" + juce::String (proc.paramValue (P::Engine)) + "|" + juce::String (proc.paramValue (P::FltFreq)) == seqs[(size_t) k];
+        }
+        check (ordered, "Tres tiradas del dado general seguidas: tres pasos, deshechos uno a uno en orden", "");
+    }
+    // automation (no gesture) is no step; a new change after Deshacer drops what could be redone
+    {
+        settle();
+        auto* pan = proc.apvts.getParameter ("pan");
+        while (proc.canRedo()) proc.redo();
+        settle();
+        const bool couldUndo = proc.canUndo();
+        auto* cut = proc.apvts.getParameter ("fltFreq");
+        cut->beginChangeGesture(); cut->setValueNotifyingHost (0.3f); cut->endChangeGesture();
+        settle();
+        pan->setValueNotifyingHost (0.95f);       // automation
+        settle();
+        proc.undo();
+        settle();
+        check (couldUndo && proc.paramValue (P::Pan) > 0.8f, "La automatización no es un paso (Deshacer no la toca)", "");
+        proc.redo();
+        settle();
+        proc.undo();
+        settle();
+        cut->beginChangeGesture(); cut->setValueNotifyingHost (0.7f); cut->endChangeGesture();
+        settle();
+        check (! proc.canRedo(), "Un cambio nuevo después de Deshacer borra lo que se podía rehacer", "");
+    }
+    // 300 changes: the history keeps 100 and the memory stays small (no audio copies for knobs and patterns)
+    {
+        auto* cut = proc.apvts.getParameter ("fltFreq");
+        for (int k = 0; k < 300; ++k)
+        {
+            cut->beginChangeGesture(); cut->setValueNotifyingHost ((float) (k % 2) * 0.5f + 0.2f); cut->endChangeGesture();
+            auto p = proc.seqPattern();
+            p.value[1][(size_t) (k % 16)] = (float) (k % 5);
+            proc.setSeqPattern (p);
+            proc.undo(); proc.redo();     // each closes its step at once
+        }
+        int steps = 0;
+        while (proc.undo()) ++steps;
+        check (steps <= 100 && steps >= 90, "El historial guarda como mucho 100 pasos", juce::String (steps) + " pasos");
+    }
     toneFile.deleteFile();
 }
 
@@ -11648,6 +11851,12 @@ int main (int argc, char* argv[])
         }
         std::printf ("bien\n");
         return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "historial")
+    {
+        auditHistory();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
     }
     if (argc > 1 && juce::String (argv[1]) == "chd")
     {

@@ -115,7 +115,7 @@ enum Id : int
     // the extensions, the voicing dial and the smooth voice leading, the bass (which note, how low), the strum (its
     // time, its direction), humanising, and the order with ARP · SEQ (off: CHD first; on: a chord on every step).
     ChdOn, ChdMode, ChdType, Chd6, Chd7, ChdMaj7, Chd9, Chd11, Chd13, ChdVoicing, ChdLead, ChdBass, ChdBassOct,
-    ChdStrum, ChdStrumDir, ChdHumanize, ChdPerStep, ChdButtons,
+    ChdStrum, ChdStrumDir, ChdHumanize, ChdPerStep, ChdButtons, ChdOctave,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase

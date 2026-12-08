@@ -284,7 +284,12 @@ void Player::chordFor (const Key& k, const Settings& s, int at, juce::MidiBuffer
         leadFrom = lastVoices;
     Notes voices;
     int bass = -1;
-    build (k.note, s, k.keyRoot, k.keyScale, leadFrom, voices, bass);
+    // Octava (08-12-2026): the root moved by whole octaves (as far as it stays a MIDI note), so the key and the
+    // degree are the same and the chord, its voicing and its bass move with it
+    int root = k.note + 12 * s.octave;
+    while (root > 127) root -= 12;
+    while (root < 0) root += 12;
+    build (root, s, k.keyRoot, k.keyScale, leadFrom, voices, bass);
     apply (voices, bass, at, k.velocity, k.channel, s, out);
     lastVoices = voices;
     lastBass = bass;
@@ -474,6 +479,7 @@ bool extOf (const Settings& s, int ext) noexcept
 void Keyboard::reset() noexcept
 {
     mapped.fill (-1);
+    mappedChannel.fill (1);
     heldAt.fill (0);
     pendType = -1;
     pendExtMask = pendExtOn = 0;
@@ -572,7 +578,7 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             requestExtOn.store (0, std::memory_order_relaxed);
         }
     }
-    constexpr std::int16_t button = -2;
+    constexpr std::int16_t button = -2, ended = -3;
     for (const auto meta : in)
     {
         const auto msg = meta.getMessage();
@@ -609,6 +615,7 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             if (d < 0)
                 continue;                                   // a key that does not sound
             mapped[(size_t) n] = (std::int16_t) d;
+            mappedChannel[(size_t) n] = (std::int8_t) juce::jlimit (1, 16, msg.getChannel());
             out.addEvent (juce::MidiMessage::noteOn (msg.getChannel(), d, msg.getVelocity()), at);
         }
         else if (msg.isNoteOff())
@@ -617,7 +624,23 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             const int m = mapped[(size_t) n];
             mapped[(size_t) n] = -1;
             if (m == button && n != latchKey)
+            {
+                // Hold (08-12-2026): letting go of a button ends the chords it shaped, as letting go of their keys
+                // would; before, the chord still held went back to the type of the panel (Mayor, in a major key)
+                const auto before = effective (s);
                 heldAt[(size_t) (n - buttonFirst)] = 0;
+                const auto after = effective (s);
+                bool changed = before.type != after.type;
+                for (int x = 0; x < numExtButtons; ++x)
+                    changed = changed || extOf (before, x) != extOf (after, x);
+                if (changed)
+                    for (int k = degreesFrom; k < 128; ++k)
+                        if (mapped[(size_t) k] >= 0)
+                        {
+                            out.addEvent (juce::MidiMessage::noteOff (mappedChannel[(size_t) k], mapped[(size_t) k]), at);
+                            mapped[(size_t) k] = ended;
+                        }
+            }
             else if (m >= 0)
                 out.addEvent (juce::MidiMessage::noteOff (msg.getChannel(), m), at);
         }

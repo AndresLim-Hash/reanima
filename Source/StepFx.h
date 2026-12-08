@@ -143,6 +143,8 @@ private:
         long long written = 0, origin = 0;
         double readPos = 0.0, speed = 1.0, oldPos = 0.0, oldSpeed = 1.0, segment = 0.0;
         int fadeLeft = 0, slices = 0;
+        int fadeTotal = 0;          // the length of the crossfade under way (Repetidor: its own, smooth)
+        float wetNow = 0.0f;        // Repetidor: how much of the repeat is heard, gliding (no jump at a step's start or end)
         // Phaser (4 all-pass stages a side), Vocal (three formants), Eco tiempo (the delay that changes length)
         float apZ[2][4] {}, apFb[2] {};
         Svf formant[3];

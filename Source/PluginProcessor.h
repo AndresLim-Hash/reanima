@@ -103,7 +103,7 @@ public:
     bool redo();
     bool canUndo() const noexcept { return historyPos > 0; }
     bool canRedo() const noexcept { return historyPos < (int) history.size(); }
-    void noteUserChange() noexcept { touched = true; }      // for changes made without a parameter gesture
+    void noteUserChange() noexcept;     // for changes made without a parameter gesture (a step of the history)
 
     // What the output did since the last call, for the meter.
     struct MeterReading { std::array<float, 2> peak {}, meanSquare {}; };
@@ -243,7 +243,11 @@ public:
     // SYNC DAW (07-12-2026): the key follows Live's (Live sends it to the REANIMA Link device, a MIDI effect of Max for
     // Live before Reanima, which passes it on as controllers 102 to 105). The project's, never a preset's.
     bool keySync() const { return (bool) apvts.state.getProperty ("keySync", false); }
-    void setKeySync (bool on) { apvts.state.setProperty ("keySync", on, nullptr); }
+    void setKeySync (bool on)
+    {
+        if (on) apvts.state.setProperty ("keySync", true, nullptr); else apvts.state.removeProperty ("keySync", nullptr);
+        noteUserChange();
+    }
     bool linkHeard();                                   // REANIMA Link's signal in the last 2.5 s
     // CHD: the notes it plays now, as a chord (for the detector), and the notes themselves.
     KeyDetect::Chord chdChord() const;
@@ -373,9 +377,25 @@ private:
     void parameterGestureChanged (int, bool starting) override;
 
     using Curve = std::array<float, Drone::curvePoints>;
+    // What the history keeps besides the parameters (08-12-2026): the state's own texts the user changes
+    // (ARP · SEQ's steps, STEP FX's lanes, EDICIÓN's slices and hits, SYNC DAW, the preset's name).
+    struct Props
+    {
+        juce::String seq, stepFx, sliceMarks, sliceOrder, hitEdits, presetName;
+        bool keySync = false;
+        bool operator== (const Props& o) const
+        {
+            return seq == o.seq && stepFx == o.stepFx && sliceMarks == o.sliceMarks && sliceOrder == o.sliceOrder
+                   && hitEdits == o.hitEdits && presetName == o.presetName && keySync == o.keySync;
+        }
+        bool operator!= (const Props& o) const { return ! (*this == o); }
+    };
+    Props currentProps() const;
+    void applyProps (const Props& p);
     struct Step
     {
         ParamSnapshot before {}, after {};
+        Props propsBefore, propsAfter;
         Curve curveBefore {}, curveAfter {};
         Audio audioBefore, audioAfter;          // empty when the sample did not change
         double rateBefore = 0, rateAfter = 0;
@@ -414,10 +434,12 @@ private:
     int historyPos = 0;                     // steps applied; the rest can be redone
     ParamSnapshot committed {};             // the state the last step ended in
     Curve committedCurve {};
+    Props committedProps;
     std::atomic<bool> touched { false };    // the user changed something since then
     std::atomic<int> gestures { 0 };
     std::atomic<double> lastGesture { 0.0 };
-    bool extendLast = false;                // a sample step still taking the values its analysis sets
+    bool extendLast = false;
+    int queuedSteps = 0;                    // Deshacer (-) / Rehacer (+) asked for while a sample was being analysed                // a sample step still taking the values its analysis sets
     bool restoring = false, presetLoading = false;
 
     // A/B (see compareSelect).

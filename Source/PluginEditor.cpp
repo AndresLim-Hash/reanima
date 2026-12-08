@@ -3275,6 +3275,7 @@ void ReanimaEditor::buildArpPage()
     chd.row (26);
     dimUnless (chd.add (std::make_unique<ChdButtonRow> (proc, false)), chdOn);
     chd.row (70);
+    dimUnless (chd.add (make<Knob> (st, P::ChdOctave)), chdOn);
     dimUnless (chd.add (make<Knob> (st, P::ChdVoicing)), chdOn);
     dimUnless (chd.add (make<Toggle> (st, P::ChdLead), 1.3f, 26), chdOn);
     dimUnless (chd.add (make<Knob> (st, P::ChdStrum)), chdOn);

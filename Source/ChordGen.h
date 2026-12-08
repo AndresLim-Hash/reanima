@@ -33,6 +33,7 @@ struct Settings
     int mode = ModeKey, type = TypeAuto;
     bool ext6 = false, ext7 = false, extMaj7 = false, ext9 = false, ext11 = false, ext13 = false;
     int voicing = 0;                // -12..12
+    int octave = 0;                 // -3..3: the whole chord (and its bass) octaves up or down
     bool lead = true;
     int bass = BassOff, bassOctaves = 1;
     float strumMs = 0.0f;
@@ -148,7 +149,8 @@ public:
     bool latchNow (bool latchAsked) const noexcept { return pendLatch >= 0 ? pendLatch == 1 : latchAsked; }
 
 private:
-    std::array<std::int16_t, 128> mapped {};     // per key: -1 none (or not sounding), else the note it plays
+    std::array<std::int16_t, 128> mapped {};     // per key: -1 none, -2 a button, -3 ended (its chord already off), else its note
+    std::array<std::int8_t, 128> mappedChannel {};
     std::array<unsigned, numButtons> heldAt {};   // Hold: when each button went down (0: up)
     unsigned clock = 0;
     int pendType = -1, pendExtMask = 0, pendExtOn = 0, pendLatch = -1;

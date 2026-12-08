@@ -1,3 +1,4 @@
+#include <set>
 // Offline checks of the analysis and the reconstruction engine on synthetic samples.
 // Run: build\ReanimaTests_artefacts\Release\ReanimaTests.exe
 
@@ -795,6 +796,166 @@ void chdChecks()
         check (hung == 0 && stray == 0, "CHD teclado: a storm of keys with CHD switched on and off leaves nothing hung and no stray note-off",
                juce::String (hung) + " hung, " + juce::String (stray) + " stray, " + juce::String (doubled) + " twice (allowed: two keys, one note)");
     }
+    // the keyboard into the player, as in the plug-in: what sounds after each event
+    {
+        struct Chain
+        {
+            Chd::Keyboard kb;
+            Chd::Player pl;
+            juce::MidiBuffer in, mid, out;
+            std::array<int, 128> on {};
+            int stray = 0, doubled = 0;
+            Chain() { pl.prepare (sr); }
+            void event (const juce::MidiMessage& m, const Chd::Settings& s, bool latch)
+            {
+                in.clear();
+                in.addEvent (m, 0);
+                kb.process (in, mid, s, latch, 0, StepSeq::ScaleMajor);
+                pl.process (mid, out, 64, kb.effective (s), 0, StepSeq::ScaleMajor);
+                count();
+            }
+            void idle (const Chd::Settings& s, bool latch, int blocks = 4)
+            {
+                for (int b = 0; b < blocks; ++b)
+                {
+                    in.clear();
+                    kb.process (in, mid, s, latch, 0, StepSeq::ScaleMajor);
+                    pl.process (mid, out, 64, kb.effective (s), 0, StepSeq::ScaleMajor);
+                    count();
+                }
+            }
+            void count()
+            {
+                for (const auto meta : out)
+                {
+                    const auto m = meta.getMessage();
+                    const int x = m.getNoteNumber();
+                    if (m.isNoteOn()) { doubled += on[(size_t) x] > 0; on[(size_t) x] = 1; }
+                    else if (m.isNoteOff()) { stray += on[(size_t) x] == 0; on[(size_t) x] = 0; }
+                }
+            }
+            std::vector<int> sounding() const
+            {
+                std::vector<int> v;
+                for (int n = 0; n < 128; ++n)
+                    if (on[(size_t) n]) v.push_back (n);
+                return v;
+            }
+            static juce::MidiMessage down (int n) { return juce::MidiMessage::noteOn (1, n, (juce::uint8) 100); }
+            static juce::MidiMessage up (int n) { return juce::MidiMessage::noteOff (1, n); }
+        };
+        const auto text = [] (const std::vector<int>& v) { juce::String t; for (int n : v) t << n << " "; return t; };
+        const auto pcsOf = [] (const std::vector<int>& v) { std::set<int> p; for (int n : v) p.insert (n % 12); return p; };
+        auto s = key;
+        juce::String bad;
+        // Hold: Do#2 (Menor) with Do3 sounds Do menor; letting go of Do#2 ends it (it does not go back to Do mayor)
+        {
+            Chain c;
+            c.event (Chain::down (49), s, false);
+            c.event (Chain::down (60), s, false);
+            if (pcsOf (c.sounding()) != std::set<int> { 0, 3, 7 }) bad << "not Do menor: " << text (c.sounding()) << " ";
+            c.event (Chain::up (49), s, false);
+            c.idle (s, false);
+            if (! c.sounding().empty()) bad << "still sounding after letting go of Menor: " << text (c.sounding()) << " ";
+            if (c.kb.effective (s).type != Chd::TypeAuto) bad << "type changed ";
+            c.event (Chain::up (60), s, false);
+            c.idle (s, false);
+            if (c.stray + c.doubled != 0 || ! c.sounding().empty()) bad << "stray/doubled after Do3 off ";
+            // the same key again plays its own chord (Auto: Do mayor)
+            c.event (Chain::down (60), s, false);
+            if (pcsOf (c.sounding()) != std::set<int> { 0, 4, 7 }) bad << "Do3 again not Do mayor: " << text (c.sounding()) << " ";
+            c.event (Chain::up (60), s, false);
+            // the key first, then the button: as before
+            c.event (Chain::down (49), s, false);
+            c.event (Chain::down (64), s, false);
+            c.event (Chain::up (64), s, false);
+            c.event (Chain::up (49), s, false);
+            c.idle (s, false);
+            if (c.stray + c.doubled != 0 || ! c.sounding().empty()) bad << "key-first order left notes ";
+            // two types held: letting go of the last ends the chord too (it does not fall to the other)
+            c.event (Chain::down (49), s, false);
+            c.event (Chain::down (51), s, false);
+            c.event (Chain::down (60), s, false);
+            if (pcsOf (c.sounding()) != std::set<int> { 0, 5, 7 }) bad << "not Do sus4: " << text (c.sounding()) << " ";
+            c.event (Chain::up (51), s, false);
+            c.idle (s, false);
+            if (! c.sounding().empty()) bad << "sus4 released, still sounding ";
+            c.event (Chain::up (60), s, false);
+            c.event (Chain::up (49), s, false);
+            c.idle (s, false);
+            if (c.stray + c.doubled != 0 || ! c.sounding().empty()) bad << "two types left notes ";
+        }
+        check (bad.isEmpty(), "CHD Hold: letting go of a button ends the chord it shaped (no fall back to Mayor), the type stays, nothing hangs", bad);
+
+        // Octava: the chord moves by octaves, with its bass, and stays in MIDI
+        bad = {};
+        {
+            for (const int oct : { -3, -1, 0, 1, 3 })
+            {
+                Chain c;
+                auto o = key;
+                o.octave = oct;
+                o.bass = Chd::BassRoot;
+                c.event (Chain::down (60), o, false);
+                const auto v = c.sounding();
+                if (v.empty() || pcsOf (v) != std::set<int> { 0, 4, 7 } || v.front() < 0 || v.back() > 127) bad << oct << ": " << text (v) << " ";
+                Chain base;
+                base.event (Chain::down (60), key, false);
+                if (! v.empty() && ! base.sounding().empty() && v.back() - base.sounding().back() != 12 * oct) bad << oct << " moved " << (v.back() - base.sounding().back()) << " ";
+                c.event (Chain::up (60), o, false);
+                c.idle (o, false);
+                if (! c.sounding().empty() || c.stray != 0) bad << oct << " left notes ";
+            }
+            // at the top: Do9 (key 120 is Do of the 6th octave from Do3) three octaves up stays under 128
+            Chain c;
+            auto o = key;
+            o.octave = 3;
+            o.ext13 = true;
+            c.event (Chain::down (120), o, false);
+            for (int n : c.sounding()) if (n > 127) bad << "over 127 ";
+            if (c.sounding().empty()) bad << "top key silent ";
+            c.event (Chain::up (120), o, false);
+            c.idle (o, false);
+            if (! c.sounding().empty()) bad << "top left notes ";
+            // moved while held: the chord follows at once, and still ends clean
+            Chain m;
+            auto mo = key;
+            m.event (Chain::down (62), mo, false);
+            const int low = m.sounding().front();
+            mo.octave = -1;
+            m.idle (mo, false);
+            if (m.sounding().empty() || m.sounding().front() != low - 12) bad << "held chord did not move ";
+            m.event (Chain::up (62), mo, false);
+            m.idle (mo, false);
+            if (! m.sounding().empty() || m.stray != 0) bad << "moved chord left notes ";
+        }
+        check (bad.isEmpty(), "CHD Octava: -3..+3 moves the chord and its bass by octaves (same degree), never past MIDI, follows a held chord", bad);
+
+        // a storm through both: Hold and Latch, octaves, sustain pedal, buttons and keys in any order
+        {
+            Chain c;
+            juce::Random rng (99);
+            std::array<int, 128> down {};
+            auto set = key;
+            bool latch = false;
+            for (int i = 0; i < 30000; ++i)
+            {
+                if (i % 701 == 0) set.octave = rng.nextInt (7) - 3;
+                if (i % 1301 == 0) latch = ! latch;
+                if (i % 401 == 0) c.event (juce::MidiMessage::controllerEvent (1, 64, rng.nextBool() ? 127 : 0), set, latch);
+                const int n = 46 + rng.nextInt (40);
+                const bool d = down[(size_t) n] == 0 ? rng.nextFloat() < 0.6f : rng.nextFloat() < 0.15f;
+                down[(size_t) n] = d ? 1 : 0;
+                c.event (d ? Chain::down (n) : Chain::up (n), set, latch);
+                if (rng.nextInt (8) == 0) c.idle (set, latch, 1);
+            }
+            for (int n = 0; n < 128; ++n)
+                if (down[(size_t) n]) c.event (Chain::up (n), set, latch);
+            c.idle (set, latch, 2000);
+            check (c.sounding().empty() && c.stray == 0, "CHD keyboard + player storm (Hold/Latch, octaves, sustain): nothing hung, no stray note-off",
+                   juce::String ((int) c.sounding().size()) + " hung, " + juce::String (c.stray) + " stray, " + juce::String (c.doubled) + " twice");
+        }
+    }
 }
 
 void stepFxChecks (std::shared_ptr<const SampleData> pluck)
@@ -1031,6 +1192,75 @@ void stepFxChecks (std::shared_ptr<const SampleData> pluck)
         }
     }
 
+    // 08-12-2026: the Repetidor without clicks. A clean tone (bass and middle, no noise) through steps that repeat and
+    // steps that do not, every slice size, the steps' values changing: the output's sharpest bend (second difference)
+    // against the dry tone's. A click is a bend many times the tone's own.
+    {
+        const auto sharpest = [] (const std::vector<float>& x, int from)
+        {
+            double m = 0.0;
+            for (size_t i = (size_t) from + 2; i < x.size(); ++i)
+                m = std::max (m, (double) std::abs (x[i] - 2.0f * x[i - 1] + x[i - 2]));
+            return m;
+        };
+        double worst = 0.0;
+        juce::String where;
+        for (const double bpm : { 90.0, 128.0, 174.0 })
+          for (const int block : { 64, 256, 1000 })
+            for (const int pattern : { 0, 1, 2, 3 })
+            {
+                StepFx::Pattern pt;
+                pt.lane[1].target = StepFx::Off;
+                pt.lane[0].target = StepFx::Repeat;
+                pt.lane[0].rate = 5;                 // 1/16 steps
+                for (int k = 0; k < StepFx::maxSteps; ++k)
+                    pt.lane[0].value[(size_t) k] = pattern == 0 ? (k % 2 == 0 ? 0.0f : 0.9f)            // on, off
+                                                 : pattern == 1 ? (float) (k % 6) / 5.0f                 // every slice, and off
+                                 : pattern == 2 ? (k % 4 == 3 ? 0.0f : 0.15f + 0.2f * (float) (k % 4))
+                                                : (k % 3 == 0 ? 0.0f : 0.95f);
+                StepFx::Processor fxp;
+                fxp.prepare (sr);
+                const int total = (int) (3.0 * sr);
+                std::vector<float> l ((size_t) total), r ((size_t) total), dry ((size_t) total);
+                for (int i = 0; i < total; ++i)
+                {
+                    const float t = (float) i / (float) sr;
+                    dry[(size_t) i] = l[(size_t) i] = r[(size_t) i] = 0.4f * std::sin (6.2831853f * 55.0f * t) + 0.2f * std::sin (6.2831853f * 330.0f * t);
+                }
+                for (int pos = 0; pos < total; pos += block)
+                {
+                    const int n = std::min (block, total - pos);
+                    StepFx::Clock clock;
+                    clock.playing = pattern != 3;                   // 3: Libre, its own clock
+                    clock.ppq = clock.playing ? pos * bpm / 60.0 / sr : -1.0;
+                    clock.bpm = bpm;
+                    fxp.process (l.data() + pos, r.data() + pos, n, true, pattern == 3 ? StepFx::Free : StepFx::Transport, clock, pt, 1.0f, 1.0f);
+                }
+                const double ratio = sharpest (l, 2000) / sharpest (dry, 2000);
+                if (std::getenv ("REP_DIAG") != nullptr && ratio > 4.0)
+                {
+                    const double lim = 4.0 * sharpest (dry, 2000);
+                    int shownN = 0;
+                    for (size_t i = 2002; i < l.size() && shownN < 12; ++i)
+                        if (std::abs (l[i] - 2.0f * l[i - 1] + l[i - 2]) > lim)
+                        {
+                            const double step = (double) i * bpm / 60.0 / sr * 4.0;
+                            std::printf ("  bpm %.0f pat %d i %d step %.3f (value %.2f) jump %.4f\n", bpm, pattern, (int) i, step,
+                                         pt.lane[0].value[(size_t) ((int) step % 16)], l[i] - l[i - 1]);
+                            ++shownN;
+                            i += 200;
+                        }
+                }
+                if (ratio > worst)
+                {
+                    worst = ratio;
+                    where = juce::String (bpm, 0) + " BPM, bloque " + juce::String (block) + juce::String (", patrón ") + juce::String (pattern);
+                }
+            }
+        check (worst < 4.0, "STEP FX Repetidor: no clicks at its repeats, its starts and its ends (sharpest bend vs the tone's)",
+               juce::String (worst, 1) + " x (" + where + ")");
+    }
+
     // 2c. 07-12-2026, the modulator: Swing, Duración, the envelope (Ataque, Caída), Ligado, the operations and the XY pad.
     {
         StepFx::Pattern gate;
@@ -1231,6 +1461,12 @@ int main()
     const auto pluckAudio = makePluck (220.0f, 2.0);
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     std::shared_ptr<const SampleData> pluck = SampleAnalysis::analyse (pluckAudio, sr, "pluck", false);
+    if (std::getenv ("SOLO_STEPFX") != nullptr)   // only STEP FX's checks (quick)
+    {
+        stepFxChecks (pluck);
+        std::printf ("\n%s (%d failures)\n", failures == 0 ? "ALL PASSED" : "SOME CHECKS FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
     const auto analysisMs = juce::Time::getMillisecondCounterHiRes() - t0;
     const auto& d = pluck->detected;
 

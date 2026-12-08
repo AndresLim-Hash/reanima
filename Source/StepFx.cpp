@@ -970,17 +970,44 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 const int w = (int) (now % size);
                 s.tape[0][(size_t) w] = L[i];
                 s.tape[1][(size_t) w] = R[i];
-                if (chunkStarts[(size_t) i] != 0 || (double) (now - s.origin) > span * 0.45)
+                const float a = juce::jlimit (0.0f, 1.0f, v[i]);
+                // Repetidor (08-12-2026): its repeats crossfade over 6 ms (a quarter of the slice at most) with a smooth
+                // curve, and what is heard of it glides in 4 ms; while it is not heard it follows the live signal, so a
+                // step that starts never brings back an old repeat (before: 3 ms straight crossfades from wherever the
+                // last repeat was, and the step's end a jump from the repeat to the live signal: loud clicks)
+                const bool repeat = lane.target == Repeat;
+                const double repSlice = repeat ? std::max (32.0, sliceBeats[sliceIndex (a)] * sliceSamples) : 0.0;
+                const int repFade = repeat ? std::max (16, (int) std::min (0.006 * rate, repSlice * 0.25)) : fadeN;
+                if (repeat)
                 {
-                    s.oldPos = s.readPos + s.speed;
-                    s.oldSpeed = s.speed;
-                    s.fadeLeft = fadeN;
+                    const float target = a > 0.0f ? 1.0f : 0.0f;
+                    const float glide = 1.0f / (float) (0.004 * rate);
+                    s.wetNow = target > s.wetNow ? std::min (target, s.wetNow + glide) : std::max (target, s.wetNow - glide);
+                }
+                if (repeat && a <= 0.0f && s.wetNow <= 0.0f)
+                {
+                    // not heard: it follows the live signal, ready to start a repeat from here
+                    s.origin = now;
+                    s.readPos = (double) now - 1.0;
+                    s.speed = 1.0;
+                    s.slices = 0;
+                    s.fadeLeft = 0;
+                }
+                else if (chunkStarts[(size_t) i] != 0 || (double) (now - s.origin) > span * 0.45)
+                {
+                    // Repetidor: a jump while another crossfade is under way carries on from what is mostly heard
+                    // (a repeat that loops at the very sample a step starts: two jumps, one sample apart)
+                    const bool keepOld = repeat && s.fadeLeft > 0 && (float) s.fadeLeft > 0.5f * (float) s.fadeTotal;
+                    if (! keepOld)
+                        s.oldPos = s.readPos + s.speed;
+                    s.oldSpeed = keepOld ? s.oldSpeed : s.speed;
+                    s.fadeLeft = repeat ? repFade : fadeN;
+                    s.fadeTotal = s.fadeLeft;
                     s.origin = now;
                     s.readPos = (double) now;
                     s.speed = 1.0;
                     s.slices = 0;
                 }
-                const float a = juce::jlimit (0.0f, 1.0f, v[i]);
                 const double t = (double) (now - s.origin);
                 float out[2];
                 if (lane.target == Freeze)
@@ -1001,15 +1028,23 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 else
                 {
                     double pos = (double) now;
-                    if (lane.target == Repeat)
+                    if (repeat && a <= 0.0f)
                     {
-                        const double slice = std::max (32.0, sliceBeats[sliceIndex (a)] * sliceSamples);
+                        // the step ended: the repeat plays on from where it was while it fades out
+                        pos = std::min ((double) now, s.readPos + 1.0);
+                        s.speed = 1.0;
+                    }
+                    else if (repeat)
+                    {
+                        const double slice = repSlice;
                         const int k = (int) std::floor (t / slice);
                         if (k != s.slices)
                         {
-                            s.oldPos = s.readPos + 1.0;
+                            if (! (s.fadeLeft > 0 && (float) s.fadeLeft > 0.5f * (float) s.fadeTotal))
+                                s.oldPos = s.readPos + 1.0;
                             s.oldSpeed = 1.0;
-                            s.fadeLeft = fadeN;
+                            s.fadeLeft = repFade;
+                            s.fadeTotal = repFade;
                             s.slices = k;
                         }
                         pos = (double) s.origin + (t - k * slice);
@@ -1045,14 +1080,16 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 }
                 if (s.fadeLeft > 0)
                 {
-                    const float g = (float) s.fadeLeft / (float) fadeN;
+                    float g = (float) s.fadeLeft / (float) (repeat ? std::max (1, s.fadeTotal) : fadeN);
+                    if (repeat)
+                        g = 0.5f - 0.5f * std::cos (g * pi);        // smooth at both ends
                     s.oldPos = std::min ((double) now, s.oldPos);
                     for (int c = 0; c < 2; ++c)
                         out[c] += g * (tapeAt (c, s, s.oldPos) - out[c]);
                     s.oldPos += s.oldSpeed;
                     --s.fadeLeft;
                 }
-                const float wet = lane.target == Repeat || lane.target == TapeStop ? juce::jlimit (0.0f, 1.0f, a * 10.0f) : a;
+                const float wet = repeat ? s.wetNow : lane.target == TapeStop ? juce::jlimit (0.0f, 1.0f, a * 10.0f) : a;
                 if (wet > 0.0f)
                 {
                     L[i] += wet * (out[0] - L[i]);

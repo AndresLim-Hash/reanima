@@ -450,6 +450,7 @@ void ReanimaProcessor::setSliceOrder (const std::vector<int>& order)
         apvts.state.removeProperty ("sliceOrder", nullptr);
     else
         apvts.state.setProperty ("sliceOrder", text.joinIntoString (","), nullptr);
+    noteUserChange();
     updateSlices();
 }
 
@@ -671,6 +672,7 @@ void ReanimaProcessor::setHitEdits (const HitEdits& edits)
         apvts.state.removeProperty ("hitEdits", nullptr);
     else
         apvts.state.setProperty ("hitEdits", text, nullptr);
+    noteUserChange();
     updateSlices();
 }
 
@@ -723,6 +725,7 @@ void ReanimaProcessor::setSliceMarks (std::vector<int> marks)
     apvts.state.setProperty ("sliceMarks", text.joinIntoString (","), nullptr);
     if ((int) paramValue (P::SliceBy) != P::SliceManual)
         setParam (P::SliceBy, (float) P::SliceManual);
+    noteUserChange();
     updateSlices();
 }
 
@@ -1358,6 +1361,7 @@ Chd::Settings ReanimaProcessor::chdSettings (const ParamSnapshot& p) noexcept
     s.ext11 = on (P::Chd11);
     s.ext13 = on (P::Chd13);
     s.voicing = juce::roundToInt (p[(size_t) P::ChdVoicing]);
+    s.octave = juce::roundToInt (p[(size_t) P::ChdOctave]);
     s.lead = on (P::ChdLead);
     s.bass = (int) p[(size_t) P::ChdBass];
     s.bassOctaves = (int) p[(size_t) P::ChdBassOct] + 1;
@@ -1502,6 +1506,7 @@ void ReanimaProcessor::setStepFxPattern (const StepFx::Pattern& p)
         apvts.state.setProperty ("stepFxPattern", p.toString(), nullptr);
     stepFxText = apvts.state.getProperty ("stepFxPattern").toString();
     stepFxShared.write (p);
+    noteUserChange();
 }
 
 void ReanimaProcessor::setSeqPattern (const StepSeq::Pattern& p)
@@ -1512,6 +1517,7 @@ void ReanimaProcessor::setSeqPattern (const StepSeq::Pattern& p)
         apvts.state.setProperty ("seqPattern", p.toString(), nullptr);
     arpPatternText = apvts.state.getProperty ("seqPattern").toString();
     arpPattern.write (p);
+    noteUserChange();
 }
 
 void ReanimaProcessor::applyStepFxPreset (int index)
@@ -2039,6 +2045,8 @@ void ReanimaProcessor::finishLoad (Load& load)
         Step step;
         step.before = committed;
         step.curveBefore = committedCurve;
+        step.propsBefore = committedProps;
+        step.propsAfter = currentProps();
         step.audioBefore = load.before;
         step.rateBefore = load.rateBefore;
         step.nameBefore = load.nameBefore;
@@ -2506,6 +2514,56 @@ void ReanimaProcessor::rememberCurrentSample (Load& load) const
 }
 
 //==============================================================================
+void ReanimaProcessor::noteUserChange() noexcept
+{
+    if (restoring)
+        return;
+    touched = true;
+    lastGesture = juce::Time::getMillisecondCounterHiRes();
+}
+
+ReanimaProcessor::Props ReanimaProcessor::currentProps() const
+{
+    const auto& st = apvts.state;
+    Props p;
+    p.seq = st.getProperty ("seqPattern").toString();
+    p.stepFx = st.getProperty ("stepFxPattern").toString();
+    p.sliceMarks = st.getProperty ("sliceMarks").toString();
+    p.sliceOrder = st.getProperty ("sliceOrder").toString();
+    p.hitEdits = st.getProperty ("hitEdits").toString();
+    p.presetName = st.getProperty ("presetName").toString();
+    p.keySync = (bool) st.getProperty ("keySync", false);
+    return p;
+}
+
+// Puts the state's texts back as a step had them: the same as setting them by hand, without a new step.
+void ReanimaProcessor::applyProps (const Props& p)
+{
+    auto& st = apvts.state;
+    const auto put = [&st] (const char* id, const juce::String& text)
+    {
+        if (text.isEmpty())
+            st.removeProperty (id, nullptr);
+        else
+            st.setProperty (id, text, nullptr);
+    };
+    put ("seqPattern", p.seq);
+    put ("stepFxPattern", p.stepFx);
+    put ("sliceMarks", p.sliceMarks);
+    put ("sliceOrder", p.sliceOrder);
+    put ("hitEdits", p.hitEdits);
+    put ("presetName", p.presetName);
+    if (p.keySync)
+        st.setProperty ("keySync", true, nullptr);
+    else
+        st.removeProperty ("keySync", nullptr);
+    arpPatternText = p.seq;
+    arpPattern.write (StepSeq::Pattern::fromString (p.seq));
+    stepFxText = p.stepFx;
+    stepFxShared.write (StepFx::Pattern::fromString (p.stepFx));
+    updateSlices();
+}
+
 void ReanimaProcessor::parameterGestureChanged (int, bool starting)
 {
     if (restoring)
@@ -2538,19 +2596,23 @@ void ReanimaProcessor::commitHistory (bool atOnce)
     ParamSnapshot now;
     snapshot (now);
     const auto curve = currentCurve();
+    const auto props = currentProps();
 
     if (extendLast && historyPos == (int) history.size() && ! history.empty())
     {
         history.back().after = now;
         history.back().curveAfter = curve;
+        history.back().propsAfter = props;
     }
-    else if (touched.load() && (now != committed || curve != committedCurve))
+    else if (touched.load() && (now != committed || curve != committedCurve || props != committedProps))
     {
         Step step;
         step.before = committed;
         step.after = now;
         step.curveBefore = committedCurve;
         step.curveAfter = curve;
+        step.propsBefore = committedProps;
+        step.propsAfter = props;
         pushStep (std::move (step));
     }
 
@@ -2558,11 +2620,13 @@ void ReanimaProcessor::commitHistory (bool atOnce)
     touched = false;
     committed = now;
     committedCurve = curve;
+    committedProps = props;
 }
 
 void ReanimaProcessor::pushStep (Step step)
 {
     constexpr size_t maxSteps = 100;
+    queuedSteps = 0;                // a new step: what was waiting to be undone or redone no longer applies
     history.resize ((size_t) historyPos);
     history.push_back (std::move (step));
     if (history.size() > maxSteps)
@@ -2590,8 +2654,14 @@ void ReanimaProcessor::pushStep (Step step)
 bool ReanimaProcessor::undo()
 {
     commitHistory (true);       // what was just done is the step to undo, even within 250 ms
-    if (historyPos == 0 || (loading.load() && ! analysisOnlyLoad.load()))
+    if (historyPos + queuedSteps <= 0)
         return false;
+    // (08-12-2026) while a sample is being analysed (Reverse, a new sample) the step waits for it, instead of being lost
+    if (loading.load() && ! analysisOnlyLoad.load())
+    {
+        --queuedSteps;
+        return true;
+    }
     restore (history[(size_t) --historyPos], false);
     return true;
 }
@@ -2599,8 +2669,13 @@ bool ReanimaProcessor::undo()
 bool ReanimaProcessor::redo()
 {
     commitHistory (true);       // what was just done is the step to undo, even within 250 ms
-    if (historyPos == (int) history.size() || (loading.load() && ! analysisOnlyLoad.load()))
+    if (historyPos + queuedSteps >= (int) history.size())
         return false;
+    if (loading.load() && ! analysisOnlyLoad.load())
+    {
+        ++queuedSteps;
+        return true;
+    }
     restore (history[(size_t) historyPos++], true);
     return true;
 }
@@ -2638,8 +2713,13 @@ void ReanimaProcessor::restore (const Step& step, bool forward)
         startLoad (std::move (load));
     }
 
+    // the state's texts (patterns, slices, hits, SYNC DAW, the name), after the parameters (the slices follow them)
+    if (step.propsBefore != step.propsAfter)
+        applyProps (forward ? step.propsAfter : step.propsBefore);
+
     snapshot (committed);
     committedCurve = currentCurve();
+    committedProps = currentProps();
     touched = false;
     restoring = false;
     sendChangeMessage();
@@ -2756,6 +2836,14 @@ void ReanimaProcessor::handleAsyncUpdate()
     }
     if (done != nullptr)
         finishLoad (*done);
+    // Deshacer / Rehacer asked for while the analysis ran: now, one after another (each may start another analysis)
+    while (queuedSteps != 0 && ! loading.load())
+    {
+        const bool back = queuedSteps < 0;
+        queuedSteps += back ? 1 : -1;
+        if (back ? historyPos > 0 : historyPos < (int) history.size())
+            restore (history[(size_t) (back ? --historyPos : historyPos++)], ! back);
+    }
 
     // Switching between one shot and loop by hand: a loop starts at once and stops quickly (Ataque and
     // Release are its fades); back to one shot, the sample's own envelope.
@@ -3054,7 +3142,10 @@ bool ReanimaProcessor::loadPreset (const juce::File& file, PresetLoad* result)
     presetLoading = false;
     apvts.state.setProperty ("snapPinned", pinned, nullptr);       // the user's, not the preset's
     apvts.state.setProperty ("welcomeShown", welcomed, nullptr);   // the instance's, not the preset's
-    apvts.state.setProperty ("keySync", synced, nullptr);           // the project's (SYNC DAW), not the preset's
+    if (synced)                                                     // the project's (SYNC DAW), not the preset's
+        apvts.state.setProperty ("keySync", true, nullptr);
+    else
+        apvts.state.removeProperty ("keySync", nullptr);
     if (settingsOnly)
     {
         for (size_t k = 0; k < keptParams.size(); ++k)

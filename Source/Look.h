@@ -339,7 +339,7 @@ inline juce::String value (int index, double v)
         return v >= 1000.0 ? juce::String (v / 1000.0, 2) + " kHz"
              : v < 10.0    ? juce::String (v, 2) + " Hz"
                            : juce::String (juce::roundToInt (v)) + " Hz";
-    if (unit == "st" || unit == "ct")
+    if (unit == "st" || unit == "ct" || (unit == "oct" && d.step >= 1.0f))
         return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " " + unit;
     if (unit.isNotEmpty())
         return juce::String (v, 1) + " " + unit;
