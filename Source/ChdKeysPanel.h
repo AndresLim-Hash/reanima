@@ -6,7 +6,8 @@
 //  - every note the voices play (after CHD and ARP · SEQ) in orange: full while its key is down, dimmer while the
 //    sustain pedal or the sostenuto keeps it, faint for a note of CHD's chord that ARP · SEQ is not playing now;
 //  - the keys as they come (the MIDI keyboard, the host, this panel's mouse) with a white outline and a dot;
-//  - the keys that do not sound with CHD on (black from Do3, everything under Do2) dimmed.
+//  - with CHD on, the keys that do not sound dimmed (black from Do3, everything under Do2); with CHD off every key
+//    looks the same (09-12-2026, the user).
 // Five octaves are seen (Do1 to Do6 at first); the arrows move them an octave, and an arrow lights when a note sounds
 // out of sight on its side. A key goes dark when it is let go (unless the pedal keeps it): never a key left lit.
 // The keys can be played with the mouse (as if they came from the MIDI keyboard, CHD's buttons included).
@@ -110,7 +111,7 @@ private:
     std::vector<Key> keys;
     int first = 36;                                    // Do1
     ReanimaProcessor::PanelKeys shown;
-    bool latch = false, outBelow = false, outAbove = false;
+    bool latch = false, chdOn = false, outBelow = false, outAbove = false;
     juce::String chordName;
     int keyRoot = 0, keyScale = 0, keyTicks = 0;
     int mouseKey = -1;
@@ -150,8 +151,8 @@ private:
         }
     }
 
-    // What sounds with CHD on: the buttons, Si2, the white keys from Do3 (the degrees); the rest is silent.
-    static bool silent (int n) noexcept { return n < Chd::buttonFirst || (n >= Chd::degreesFrom && isBlack (n)); }
+    // Dimmed only with CHD on: what does not sound then (under Do2, the black keys from Do3). Off, every key plays.
+    bool silent (int n) const noexcept { return chdOn && (n < Chd::buttonFirst || (n >= Chd::degreesFrom && isBlack (n))); }
     static int buttonOf (int n) noexcept
     {
         return n >= Chd::buttonFirst && n < Chd::buttonFirst + Chd::numButtons ? n - Chd::buttonFirst : -1;
@@ -331,6 +332,7 @@ private:
     {
         const auto now = proc.panelKeys();
         const bool latchNow = proc.paramValue (P::ChdButtons) > 0.5f;
+        const bool chdNow = proc.paramValue (P::ChdOn) > 0.5f;
         // the key in use (for the degrees) a few times a second
         bool keyChanged = false;
         if (keyTicks-- <= 0)
@@ -344,11 +346,12 @@ private:
         const auto same = [] (const std::uint64_t (&a)[2], const std::uint64_t (&b)[2]) { return a[0] == b[0] && a[1] == b[1]; };
         const bool chordChanged = ! same (now.chord, shown.chord) || ! same (now.playing, shown.playing);
         const bool changed = chordChanged || ! same (now.in, shown.in) || ! same (now.held, shown.held)
-                             || now.buttons != shown.buttons || latchNow != latch || keyChanged;
+                             || now.buttons != shown.buttons || latchNow != latch || chdNow != chdOn || keyChanged;
         if (! changed)
             return;
         shown = now;
         latch = latchNow;
+        chdOn = chdNow;
         if (chordChanged)
         {
             // the chord: CHD's when it plays one, else what sounds

@@ -46,10 +46,10 @@ jobs:
           cp LEEME_MAC.txt dmg/LEEME.txt
           cp LICENSE.md LICENCIAS_TERCEROS.md dmg/
           mkdir -p "dmg/REANIMA Link" && cp "link/REANIMA Link.amxd" link/LEEME.md "dmg/REANIMA Link/"
-          hdiutil create -volname "Reanima 2.9.0" -srcfolder dmg -fs HFS+ -format UDZO -ov Reanima-2.9.0-macOS.dmg
-          hdiutil verify Reanima-2.9.0-macOS.dmg
+          hdiutil create -volname "Reanima 3.0" -srcfolder dmg -fs HFS+ -format UDZO -ov Reanima-3.0-macOS.dmg
+          hdiutil verify Reanima-3.0-macOS.dmg
           # Mount it once and check the plugins inside are intact and still signed.
-          hdiutil attach -nobrowse -mountpoint /tmp/rdmg Reanima-2.9.0-macOS.dmg
+          hdiutil attach -nobrowse -mountpoint /tmp/rdmg Reanima-3.0-macOS.dmg
           ls -la /tmp/rdmg
           # Run the installer from the disk image exactly as a user would (same package, same postinstall), then check the result.
           sudo installer -pkg "/tmp/rdmg/Instalar Reanima.pkg" -target / -verboseR
@@ -72,4 +72,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Reanima-macOS-dmg
-          path: Reanima-2.9.0-macOS.dmg
+          path: Reanima-3.0-macOS.dmg

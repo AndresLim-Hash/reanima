@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>Reanima 2.9.0</title>
+    <title>Reanima 3.0</title>
     <organization>com.blackpanda</organization>
     <welcome file="welcome.html" mime-type="text/html"/>
     <license file="license.txt" mime-type="text/plain"/>
@@ -28,8 +28,8 @@
     <choice id="manual" title="Manuales en PDF" description="Guía rápida y Guía completa. Se instalan en Aplicaciones › Blackpanda › Reanima › Manual.">
         <pkg-ref id="com.blackpanda.reanima.manual"/>
     </choice>
-    <pkg-ref id="com.blackpanda.reanima.vst3" version="2.9.0" onConclusion="none">ReanimaVST3.pkg</pkg-ref>
-    <pkg-ref id="com.blackpanda.reanima.au" version="2.9.0" onConclusion="none">ReanimaAU.pkg</pkg-ref>
-    <pkg-ref id="com.blackpanda.reanima.link" version="2.9.0" onConclusion="none">ReanimaLink.pkg</pkg-ref>
-    <pkg-ref id="com.blackpanda.reanima.manual" version="2.9.0" onConclusion="none">ReanimaManual.pkg</pkg-ref>
+    <pkg-ref id="com.blackpanda.reanima.vst3" version="3.0" onConclusion="none">ReanimaVST3.pkg</pkg-ref>
+    <pkg-ref id="com.blackpanda.reanima.au" version="3.0" onConclusion="none">ReanimaAU.pkg</pkg-ref>
+    <pkg-ref id="com.blackpanda.reanima.link" version="3.0" onConclusion="none">ReanimaLink.pkg</pkg-ref>
+    <pkg-ref id="com.blackpanda.reanima.manual" version="3.0" onConclusion="none">ReanimaManual.pkg</pkg-ref>
 </installer-gui-script>

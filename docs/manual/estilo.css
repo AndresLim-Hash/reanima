@@ -20,7 +20,7 @@
   size: A4;
   margin: 19mm 17mm 20mm 17mm;
   @bottom-center { content: counter(page); font: 600 8.5pt "Segoe UI", sans-serif; color: #5b6475; }
-  @bottom-right { content: "Blackpanda · Reanima 2.9"; font: 7pt "Segoe UI", sans-serif; color: #a3abb9; }
+  @bottom-right { content: "Blackpanda · Reanima 3.0"; font: 7pt "Segoe UI", sans-serif; color: #a3abb9; }
 }
 @page portada { margin: 0; @bottom-center { content: none } @bottom-right { content: none } }
 @page oscura  { margin: 0; @bottom-center { content: none } @bottom-right { content: none } }

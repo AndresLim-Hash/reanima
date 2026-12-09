@@ -7170,6 +7170,81 @@ void auditArp()
     check (read && count == 16 && second == 64 && file.getFileName().contains ("4 comp"),
            "Arrastrar MIDI: el clip con las 16 negras de 4 compases, la 2.ª en Mi (+2 grados)",
            juce::String (count) + " notas, " + file.getFileName() + ", última en el tick " + juce::String (lastTick, 0));
+    // 09-12-2026: a dice roll (or a turn of Ritmo) to a slower rate while a chord is held never stops the arpeggio:
+    // the steps go on at the new rate from the next one, with the DAW playing or on Reanima's own clock.
+    {
+        const double rate = 48000.0;
+        StepSeq::Pattern p;
+        const double rates[][2] = { { 0.125, 1.0 }, { 0.25, 1.0 }, { 0.25, 2.0 }, { 1.0 / 6.0, 0.5 }, { 0.5, 0.25 } };
+        juce::String bad;
+        for (const bool host : { true, false })
+            for (const auto& r : rates)
+            {
+                StepSeq::Player player;
+                player.prepare (rate);
+                StepSeq::Settings s;
+                s.on = true;
+                s.stepBeats = r[0];
+                s.gate = 1.0f;
+                juce::MidiBuffer in, out;
+                const int block = 256;
+                const double change = 8.0;                       // seconds of the first rate (16 bars at 120)
+                juce::int64 firstAfter = -1;
+                const auto total = (juce::int64) (12.0 * rate), at0 = (juce::int64) (change * rate);
+                for (juce::int64 at = 0; at < total; at += block)
+                {
+                    in.clear();
+                    if (at == 0)
+                        for (const int k : { 60, 64, 67 })
+                            in.addEvent (juce::MidiMessage::noteOn (1, k, (juce::uint8) 90), 0);
+                    if (at >= at0)
+                        s.stepBeats = r[1];
+                    player.process (in, out, block, s, p, host, at / rate * 2.0, 120.0);
+                    for (const auto meta : out)
+                        if (meta.getMessage().isNoteOn() && at >= at0 && firstAfter < 0)
+                            firstAfter = at + meta.samplePosition - at0;
+                }
+                // the next step of the new rate comes within one of its steps (a beat at 120 = 24000 samples)
+                const double limit = r[1] * 24000.0 + 512.0;
+                if (firstAfter < 0 || firstAfter > limit)
+                    bad << (host ? "DAW " : "propio ") << juce::String (r[0], 3) << " -> " << juce::String (r[1], 3) << ": "
+                        << (firstAfter < 0 ? juce::String ("ninguna nota") : juce::String (firstAfter / rate, 2) + " s") << "; ";
+            }
+        check (bad.isEmpty(), "Cambiar el Ritmo con un acorde mantenido (el dado) no para el arpegio: sigue en el siguiente paso", bad);
+    }
+    {
+        // the same through the plug-in: a chord held, thirty rolls of the ARP · SEQ dice one after another, and after
+        // each one the arpeggio still plays (some note within two bars at 120)
+        juce::MidiBuffer held;
+        held.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        for (const int k : { 60, 64, 67 })
+            held.addEvent (juce::MidiMessage::noteOn (1, k, 0.8f), 1);
+        buf.clear();
+        proc.processBlock (buf, held);
+        const auto play = [&] (double seconds)
+        {
+            float top = 0.0f;
+            for (int b = 0; b < (int) (seconds * rate / 256); ++b)
+            {
+                m.clear();
+                buf.clear();
+                proc.processBlock (buf, m);
+                top = std::max (top, buf.getMagnitude (0, 0, 256));
+            }
+            return top;
+        };
+        play (1.0);
+        juce::String silent;
+        for (int roll = 0; roll < 30; ++roll)
+        {
+            const auto which = proc.rollArp();
+            proc.serviceMessageThread();
+            const float top = play (4.0);
+            if (top < 1.0e-4f)
+                silent << which << " (" << StepSeq::rateBeats ((int) proc.paramValue (P::ArpRate)) << " tiempos); ";
+        }
+        check (silent.isEmpty(), "En el plugin: 30 tiradas del dado de ARP · SEQ con un acorde mantenido, y el arpegio nunca se para", silent);
+    }
 }
 
 //==============================================================================

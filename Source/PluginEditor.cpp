@@ -70,7 +70,9 @@ void HeaderBar::paint (juce::Graphics& g)
 
     g.setColour (Theme::accent);
     g.setFont (Theme::font (10.0f, true).withExtraKerningFactor (0.1f));
-    g.drawFittedText (P::u8 ("BLACKPANDA  ·  v" JucePlugin_VersionString), 14, 35, 180, 14, juce::Justification::centredLeft, 1, 0.7f);
+    // the version as it is called (09-12-2026): 3.0, not 3.0.0 (a patch number shows only when it is not 0)
+    static const juce::String version = [] { juce::String v (JucePlugin_VersionString); return v.endsWith (".0") && v.retainCharacters (".").length() == 2 ? v.dropLastCharacters (2) : v; }();
+    g.drawFittedText (P::u8 ("BLACKPANDA  ·  v") + version, 14, 35, 180, 14, juce::Justification::centredLeft, 1, 0.7f);
 
     for (const auto card : { presetCard, sampleCard, engineCard })
     {

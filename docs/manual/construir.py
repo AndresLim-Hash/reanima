@@ -40,7 +40,7 @@ DOCUMENTOS = {
     "rapida": ("guia_rapida.html", "Reanima — Guía rápida.pdf", "Reanima · Guía rápida",
                "De un solo sample a un instrumento en diez minutos."),
     "completa": ("guia_completa.html", "Reanima — Guía completa.pdf", "Reanima · Guía completa",
-                 "Todo Reanima 2.9 en tres niveles: Básico, Intermedio y Avanzado."),
+                 "Todo Reanima 3.0 en tres niveles: Básico, Intermedio y Avanzado."),
 }
 
 # Recortes: nombre -> (captura, rectángulo en unidades de la ventana, o claves de secciones.json a unir)

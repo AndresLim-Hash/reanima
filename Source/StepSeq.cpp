@@ -743,6 +743,13 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
             arpIndex = 0;
         running = true;
         const double b1 = b0 + (to - from) * beatsPerSample;
+        // 09-12-2026: lastFired counts steps of the rate it was played at. Ritmo changed while the keys are held (a
+        // dice roll, a turn of the knob): counted again at the new rate, the next step of the new grid plays on time.
+        // Before, a slower rate waited for the new count to reach the old one (1/32 to 1/4: eight times as long, the
+        // arpeggio silent for bars).
+        if (firedStepBeats != sb && lastFired != std::numeric_limits<juce::int64>::min() && lastFired >= 0)
+            lastFired = (juce::int64) std::ceil (b0 / sb - 1.0e-9) - 1;
+        firedStepBeats = sb;
         const auto first = (juce::int64) std::floor (b0 / sb) - 1;
         const auto last = (juce::int64) std::floor (b1 / sb);
         for (juce::int64 k = std::max (first, lastFired + 1); k <= last; ++k)

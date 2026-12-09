@@ -131,6 +131,7 @@ private:
     juce::int64 anchorSample = 0;           // exactClock: where the free clock (re)started or the tempo changed
     double anchorBeat = 0.0, anchorBps = 0.0;
     juce::int64 arpIndex = 0, lastFired = std::numeric_limits<juce::int64>::min();
+    double firedStepBeats = 0.0;    // the step length lastFired counts in (09-12-2026)
     juce::Random rng { 12345 };
     std::atomic<unsigned> chordVersion { 0 };
     Chord chordCopy;
