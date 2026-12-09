@@ -14,6 +14,7 @@
         <line choice="vst3"/>
         <line choice="au"/>
         <line choice="link"/>
+        <line choice="manual"/>
     </choices-outline>
     <choice id="vst3" title="Reanima VST3" description="Para Ableton Live, Cubase, Bitwig, REAPER, Studio One... Se instala en /Library/Audio/Plug-Ins/VST3/Blackpanda.">
         <pkg-ref id="com.blackpanda.reanima.vst3"/>
@@ -24,7 +25,11 @@
     <choice id="link" title="REANIMA Link (Ableton Live)" description="Dispositivo de Max for Live que manda la escala de Live a Reanima. Se instala en tu User Library de Ableton (Presets › MIDI Effects › Max MIDI Effect) y aparece en el navegador de Live.">
         <pkg-ref id="com.blackpanda.reanima.link"/>
     </choice>
+    <choice id="manual" title="Manuales en PDF" description="Guía rápida y Guía completa. Se instalan en Aplicaciones › Blackpanda › Reanima › Manual.">
+        <pkg-ref id="com.blackpanda.reanima.manual"/>
+    </choice>
     <pkg-ref id="com.blackpanda.reanima.vst3" version="2.9.0" onConclusion="none">ReanimaVST3.pkg</pkg-ref>
     <pkg-ref id="com.blackpanda.reanima.au" version="2.9.0" onConclusion="none">ReanimaAU.pkg</pkg-ref>
     <pkg-ref id="com.blackpanda.reanima.link" version="2.9.0" onConclusion="none">ReanimaLink.pkg</pkg-ref>
+    <pkg-ref id="com.blackpanda.reanima.manual" version="2.9.0" onConclusion="none">ReanimaManual.pkg</pkg-ref>
 </installer-gui-script>

@@ -12,6 +12,7 @@ Dónde se instala (para todos los usuarios del Mac):
   VST3: /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3
   AU:   /Library/Audio/Plug-Ins/Components/Reanima.component
 
+  Manuales: /Aplicaciones/Blackpanda/Reanima/Manual (Guía rápida y Guía completa en PDF)
   REANIMA Link: tu User Library de Ableton > Presets > MIDI Effects > Max MIDI Effect
                 (por defecto ~/Música/Ableton/User Library; si en Live elegiste otra, se usa esa)
 

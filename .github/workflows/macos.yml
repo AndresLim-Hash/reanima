@@ -62,6 +62,7 @@ jobs:
           ls -la "/Library/Application Support/Blackpanda/Reanima/REANIMA Link"
           echo "usuario de la consola: $(stat -f%Su /dev/console)"
           ls -la "$HOME/Music/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect/REANIMA Link.amxd"
+          ls -la /Applications/Blackpanda/Reanima/Manual/*.pdf
 
       - uses: actions/upload-artifact@v4
         with:
