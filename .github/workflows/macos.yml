@@ -58,6 +58,10 @@ jobs:
           codesign --verify --deep --strict /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3 /Library/Audio/Plug-Ins/Components/Reanima.component && echo "firmas OK"
           lipo -info /Library/Audio/Plug-Ins/Components/Reanima.component/Contents/MacOS/Reanima
           auval -v aumu Rnm1 Bpnd | tail -3
+          # REANIMA Link: in Application Support and in the logged-in user's Ableton User Library.
+          ls -la "/Library/Application Support/Blackpanda/Reanima/REANIMA Link"
+          echo "usuario de la consola: $(stat -f%Su /dev/console)"
+          ls -la "$HOME/Music/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect/REANIMA Link.amxd"
 
       - uses: actions/upload-artifact@v4
         with:

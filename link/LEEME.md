@@ -20,9 +20,10 @@ SYNC DAW se guarda con el proyecto; los presets no lo cambian.
 
 ## Instalación
 
-Copia `REANIMA Link.amxd` en
-`Documentos\Ableton\User Library\Presets\MIDI Effects\Max MIDI Effect\`.
-En Live aparece en el navegador. Para cargarlo, arrástralo a la pista o haz doble clic con la pista seleccionada.
+Los instaladores de Reanima (el .exe de Windows y el .pkg del .dmg de Mac) lo instalan solos en tu User Library de
+Ableton, en `Presets\MIDI Effects\Max MIDI Effect\`: la que tenga configurada Live o, si no, la de por
+defecto (`Documentos\Ableton\User Library` en Windows, `~/Música/Ableton/User Library` en Mac). Para instalarlo a mano, copia ahí
+`REANIMA Link.amxd`. En Live aparece en el navegador. Para cargarlo, arrástralo a la pista o haz doble clic con la pista seleccionada.
 
 ## Guardarlo con el proyecto
 

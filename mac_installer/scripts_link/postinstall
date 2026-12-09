@@ -1,0 +1,25 @@
+#!/bin/sh
+# Runs after REANIMA Link is installed in /Library/Application Support/Blackpanda/Reanima/REANIMA Link.
+# Copies the Max for Live device to the User Library of whoever is logged in, where Live's browser shows it:
+# the User Library set in Live's preferences (Library.cfg of the most recently used Live), or the default one.
+SRC="/Library/Application Support/Blackpanda/Reanima/REANIMA Link/REANIMA Link.amxd"
+U="$(stat -f%Su /dev/console 2>/dev/null)"
+if [ -z "$U" ] || [ "$U" = "root" ]; then
+    U="${SUDO_USER:-}"
+fi
+if [ -z "$U" ] || [ "$U" = "root" ] || [ ! -f "$SRC" ]; then
+    exit 0
+fi
+H="$(dscl . -read "/Users/$U" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+[ -d "$H" ] || H="/Users/$U"
+LIB=""
+CFG="$(ls -t "$H"/Library/Preferences/Ableton/Live*/Library.cfg 2>/dev/null | head -1)"
+if [ -n "$CFG" ]; then
+    LIB="$(awk '/<UserLibrary>/ { f = 1 } f && /ProjectPath Value="/ { sub(/.*ProjectPath Value="/, ""); sub(/".*/, ""); print; exit }' "$CFG")"
+fi
+if [ -z "$LIB" ] || [ ! -d "$LIB" ]; then
+    LIB="$H/Music/Ableton/User Library"
+fi
+D="$LIB/Presets/MIDI Effects/Max MIDI Effect"
+sudo -u "$U" mkdir -p "$D" && sudo -u "$U" cp -f "$SRC" "$D/" && echo "REANIMA Link -> $D"
+exit 0

@@ -12,9 +12,12 @@ Dónde se instala (para todos los usuarios del Mac):
   VST3: /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3
   AU:   /Library/Audio/Plug-Ins/Components/Reanima.component
 
-REANIMA LINK (opcional, Ableton Live con Max for Live)
-La carpeta "REANIMA Link" trae un dispositivo que manda la escala de Live a Reanima. Copia "REANIMA Link.amxd" a
-Documentos/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect, ponlo en la pista delante de Reanima y enciende
-SYNC DAW en la pestaña CHD · ARP · SEQ. Su LEEME.md lo explica.
+  REANIMA Link: tu User Library de Ableton > Presets > MIDI Effects > Max MIDI Effect
+                (por defecto ~/Música/Ableton/User Library; si en Live elegiste otra, se usa esa)
+
+REANIMA LINK (Ableton Live con Max for Live)
+Manda la escala de Live a Reanima. El instalador lo deja en tu User Library, así que aparece en el navegador de Live:
+ponlo en la pista delante de Reanima y enciende SYNC DAW en la pestaña CHD · ARP · SEQ. La carpeta "REANIMA Link"
+del disco trae una copia y su LEEME.md.
 
 Licencia: AGPLv3 (código en https://github.com/AndresLim-Hash/reanima). Ver LICENSE.md y LICENCIAS_TERCEROS.md.
