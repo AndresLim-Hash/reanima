@@ -1096,7 +1096,7 @@
       "id": "arpMode",
       "nombre": "Modo",
       "opciones": "Arp|Seq",
-      "ayuda": "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase)."
+      "ayuda": "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). Con CHD encendido, cada paso toca el acorde entero, movido por sus grados."
     },
     {
       "id": "arpStyle",
@@ -1438,7 +1438,7 @@
       "id": "chdOctave",
       "nombre": "Octava",
       "opciones": "",
-      "ayuda": "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena."
+      "ayuda": "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena. El teclado de CHD lo sigue mostrando donde lo tocas, en la zona de los grados."
     },
     {
       "id": "secChdSeq",
@@ -2725,7 +2725,7 @@
     {
       "titulo": "El teclado de CHD",
       "lema": "",
-      "texto": "El botón de encendido de esta pestaña abre un teclado bajo la ventana (y lo cierra). Do2 a La#2 son los botones de acorde, en violeta cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la secuencia (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Se toca también con el ratón.",
+      "texto": "El botón de encendido de esta pestaña abre un teclado bajo la ventana (y lo cierra). Do2 a La#2 son los botones de acorde, en violeta cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la secuencia (más tenue si lo sostiene el pedal), siempre en la zona de los grados aunque Octava lo suba o lo baje; con borde blanco las teclas que llegan por MIDI. Se toca también con el ratón.",
       "nivel": 1,
       "pruebalo": "con el teclado abierto y CHD encendido, haz clic en Re3.",
       "resultado": "se iluminan Re, Fa y La en naranja y Re3 con borde blanco: Re menor.",
@@ -2806,7 +2806,7 @@
     {
       "titulo": "Receta: una frase con el secuenciador",
       "lema": "",
-      "texto": "En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta.",
+      "texto": "En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta. Con CHD, la frase la toca el acorde entero.",
       "nivel": 2,
       "pruebalo": "pon Modo en Seq, pulsa Generar y mantén una tecla.",
       "resultado": "suena una frase en la tonalidad; otra tecla la transporta.",
@@ -6117,11 +6117,11 @@
     ],
     [
       "",
-      "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena."
+      "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena. El teclado de CHD lo sigue mostrando donde lo tocas, en la zona de los grados."
     ],
     [
       "",
-      "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena."
+      "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena. El teclado de CHD lo sigue mostrando donde lo tocas, en la zona de los grados."
     ],
     [
       "",
@@ -6213,15 +6213,15 @@
     ],
     [
       "",
-      "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase)."
+      "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). Con CHD encendido, cada paso toca el acorde entero, movido por sus grados."
     ],
     [
       "",
-      "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase)."
+      "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). Con CHD encendido, cada paso toca el acorde entero, movido por sus grados."
     ],
     [
       "",
-      "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase)."
+      "Arp: cada paso toca la siguiente nota del acorde que mantienes.\nSeq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). Con CHD encendido, cada paso toca el acorde entero, movido por sus grados."
     ],
     [
       "",

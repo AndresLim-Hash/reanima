@@ -53,6 +53,7 @@ private:
 struct Settings
 {
     bool on = false, seq = false, latch = false, sync = true;
+    bool chord = false;             // Seq with CHD on (09-12-2026): every step plays the whole chord held
     int style = 0, direction = 0, octaves = 1;
     double stepBeats = 0.25, freeBpm = 120.0;
     float swing = 0.0f, gate = 1.0f;

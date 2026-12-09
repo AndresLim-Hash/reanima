@@ -1481,6 +1481,8 @@ StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p) const n
     StepSeq::Settings s;
     s.on = p[(size_t) P::ArpOn] > 0.5f;
     s.seq = p[(size_t) P::ArpMode] > 0.5f;
+    // CHD before ARP · SEQ (not after it, with Acordes por paso): Seq plays its whole chord on each step
+    s.chord = p[(size_t) P::ChdOn] > 0.5f && p[(size_t) P::ChdPerStep] < 0.5f;
     s.style = (int) p[(size_t) P::ArpStyle];
     s.direction = (int) p[(size_t) P::SeqDir];
     s.stepBeats = StepSeq::rateBeats ((int) p[(size_t) P::ArpRate]);

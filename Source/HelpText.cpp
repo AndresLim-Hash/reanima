@@ -320,7 +320,7 @@ const char* controlHelp (int index)
         // ARP · SEQ
         case ArpOn:         return "Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo.";
         case ArpMode:       return "Arp: cada paso toca la siguiente nota del acorde que mantienes.\n"
-                                   "Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase).";
+                                   "Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). Con CHD encendido, cada paso toca el acorde entero, movido por sus grados.";
         case ArpStyle:      return "Estilo: el orden del arpegio (arriba, abajo, arriba y abajo, abajo y arriba, como tocas, aleatorio, o el acorde entero en cada paso).\n"
                                    "Modo Arp.";
         case SeqDir:        return "Dirección: cómo recorre Seq sus carriles: adelante, atrás, de ida y vuelta (Péndulo) o al azar.\nModo Seq.";
@@ -355,7 +355,7 @@ const char* controlHelp (int index)
         case ChdStrum:      return "Rasgueo: las notas nuevas del acorde empiezan una tras otra, separadas este tiempo, como en una guitarra. A 0 ms, a la vez.";
         case ChdStrumDir:   return "Dirección del rasgueo: de la nota más grave a la más aguda (Arriba) o al revés (Abajo).";
         case ChdHumanize:   return "Humanizar: pequeños cambios de tiempo y de fuerza en cada nota del acorde, para que no suene a máquina.";
-        case ChdOctave:     return "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena.";
+        case ChdOctave:     return "Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena. El teclado de CHD lo sigue mostrando donde lo tocas, en la zona de los grados.";
         case ChdButtons:    return "Botones del teclado (Do2 a La#2): Hold, el botón actúa mientras mantienes la tecla y al soltarla vuelve lo de antes (con varios tipos pulsados manda el último). Latch, cada pulsación enciende o apaga el botón y se queda así, como un clic en el panel. Con CHD encendido, Si2 en el teclado cambia de uno a otro.";
         case ChdPerStep:    return "Acordes por paso: con el ARP · SEQ encendido, CHD va después: cada paso toca un acorde (la tecla elige la nota del paso "
                                    "y CHD la convierte en acorde).\nApagado, CHD va antes: el ARP · SEQ arpegia o secuencia el acorde de CHD.";

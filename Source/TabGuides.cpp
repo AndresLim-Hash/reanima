@@ -587,7 +587,8 @@ void arpPage (Writer& w)
     w.add ("El teclado de CHD",
            "El botón de encendido de esta pestaña abre un teclado bajo la ventana (y lo cierra). Do2 a La#2 son los botones de acorde, en violeta "
            "cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la "
-           "secuencia (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Se toca también con el ratón.",
+           "secuencia (más tenue si lo sostiene el pedal), siempre en la zona de los grados aunque Octava lo suba o lo baje; con borde blanco "
+           "las teclas que llegan por MIDI. Se toca también con el ratón.",
            either (w.id ("chdKeys"), w.id ("sec:" + juce::String (P::SecChdSeq))),
            "con el teclado abierto y CHD encendido, haz clic en Re3.",
            "se iluminan Re, Fa y La en naranja y Re3 con borde blanco: Re menor.",
@@ -641,7 +642,7 @@ void arpPage (Writer& w)
            "toca Do, Lam, Fa y Sol.",
            "la progresión muestra I – vi – IV – V.");
     w.add ("Receta: una frase con el secuenciador",
-           "En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta.",
+           "En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta. Con CHD, la frase la toca el acorde entero.",
            w.param (P::ArpMode),
            "pon Modo en Seq, pulsa Generar y mantén una tecla.",
            "suena una frase en la tonalidad; otra tecla la transporta.",

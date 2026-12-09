@@ -112,6 +112,7 @@ private:
     int first = 36;                                    // Do1
     ReanimaProcessor::PanelKeys shown;
     bool latch = false, chdOn = false, outBelow = false, outAbove = false;
+    int chdOctave = 0;
     juce::String chordName;
     int keyRoot = 0, keyScale = 0, keyTicks = 0;
     int mouseKey = -1;
@@ -328,11 +329,30 @@ private:
         return -1;
     }
 
+    // 128 keys as two words, moved by whole octaves (up when positive); what falls off the ends is dropped
+    static void shiftOctaves (std::uint64_t* bits, int octaves) noexcept
+    {
+        std::uint64_t out[2] {};
+        const int by = 12 * octaves;
+        for (int n = 0; n < 128; ++n)
+            if ((bits[n / 64] >> (n % 64)) & 1u)
+                if (const int m = n + by; m >= 0 && m < 128)
+                    out[m / 64] |= std::uint64_t (1) << (m % 64);
+        bits[0] = out[0];
+        bits[1] = out[1];
+    }
+
     void timerCallback() override
     {
-        const auto now = proc.panelKeys();
         const bool latchNow = proc.paramValue (P::ChdButtons) > 0.5f;
         const bool chdNow = proc.paramValue (P::ChdOn) > 0.5f;
+        // CHD's Octava moves the sound, not the keys (09-12-2026, the user): with CHD on, what sounds is drawn back by
+        // that many octaves, where it was played (the degrees, the right hand), never over the buttons
+        const int octaveNow = chdNow ? juce::roundToInt (proc.paramValue (P::ChdOctave)) : 0;
+        auto now = proc.panelKeys();
+        if (octaveNow != 0)
+            for (auto* bits : { now.chord, now.playing, now.held })
+                shiftOctaves (bits, -octaveNow);
         // the key in use (for the degrees) a few times a second
         bool keyChanged = false;
         if (keyTicks-- <= 0)
@@ -346,12 +366,13 @@ private:
         const auto same = [] (const std::uint64_t (&a)[2], const std::uint64_t (&b)[2]) { return a[0] == b[0] && a[1] == b[1]; };
         const bool chordChanged = ! same (now.chord, shown.chord) || ! same (now.playing, shown.playing);
         const bool changed = chordChanged || ! same (now.in, shown.in) || ! same (now.held, shown.held)
-                             || now.buttons != shown.buttons || latchNow != latch || chdNow != chdOn || keyChanged;
+                             || now.buttons != shown.buttons || latchNow != latch || chdNow != chdOn || octaveNow != chdOctave || keyChanged;
         if (! changed)
             return;
         shown = now;
         latch = latchNow;
         chdOn = chdNow;
+        chdOctave = octaveNow;
         if (chordChanged)
         {
             // the chord: CHD's when it plays one, else what sounds

@@ -618,6 +618,13 @@ void Player::playStep (juce::int64 step, juce::int64 atSample, double stepSample
             bases[count++] = held[(size_t) i].note;
     else if (! s.seq)
         bases[count++] = arpNote (s);
+    else if (s.chord)
+    {
+        // Seq with CHD on (09-12-2026): CHD's chord stays whole, and each step moves all of it by its degrees and
+        // octave (the phrase drawn, in chords), with the step's velocity, gate and repeats
+        for (int i = 0; i < heldCount && count < 16; ++i)
+            bases[count++] = held[(size_t) i].note;
+    }
     else
     {
         // the key pressed last transposes the phrase

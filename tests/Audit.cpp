@@ -7213,6 +7213,53 @@ void auditArp()
         check (bad.isEmpty(), "Cambiar el Ritmo con un acorde mantenido (el dado) no para el arpegio: sigue en el siguiente paso", bad);
     }
     {
+        // 09-12-2026: Seq with CHD on plays CHD's whole chord on every step, moved by the step's degrees and octave (the
+        // phrase drawn, in chords); without CHD the last key alone transposes the phrase, as before
+        StepSeq::Pattern p;
+        p.length[StepSeq::Note] = 4;
+        p.value[StepSeq::Note][1] = 1.0f;
+        p.value[StepSeq::Note][2] = 2.0f;
+        p.value[StepSeq::Note][3] = -1.0f;
+        StepSeq::Settings s;
+        s.on = true;
+        s.seq = true;
+        s.stepBeats = 0.25;
+        s.gate = 1.0f;
+        const auto countPerStep = [&] (bool chord)
+        {
+            s.chord = chord;
+            StepSeq::Player player;
+            player.prepare (48000.0);
+            const auto ons = onsOf (runArp (player, s, p, { 60, 64, 67 }, 0.49));
+            std::map<juce::int64, std::vector<int>> steps;
+            for (const auto& e : ons)
+                steps[e.at].push_back (e.note);
+            return steps;
+        };
+        const auto withChd = countPerStep (true), without = countPerStep (false);
+        juce::String got;
+        bool chords = withChd.size() >= 4;
+        int stepIndex = 0;
+        const int expect[4][3] = { { 60, 64, 67 }, { 62, 65, 69 }, { 64, 67, 71 }, { 59, 62, 65 } };
+        for (const auto& [at, notes] : withChd)
+        {
+            auto sorted = notes;
+            std::sort (sorted.begin(), sorted.end());
+            juce::String line;
+            for (int n : sorted)
+                line << n << " ";
+            got << "[" << line.trim() << "] ";
+            if (stepIndex < 4)
+                chords = chords && sorted.size() == 3 && sorted[0] == expect[stepIndex][0] && sorted[1] == expect[stepIndex][1]
+                                && sorted[2] == expect[stepIndex][2];
+            ++stepIndex;
+        }
+        bool single = ! without.empty();
+        for (const auto& [at, notes] : without)
+            single = single && notes.size() == 1;
+        check (chords && single, "Seq con CHD: cada paso toca el acorde entero, movido por sus grados (sin CHD, una nota)", got);
+    }
+    {
         // the same through the plug-in: a chord held, thirty rolls of the ARP · SEQ dice one after another, and after
         // each one the arpeggio still plays (some note within two bars at 120)
         juce::MidiBuffer held;
