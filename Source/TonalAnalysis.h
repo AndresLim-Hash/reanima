@@ -72,7 +72,6 @@ Features analyse (const juce::AudioBuffer<float>& audio, int numSamples, double 
 Result decide (const Features& f, int heardKey, bool heardMinor);
 // "Lam7": noteNames are the 12 names to use ("Do", "Do#"...).
 juce::String chordName (int root, int kind, const char* const* noteNames);
-bool chordIsMinor (int kind) noexcept;
 
 // The 24 keys' fit to a pitch-class profile (the mean of the three profile sets' correlations), for the tests.
 std::array<float, 24> keyFits (const std::array<float, 12>& pcs);

@@ -22,6 +22,9 @@ public:
         // Within the panel lit up, the controls the step talks about, outlined one by one (optional).
         std::function<std::vector<juce::Rectangle<int>>()> focus;
         juce::String expect;                                // "Resultado": what one hears or sees after doing it (30-11-2026)
+        // 08-12-2026: the line of the story (Reanima brings a sound back to life), above the text, in the tint. The
+        // text under it says what the step is for, as before.
+        juce::String motto;
     };
 
     // The colour of each level (0: the quick guide): Fundamentos green, Práctica blue, Avanzado orange,
@@ -48,6 +51,7 @@ public:
     void showStep (int index) { show (index); }
     juce::Rectangle<float> spotArea() const noexcept { return spot; }
     juce::Rectangle<float> bubbleArea() const noexcept { return bubble; }
+    bool bubbleWhole() const noexcept { return bubble.getHeight() + 0.5f >= wantedHeight; }   // the text is not cut by the window
     juce::Rectangle<int> targetArea() const noexcept { return lastTarget; }
     const std::vector<juce::Rectangle<float>>& focusAreas() const noexcept { return focusRects; }
 
@@ -71,6 +75,7 @@ private:
     float pulse = 0.0f;
     juce::Rectangle<int> lastTarget;
     juce::Rectangle<float> spot, bubble, levelRow;
+    float wantedHeight = 0.0f;
     std::vector<juce::Rectangle<float>> focusRects;
     juce::Colour tint() const noexcept { return levelColour (steps.empty() ? 0 : steps[(size_t) current].level); }
     juce::TextButton back { "Anterior" }, next { "Siguiente" }, close { "Cerrar" };

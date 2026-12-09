@@ -70,6 +70,13 @@ struct Module
 
     // The sidechain's audio for the samples the next process() call gets (null: none). Impronta listens to it.
     virtual void setSidechain (const float*, const float*) {}
+
+    // Set by the rack when it runs the module, cleared when the rack clears it (08-12-2026). Every prepare() ends in
+    // reset(), so a module that has not run since is already as reset() leaves it, and clearing it again is skipped: the
+    // FX switch turned off used to clear every effect ever chosen in every slot in one block (reverbs and delays of
+    // seconds: 3.9 ms of a 2.7 ms block at 96 kHz).
+    bool ran = false;
+    void resetIfRan() { if (ran) { reset(); ran = false; } }
 };
 
 std::unique_ptr<Module> create (int type);
@@ -118,6 +125,8 @@ private:
 
     void processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm);
     void silenceModules() noexcept;
+    void clearModules (bool all) noexcept;
+    bool clearPending = false;      // switched off: the effects that ran are cleared one per block (all at once if switched on before)
     void processBlock (float* L, float* R, int n, const ParamSnapshot& p, double bpm, const bool* busOn, bool mainOn);
     void processChain (int chain, float* L, float* R, int n, const ParamSnapshot& p, double bpm);
     void split (Slot& slot, int type, const float* norm, float* L, float* R, int n);

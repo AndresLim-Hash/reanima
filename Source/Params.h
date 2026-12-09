@@ -116,6 +116,10 @@ enum Id : int
     // time, its direction), humanising, and the order with ARP · SEQ (off: CHD first; on: a chord on every step).
     ChdOn, ChdMode, ChdType, Chd6, Chd7, ChdMaj7, Chd9, Chd11, Chd13, ChdVoicing, ChdLead, ChdBass, ChdBassOct,
     ChdStrum, ChdStrumDir, ChdHumanize, ChdPerStep, ChdButtons, ChdOctave,
+    // 09-12-2026: the tab CHD · ARP · SEQ's own switch (before, the tab showed ArpOn): off, CHD and ARP · SEQ are let
+    // through (the keys play as they come) whatever their own switches say. A click on it also opens and closes CHD's
+    // keyboard panel under the window.
+    SecChdSeq,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase

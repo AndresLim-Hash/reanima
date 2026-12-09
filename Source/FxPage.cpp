@@ -253,7 +253,8 @@ FxPage::FxPage (ReanimaProcessor& p) : proc (p), editor ({}, chainColour (0)), m
     die.setDieColour (Theme::violet);
     die.setComponentID ("fx-dice");
     die.setTooltip (P::u8 ("Dado de FX: efectos nuevos al azar en Main, Bus 1 y Bus 2, con sus ajustes, mezclas, envíos y orden "
-                           "(pulido, salas, ecos, modulación, saturación cálida o dura, lo-fi, paralelo, dub, ambiente, radio...). "
+                           "(pulido, salas, ecos, modulación, saturación cálida o dura, lo-fi, paralelo, dub, ambiente, radio... "
+                           "y Libre: hasta seis efectos repartidos por los dos buses, en cualquier orden). "
                            "No repite ninguna tirada hasta haber salido todas. Solo cambia FX (y lo enciende), "
                            "y su nivel no pasa del sonido sin efectos. Deshacer lo recupera."));
     die.onClick = [this]

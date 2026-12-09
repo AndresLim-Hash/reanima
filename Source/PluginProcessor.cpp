@@ -79,6 +79,10 @@ double ReanimaProcessor::getTailLengthSeconds() const
 {
     // The release reaches -100 dB at 1.67 times its value; delays and reverbs ring on after it.
     double tail = std::max (paramValue (P::AmpR) * 0.001f, SynthEngine::minReshapedRelease) * 1.67 + 0.03;
+    // STEP FX has its own echoes (feedback up to 95 %) and reverb: a host trusting a release-only tail cut them
+    // (an offline render, a track suspended after its last note).
+    if (paramValue (P::StepFxOn) > 0.5f)
+        return tail + 20.0;
     for (int slot = 0; slot < P::numFxSlots; ++slot)
     {
         const int type = juce::roundToInt (paramValue (P::fxType (slot)));
@@ -94,6 +98,12 @@ double ReanimaProcessor::getTailLengthSeconds() const
 // values reach the engine as they are, so the sound is the same bit for bit.
 void ReanimaProcessor::applySectionBypass (ParamSnapshot& p, int numSamples) noexcept
 {
+    // CHD · ARP · SEQ's tab switch off: both let through (their hand-overs end their notes as when they are switched off)
+    if (p[(size_t) P::SecChdSeq] < 0.5f)
+    {
+        p[(size_t) P::ChdOn] = 0.0f;
+        p[(size_t) P::ArpOn] = 0.0f;
+    }
     const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     const float step = (float) std::min (1.0, (double) std::max (1, numSamples) / (sectionFadeSeconds * rate));
     auto glide = [step] (float& g, bool on)
@@ -125,7 +135,7 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     arp.prepare (sampleRate);
     chd.prepare (sampleRate);
     chdKeys.reset();
-    for (auto* b : { &chdMidi, &chdInMidi, &chdTail, &chdMove, &chdPre, &chdKeysMidi, &linkMidi })
+    for (auto* b : { &chdMidi, &chdInMidi, &chdTail, &chdMove, &chdPre, &chdKeysMidi, &linkMidi, &panelMidi })
         b->ensureSize (8192);
     arpMidi.ensureSize (8192);
     snapMidi.ensureSize (8192);
@@ -862,6 +872,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 ppq = *t * (bpm > 0.0 ? bpm : 120.0) / 60.0;
         }
     engine.setTransport (playing, ppq);
+    arp.exactClock = engine.fixedGrid.load (std::memory_order_relaxed);       // A/B 08-12-2026 (off: as before)
     lastBpm.store (bpm);
 
     snapshot (audioParams);
@@ -929,6 +940,22 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
             midi.swapWith (linkMidi);
         }
+    }
+    // CHD's keyboard panel: the keys clicked with the mouse, as if they came from the MIDI keyboard (at the block's start)
+    if (const unsigned w = panelRingWrite.load (std::memory_order_acquire); w != panelRingRead)
+    {
+        panelMidi.clear();
+        if (w - panelRingRead > panelRing.size())
+            panelRingRead = w - (unsigned) panelRing.size();      // (no blocks for long: the oldest presses are gone)
+        for (; panelRingRead != w; ++panelRingRead)
+        {
+            const int v = panelRing[panelRingRead % panelRing.size()].load (std::memory_order_relaxed);
+            const int note = v & 127, velocity = (v >> 8) & 127;
+            panelMidi.addEvent (velocity > 0 ? juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity)
+                                             : juce::MidiMessage::noteOff (1, note), 0);
+        }
+        panelMidi.addEvents (midi, 0, -1, 0);
+        midi.swapWith (panelMidi);
     }
     std::array<float, Drone::curvePoints> curve;
     for (size_t i = 0; i < curve.size(); ++i)
@@ -1331,6 +1358,29 @@ bool ReanimaProcessor::linkHeard()
         linkSeenAt = now;
     }
     return now - linkSeenAt < 2.5;
+}
+
+ReanimaProcessor::PanelKeys ReanimaProcessor::panelKeys() const noexcept
+{
+    PanelKeys k;
+    for (size_t i = 0; i < 2; ++i)
+    {
+        k.in[i] = keysDown[i].load (std::memory_order_relaxed);
+        k.chord[i] = chd.shown[i].load (std::memory_order_relaxed);
+        k.playing[i] = engine.keysPlaying[i].load (std::memory_order_relaxed);
+        k.held[i] = engine.keysHeld[i].load (std::memory_order_relaxed);
+    }
+    k.buttons = chdKeys.shown.load (std::memory_order_relaxed);
+    return k;
+}
+
+void ReanimaProcessor::playFromPanel (int note, int velocity) noexcept
+{
+    if (note < 0 || note > 127)
+        return;
+    const unsigned w = panelRingWrite.load (std::memory_order_relaxed);
+    panelRing[w % panelRing.size()].store (note | (juce::jlimit (0, 127, velocity) << 8), std::memory_order_relaxed);
+    panelRingWrite.store (w + 1, std::memory_order_release);
 }
 
 KeyDetect::Chord ReanimaProcessor::chdChord() const
@@ -3645,6 +3695,20 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto curve = juce::StringArray::fromTokens (state.getProperty ("droneCurve").toString(), ",", "");
     for (int i = 0; i < Drone::curvePoints; ++i)
         setDroneCurve (i, i < curve.size() ? curve[i].getFloatValue() : 0.0f);
+
+    // A project opened is where Deshacer starts, with or without a sample: before, one without kept the history of what
+    // was there, and a knob moved just before (its step still open) took the whole project into that step (08-12-2026).
+    if (! presetLoading)
+    {
+        history.clear();
+        historyPos = 0;
+        queuedSteps = 0;
+        extendLast = false;
+        touched = false;
+        snapshot (committed);
+        committedCurve = currentCurve();
+        committedProps = currentProps();
+    }
 
     // A template (a preset without a sample) keeps the sample that is loaded.
     const auto path = state.getProperty ("samplePath").toString();

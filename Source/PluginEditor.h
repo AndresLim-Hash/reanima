@@ -248,6 +248,13 @@ public:
     void showModulationMenu (juce::Component& knob, int param);
 
     static constexpr int designW = 1180, designH = 760;
+    // CHD's keyboard panel under everything, opened by the switch of the tab CHD · ARP · SEQ (09-12-2026): the design grows by its height, so the window
+    // grows downward and nothing above it moves or shrinks.
+    int designHeight() const noexcept { return designH + (chdPanelShown ? chdPanelHeight : 0); }
+    static constexpr int chdPanelHeight = 132;
+    class ChdKeysPanel* chdKeysPanel() const noexcept { return chdPanel.get(); }
+    bool chdPanelOpen() const noexcept { return chdPanelShown; }
+    void showChdPanel (bool show);         // the switch of the tab CHD · ARP · SEQ (a click on it) opens and closes it
 
     // The guides: the quick one (header "?") and the one of each tab (from the general "?" menu).
     void startQuickGuide();
@@ -283,7 +290,7 @@ private:
     void openFileChooser();
     void setScale (float scale, bool remember);
     void showSizeMenu();
-    static float screenFitScale();
+    float screenFitScale() const;
 
     template <typename C, typename... Args>
     std::unique_ptr<C> make (Args&&... args) { return std::make_unique<C> (std::forward<Args> (args)...); }
@@ -352,7 +359,10 @@ private:
     float requestedScale = 0.0f;        // the last size this editor asked for itself (menu, opening)
     int scaleSettleTicks = -1;          // counts down after a drag-resize, then the size is remembered
     void rememberScale (float scale);
-    static float screenMaxScale();
+    float screenMaxScale() const;
+    void applySizeLimits();
+    std::unique_ptr<class ChdKeysPanel> chdPanel;
+    bool chdPanelShown = false;
 
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     juce::Component samplePage, editPage, filterPage, matrixPage, arpPage, stepFxPage;

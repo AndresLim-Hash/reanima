@@ -7,3 +7,7 @@ Muestreo
 Brillo
 Pares/impares
 Calibrar teclado MIDI...
+Deslizar
+Mantener
+Caída
+Fiabilidad

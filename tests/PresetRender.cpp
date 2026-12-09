@@ -27,6 +27,24 @@ std::vector<Event> phrase()
     hold ({ 36 }, 2.6, 3.6);
     hold ({ 84 }, 4.1, 5.1);
     hold ({ 60, 64, 67, 71 }, 5.6, 7.1);
+    // FRASE=ab (A/B of the control grid, 08-12-2026): a chord, a legato line whose notes overlap (glide, mono),
+    // fast repeated notes, a low note and a last chord, within the same 13 s
+    if (const char* f = std::getenv ("FRASE"); f != nullptr && juce::String (f) == "ab")
+    {
+        e.clear();
+        hold ({ 57, 60, 64 }, 0.05, 1.6);
+        const int line[] = { 69, 72, 74, 76, 74, 72, 67, 69 };
+        for (int i = 0; i < 8; ++i)
+            hold ({ line[i] }, 1.8 + i * 0.3, 1.8 + i * 0.3 + 0.36);           // each note held into the next one
+        for (int i = 0; i < 6; ++i)
+            hold ({ 64 }, 4.6 + i * 0.13, 4.6 + i * 0.13 + 0.07);
+        hold ({ 45 }, 5.6, 6.8);
+        hold ({ 53, 57, 60, 64 }, 7.1, 9.6);
+        // played by hand: each event a few milliseconds off the beat (0 to 9 ms), so that the notes fall
+        // anywhere and not on the 32-sample grid
+        for (size_t j = 0; j < e.size(); ++j)
+            e[j].t += 0.00041 * (double) ((j * 37) % 23);
+    }
     std::sort (e.begin(), e.end(), [] (const Event& a, const Event& b) { return a.t < b.t; });
     return e;
 }
@@ -43,11 +61,24 @@ int main (int argc, char* argv[])
     juce::ScopedJuceInitialiser_GUI juce;
     ReanimaProcessor::offerDemo = false;
     const double rate = 48000.0;
-    const int block = 256;
+    // BLOCK: the block size (A/B of the control grid; 256 by default, as always)
+    const int block = std::getenv ("BLOCK") != nullptr ? juce::jlimit (16, 4096, std::atoi (std::getenv ("BLOCK"))) : 256;
     const juce::File out (juce::String::fromUTF8 (argv[1]));
     out.createDirectory();
-    const auto events = phrase();
-    const double seconds = 13.0;
+    // REPETIR=1 (A/B, 08-12-2026): the phrase played twice in the same instance, and only the second time
+    // written: as a clip that plays again in the DAW, with the chance of each note drawn anew
+    const bool twice = std::getenv ("REPETIR") != nullptr;
+    auto events = phrase();
+    if (twice)
+    {
+        const auto once = events;
+        for (auto e : once)
+        {
+            e.t += 13.0;
+            events.push_back (e);
+        }
+    }
+    const double seconds = twice ? 26.0 : 13.0;
 
     // DUMP=1: no audio; every preset's knobs as loaded (normalised 0..1, every parameter and effect slot) and its
     // patterns, one line each, for the comparison of the presets (research/presets/parecidos.py)
@@ -91,6 +122,8 @@ int main (int argc, char* argv[])
             ReanimaProcessor proc;
             proc.setPlayConfigDetails (0, 2, rate, block);
             proc.prepareToPlay (rate, block);
+            if (std::getenv ("SIN_REJILLA") != nullptr)
+                proc.engine.fixedGrid.store (false);       // the old control grid, for comparisons
             if (! proc.loadSampleNow (file))
             {
                 std::printf ("cannot load %s\n", argv[a]);
@@ -99,6 +132,11 @@ int main (int argc, char* argv[])
             if (std::getenv ("SNAP") != nullptr)
                 proc.setSnapPreference (true);      // as a user who turned on Snap a C
             proc.applyFactoryPreset (preset);
+            // SET=id=value|id=value: parameters changed after the preset (to find what a difference depends on)
+            if (const char* set = std::getenv ("SET"))
+                for (const auto& kv : juce::StringArray::fromTokens (set, "|", ""))
+                    if (auto* param = proc.apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false)))
+                        param->setValueNotifyingHost (param->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
             for (int k = 0; k < 600; ++k)
             {
                 proc.serviceMessageThread();
@@ -107,6 +145,13 @@ int main (int argc, char* argv[])
                 juce::Thread::sleep (20);
             }
             proc.serviceMessageThread();
+            // SETTLE=ms: the background analysis finished before the first note (A/B: the same start for both)
+            if (const char* settle = std::getenv ("SETTLE"))
+                for (int waited = 0; waited < std::atoi (settle); waited += 20)
+                {
+                    juce::Thread::sleep (20);
+                    proc.serviceMessageThread();
+                }
 
             const int blocks = (int) (seconds * rate / block);
             juce::AudioBuffer<float> all (2, blocks * block), buf (2, block);
@@ -116,10 +161,12 @@ int main (int argc, char* argv[])
             {
                 const double t0 = (double) b * block / rate, t1 = (double) (b + 1) * block / rate;
                 juce::MidiBuffer midi;
-                while (next < events.size() && events[next].t < t1)
+                const bool exact = std::getenv ("BLOCK") != nullptr;     // each event at its sample, whatever the block
+                while (next < events.size() && (exact ? std::llround (events[next].t * rate) < (juce::int64) (b + 1) * block : events[next].t < t1))
                 {
                     const auto& e = events[next++];
-                    const int pos = juce::jlimit (0, block - 1, (int) ((e.t - t0) * rate));
+                    const int pos = exact ? juce::jlimit (0, block - 1, (int) (std::llround (e.t * rate) - (juce::int64) b * block))
+                                          : juce::jlimit (0, block - 1, (int) ((e.t - t0) * rate));
                     midi.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, e.note), pos);
                 }
                 buf.clear();
@@ -130,8 +177,8 @@ int main (int argc, char* argv[])
                 worst = std::max (worst, d);
                 for (int c = 0; c < 2; ++c)
                     all.copyFrom (c, b * block, buf, c, 0, block);
-                if (b % 16 == 0)
-                    proc.serviceMessageThread();
+                if (std::getenv ("BLOCK") != nullptr ? ((juce::int64) b * block) / 4096 != ((juce::int64) (b + 1) * block) / 4096 : b % 16 == 0)
+                    proc.serviceMessageThread();        // with BLOCK, at the same samples whatever the block
             }
             const auto name = file.getFileNameWithoutExtension().substring (0, 24) + "__" + juce::String (preset);
             auto wavFile = out.getChildFile (name + ".wav");
@@ -139,7 +186,7 @@ int main (int argc, char* argv[])
             std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (wavFile);
             juce::WavAudioFormat wav;
             if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)))
-                writer->writeFromAudioSampleBuffer (all, 0, all.getNumSamples());
+                writer->writeFromAudioSampleBuffer (all, twice ? all.getNumSamples() / 2 : 0, twice ? all.getNumSamples() / 2 : all.getNumSamples());
             std::printf ("%s;%d;%s;%.2f;%.3f\n", wavFile.getFileName().toRawUTF8(), preset, Factory::presets()[(size_t) preset].name,
                          100.0 * ms / (seconds * 1000.0), worst);
             std::fflush (stdout);

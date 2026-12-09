@@ -14,6 +14,7 @@
 #include "HelpText.h"
 #include "StepFx.h"
 #include "PatternPresets.h"
+#include "ChdKeysPanel.h"
 #include <thread>
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -1748,6 +1749,9 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     auto* reanima = dynamic_cast<ReanimaEditor*> (editor.get());
     if (tabs == nullptr || reanima == nullptr)
         return 1;
+    // the pictures of the manual at the design size: CHD's keyboard (open with its tab on) gets its own picture
+    reanima->showChdPanel (false);
+    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
 
     juce::DynamicObject::Ptr places = new juce::DynamicObject();
     const auto shot = [&] (const juce::String& name)
@@ -1848,6 +1852,32 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     tabs->setCurrentTabIndex (TabGuides::TabArp);
     shot ("arp_seq");
     set (P::ArpOn, 0.0f);
+
+    // CHD and its keyboard (09-12-2026): CHD on, the keyboard open, Dis held (button La1... Mi2) and the degree Re3
+    {
+        set (P::ChdOn, 1.0f);
+        reanima->showChdPanel (true);
+        wait (200);
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);            // the La2 of the pictures before, let go
+        p.processBlock (buf, midi);
+        play (-1, 10);
+        midi.clear();
+        midi.addEvent (juce::MidiMessage::noteOn (1, 52, 0.8f), 0);       // Mi2: the button Dis
+        midi.addEvent (juce::MidiMessage::noteOn (1, 64, 0.8f), 0);       // Mi3: the third degree
+        p.processBlock (buf, midi);
+        play (-1, 30);
+        shot ("chd_teclado");
+        midi.clear();
+        midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        p.processBlock (buf, midi);
+        play (-1, 30);
+        reanima->showChdPanel (false);
+        editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        set (P::ChdOn, 0.0f);
+        wait (200);
+    }
 
     // FX: a chain, a bus and MASTER with the valve on
     set (P::FxBus1Send, 0.25f);
@@ -2181,6 +2211,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
                 const auto& st = g.stepAt (s);
                 juce::DynamicObject::Ptr o = new juce::DynamicObject();
                 o->setProperty ("titulo", st.title);
+                o->setProperty ("lema", st.motto);
                 o->setProperty ("texto", st.text);
                 o->setProperty ("nivel", st.level);
                 o->setProperty ("pruebalo", st.action);
@@ -2285,6 +2316,97 @@ juce::String controlName (juce::Component& c)
         if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (&c))
             n = t->getTooltip().upToFirstOccurrenceOf (":", false, false).substring (0, 30);
     return n.isEmpty() ? juce::String ("(sin nombre)") : n;
+}
+
+// 08-12-2026: the other direction. The host moves every parameter (automation: no gesture) and every control bound to
+// one (a knob, a switch, a menu: componentID "p:<index>", on every tab, shown or not) must show the new value.
+int sweepAutomation (ReanimaProcessor& p)
+{
+    ReanimaEditor::offerWelcome = false;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
+    editor->setVisible (true);
+    wait (500);
+    std::vector<juce::Component*> bound;
+    std::set<juce::Component*> seen;
+    std::function<void (juce::Component&)> collect = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (ch->getComponentID().startsWith ("p:") && seen.insert (ch).second)
+                bound.push_back (ch);
+            collect (*ch);
+        }
+    };
+    // every tab once (a page may build its controls when first shown)
+    if (auto* tabs = findChild<juce::TabbedComponent> (*editor))
+        for (int t = 0; t < tabs->getNumTabs(); ++t)
+        {
+            tabs->setCurrentTabIndex (t);
+            wait (150);
+            collect (*editor);
+        }
+    collect (*editor);
+    juce::Random rng (812);
+    int good = 0;
+    juce::StringArray wrong;
+    std::set<int> params;
+    for (auto* c : bound)
+    {
+        const int index = c->getComponentID().fromFirstOccurrenceOf ("p:", false, false).getIntValue();
+        if (index < 0 || index >= P::Count)
+            continue;
+        auto* param = p.apvts.getParameter (P::defs()[(size_t) index].id);
+        if (param == nullptr)
+            continue;
+        params.insert (index);
+        const float before = param->getValue();
+        float target = rng.nextFloat();
+        if (const auto steps = param->getNumSteps(); steps > 1 && steps < 1000)
+            target = (float) ((juce::roundToInt (before * (float) (steps - 1)) + 1 + rng.nextInt (steps - 1)) % steps) / (float) (steps - 1);
+        if (std::abs (target - before) < 0.05f)
+            target = before < 0.5f ? 0.9f : 0.1f;
+        param->setValueNotifyingHost (target);          // the host's automation: no gesture
+        wait (60);
+        const float value = p.paramValue (index);
+        bool ok = true;
+        juce::String shown;
+        if (auto* knob = dynamic_cast<Knob*> (c))
+        {
+            const double range = std::max (1.0e-6, knob->slider.getMaximum() - knob->slider.getMinimum());
+            ok = std::abs (knob->slider.getValue() - value) <= 0.002 * range + 1.0e-6;
+            shown = juce::String (knob->slider.getValue(), 4);
+        }
+        else if (auto* toggle = dynamic_cast<Toggle*> (c))
+        {
+            ok = toggle->button.getToggleState() == (value > 0.5f);
+            shown = toggle->button.getToggleState() ? "on" : "off";
+        }
+        else if (auto* choice = dynamic_cast<Choice*> (c))
+        {
+            ok = choice->box.getSelectedItemIndex() == juce::roundToInt (value);
+            shown = juce::String (choice->box.getSelectedItemIndex());
+        }
+        else if (auto* button = dynamic_cast<juce::Button*> (c))
+        {
+            ok = button->getToggleState() == (value > 0.5f);
+            shown = button->getToggleState() ? "on" : "off";
+        }
+        else
+            continue;
+        if (ok)
+            ++good;
+        else if (wrong.size() < 30)
+            wrong.add (juce::String (P::defs()[(size_t) index].id) + " param " + juce::String (value, 3) + " shown " + shown);
+        param->setValueNotifyingHost (before);
+        wait (20);
+    }
+    check (wrong.isEmpty() && good > 200, "automatización: cada control enlazado a un parámetro muestra el valor que pone el host",
+           juce::String (good) + " controles, " + juce::String ((int) params.size()) + " parámetros; " + wrong.joinIntoString (", "));
+    editor.reset();
+    std::printf ("\n%d fallos\n", failures);
+    return failures == 0 ? 0 : 1;
 }
 
 int sweepHistory (ReanimaProcessor& p, const juce::File& out)
@@ -2404,6 +2526,307 @@ int sweepHistory (ReanimaProcessor& p, const juce::File& out)
     return failures.isEmpty() ? 0 : 1;
 }
 
+
+// CHD's keyboard panel (09-12-2026): it opens with CHD under everything (the window grows, nothing above moves), and
+// it shows what each key does: the keys as they come, CHD's chord, what the voices play (after ARP · SEQ), the pedal,
+// HOLD/Latch, the octave, the mouse; and no key is left lit.
+int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
+{
+    std::printf ("\n=== Panel de teclado de CHD ===\n");
+    ReanimaEditor::offerWelcome = false;
+    ReanimaProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    p.loadSampleNow (sampleFile);
+    waitFor ([&] { return ! p.isLoading(); });
+    std::unique_ptr<juce::AudioProcessorEditor> owner (p.createEditor());
+    auto* e = dynamic_cast<ReanimaEditor*> (owner.get());
+    if (e == nullptr)
+        return 1;
+    e->setVisible (true);
+    wait (100);
+    const auto ratio = [&] { return (double) e->getHeight() / e->getWidth(); };
+    const double closedRatio = (double) ReanimaEditor::designH / ReanimaEditor::designW;
+    const int closedWidth = e->getWidth();
+    std::printf ("ventana sin panel: %d x %d\n", e->getWidth(), e->getHeight());
+    // the switch of the tab CHD · ARP · SEQ: a click on it opens and closes the panel
+    SectionPower* chdSwitch = nullptr;
+    std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (auto* t = dynamic_cast<SectionPower*> (ch); t != nullptr && t->getComponentID() == "sec:" + juce::String (P::SecChdSeq))
+                chdSwitch = t;
+            find (*ch);
+        }
+    };
+    find (*e);
+    check (chdSwitch != nullptr, "el interruptor de la pestaña CHD · ARP · SEQ existe");
+    if (chdSwitch == nullptr)
+        return 1;
+    const auto clickChd = [&] { chdSwitch->clickAsUser(); wait (200); };
+    // a preset, undo or automation switching the tab do not open it
+    // (the tab starts on: the window opened with it on has the panel; switched off here by automation, it stays)
+    check (e->chdPanelOpen(), "la pestaña encendida al abrir: el panel está");
+    setValue (p, "secChdSeq", 0.0f);
+    wait (400);
+    check (e->chdPanelOpen(), "la pestaña apagada por automatización: el panel no se mueve");
+    setValue (p, "secChdSeq", 1.0f);
+    wait (100);
+    // a click off closes it, a click on opens it
+    clickChd();
+    check (! e->chdPanelOpen() && p.paramValue (P::SecChdSeq) < 0.5f, "un clic en el interruptor de la pestaña la apaga y cierra el panel");
+    check (std::abs (ratio() - closedRatio) < 0.01, "sin panel la ventana tiene su proporción de siempre", juce::String (ratio(), 3));
+    const int closedW = e->getWidth();
+    juce::ignoreUnused (closedWidth);
+
+    juce::AudioBuffer<float> buf (2, 512);
+    const auto run = [&] (juce::MidiBuffer midi, int blocks = 1)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            buf.clear();
+            p.processBlock (buf, midi);
+            midi.clear();
+        }
+    };
+    const auto on = [] (int n, int v = 100) { juce::MidiBuffer m; m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) v), 0); return m; };
+    const auto off = [] (int n) { juce::MidiBuffer m; m.addEvent (juce::MidiMessage::noteOff (1, n), 0); return m; };
+    const auto cc = [] (int c, int v) { juce::MidiBuffer m; m.addEvent (juce::MidiMessage::controllerEvent (1, c, v), 0); return m; };
+    const auto bits = [] (const std::uint64_t (&m)[2])
+    {
+        std::vector<int> v;
+        for (int n = 0; n < 128; ++n)
+            if ((m[n / 64] >> (n % 64)) & 1u)
+                v.push_back (n);
+        return v;
+    };
+    const auto text = [] (const std::vector<int>& v)
+    {
+        juce::StringArray a;
+        for (int n : v)
+            a.add (juce::String (n));
+        return "[" + a.joinIntoString (" ") + "]";
+    };
+    const auto none = [&] (const ReanimaProcessor::PanelKeys& k)
+    {
+        return bits (k.in).empty() && bits (k.chord).empty() && bits (k.playing).empty() && bits (k.held).empty();
+    };
+
+    clickChd();
+    run ({}, 2);
+    waitFor ([&] { return e->chdPanelOpen(); }, 2000);
+    wait (100);
+    check (p.paramValue (P::SecChdSeq) > 0.5f && p.paramValue (P::ArpOn) < 0.5f && p.paramValue (P::ChdOn) < 0.5f,
+           "el clic enciende la pestaña sin tocar Arp/Seq ni CHD");
+    setValue (p, "chdOn", 1.0f);
+    run ({}, 2);
+    wait (300);
+    auto* panel = e->chdKeysPanel();
+    check (e->chdPanelOpen() && panel != nullptr && panel->isVisible(), "con CHD encendido aparece el panel");
+    const double openRatio = (double) (ReanimaEditor::designH + ReanimaEditor::chdPanelHeight) / ReanimaEditor::designW;
+    check (std::abs (ratio() - openRatio) < 0.01 && std::abs (e->getWidth() - closedW) <= 2,
+           "la ventana crece hacia abajo (mismo ancho, todo lo demás del mismo tamaño)",
+           juce::String (e->getWidth()) + " x " + juce::String (e->getHeight()));
+    // nothing of the design above lies under the panel
+    juce::StringArray under;
+    if (panel != nullptr)
+        for (auto* c : panel->getParentComponent()->getChildren())
+            if (c != panel && c->isVisible() && c->getWidth() < ReanimaEditor::designW && c->getBottom() > ReanimaEditor::designH)
+                under.add (c->getName().isEmpty() ? juce::String (typeid (*c).name()) : c->getName());
+    check (under.isEmpty(), "ningún control queda debajo del panel", under.joinIntoString (", "));
+    check (panel != nullptr && panel->getY() == ReanimaEditor::designH && panel->getHeight() == ReanimaEditor::chdPanelHeight,
+           "el panel ocupa su franja propia", panel != nullptr ? panel->getBounds().toString() : juce::String());
+
+    // the keys under the mouse: the first white key is Do1, the view moves an octave with the arrows
+    if (panel != nullptr)
+    {
+        const int firstWhite = panel->keyAtPoint ({ 26.0f + 2.0f + 5.0f, (float) panel->getHeight() - 10.0f });
+        check (firstWhite == 36, "la vista empieza en Do1", juce::String (firstWhite));
+        panel->setFirstKey (48);
+        check (panel->firstKey() == 48, "las flechas mueven la vista una octava", juce::String (panel->firstKey()));
+        panel->setFirstKey (36);
+    }
+
+    // a degree key: Re3 in Do mayor plays Re menor; up: nothing lit
+    run (on (62), 2);
+    auto k = p.panelKeys();
+    const auto chordRe = bits (k.chord);
+    check (bits (k.in) == std::vector<int> { 62 }, "la tecla pulsada se ve como entrada MIDI", text (bits (k.in)));
+    check (chordRe.size() >= 3 && bits (k.playing) == chordRe, "el acorde de CHD suena y se ve", text (chordRe) + " / " + text (bits (k.playing)));
+    run (off (62), 2);
+    check (none (p.panelKeys()), "al soltar no queda ninguna tecla encendida", text (bits (p.panelKeys().playing)));
+
+    // the sustain pedal: the chord kept (dimmer), the key itself up
+    run (cc (64, 127));
+    run (on (60), 2);
+    run (off (60), 2);
+    k = p.panelKeys();
+    check (bits (k.in).empty() && bits (k.playing).empty() && bits (k.held).size() >= 3, "con el pedal el acorde queda sostenido",
+           text (bits (k.held)));
+    run (cc (64, 0), 2);
+    check (none (p.panelKeys()), "al soltar el pedal se apaga todo", text (bits (p.panelKeys().held)));
+
+    // the buttons in Hold: lit while down
+    run (on (49), 2);
+    k = p.panelKeys();
+    check ((k.buttons & 2) != 0 && bits (k.playing).empty(), "Do#2 enciende el botón Menor (y no suena)", juce::String (k.buttons));
+    run (on (67), 2);
+    const auto minorChord = bits (p.panelKeys().playing);
+    run (off (67), 2);
+    run (off (49), 2);
+    check (p.panelKeys().buttons == 0 && none (p.panelKeys()), "Hold: al soltar se apaga el botón", juce::String (p.panelKeys().buttons));
+
+    // Latch: Si2 switches it, a press stays on until pressed again
+    run (on (59), 2);
+    run (off (59), 2);
+    waitFor ([&] { return p.paramValue (P::ChdButtons) > 0.5f; }, 2000);
+    check (p.paramValue (P::ChdButtons) > 0.5f, "Si2 pasa a Latch");
+    run (on (48), 2);
+    run (off (48), 2);
+    wait (150);
+    run ({}, 2);
+    check ((p.panelKeys().buttons & 1) != 0, "Latch: el botón Mayor sigue encendido al soltar", juce::String (p.panelKeys().buttons));
+    run (on (48), 2);
+    run (off (48), 2);
+    wait (150);
+    run ({}, 2);
+    check ((p.panelKeys().buttons & 1) == 0, "Latch: pulsado otra vez se apaga", juce::String (p.panelKeys().buttons));
+    run (on (59), 2);
+    run (off (59), 2);
+    waitFor ([&] { return p.paramValue (P::ChdButtons) < 0.5f; }, 2000);
+
+    // the octave: the same chord an octave up
+    run (on (62), 2);
+    const auto before = bits (p.panelKeys().playing);
+    run (off (62), 2);
+    setValue (p, "chdLead", 0.0f);         // (Conducción suave would choose the voicing nearest the chord before)
+    setValue (p, "chdOctave", 1.0f);
+    run (on (62), 2);
+    const auto after = bits (p.panelKeys().playing);
+    run (off (62), 2);
+    bool up12 = ! before.empty() && before.size() == after.size();
+    for (size_t i = 0; up12 && i < before.size(); ++i)
+        up12 = after[i] == before[i] + 12;
+    check (up12, "Octava +1: el acorde se ve una octava arriba", text (before) + " -> " + text (after));
+    setValue (p, "chdOctave", 0.0f);
+    setValue (p, "chdLead", 1.0f);
+
+    // two keys at once: the last pressed is the chord, letting it go brings back the first; nothing stays
+    run (on (60), 2);
+    run (on (65), 2);
+    const auto fa = bits (p.panelKeys().playing);
+    run (off (65), 2);
+    const auto backToDo = bits (p.panelKeys().playing);
+    run (off (60), 2);
+    check (! fa.empty() && ! backToDo.empty() && fa != backToDo && none (p.panelKeys()), "dos teclas: cada acorde a su tiempo y nada bloqueado",
+           text (fa) + " / " + text (backToDo));
+
+    // ARP · SEQ: the chord faint, the step it plays lit, and after the key is let go nothing lit
+    setValue (p, "arpOn", 1.0f);
+    run ({}, 2);
+    run (on (62));
+    std::set<int> steps;
+    int frames = 0, stepsInChord = 0;
+    for (int b = 0; b < 160; ++b)
+    {
+        run ({});
+        k = p.panelKeys();
+        for (int n : bits (k.playing))
+        {
+            steps.insert (n);
+            stepsInChord += std::find (chordRe.begin(), chordRe.end(), n) != chordRe.end() ? 1 : 0;
+        }
+        frames += bits (k.chord) == chordRe ? 1 : 0;
+    }
+    check (steps.size() >= 2 && frames > 150, "ARP: se ven sus pasos dentro del acorde",
+           juce::String ((int) steps.size()) + " notas distintas, acorde visible en " + juce::String (frames) + " de 160 bloques");
+    run (off (62));
+    run ({}, 40);
+    check (none (p.panelKeys()), "ARP: al soltar no queda nada encendido", text (bits (p.panelKeys().playing)));
+    // ARP and SEQ without CHD: each step lit as it plays, nothing left after
+    setValue (p, "chdOn", 0.0f);
+    for (const float mode : { 0.0f, 1.0f })
+    {
+        setValue (p, "arpMode", mode);
+        run ({}, 2);
+        juce::MidiBuffer chord;
+        for (const int n : { 60, 64, 67 })
+            chord.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+        run (chord);
+        std::set<int> lit;
+        for (int b = 0; b < 160; ++b)
+        {
+            run ({});
+            for (int n : bits (p.panelKeys().playing))
+                lit.insert (n);
+        }
+        juce::MidiBuffer up;
+        for (const int n : { 60, 64, 67 })
+            up.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+        run (up);
+        run ({}, 60);
+        check (lit.size() >= (mode < 0.5f ? 2u : 1u) && none (p.panelKeys()), mode < 0.5f ? "ARP sin CHD: se iluminan sus pasos y luego nada"
+                                                                     : "SEQ sin CHD: se iluminan sus pasos y luego nada",
+               juce::String ((int) lit.size()) + " notas distintas");
+    }
+    setValue (p, "arpMode", 0.0f);
+    setValue (p, "chdOn", 1.0f);
+    setValue (p, "arpOn", 0.0f);
+    run ({}, 2);
+
+    // the mouse: a key clicked plays as if it came from the keyboard
+    if (panel != nullptr)
+    {
+        panel->pressKey (64, 100);
+        run ({}, 2);
+        k = p.panelKeys();
+        check (bits (k.in) == std::vector<int> { 64 } && ! bits (k.playing).empty(), "el ratón toca como el teclado MIDI", text (bits (k.in)));
+        // a picture with a chord held and a button on
+        run (on (52), 2);
+        panel->refreshNow();
+        e->resized();
+        const auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream os (out.getChildFile ("chd_panel.png"));
+        os.setPosition (0);
+        os.truncate();
+        juce::PNGImageFormat().writeImageToStream (img, os);
+        panel->pressKey (64, 0);
+        run (off (52), 2);
+        check (none (p.panelKeys()) && p.panelKeys().buttons == 0, "soltar el ratón apaga la tecla", text (bits (p.panelKeys().in)));
+    }
+
+    // All notes off: nothing lit
+    run (on (60), 2);
+    {
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        run (m, 2);
+    }
+    run ({}, 2);
+    check (none (p.panelKeys()), "All notes off apaga todo", text (bits (p.panelKeys().playing)));
+
+    // the tab off bypasses CHD and ARP · SEQ: a key plays as it comes
+    setValue (p, "secChdSeq", 0.0f);
+    run ({}, 2);
+    run (on (62), 2);
+    check (bits (p.panelKeys().playing) == std::vector<int> { 62 }, "pestaña apagada: la tecla suena tal cual, sin acorde",
+           text (bits (p.panelKeys().playing)));
+    run (off (62), 2);
+    setValue (p, "secChdSeq", 1.0f);
+    run ({}, 2);
+    // the click on the tab's switch closes it and the window is as it was
+    clickChd();
+    run ({}, 2);
+    waitFor ([&] { return ! e->chdPanelOpen(); }, 2000);
+    wait (100);
+    check (! e->chdPanelOpen() && std::abs (ratio() - closedRatio) < 0.01 && std::abs (e->getWidth() - closedW) <= 2,
+           "al apagar CHD el panel se va y la ventana vuelve a su tamaño", juce::String (e->getWidth()) + " x " + juce::String (e->getHeight()));
+    check (p.paramValue (P::SecChdSeq) < 0.5f, "el clic apaga la pestaña");
+    juce::ignoreUnused (minorChord);
+    std::printf ("\n%s\n", failures == 0 ? "PANEL CHD OK" : "PANEL CHD CON FALLOS");
+    return failures == 0 ? 0 : 1;
+}
+
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
@@ -2421,8 +2844,12 @@ int main (int argc, char* argv[])
     const auto sampleFile = writePluck (out);
     std::printf ("load: %s\n", proc.loadSampleNow (sampleFile) ? "ok" : "FAILED");
 
+    if (argc > 2 && juce::String (argv[2]) == "automatizacion")
+        return sweepAutomation (proc);
     if (argc > 2 && juce::String (argv[2]) == "historial")
         return sweepHistory (proc, out);
+    if (argc > 2 && juce::String (argv[2]) == "chdpanel")
+        return checkChdPanel (sampleFile, out);
     if (argc > 2 && juce::String (argv[2]) == "glifo")
     {
         for (const char* text : { "^", "\xe2\x86\x91", "\xe2\x96\xb8 a", "\xe2\x98\x85 a", "\xc2\xb7", "\xe2\x86\x92" })
@@ -3193,7 +3620,8 @@ int main (int argc, char* argv[])
         std::vector<float> before;
         for (auto* p : proc.getParameters())
             before.push_back (p->getValue());
-        const auto window = juce::Rectangle<float> (0, 0, (float) ReanimaEditor::designW, (float) ReanimaEditor::designH);
+        // (the window as it is drawn: with CHD's keyboard panel open, taller)
+        const auto window = juce::Rectangle<float> (0, 0, (float) ReanimaEditor::designW, (float) reanima->designHeight());
         int stepsChecked = 0;
         // Every control on screen (knob, menu, switch, button, slider) is either wholly inside what a step
         // lights up or wholly outside it: none is cut by the outline. And what is outlined inside lies
@@ -3235,9 +3663,9 @@ int main (int argc, char* argv[])
         };
         for (int t = 0; t < TabGuides::numTabs; ++t)
         {
-            // The tab's on/off switch (06-12-2026, in place of its "?"): FILTRO · MOD, MATRIZ, ARP · SEQ, FX and STEP FX
-            // have one, bound to their section's parameter; SAMPLE and EDICIÓN none. No "?" is left on any tab.
-            const int powerParam = t == 2 ? P::SecFilterMod : t == 3 ? P::SecMatrix : t == 4 ? P::ArpOn : t == 5 ? P::SecFx : t == 6 ? P::StepFxOn : -1;
+            // The tab's on/off switch (06-12-2026, in place of its "?"): FILTRO · MOD, MATRIZ, CHD · ARP · SEQ (its own
+            // since 09-12-2026), FX and STEP FX have one, bound to their section's parameter; SAMPLE and EDICIÓN none.
+            const int powerParam = t == 2 ? P::SecFilterMod : t == 3 ? P::SecMatrix : t == 4 ? P::SecChdSeq : t == 5 ? P::SecFx : t == 6 ? P::StepFxOn : -1;
             auto* tabButton = tabs->getTabbedButtonBar().getTabButton (t);
             auto* power = tabButton != nullptr ? dynamic_cast<juce::Button*> (tabButton->getExtraComponent()) : nullptr;
             if (powerParam < 0)
@@ -3283,6 +3711,8 @@ int main (int argc, char* argv[])
                     why = "resaltado fuera de la ventana";
                 else if (! window.contains (bubble))
                     why = "burbuja fuera de la ventana";
+                else if (! guide.bubbleWhole())
+                    why = "el texto no cabe en la burbuja";
                 else if (! big && bubble.intersects (spot))
                     why = "la burbuja tapa el control";
                 else if (! big && guide.hitTest (centre.x, centre.y))
@@ -3357,6 +3787,9 @@ int main (int argc, char* argv[])
                 const auto target = guide->targetArea();
                 if (s > 0 && target.isEmpty())
                     bad << "paso " << s << ": no encuentra su panel; ";
+                if (! juce::Rectangle<float> (0, 0, (float) ReanimaEditor::designW, (float) reanima->designHeight()).contains (guide->bubbleArea())
+                    || ! guide->bubbleWhole())
+                    bad << "paso " << s << ": el texto no cabe en la burbuja; ";
                 std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
                 {
                     for (auto* child : c.getChildren())
@@ -3389,7 +3822,24 @@ int main (int argc, char* argv[])
             editor->setBounds (size);
             wait (60);
             guide->showStep (0);
-            check (bad.isEmpty(), "guía rápida: cada paso resalta su panel entero, también al 75 %", bad);
+            check (bad.isEmpty(), "guía rápida: cada paso resalta su panel entero y su texto cabe, también al 75 %", bad);
+
+            // The welcome tour (with the lines of «resucitar un alma», 08-12-2026): every bubble whole.
+            guide->stop();
+            reanima->startWelcome();
+            wait (60);
+            juce::String cut;
+            for (int s = 0; s < guide->stepCount(); ++s)
+            {
+                guide->showStep (s);
+                if (! juce::Rectangle<float> (0, 0, (float) ReanimaEditor::designW, (float) reanima->designHeight()).contains (guide->bubbleArea())
+                    || ! guide->bubbleWhole())
+                    cut << "paso " << (s + 1) << "; ";
+            }
+            check (guide->stepCount() >= 10 && cut.isEmpty(), "bienvenida: el texto de cada paso cabe en su burbuja", cut);
+            guide->stop();
+            reanima->startQuickGuide();
+            wait (60);
         }
         shot ("9_guia_1");
         for (int i = 0; i < 3; ++i)

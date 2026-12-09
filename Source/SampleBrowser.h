@@ -71,7 +71,6 @@ private:
     void rebuildSources();
     void showSourceMenu (int index);
     void addFavourite();
-    void listFolder();
     void startRecent();
     void refreshRows();             // the rows again: the folder (with what the catalogue knows) or the filters' results
     void sortRows();

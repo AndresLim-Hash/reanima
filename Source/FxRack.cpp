@@ -1583,7 +1583,10 @@ void FxRack::reset()
         for (auto& x : slot.xover)
             x.reset();
         for (auto& m : slot.owned)
+        {
             m->reset();
+            m->ran = false;
+        }
         slot.running = neverRan;
     }
     silentSamples = 0;
@@ -1731,7 +1734,7 @@ void FxRack::processChain (int chain, float* L, float* R, int n, const ParamSnap
         }
         else if (slot.running != type)
         {
-            module->reset();
+            module->resetIfRan();
             slot.mix = 0.0f;
         }
         slot.running = on ? type : Fx::Empty;
@@ -1757,6 +1760,7 @@ void FxRack::processChain (int chain, float* L, float* R, int n, const ParamSnap
             const bool side = sideL != nullptr && sideStart + n <= sideLen;
             module->setSidechain (side ? sideL + sideStart : nullptr, side && sideR != nullptr ? sideR + sideStart : nullptr);
         }
+        module->ran = true;
         module->process (L, R, n, norm, bpm);
 
         if (blend)
@@ -1813,13 +1817,19 @@ void FxRack::process (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, 
         return;
 
     const bool on = p[P::SecFx] > 0.5f;
+    if (on && clearPending)
+        clearModules (true);
     if (on && sectionMix >= 1.0f)
     {
         processRack (buffer, p, bpm);
         return;
     }
     if (! on && sectionMix <= 0.0f)
+    {
+        if (clearPending)
+            clearModules (false);
         return;
+    }
 
     const float step = (float) (1.0 / (sectionFadeSeconds * sampleRate)) * (on ? 1.0f : -1.0f);
     const int total = buffer.getNumSamples();
@@ -1850,12 +1860,26 @@ void FxRack::silenceModules() noexcept
     {
         for (auto& x : slot.xover)
             x.reset();
-        for (auto& m : slot.live)
-            if (auto* module = m.load())
-                module->reset();
         slot.running = neverRan;
     }
     silentSamples = 0;
+    // The effects themselves: one per block from the next one on (08-12-2026). Clearing them all in this block (several
+    // reverbs and delays of seconds) took longer than the block. Nothing runs them while the switch is off, and switched
+    // on they are all cleared first: the sound is the same, bit for bit.
+    clearPending = true;
+}
+
+void FxRack::clearModules (bool all) noexcept
+{
+    for (auto& slot : slots)
+        for (auto& m : slot.live)
+            if (auto* module = m.load(); module != nullptr && module->ran)
+            {
+                module->resetIfRan();
+                if (! all)
+                    return;
+            }
+    clearPending = false;
 }
 
 void FxRack::processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm)

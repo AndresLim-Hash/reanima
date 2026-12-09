@@ -109,6 +109,9 @@ public:
     Chord lastChord() const noexcept;
     void setSeed (juce::int64 seed) noexcept { rng.setSeed (seed); }
     bool active() const noexcept { return wasOn; }      // on, or notes of its own still to end
+    // A/B 08-12-2026 (off: as before): without the host's clock, each step's sample worked out from the samples
+    // since the clock started (not from the beats added block by block), so that the block size does not move it.
+    bool exactClock = false;
 
 private:
     struct Held { int note, velocity; juce::uint32 order; };
@@ -125,6 +128,8 @@ private:
     juce::int64 now = 0;            // samples since prepare
     bool running = false, wasOn = false, wasHost = false;
     double freeBeat = 0.0, lastPpqEnd = -1.0;
+    juce::int64 anchorSample = 0;           // exactClock: where the free clock (re)started or the tempo changed
+    double anchorBeat = 0.0, anchorBps = 0.0;
     juce::int64 arpIndex = 0, lastFired = std::numeric_limits<juce::int64>::min();
     juce::Random rng { 12345 };
     std::atomic<unsigned> chordVersion { 0 };

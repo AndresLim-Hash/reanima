@@ -254,6 +254,7 @@ std::array<Def, Count> buildDefs()
     b (ChdPerStep, "chdPerStep", "Acordes por paso", false);
     c (ChdButtons, "chdButtons", "Botones del teclado", "Hold|Latch");
     f (ChdOctave, "chdOctave", "Octava", -3, 3, 0, 0, "oct", 1);
+    b (SecChdSeq, "secChdSeq", "CHD · ARP · SEQ", true);
     b (SecFilterMod, "secFilterMod", "FILTRO · MOD", true);
     b (SecMatrix, "secMatrix", "MATRIZ", true);
     b (SecFx, "secFx", "FX", true);

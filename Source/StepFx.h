@@ -113,6 +113,9 @@ public:
                   float x = 1.0f, float y = 1.0f) noexcept;
     // Before playing: on or off as the parameter says, without the crossfade.
     void settle (bool on) noexcept { mix = on ? 1.0f : 0.0f; }
+    // A/B 08-12-2026 (off: as before): the free clock read from the samples processed and the chunks on a grid
+    // counted from them, so that the block size does not move a step by a sample.
+    bool exactClock = false;
 
 private:
     struct Svf
@@ -168,6 +171,8 @@ private:
     double rate = 48000.0, currentBpm = 120.0;
     std::array<LaneState, numLanes> lanes;
     double freeBeat = 0.0, noteBeat = 0.0;
+    juce::int64 processed = 0, anchorSample = 0;       // exactClock: samples through the chunks, and where the tempo last changed
+    double anchorBeat = 0.0, anchorBps = 0.0;
     bool wasOn = false;
     std::array<int, 64> restarts {};
     int restartCount = 0;

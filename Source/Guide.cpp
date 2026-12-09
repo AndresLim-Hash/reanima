@@ -114,6 +114,12 @@ juce::TextLayout GuideOverlay::textFor (float width) const
 {
     const auto& step = steps[(size_t) current];
     juce::AttributedString text;
+    if (step.motto.isNotEmpty())
+    {
+        text.append (step.motto, Theme::font (14.0f).italicised(), tint());
+        text.append ("\n", Theme::font (13.5f), Theme::text);
+        text.append ("\n", Theme::font (5.0f), Theme::text);
+    }
     text.append (step.text, Theme::font (13.5f), Theme::text);
     if (step.action.isNotEmpty())
     {
@@ -161,6 +167,7 @@ void GuideOverlay::layout()
     const float textHeight = textFor (bubbleWidth - 2 * pad).getHeight();
     const float checkHeight = dontShow.isVisible() ? 28.0f : 0.0f;
     const float height = pad + levelHeight + titleHeight + 6.0f + textHeight + 12.0f + dotsHeight + 10.0f + checkHeight + buttonsHeight + pad;
+    wantedHeight = height;
     juce::Rectangle<float> b (bubbleWidth, height);
 
     const auto fits = [&bounds] (juce::Rectangle<float> r) { return bounds.reduced (8.0f).contains (r); };

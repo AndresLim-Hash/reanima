@@ -1449,6 +1449,7 @@ void stepFxChecks (std::shared_ptr<const SampleData> pluck)
 
 int main()
 {
+    SynthEngine::fixedGridForTests = std::getenv ("SIN_REJILLA") == nullptr;   // SIN_REJILLA: the old control grid, for comparisons
     juce::ScopedJuceInitialiser_GUI init;
     if (std::getenv ("SOLO_CHD") != nullptr)      // only CHD's checks (quick)
     {

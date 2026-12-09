@@ -570,6 +570,7 @@ int profile (int argc, char* argv[])
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
+    SynthEngine::fixedGridForTests = std::getenv ("SIN_REJILLA") == nullptr;   // SIN_REJILLA: the old control grid, for comparisons
     if (argc < 2)
     {
         std::printf ("usage: ReanimaCpuBench <sample.wav> [engine] [unison] [block]\n");

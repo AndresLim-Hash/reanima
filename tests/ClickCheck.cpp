@@ -23,6 +23,13 @@ Render render (const juce::File& file, int preset, int block, double rate)
     ReanimaProcessor proc;
     proc.setPlayConfigDetails (0, 2, rate, block);
     proc.prepareToPlay (rate, block);
+    // KEYSEEDS: each note's chance from its key, as in the audit, so that what a note gets does not depend on
+    // how the engine's sequence was shared with the sample-and-hold LFOs block by block (08-12-2026)
+    if (std::getenv ("KEYSEEDS") != nullptr)
+        proc.engine.keySeeds.store (true);
+    // SIN_REJILLA: the old control grid, for comparisons
+    if (std::getenv ("SIN_REJILLA") != nullptr)
+        proc.engine.fixedGrid.store (false);
     proc.loadSampleNow (file);
     proc.applyFactoryPreset (preset);
     // SET=id=value|id=value: parameters changed after the preset (to find what a click depends on)
@@ -38,6 +45,14 @@ Render render (const juce::File& file, int preset, int block, double rate)
         juce::Thread::sleep (20);
     }
     proc.serviceMessageThread();
+    // SETTLE=ms: also wait for the background analysis (partials, tonality, drone frames) and serve the
+    // message thread on a fixed grid of samples, so 64 and 512 compare the same thing (08-12-2026).
+    const int settleMs = std::getenv ("SETTLE") != nullptr ? std::atoi (std::getenv ("SETTLE")) : 0;
+    for (int waited = 0; waited < settleMs; waited += 20)
+    {
+        juce::Thread::sleep (20);
+        proc.serviceMessageThread();
+    }
 
     // Notes that start, overlap, steal and end, the way the captures were played.
     struct Ev { double t; int note; bool on; };
@@ -87,7 +102,7 @@ Render render (const juce::File& file, int preset, int block, double rate)
         r.over += ms > r.budgetMs ? 1 : 0;
         for (int c = 0; c < 2; ++c)
             r.audio.copyFrom (c, pos, buf, c, 0, n);
-        if ((pos / block) % 64 == 0)
+        if (settleMs > 0 ? (pos / 4096 != (pos + n) / 4096) : (pos / block) % 64 == 0)
             proc.serviceMessageThread();
     }
     return r;
@@ -171,6 +186,11 @@ int main (int argc, char* argv[])
                 juce::WavAudioFormat wav;
                 if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)))
                     w->writeFromAudioSampleBuffer (small.audio, 0, small.audio.getNumSamples());
+                const auto out512 = out.getSiblingFile (out.getFileNameWithoutExtension().dropLastCharacters (3) + "_512.wav");
+                out512.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream512 = std::make_unique<juce::FileOutputStream> (out512);
+                if (auto w = wav.createWriterFor (stream512, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)))
+                    w->writeFromAudioSampleBuffer (large.audio, 0, large.audio.getNumSamples());
             }
             juce::String where;
             for (size_t k = 0; k < std::min<size_t> (c64.size(), 6); ++k)

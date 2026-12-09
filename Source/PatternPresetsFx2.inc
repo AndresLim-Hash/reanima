@@ -5,7 +5,6 @@
 // Rhythms of the scenes, on 16 steps of 1/16
 const char* dembowHits  = "...x..x....x..x.";       // the dembow's snare (the kick is on the beats)
 const char* tresillo    = "x..x..x.x..x..x.";       // 3-3-2, twice: funk carioca, afro house, dancehall
-const char* twoStep     = "x.........x.....";       // the 2-step kick (UK garage, drum & bass)
 const char* jersey      = "x.x.x...x.x.x...";       // the jersey club bounce
 const char* logDrum     = "..x..x....x.x..x";       // an amapiano log drum line
 

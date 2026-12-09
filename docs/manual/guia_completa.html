@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Reanima — Guía completa</title>
 <meta name="author" content="Blackpanda">
-<meta name="description" content="Guía completa de Reanima 2.1 en tres niveles: Básico, Intermedio y Avanzado.">
+<meta name="description" content="Guía completa de Reanima 2.9 en tres niveles: Básico, Intermedio y Avanzado.">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
   <p class="bajada">Los seis motores, cada control y cada modo, en tres niveles: Básico, Intermedio y Avanzado. Con el flujo de
   señal, la MATRIZ, el warp, el granular, el Drone Maker, la CPU y la latencia.</p>
   <img class="captura" src="capturas/sample_motor_f.png" alt="Reanima con el motor F · Drone Maker">
-  <div class="pie"><span>Versión 2.1</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
+  <div class="pie"><span>Versión 2.9</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
 </section>
 
 <nav class="indice">
@@ -26,15 +26,34 @@
   <ol><!--INDICE--></ol>
 </nav>
 
-<h2 id="como-leer" style="margin-top:0">Cómo leer esta guía</h2>
+<h2 id="alma" style="margin-top:0">Resucitar un alma</h2>
+<p class="entradilla">Reanima quiere decir reanimar. Cada sample tiene un alma, y el plugin la trae de vuelta convertida en un instrumento.</p>
+<p>Las guías integradas siguen ese hilo: cada parte empieza con una frase corta sobre su papel y después dice, en claro, qué hacer.
+Las pestañas y los mandos conservan sus nombres de siempre; la frase sólo ayuda a recordar para qué sirve cada parte.</p>
+<table>
+  <thead><tr><th>Parte</th><th>Su papel</th></tr></thead>
+  <tbody>
+    <tr><td class="m">SAMPLE</td><td>Esto es el alma: el sonido que vas a traer de vuelta.</td></tr>
+    <tr><td class="m">EDICIÓN</td><td>Preparar el cuerpo: lo que sobra se queda en la tumba.</td></tr>
+    <tr><td class="m">MOTOR</td><td>El ritual: de qué forma vuelve a la vida.</td></tr>
+    <tr><td class="m">FILTRO · MOD</td><td>Su carácter y su respiración.</td></tr>
+    <tr><td class="m">MATRIZ</td><td>Su respiración: lo que se mueve y lo que mueve.</td></tr>
+    <tr><td class="m">CHD · ARP · SEQ</td><td>Que vuelva a hablar: acordes y frases.</td></tr>
+    <tr><td class="m">FX</td><td>Su aura: el espacio que la envuelve.</td></tr>
+    <tr><td class="m">STEP FX</td><td>Su pulso: el ritmo al que late.</td></tr>
+    <tr><td class="m">MASTER</td><td>El despertar: el último paso antes de que vuelva a la vida.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="como-leer">Cómo leer esta guía</h2>
 <p class="entradilla">Tres niveles que se apoyan unos en otros. Puedes leerla de principio a fin o saltar al capítulo que necesites:
 cada uno remite a los demás cuando hace falta.</p>
 <table>
   <thead><tr><th>Nivel</th><th>Para quién</th><th>Qué encontrarás</th></tr></thead>
   <tbody>
-    <tr><td class="m" style="color:var(--verde-t)">I · Básico</td><td>Primeras horas con Reanima.</td><td>La ventana, cargar y tocar, los seis motores, la envolvente, presets y las guías integradas.</td></tr>
-    <tr><td class="m" style="color:var(--azul-t)">II · Intermedio</td><td>Quien ya hace sonidos y quiere dominarlos.</td><td>Cada motor a fondo, Sustain y Modo ADSR, Warp, TIMBRE, EDICIÓN, filtro, LFO, MATRIZ, FX, MASTER y LOOP.</td></tr>
-    <tr><td class="m" style="color:var(--naranja-t)">III · Avanzado</td><td>Diseño de sonido y uso en producción.</td><td>Flujo de señal, granular y Freeze, Drone Maker, tonalidad y ARP · SEQ, MIDI y expresión, sidechain, exportar, CPU, latencia y polifonía.</td></tr>
+    <tr><td class="m" style="color:var(--verde-t)">I · Básico</td><td>Primeras horas con Reanima.</td><td>La ventana, cargar y tocar, los seis motores, la envolvente, presets, dados y las guías integradas.</td></tr>
+    <tr><td class="m" style="color:var(--azul-t)">II · Intermedio</td><td>Quien ya hace sonidos y quiere dominarlos.</td><td>Cada motor a fondo, Sustain y Modo ADSR, Warp, TIMBRE, EDICIÓN, filtro, LFO, MATRIZ, FX, MASTER, STEP FX y LOOP.</td></tr>
+    <tr><td class="m" style="color:var(--naranja-t)">III · Avanzado</td><td>Diseño de sonido y uso en producción.</td><td>Flujo de señal, granular y Freeze, Drone Maker, tonalidad, CHD y ARP · SEQ, MIDI y expresión, sidechain, exportar, CPU, latencia y polifonía.</td></tr>
     <tr><td class="m" style="color:var(--plata-t)">Apéndices</td><td>Consulta.</td><td>Referencia de todos los controles (los mismos textos que sus tooltips), escalas, atajos y archivos.</td></tr>
   </tbody>
 </table>
@@ -88,13 +107,13 @@ completo, con seis maneras de rehacerlo.</p>
     <tr><td class="m">macOS 10.13 o posterior</td><td>VST3 y AU (Apple Silicon e Intel)</td><td>Con el instalador del .dmg</td></tr>
   </tbody>
 </table>
-<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v2.1.0). Si no, vuelve a escanear los plug-ins
+<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v2.9.0). Si no, vuelve a escanear los plug-ins
 desde las preferencias del DAW. Los presets y patrones que guardes van a <strong>Documentos/Blackpanda/Reanima</strong>.</p>
 <div class="caja limite"><span class="et">Límite</span><p>Reanima trabaja con un sample cada vez: no hay capas por velocidad ni zonas de teclado. Es una decisión de
 diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.</p></div>
 
 <h2 class="cap" id="ventana"><span class="n">2</span>La ventana</h2>
-<p class="entradilla">Una cabecera, seis pestañas y la columna SALIDA. Cada panel tiene su color, que se repite en sus mandos y dibujos.</p>
+<p class="entradilla">Una cabecera, siete pestañas y la columna SALIDA; debajo, si lo abres, el teclado de CHD. Cada panel tiene su color, que se repite en sus mandos y dibujos.</p>
 <figure class="anotada">
   <img src="capturas/sample_motor_a.png" alt="La ventana de Reanima" class="oscura">
   <span class="marca" data-en="sample_motor_a:b:◀">1</span>
@@ -116,10 +135,10 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
   <li><b class="k">4</b>Explorador de samples.</li>
   <li><b class="k">5</b>Original (comparar con el sample tal cual) y Snap a C.</li>
   <li><b class="k">6</b>Motor.</li>
-  <li><b class="k">7</b>Pestañas, cada una con su <kbd>?</kbd>.</li>
+  <li><b class="k">7</b>Las siete pestañas. FILTRO · MOD, MATRIZ, CHD · ARP · SEQ, FX y STEP FX llevan su botón de encendido.</li>
   <li><b class="k">8</b>A / B y = nivel.</li>
   <li><b class="k">9</b>Deshacer y Rehacer.</li>
-  <li><b class="k">10</b>Ayuda: tours, guías y calibrado del teclado MIDI.</li>
+  <li><b class="k">10</b>Ayuda: bienvenida, guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI.</li>
   <li><b class="k">11</b>SALIDA: Volumen, medidor, Pan, Graves mono, Mono, tamaño.</li>
 </ul>
 <h3>Colores</h3>
@@ -136,7 +155,8 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
     <tr><td><span class="mod" style="display:inline-block;width:3mm;height:3mm;border-radius:50%;background:var(--plata)"></span> Plata</td><td>SALIDA, MASTER</td></tr>
   </tbody>
 </table>
-<p>El rojo queda para avisos: el piloto de pico de los medidores y CLIP de MASTER.</p>
+<p>STEP FX da a cada uno de sus carriles su propio color (rosa, turquesa y amarillo), y el teclado de CHD usa violeta para los botones de
+acorde y naranja para lo que suena. El rojo queda para avisos: el piloto de pico de los medidores y CLIP de MASTER.</p>
 <h3>Mandos visibles, ocultos y atenuados</h3>
 <ul>
   <li><strong>Ocultos:</strong> cada motor enseña sólo los mandos que usa. El panel <span class="tab">MOTOR</span> cambia al cambiar de motor, y en LOOP enseña los del reproductor de loops.</li>
@@ -144,7 +164,8 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
 </ul>
 <h3>Tamaño de la ventana</h3>
 <p>Arrastra la esquina inferior derecha o usa el botón de porcentaje al pie de SALIDA (del 60 % al 200 %). Todo se dibuja
-en vectorial, sin pixelarse, y ningún texto baja de 8 píxeles reales. El tamaño se recuerda para la próxima vez.</p>
+en vectorial, sin pixelarse, y ningún texto baja de 8 píxeles reales. El tamaño se recuerda para la próxima vez. La ventana llena
+siempre la del DAW, sin zonas negras. Con el teclado de CHD abierto es más alta; al cerrarlo vuelve a su tamaño.</p>
 <h3>Tooltips</h3>
 <p>Pasa el ratón por encima de cualquier mando, botón o dibujo: aparece qué hace, cómo suena y, si depende de algo, de qué.
 El <a href="#referencia">Apéndice A</a> recoge todos esos textos.</p>
@@ -240,7 +261,9 @@ su motor y las nuevas usan el elegido.</p>
 cerrado, se queda como la tienes.</p>
 <h3>La curva en la forma de onda</h3>
 <p>La curva naranja sobre la forma de onda dibuja tu envolvente sobre el sample, y sus puntos se arrastran. La línea discontinua
-es la envolvente detectada. Mientras suena una nota, un punto blanco recorre la curva.</p>
+es la envolvente detectada. Mientras tocas, cada nota que suena (hasta ocho) es un punto con su nombre que recorre la curva; si
+sueltas la tecla antes de tiempo, su release se dibuja discontinuo desde donde estaba. El dibujo de ENV 2 hace lo mismo y además
+ilumina la etapa de la nota más reciente.</p>
 <h3>Los demás mandos de ENVOLVENTE</h3>
 <ul>
   <li><span class="ctl">Curva</span>: la forma del ataque (rápido al principio o lento que acelera).</li>
@@ -255,24 +278,37 @@ salvo con <span class="ctl">Por golpe</span> (capítulo <a href="#loop">LOOP</a>
 <p class="entradilla">Probar sin miedo: todo se puede comparar, deshacer y guardar.</p>
 <h3>Presets</h3>
 <ul>
-  <li><strong>De fábrica (250, por categorías).</strong> Son plantillas: cambian motor, envolvente, timbre, filtro, modulación y efectos, y
-      <strong>conservan tu sample</strong>. El tooltip del nombre dice para qué está pensado cada uno. Están igualados de nivel (unos -24,5 LUFS).</li>
-  <li><strong>Tuyos.</strong> <span class="ctl">Guardar</span> los guarda en Documentos/Blackpanda/Reanima/Presets con el sample, los mandos y los efectos.
+  <li><strong>De fábrica (350, por categorías).</strong> Son plantillas: cambian motor, envolvente, timbre, filtro, modulación y efectos, y
+      <strong>conservan tu sample</strong>. Algunos traen además un patrón de ARP · SEQ o de STEP FX (el menú lo marca con «· ARP» o «· STEP FX»).
+      El tooltip del nombre dice para qué está pensado cada uno y qué patrones trae. Están igualados de nivel (unos -24,5 LUFS).
+      Las flechas ◀ ▶ siguen el orden del menú, categoría tras categoría.</li>
+  <li><strong>Tuyos.</strong> <span class="ctl">Guardar</span> pide un nombre y qué versión guardar, una o las dos:
+      <strong>«Nombre — Parámetros»</strong>, toda la configuración sin el sample, para aplicarla a otros samples (al cargarla, tu sample se queda), y
+      <strong>«Nombre — Parámetros + Sample»</strong>, el sonido completo con su sample dentro, idéntico al original. Van a Documentos/Blackpanda/Reanima/Presets.
       El icono de papelera del menú los manda a la papelera del ordenador; los proyectos que los usaban siguen sonando igual.</li>
   <li><strong>♥ FAVS.</strong> El corazón de cada preset lo marca como favorito (hasta 20). Con «Marcar automáticamente los más usados»,
       un preset que usas cinco veces (cargado al menos 20 s y tocado) entra solo. Ese recuento se queda en tu ordenador.</li>
   <li><span class="ctl">Snap a C</span>, <span class="ctl">CC de expresión</span> y <span class="ctl">Ajustar a la escala</span> se conservan al cambiar de preset: son ajustes de cómo tocas.</li>
 </ul>
-<h3>El dado</h3>
-<p>Crea un sonido al azar: motor, envolvente, timbre, filtro, modulación y efectos. Iguala su volumen y descarta las tiradas que
-saldrían mudas. Respeta tu sample, Snap a C y el candado de la envolvente. <span class="ctl">Deshacer</span> lo recupera.</p>
+<h3>Presets de ARP · SEQ y de STEP FX</h3>
+<p>Esas dos pestañas tienen su propio menú de presets en la línea de su título, con flechas y una descripción de en qué se inspira cada uno:
+<strong>200 de ARP · SEQ</strong> (100 de arpegiador y 100 de secuenciador) y <strong>250 de STEP FX</strong>, por categorías. Elegir uno enciende
+el módulo. La tonalidad, Tempo, Latch y Densidad (ARP · SEQ) o Inicio (STEP FX) se quedan como los tengas. Si cambias algo, el menú dice «Personalizado».</p>
+<h3>Los dados</h3>
+<p>El dado de la cabecera crea un sonido al azar: motor, envolvente, timbre, filtro, macros, MATRIZ, efectos y, en muchas tiradas, ARP · SEQ y
+STEP FX. Iguala su volumen y descarta las tiradas que saldrían mudas; el preset se llama «Suerte». Sale de una baraja de 1000 tiradas que no se
+repite hasta haber salido todas (se recuerda entre sesiones). Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente.</p>
+<p>FX, ARP · SEQ y STEP FX tienen su propio dado, con una baraja de 500 cada uno: sólo cambian su pestaña y la encienden. El de FX a veces
+da una cadena <strong>Libre</strong>, con hasta seis efectos repartidos por MAIN y los dos buses en cualquier orden, y su nivel nunca pasa del
+sonido sin efectos. Cada carril de ARP · SEQ tiene además su dado, que sólo cambia ese carril. Una tirada se deshace de un solo paso.</p>
 <h3>A / B y = nivel</h3>
 <p><span class="ctl">A</span> y <span class="ctl">B</span> guardan dos ajustes completos para compararlos (no tocan el sample). Con
 <span class="ctl">= nivel</span>, el más fuerte se baja al nivel del otro, medido como sonoridad EBU R128: así eliges por cómo suena y no
 porque suene más fuerte.</p>
 <h3>Deshacer y Rehacer</h3>
-<p>Recuperan cualquier cambio: un mando, un preset, una edición del sample o un sample cargado. En la vista de EDICIÓN también con
-<kbd>Ctrl</kbd>+<kbd>Z</kbd> y <kbd>Ctrl</kbd>+<kbd>Y</kbd>.</p>
+<p>Recuperan cualquier cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de
+ARP · SEQ y STEP FX, los cortes y golpes de Slice, el nombre del preset y SYNC DAW. Si pulsas Deshacer mientras algo se carga, espera a que
+termine. Al abrir un proyecto el historial empieza de cero. En la vista de EDICIÓN también con <kbd>Ctrl</kbd>+<kbd>Z</kbd> y <kbd>Ctrl</kbd>+<kbd>Y</kbd>.</p>
 
 <h2 class="cap" id="guias"><span class="n">8</span>Las guías integradas</h2>
 <p class="entradilla">Tres recorridos sobre la ventana real, cada uno con un papel distinto. Ninguno cambia un ajuste.</p>
@@ -283,10 +319,10 @@ porque suene más fuerte.</p>
 <table>
   <thead><tr><th>Recorrido</th><th>Para qué</th></tr></thead>
   <tbody>
-    <tr><td class="m">Bienvenida</td><td>Orientación: dónde está cada cosa. Se abre sola la primera vez en cada instancia; «No volver a mostrar» la desactiva en todas.</td></tr>
+    <tr><td class="m">Bienvenida</td><td>Orientación: dónde está cada cosa, con la frase de cada parte (<a href="#alma">Resucitar un alma</a>). Se abre sola la primera vez en cada instancia; «No volver a mostrar» la desactiva en todas.</td></tr>
     <tr><td class="m">Guía rápida</td><td>Tu primer sonido haciendo: once pasos con acción y resultado.</td></tr>
-    <tr><td class="m">Guía de pestaña</td><td>En el menú del <kbd>?</kbd> de la esquina: «Guía de …» para cada pestaña, con niveles Fundamentos, Práctica y Avanzado.</td></tr>
-    <tr><td class="m">Encendido de pestaña</td><td>El botón de encendido junto al nombre de <span class="tab">FILTRO · MOD</span>, <span class="tab">MATRIZ</span>, <span class="tab">ARP · SEQ</span>, <span class="tab">FX</span> y <span class="tab">STEP FX</span>: apaga esa sección del sonido (bypass) con un fundido corto, sin clics. Apagada, su nombre se atenúa.</td></tr>
+    <tr><td class="m">Guía de pestaña</td><td>En el menú del <kbd>?</kbd> de la esquina: «Guía de …» para cada una de las siete pestañas, con niveles Fundamentos, Práctica y Avanzado.</td></tr>
+    <tr><td class="m">Encendido de pestaña</td><td>El botón de encendido junto al nombre de <span class="tab">FILTRO · MOD</span>, <span class="tab">MATRIZ</span>, <span class="tab">CHD · ARP · SEQ</span>, <span class="tab">FX</span> y <span class="tab">STEP FX</span>: apaga esa sección del sonido (bypass) con un fundido corto, sin clics. Apagada, su nombre se atenúa. El de <span class="tab">CHD · ARP · SEQ</span> también abre y cierra el teclado de CHD.</td></tr>
   </tbody>
 </table>
 <p>Mientras una guía está abierta, el control que señala sigue funcionando: puedes probarlo en el mismo momento. <kbd>←</kbd> y
@@ -303,7 +339,7 @@ porque suene más fuerte.</p>
   <div class="num">II</div><div class="barra"></div>
   <h1>Intermedio</h1>
   <p>Cada motor a fondo y todas las herramientas para dar forma al sonido.</p>
-  <div class="lista"><div>Motor A · Reconstrucción</div><div>Motores B y D</div><div>Motor C · Resíntesis</div><div>Sustain y Modo ADSR</div><div>Warp</div><div>TIMBRE y Mecanismo</div><div>Voz y afinación</div><div>EDICIÓN</div><div>Filtro y ENV 2</div><div>LFO y MACROS</div><div>MATRIZ</div><div>FX y MASTER</div><div>LOOP y Slice</div></div>
+  <div class="lista"><div>Motor A · Reconstrucción</div><div>Motores B y D</div><div>Motor C · Resíntesis</div><div>Sustain y Modo ADSR</div><div>Warp</div><div>TIMBRE y Mecanismo</div><div>Voz y afinación</div><div>EDICIÓN</div><div>Filtro y ENV 2</div><div>LFO y MACROS</div><div>MATRIZ</div><div>FX y MASTER</div><div>STEP FX</div><div>LOOP y Slice</div></div>
 </section>
 
 <div class="nivel-intermedio">
@@ -403,7 +439,7 @@ nota se sostiene plana, como un órgano con el timbre del piano.</p></div>
   <li>Si al cargar el sample Reanima ve que es un acorde o no tiene un tono estable, Tonos usaría mal el tono: entonces toca Textura y el
       menú lo indica como «Tonos → Textura».</li>
   <li>En el motor E, Warp sólo decide algo mientras la nube avanza (Deriva distinta de 0); con la nube quieta aparece atenuado.</li>
-  <li>En la versión 2.1, Tonos es más limpio al subir de tono en los motores B a F. En el motor A se conserva el Tonos anterior.</li>
+  <li>Desde la versión 2.1, Tonos es más limpio al subir de tono en los motores B a F. En el motor A se conserva el Tonos anterior.</li>
 </ul>
 
 <h2 class="cap" id="timbre"><span class="n">14</span>TIMBRE y Mecanismo</h2>
@@ -524,8 +560,11 @@ y asígnalos en el DAW a tu controlador o automatízalos.</p>
     <tr><td>Pedal que abre</td><td>Expresión → Frecuencia filtro</td><td>30-50 %</td></tr>
     <tr><td>Un mando para todo</td><td>Macro 1 → Frecuencia filtro (+) y Macro 1 → Volumen (-)</td><td>a gusto</td></tr>
     <tr><td>Vibrato que se acelera</td><td>Mod Wheel → Vel. LFO 1, con LFO 1 → Tono</td><td>50 %</td></tr>
+    <tr><td>STEP FX que respira</td><td>LFO 2 lento → XY: X, con Profundidad de un carril en la X del pad</td><td>40-60 %</td></tr>
   </tbody>
 </table>
+<p>Los destinos <span class="ctl">XY: X</span> y <span class="ctl">XY: Y</span> mueven el pad XY de STEP FX (capítulo <a href="#stepfx">STEP FX</a>):
+cualquier fuente puede llevar sus dos ejes.</p>
 <div class="caja atencion"><span class="et">Matriz llena</span><p>Si las ocho filas están ocupadas, al soltar una fuente aparece «Matriz llena»: quita una conexión antes.</p></div>
 
 <h2 class="cap" id="fx"><span class="n">20</span>FX y MASTER</h2>
@@ -538,7 +577,7 @@ y asígnalos en el DAW a tu controlador o automatízalos.</p>
       con <span class="ctl">→ Main</span>, su salida pasa también por MAIN.</li>
   <li>Cada ranura tiene menú, <span class="ctl">On</span> y <span class="ctl">Mix</span>. Al pulsarla, sus mandos aparecen debajo. Su asa ⋮⋮ la arrastra a otro sitio u otra cadena.</li>
 </ul>
-<h3>Los 16 efectos</h3>
+<h3>Los 17 efectos</h3>
 <table>
   <thead><tr><th>Efecto</th><th>Para</th></tr></thead>
   <tbody>
@@ -552,13 +591,19 @@ y asígnalos en el DAW a tu controlador o automatízalos.</p>
     <tr><td class="m">Bode</td><td>Desplazamiento de frecuencia: metálico e inarmónico.</td></tr>
     <tr><td class="m">Splitter L/H · L/M/H · M/S</td><td>Divide en bandas o en centro y lados; los efectos siguientes sólo procesan lo marcado como Procesar.</td></tr>
     <tr><td class="m">Impronta</td><td>El timbre de otra pista (entrada lateral) sobre tus notas (capítulo <a href="#sidechain">Sidechain</a>).</td></tr>
+    <tr><td class="m">Phase Distortion</td><td>Dobla la fase del propio sonido. Auto-PM: brillo y mordida que siguen a la nota. Retardo modulado: un roce más oscuro y vivo.</td></tr>
   </tbody>
 </table>
+<h3>El dado de FX y el encendido</h3>
+<p>El dado junto al nivel de MAIN crea una cadena nueva con sus ajustes, mezclas, envíos y orden (a veces Libre, con hasta seis efectos), sin
+pasar del nivel del sonido sin efectos. El botón de encendido de la pestaña FX apaga MAIN y los dos buses con un fundido corto: el sonido
+pasa limpio a STEP FX y a MASTER.</p>
 <h3>MASTER</h3>
 <figure><img src="capturas/recortes/master.png" alt="Panel MASTER" class="oscura" style="width:52%"></figure>
 <ul>
-  <li><strong>Válvula</strong> (apagada de serie; clic en su dibujo la enciende). <span class="ctl">Circuito</span> Suave (discreta) o Intenso (más armónicos y densidad,
-      respeta los ataques); <span class="ctl">Amount</span> cuánta; <span class="ctl">Character</span> su color (Transparent, Warm, Body), con el mismo volumen.
+  <li><strong>Válvula</strong> (apagada de serie; clic en su dibujo la enciende). <span class="ctl">Circuito</span>: Suave (discreta), Intenso (más armónicos y densidad,
+      respeta los ataques) o Denso (dos etapas en serie y una vía saturada en paralelo: pegado y lleno). Con Denso, <span class="ctl">Color</span> elige qué
+      satura esa vía: Graves, Plano o Agudos. <span class="ctl">Amount</span> cuánta; <span class="ctl">Character</span> su color (Transparent, Warm, Body), con el mismo volumen.
       El filamento muestra Amount; el halo, lo que está haciendo de verdad.</li>
   <li><span class="ctl">Output</span>: ganancia antes del limitador.</li>
   <li><strong>Limitador</strong> True Peak (encendido de serie): nada pasa del <span class="ctl">Techo</span> (-1 dBTP de serie), tampoco entre muestras.</li>
@@ -567,7 +612,54 @@ y asígnalos en el DAW a tu controlador o automatízalos.</p>
 <div class="caja atencion"><span class="et">El medidor de SALIDA</span><p>Su 0 dB sale a -4 dBFS. Por encima, el limitador empieza a bajar los picos: si el medidor vive en rojo,
 baja el Volumen o los efectos en vez de dejar que el limitador trabaje siempre.</p></div>
 
-<h2 class="cap" id="loop"><span class="n">21</span>LOOP y Slice</h2>
+<h2 class="cap" id="stepfx"><span class="n">21</span>STEP FX</h2>
+<p class="entradilla">Tres carriles de pasos que mueven efectos a ritmo sobre todo lo que suena, después de FX y antes de MASTER.</p>
+<figure><img src="capturas/step_fx.png" alt="Pestaña STEP FX" class="oscura"></figure>
+<h3>Cómo funciona</h3>
+<ul>
+  <li>Cada carril elige un efecto y dibuja, paso a paso, cuánto actúa, con hasta 64 pasos. Al encender STEP FX no cambia nada: los carriles
+      empiezan en neutro, y un paso neutro deja pasar el sonido tal cual.</li>
+  <li><span class="ctl">Inicio</span>: <strong>Transporte</strong> sigue los compases de la canción (con el DAW parado, va como Libre); <strong>Cada nota</strong>
+      vuelve al primer paso con cada nota; <strong>Libre</strong> es un reloj propio que no se reinicia.</li>
+  <li>En la cabecera de cada carril: el efecto, el <span class="ctl">Ritmo</span> de cada paso (de 1/1 a 1/32, con tresillos) y cuántos pasos suenan
+      antes de volver al primero. Con longitudes distintas, los carriles se desplazan entre sí y tardan más en repetirse.</li>
+  <li>Cada carril tiene su color (rosa, turquesa y amarillo); el paso que suena se marca en blanco.</li>
+</ul>
+<h3>Los efectos</h3>
+<table>
+  <thead><tr><th>Grupo</th><th>Efectos</th></tr></thead>
+  <tbody>
+    <tr><td class="m">Filtros</td><td>Paso bajo, Paso alto, Paso banda, Muesca, Pico, Peine y Vocal.</td></tr>
+    <tr><td class="m">Nivel y espacio</td><td>Volumen, Panorama y Anchura.</td></tr>
+    <tr><td class="m">Color</td><td>Distorsión, Excitador, Bitcrusher, Downsampler y Anillo.</td></tr>
+    <tr><td class="m">Modulación</td><td>Chorus, Flanger, Phaser y Tono.</td></tr>
+    <tr><td class="m">Tiempo</td><td>Repetidor, Reverse, Frenado, Congelar y Media vel.</td></tr>
+    <tr><td class="m">Envíos</td><td>Delay, Eco tiempo, Eco realim. y Reverb: en cada paso, cuánto se manda al eco o a la sala.</td></tr>
+  </tbody>
+</table>
+<p>La barra de cada paso sale del punto donde el efecto no hace nada: desde arriba en los filtros que se cierran y en Volumen, desde el centro
+en Panorama, Tono y Anchura, y desde abajo en los demás. Doble clic devuelve un paso a neutro.</p>
+<h3>Dar forma a los pasos</h3>
+<ul>
+  <li>Los botones <span class="ctl">Valor</span>, <span class="ctl">Duración</span> y <span class="ctl">Ligado</span> eligen qué dibujas: cuánto actúa el efecto,
+      en qué parte del paso actúa, o qué pasos se unen al siguiente (sin ataque nuevo, deslizando hasta su valor).</li>
+  <li><span class="ctl">Profundidad</span> escala lo dibujado; <span class="ctl">Deslizar</span> pasa de un paso al siguiente deslizando en vez de saltar;
+      <span class="ctl">Swing</span> retrasa cada segundo paso.</li>
+  <li><span class="ctl">Ataque</span>, <span class="ctl">Mantener</span> y <span class="ctl">Caída</span> dan forma al efecto dentro de cada paso: entra desde neutro, se queda y vuelve.</li>
+  <li><strong>OPS</strong>, en cada carril: invertir, al revés, desplazar a un lado u otro, duplicar, todos los pasos enteros y quitar los ligados.</li>
+  <li><span class="ctl">Generar</span> dibuja pasos nuevos según el efecto de cada carril; <span class="ctl">Borrar</span> deja los tres como al principio.</li>
+</ul>
+<h3>El pad XY</h3>
+<p>Mueve dos destinos por eje: la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX. Sus ejes son dos parámetros,
+<span class="ctl">XY: X</span> y <span class="ctl">XY: Y</span>: se automatizan en el DAW y son destinos de la MATRIZ.</p>
+<h3>Presets, dado y encendido</h3>
+<figure><img src="capturas/step_fx_preset.png" alt="STEP FX con un preset" class="oscura"></figure>
+<p>El menú del título trae 250 presets por categorías y el dado crea tres carriles nuevos; los dos dejan Inicio como lo tengas. El botón de
+encendido de la pestaña entra y sale con un fundido corto. Al exportar audio, la cola cuenta también lo que STEP FX sigue haciendo sonar (ecos y reverb).</p>
+<div class="caja prueba"><span class="et">Prueba esto</span><p>Un pad largo, STEP FX con Volumen en un carril y Paso bajo en otro, Inicio en Transporte y el DAW en marcha:
+el pad se corta a ritmo y se abre y cierra con la canción.</p></div>
+
+<h2 class="cap" id="loop"><span class="n">22</span>LOOP y Slice</h2>
 <p class="entradilla">El botón ONE SHOT / LOOP del título MOTOR convierte Reanima en un reproductor de loops a tempo o en un cortador por golpes.</p>
 <div class="dos">
 <figure><img src="capturas/recortes/loop_normal_motor.png" alt="MOTOR en LOOP Normal" class="oscura"><figcaption><b>LOOP Normal.</b></figcaption></figure>
@@ -603,12 +695,12 @@ hace que la envolvente, ENV 2 y TIMBRE vuelvan a empezar en cada golpe (Normal) 
   <div class="num">III</div><div class="barra"></div>
   <h1>Avanzado</h1>
   <p>Cómo funciona por dentro y cómo sacarle partido en producción.</p>
-  <div class="lista"><div>Flujo de señal</div><div>Granular y Freeze</div><div>Drone Maker</div><div>Tonalidad y ARP · SEQ</div><div>MIDI y expresión</div><div>Sidechain e Impronta</div><div>Exportar</div><div>CPU, latencia y polifonía</div><div>Solución de problemas</div></div>
+  <div class="lista"><div>Flujo de señal</div><div>Granular y Freeze</div><div>Drone Maker</div><div>Tonalidad, CHD y ARP · SEQ</div><div>MIDI y expresión</div><div>Sidechain e Impronta</div><div>Exportar</div><div>CPU, latencia y polifonía</div><div>Solución de problemas</div></div>
 </section>
 
 <div class="nivel-avanzado">
 
-<h2 class="cap" id="flujo"><span class="n">22</span>Flujo de señal</h2>
+<h2 class="cap" id="flujo"><span class="n">23</span>Flujo de señal</h2>
 <p class="entradilla">El orden en que Reanima procesa cada nota. No depende del orden de las pestañas.</p>
 <!--#svg diagramas/flujo_senal.svg-->
 <h3>Consecuencias prácticas</h3>
@@ -617,10 +709,11 @@ hace que la envolvente, ENV 2 y TIMBRE vuelvan a empezar en cada golpe (Normal) 
   <li>La <strong>expresión</strong> actúa antes de los efectos: al bajar el pedal, las colas de reverb y delay siguen sonando.</li>
   <li><strong>Volumen</strong> va después de los efectos y antes de MASTER: al subirlo, la válvula trabaja más y el limitador antes.</li>
   <li><strong>= nivel</strong> (A/B) iguala antes del medidor de SALIDA y de MASTER.</li>
-  <li><strong>Mono</strong> y <strong>Graves mono</strong> actúan después de los efectos: también sobre la reverb.</li>
+  <li><strong>STEP FX</strong> va después de FX: sus filtros y su volumen cortan también las colas de reverb y delay de FX.</li>
+  <li><strong>Mono</strong> y <strong>Graves mono</strong> actúan después de los efectos y de STEP FX: también sobre la reverb.</li>
 </ul>
 
-<h2 class="cap" id="granular"><span class="n">23</span>Granular y Freeze a fondo</h2>
+<h2 class="cap" id="granular"><span class="n">24</span>Granular y Freeze a fondo</h2>
 <p class="entradilla">El grano es una pieza corta del sample con su propio fundido. Reanima usa granos en tres sitios: el motor E, la parte sostenida
 de B y D, y <span class="ctl">Textura</span> en A-D.</p>
 <h3>Motor E · Granular</h3>
@@ -646,7 +739,7 @@ que respira. Recuerda: sólo con Sustain Sostenido. <strong>Freeze</strong> suen
 <p>Mezcla una nube de granos del propio sample con la nota del motor elegido: el toque granular sin cambiar de motor.</p>
 <div class="caja consejo"><span class="et">Granular a tempo</span><p>Motor E, Ritmo 1/16, Grano 60 ms, Densidad indiferente (manda el Ritmo) y un poco de Spray: un pulso rítmico hecho del propio sample.</p></div>
 
-<h2 class="cap" id="drone"><span class="n">24</span>Drone Maker a fondo</h2>
+<h2 class="cap" id="drone"><span class="n">25</span>Drone Maker a fondo</h2>
 <p class="entradilla">El motor F lee el sample muy despacio y en el dominio de la frecuencia, y lo convierte en un drone que puedes esculpir.</p>
 <figure><img src="capturas/recortes/motor_f.png" alt="Motor F y DRONE MAKER" class="oscura"></figure>
 <h3>La lectura (panel MOTOR)</h3>
@@ -673,8 +766,8 @@ que respira. Recuerda: sólo con Sustain Sostenido. <strong>Freeze</strong> suen
 8 notas a la vez y buffers grandes, el arranque del acorde es el momento más exigente.</p></div>
 <div class="caja prueba"><span class="et">Prueba esto</span><p>Un ruido de viento, motor F, Armónicos 100 %, Estirar x50 y un acorde: el viento se convierte en un coro afinado.</p></div>
 
-<h2 class="cap" id="tonalidad"><span class="n">25</span>Tonalidad y ARP · SEQ</h2>
-<p class="entradilla">Una tonalidad común para el arpegiador, el secuenciador y Ajustar a la escala.</p>
+<h2 class="cap" id="tonalidad"><span class="n">26</span>Tonalidad, CHD y ARP · SEQ</h2>
+<p class="entradilla">Una tonalidad común para los acordes de CHD, el arpegiador, el secuenciador y Ajustar a la escala.</p>
 <!--#svg diagramas/arp_seq.svg-->
 <p style="font-size:8pt;color:var(--ink-soft)">Los valores de los carriles del diagrama son un ejemplo.</p>
 <h3>De dónde sale la tonalidad</h3>
@@ -689,6 +782,28 @@ que respira. Recuerda: sólo con Sustain Sostenido. <strong>Freeze</strong> suen
 </table>
 <p>Una estimación por debajo del 60 % de confianza no se aplica sola: se queda la anterior, marcada como dudosa. <span class="ctl">Fijar</span> pasa la sugerencia a mano.
 ACORDE nombra lo que mantienes (tres notas o más) y su grado; PROGRESIÓN guarda los ocho últimos.</p>
+<h3>CHD: un acorde con cada tecla</h3>
+<p>Con <span class="ctl">CHD</span> encendido, cada tecla toca un acorde. En <span class="ctl">Tonalidad</span>, el del grado de esa tecla en la
+tonalidad en uso (Re en Do mayor: Re menor); en <span class="ctl">Fijo</span>, siempre el tipo elegido. En el teclado MIDI, Do2 a La#2 son los
+once botones (Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11, 13), Si2 cambia <span class="ctl">Botones del teclado</span> entre Hold y Latch, y
+desde Do3 las teclas blancas son los grados (cada Do, la tónica). <span class="ctl">Octava</span>, <span class="ctl">Voicing</span>,
+<span class="ctl">Conducción suave</span>, el bajo, el rasgueo y <span class="ctl">Humanizar</span> dan forma al acorde; con
+<span class="ctl">Acordes por paso</span>, cada paso del arpegiador o del secuenciador es un acorde.</p>
+<h3>El teclado de CHD</h3>
+<figure><img src="capturas/chd_teclado.png" alt="El teclado de CHD bajo la ventana" class="oscura">
+<figcaption><b>El teclado de CHD.</b> Dis activo (violeta), el grado iii pulsado (borde blanco) y su acorde, Do disminuido, sonando (naranja).</figcaption></figure>
+<p>El botón de encendido junto al nombre de la pestaña <span class="tab">CHD · ARP · SEQ</span> la apaga entera (CHD y el arpegiador o
+secuenciador dejan pasar las teclas tal cual, sin cambiar sus propios botones) y, al pulsarlo, abre o cierra un teclado bajo la ventana: la
+ventana crece hacia abajo y lo demás no cambia de tamaño.</p>
+<ul>
+  <li><strong>Violeta</strong>: los botones de acorde (Do2 a La#2) mientras actúan; Si2 dice Hold o Latch.</li>
+  <li><strong>Naranja</strong>: lo que suena, venga de CHD, del arpegiador o del secuenciador. Más tenue si lo sostiene el pedal; muy tenue, las notas
+  del acorde que el arpegiador no toca en ese momento.</li>
+  <li><strong>Borde blanco y punto</strong>: las teclas que llegan por MIDI (tu teclado, el clip del DAW o el ratón).</li>
+  <li>Atenuadas, las teclas que no suenan con CHD encendido. Una tecla se apaga al soltarla (salvo que la sostenga el pedal).</li>
+  <li>Se ven cinco octavas; las flechas las mueven de octava en octava y se iluminan si algo suena fuera de la vista. Arriba, el acorde que suena.</li>
+  <li>Se toca con el ratón: más fuerte cuanto más abajo de la tecla.</li>
+</ul>
 <h3>Arpegiador y secuenciador</h3>
 <ul>
   <li><strong>Arp</strong>: el acorde que mantienes, en el orden de <span class="ctl">Estilo</span> y en <span class="ctl">Octavas</span>.</li>
@@ -696,13 +811,21 @@ ACORDE nombra lo que mantienes (tres notas o más) y su grado; PROGRESIÓN guard
   <li><span class="ctl">Ritmo</span>, <span class="ctl">Swing</span>, <span class="ctl">Gate</span>, <span class="ctl">Latch</span>, <span class="ctl">Tempo</span> (DAW o Propio) valen para todos los pasos.</li>
   <li><span class="ctl">Generar</span> crea un patrón en la tonalidad con la <span class="ctl">Densidad</span> elegida; cada carril tiene su dado y su longitud.</li>
   <li><span class="ctl">Guardar...</span> y <span class="ctl">Cargar...</span> usan Documentos/Blackpanda/Reanima/Patrones.</li>
+  <li>El menú del título trae 200 presets (100 de arpegiador y 100 de secuenciador) y el dado crea un patrón nuevo; los carriles tienen su color.</li>
 </ul>
+<h3>REANIMA Link: la escala de Ableton Live</h3>
+<p>Live no le dice su escala a los plugins. <strong>REANIMA Link</strong> es un dispositivo de Max for Live que la manda: ponlo en la pista,
+delante de Reanima, y enciende <span class="ctl">SYNC DAW</span> en TONALIDAD. Desde ese momento CHD, el arpegiador, el secuenciador y Ajustar a la
+escala siguen a la escala del transporte de Live, y DETECCIÓN dice «Live: …». Sin su señal, o con el modo Escala de Live apagado, manda
+Tonalidad de. SYNC DAW se guarda con el proyecto, no con los presets.</p>
+<p>El instalador de Windows lo deja en la User Library de Ableton (aparece en el navegador de Live) y en la carpeta de Reanima; en Mac viene en
+la carpeta «REANIMA Link» del .dmg. Para que un proyecto lo lleve consigo, usa una vez Archivo → Recopilar todo y guardar.</p>
 <h3>Ajustar a la escala</h3>
 <p>Con ARP · SEQ apagado, las notas de fuera de la escala suenan como la más cercana de la escala en su misma octava. A medio camino entre dos,
 gana la que pertenece al acorde de la tónica (si ninguna o las dos, la de abajo). Dos teclas que caen en la misma nota suenan una vez.
 No actúa con Tonalidad de: MIDI.</p>
 
-<h2 class="cap" id="midi"><span class="n">26</span>MIDI y expresión</h2>
+<h2 class="cap" id="midi"><span class="n">27</span>MIDI y expresión</h2>
 <p class="entradilla">Todo lo que tu teclado y tus pedales pueden hacer con Reanima.</p>
 <table>
   <thead><tr><th>Mensaje</th><th>Qué hace</th></tr></thead>
@@ -732,7 +855,7 @@ habitual (vibrato, aftertouch y sus fuentes en la MATRIZ).</p>
   <li>Perfiles con el nombre de cada teclado. El interruptor de activación compara con el teclado tal cual.</li>
 </ul>
 
-<h2 class="cap" id="sidechain"><span class="n">27</span>Sidechain e Impronta</h2>
+<h2 class="cap" id="sidechain"><span class="n">28</span>Sidechain e Impronta</h2>
 <p class="entradilla">Otra pista del DAW puede mover el sonido de Reanima o prestarle su timbre. En Ableton Live, elige esa pista en el panel Sidechain del dispositivo.</p>
 <h3>La fuente Sidechain de la MATRIZ</h3>
 <p>En el panel <span class="tab">SIDECHAIN</span>: <span class="ctl">Respuesta</span> decide qué se sigue (Nivel; Graves, Medios o Agudos; Brillo), <span class="ctl">Sensibilidad</span>
@@ -744,17 +867,17 @@ la ganancia previa, y <span class="ctl">Ataque</span> y <span class="ctl">Releas
 Sin señal lateral, el sonido pasa igual.</p>
 <div class="caja limite"><span class="et">Aplicación independiente</span><p>La entrada lateral sólo existe dentro de un DAW: en la aplicación independiente, Sidechain, Impronta y Tonalidad de: Audio externo no reciben nada.</p></div>
 
-<h2 class="cap" id="exportar"><span class="n">28</span>Exportar audio y MIDI</h2>
+<h2 class="cap" id="exportar"><span class="n">29</span>Exportar audio y MIDI</h2>
 <table>
   <thead><tr><th>Botón</th><th>Qué crea</th></tr></thead>
   <tbody>
-    <tr><td class="m">EXPORTAR AUDIO (EDICIÓN)</td><td>Graba lo que suena con todo el proceso (motor, envolventes, filtros, efectos, buses, modulación y salida). En Slice, los trozos en el orden de la tira al tempo del proyecto; en Loop Normal, un loop entero a su tempo; en One shot, la nota con su cola. WAV, AIFF o FLAC; 44,1 a 96 kHz; 16, 24 o 32 bits (coma flotante, WAV).</td></tr>
+    <tr><td class="m">EXPORTAR AUDIO (EDICIÓN)</td><td>Graba lo que suena con todo el proceso (motor, envolventes, filtros, efectos, buses, STEP FX, modulación y salida); la cola incluye lo que siguen sonando los ecos y las reverbs. En Slice, los trozos en el orden de la tira al tempo del proyecto; en Loop Normal, un loop entero a su tempo; en One shot, la nota con su cola. WAV, AIFF o FLAC; 44,1 a 96 kHz; 16, 24 o 32 bits (coma flotante, WAV).</td></tr>
     <tr><td class="m">EXPORTAR MIDI (EDICIÓN, Slice)</td><td>Arrástralo a una pista MIDI: un clip con una nota por trozo, en su sitio, que vuelve a tocar el loop. Clic: guardarlo como .mid.</td></tr>
     <tr><td class="m">ARRASTRAR MIDI (ARP · SEQ)</td><td>Un clip con lo que tocaría el patrón desde el compás 1, con el último acorde (Arp) o tecla (Seq) que pulsaste (si no, Do mayor). Dura hasta que los carriles vuelven a coincidir, de 1 a 8 compases.</td></tr>
   </tbody>
 </table>
 
-<h2 class="cap" id="cpu"><span class="n">29</span>CPU, latencia y polifonía</h2>
+<h2 class="cap" id="cpu"><span class="n">30</span>CPU, latencia y polifonía</h2>
 <p class="entradilla">Cifras medidas en este equipo con las herramientas del proyecto. Úsalas para comparar motores entre sí, no como promesa para cualquier ordenador.</p>
 <table>
   <thead><tr><th>Motor</th><th>4 notas largas</th><th>Acordes de 0,5 s</th><th>32 notas a la vez</th><th>Peor bloque (32 notas)</th></tr></thead>
@@ -775,6 +898,9 @@ Equipo de pruebas: Intel Core de 11.ª generación (muestra de ingeniería a 2,6
       3 bloques de 6000 por encima del 100 % (un posible clic). Con C y muchas notas, un buffer de 128 da margen.</li>
   <li>El filtro, las Voces de unison y los efectos se suman a estas cifras.</li>
 </ul>
+<div class="caja consejo"><span class="et">El buffer no cambia el sonido</span><p>Reanima calcula sus controles en una rejilla fija de 32 muestras contada
+desde el principio, así que el mismo proyecto suena igual con un buffer de 64 o de 1024 muestras, al exportar o al congelar una pista.
+No gasta más CPU ni añade latencia.</p></div>
 <h3>Polifonía</h3>
 <ul>
   <li>Hasta <strong>32 notas</strong> a la vez en Poly; al pasar de 32, la más antigua (las ya soltadas primero) se funde para dejar sitio. Hay 8 voces de reserva para que esos fundidos no corten.</li>
@@ -800,7 +926,7 @@ y Reanima se la declara al DAW para que la compense:</p>
   <li>A 88,2 o 96 kHz con muchas notas, usa un buffer de 128 muestras o más.</li>
 </ul>
 
-<h2 class="cap" id="problemas"><span class="n">30</span>Solución de problemas</h2>
+<h2 class="cap" id="problemas"><span class="n">31</span>Solución de problemas</h2>
 <table>
   <thead><tr><th>Síntoma</th><th>Causa probable y solución</th></tr></thead>
   <tbody>
@@ -817,6 +943,12 @@ y Reanima se la declara al DAW para que la compense:</p>
     <tr><td>Una LFO no hace nada</td><td>Hay que conectarla en la MATRIZ o arrastrarla sobre un mando.</td></tr>
     <tr><td>«Analizando…» en la cabecera</td><td>El análisis para B, C y D sigue en segundo plano; A ya suena. Espera unos segundos.</td></tr>
     <tr><td>Clics al tocar mucho con F a 96 kHz</td><td>Sube el buffer del DAW a 128 o más.</td></tr>
+    <tr><td>No aparece el teclado de CHD</td><td>Lo abre y lo cierra el botón de encendido de la pestaña CHD · ARP · SEQ: púlsalo.</td></tr>
+    <tr><td>Las teclas no hacen acordes</td><td>Enciende CHD, y comprueba que la pestaña CHD · ARP · SEQ está encendida.</td></tr>
+    <tr><td>CHD o el arpegiador no hacen nada</td><td>La pestaña CHD · ARP · SEQ está apagada (su nombre atenuado): enciéndela con su botón.</td></tr>
+    <tr><td>Al cargar mi preset no cambia el sample</td><td>Es la versión «— Parámetros»: carga la «— Parámetros + Sample».</td></tr>
+    <tr><td>SYNC DAW no sigue a Live</td><td>Falta REANIMA Link delante de Reanima en la pista, o el botón Escala del transporte de Live está apagado.</td></tr>
+    <tr><td>STEP FX encendido no cambia nada</td><td>Los carriles están en neutro: dibuja pasos, pulsa Generar o elige un preset.</td></tr>
   </tbody>
 </table>
 
@@ -859,6 +991,8 @@ si un tooltip cambia, cambia aquí.</p>
     <tr><td>Explorador</td><td>Clic · doble clic · <kbd>Retroceso</kbd> · <kbd>Esc</kbd></td><td>Escuchar · cargar · subir de carpeta · cerrar</td></tr>
     <tr><td>Calibrado</td><td><kbd>Esc</kbd></td><td>Cerrar (lo ajustado ya está guardado)</td></tr>
     <tr><td>ARP · SEQ (carriles)</td><td>Clic o arrastre · doble clic</td><td>Cambiar casillas · valor por defecto</td></tr>
+    <tr><td>STEP FX (carriles)</td><td>Arrastre · doble clic</td><td>Dibujar valor, duración o ligados · paso a neutro</td></tr>
+    <tr><td>Teclado de CHD</td><td>Clic (más abajo, más fuerte) · arrastre · ◀ ▶</td><td>Tocar · glissando · mover la vista una octava</td></tr>
   </tbody>
 </table>
 <p>En macOS, <kbd>Cmd</kbd> en lugar de <kbd>Ctrl</kbd>.</p>
@@ -867,12 +1001,14 @@ si un tooltip cambia, cambia aquí.</p>
 <table>
   <thead><tr><th>Qué</th><th>Dónde</th></tr></thead>
   <tbody>
-    <tr><td>Tus presets</td><td>Documentos/Blackpanda/Reanima/Presets (con el sample dentro)</td></tr>
+    <tr><td>Tus presets</td><td>Documentos/Blackpanda/Reanima/Presets («— Parámetros» y «— Parámetros + Sample», con el sample dentro)</td></tr>
     <tr><td>Tus patrones de ARP · SEQ</td><td>Documentos/Blackpanda/Reanima/Patrones (.reanimapat)</td></tr>
-    <tr><td>Preferencias (tamaño de ventana, FAVS, calibrado, tours)</td><td>La carpeta de ajustes de la aplicación, en Blackpanda/Reanima</td></tr>
+    <tr><td>Preferencias (tamaño de ventana, FAVS, calibrado, tours, barajas de los dados)</td><td>La carpeta de ajustes de la aplicación, en Blackpanda/Reanima</td></tr>
     <tr><td>Catálogo del explorador (una ficha por biblioteca)</td><td>La misma carpeta de ajustes, en Blackpanda/Reanima/Catalogo</td></tr>
     <tr><td>El sample de un proyecto</td><td>Dentro del propio proyecto del DAW</td></tr>
     <tr><td>Plugin en Windows</td><td>C:\Program Files\Common Files\VST3\Blackpanda\Reanima.vst3</td></tr>
+    <tr><td>Aplicación, manuales y REANIMA Link en Windows</td><td>C:\Program Files\Blackpanda\Reanima</td></tr>
+    <tr><td>REANIMA Link en Live</td><td>Documentos/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect</td></tr>
   </tbody>
 </table>
 

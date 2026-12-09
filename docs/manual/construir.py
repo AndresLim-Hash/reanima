@@ -40,7 +40,7 @@ DOCUMENTOS = {
     "rapida": ("guia_rapida.html", "Reanima — Guía rápida.pdf", "Reanima · Guía rápida",
                "De un solo sample a un instrumento en diez minutos."),
     "completa": ("guia_completa.html", "Reanima — Guía completa.pdf", "Reanima · Guía completa",
-                 "Todo Reanima 2.1 en tres niveles: Básico, Intermedio y Avanzado."),
+                 "Todo Reanima 2.9 en tres niveles: Básico, Intermedio y Avanzado."),
 }
 
 # Recortes: nombre -> (captura, rectángulo en unidades de la ventana, o claves de secciones.json a unir)
@@ -98,9 +98,13 @@ GRUPOS = [
     ("MATRIZ (cada una de las 8 filas)", "verde", "m1Src m1Dst m1Amt"),
     ("SIDECHAIN", "rosa", "scResponse scSens scAttack scRelease"),
     ("TONALIDAD", "violeta", "keySource keyRoot keyScale keySnap"),
+    ("CHD", "violeta", "chdOn chdMode chdButtons chdPerStep chdType chd6 chd7 chdMaj7 chd9 chd11 chd13 chdOctave chdVoicing chdLead chdStrum "
+                       "chdHumanize chdBass chdBassOct chdStrumDir"),
     ("ARPEGIADOR · SECUENCIADOR", "azul", "arpOn arpMode arpStyle seqDir arpRate arpOctaves arpSwing arpGate arpLatch arpSync arpBpm arpDensity"),
     ("FX · cadenas", "azul", "fxMainLevel fxBus1Send fxBus1Level fxBus1ToMain"),
-    ("FX · MASTER", "plata", "mstValveOn mstCircuit mstAmount mstCharacter mstOutput mstLimiterOn mstCeiling"),
+    ("FX · MASTER", "plata", "mstValveOn mstCircuit mstColour mstAmount mstCharacter mstOutput mstLimiterOn mstCeiling"),
+    ("STEP FX", "rosa", "stepFxOn stepFxStart stepFxX stepFxY"),
+    ("Encendido de las pestañas", "plata", "secFilterMod secMatrix secChdSeq secFx"),
 ]
 # El nombre que se ve en la ventana cuando no es el del parámetro (el del parámetro es el que ve el DAW).
 EN_PANTALLA = {
@@ -110,6 +114,9 @@ EN_PANTALLA = {
     "fxBus1Send": "Envío (BUS 1 y BUS 2)", "fxBus1Level": "Nivel (BUS 1 y BUS 2)", "fxBus1ToMain": "→ Main (BUS 1 y BUS 2)", "macro1": "Macro 1-4",
     "lfo1Shape": "Forma", "e2A": "Ataque (ENV 2)", "e2D": "Decay (ENV 2)", "e2S": "Sustain (ENV 2)", "e2R": "Release (ENV 2)",
     "scSens": "Sensibilidad", "scAttack": "Ataque (SIDECHAIN)", "scRelease": "Release (SIDECHAIN)", "mstCircuit": "Circuito (válvula)",
+    "mstColour": "Color (válvula Denso)", "stepFxOn": "Encendido de STEP FX", "stepFxX": "XY: X", "stepFxY": "XY: Y",
+    "secFilterMod": "Encendido de FILTRO · MOD", "secMatrix": "Encendido de MATRIZ", "secChdSeq": "Encendido de CHD · ARP · SEQ",
+    "secFx": "Encendido de FX", "chdOn": "CHD",
 }
 # Los que no salen en la tabla porque repiten otro (LFO 2-3, Macro 2-4, filas 2-8, BUS 2).
 REPETIDOS = re.compile(r"^(lfo[23]\w+|macro[234]|m[2-8](Src|Dst|Amt)|fxBus2\w+)$")

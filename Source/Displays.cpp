@@ -291,7 +291,8 @@ void FilterCurve::paint (juce::Graphics& g)
 EnvelopeShape::EnvelopeShape (ReanimaProcessor& p) : ParamView (p, { P::E2A, P::E2D, P::E2S, P::E2R })
 {
     setTooltip (P::u8 ("Forma de la envolvente 2, tal como la hacen las voces. La escala de tiempo es comprimida para que se vean a la vez "
-                       "tiempos cortos y largos. El punto es la envolvente de verdad en la última nota que suena: su etapa y su nivel."));
+                       "tiempos cortos y largos. Cada nota que suena (hasta ocho) es un punto con su nombre, sobre la curva: su etapa y su nivel de verdad. "
+                       "La etapa de la más reciente se ilumina; si sueltas antes de tiempo, su release sale discontinuo desde donde estaba."));
 }
 
 // Each stage takes room by the logarithm of its time; the held part is fixed.

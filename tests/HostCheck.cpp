@@ -695,6 +695,182 @@ int sliceReal (juce::VST3PluginFormat& format, const juce::PluginDescription& de
     return failures == 0 ? 0 : 1;
 }
 
+// Compatibility with projects saved by earlier versions (audit 08-12-2026), in two processes so that two builds of
+// the same plugin are never loaded together:
+//   compat-guardar <old.vst3> <out folder> <tag> <count>: the old build, its demo sample, every setting at random,
+//     a few notes played, then its state written (<tag>_<n>.state) with every setting as it reports it (.txt).
+//   compat-abrir <new.vst3> <folder>: each state opened by this build: the settings that exist in both keep their
+//     value (as text), and a chord plays finite, sounding audio.
+// COMPAT_WAIT=ms: how long a reopened project is given before it plays (analysis of C, D, F)
+int compatWait() { const char* s = std::getenv ("COMPAT_WAIT"); return s != nullptr ? std::atoi (s) : 1500; }
+
+bool skipForCompat (const juce::AudioProcessorParameter& param)
+{
+    const auto name = param.getName (64);
+    return name.startsWith ("MIDI CC") || name.isEmpty();
+}
+
+juce::String idOf (juce::AudioProcessorParameter& param)
+{
+    if (auto* hosted = dynamic_cast<juce::HostedAudioProcessorParameter*> (&param))
+        return hosted->getParameterID();
+    return juce::String (param.getParameterIndex());
+}
+
+int compatSave (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, const juce::File& folder, const juce::String& tag, int count)
+{
+    folder.createDirectory();
+    juce::Random random ((juce::int64) tag.hashCode64());
+    for (int n = 0; n < count; ++n)
+    {
+        auto p = open (format, desc, 48000.0, 512);
+        if (p == nullptr)
+            return 1;
+        p->prepareToPlay (48000.0, 512);
+        wait (1500);                                    // the demo sample arrives a moment after the instance is made
+        for (auto* param : p->getParameters())
+            if (! skipForCompat (*param))
+            {
+                // most settings at random, a third left as they are (the factory value)
+                if (random.nextFloat() < 0.66f)
+                    param->setValueNotifyingHost (random.nextFloat());
+            }
+        wait (400);
+        float peak = 0.0f;
+        play (*p, 512, 1.0, 48000.0, peak);
+        wait (400);
+        juce::MemoryBlock state;
+        p->getStateInformation (state);
+        juce::String text;
+        for (auto* param : p->getParameters())
+            if (! skipForCompat (*param))
+                text << idOf (*param) << "\t" << param->getName (64) << "\t" << param->getCurrentValueAsText() << "\n";
+        p->releaseResources();
+        p.reset();
+        // what the old build itself plays from that state: the reference for the new one
+        float oldPeak = 0.0f;
+        bool oldFinite = false;
+        if (auto q = open (format, desc, 48000.0, 512))
+        {
+            q->prepareToPlay (48000.0, 512);
+            q->setStateInformation (state.getData(), (int) state.getSize());
+            wait (compatWait());
+            oldFinite = play (*q, 512, 3.0, 48000.0, oldPeak);
+            q->releaseResources();
+        }
+        const auto base = folder.getChildFile (tag.replaceCharacter ('.', '-') + "_" + juce::String (n)).getFullPathName();
+        juce::File (base + ".state").replaceWithData (state.getData(), state.getSize());
+        juce::File (base + ".txt").replaceWithText ("#peak\t" + juce::String (oldFinite ? oldPeak : -1.0f, 6) + "\n" + text);
+        std::printf ("%s_%d: %d bytes, la versión antigua da pico %.3f\n", tag.toRawUTF8(), n, (int) state.getSize(), oldPeak);
+    }
+    return 0;
+}
+
+// compat-diag <new.vst3> <file.state>: a project that plays differently: each setting put back to its default, one at
+// a time, and the chord played again: which one makes the difference.
+int compatDiag (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, const juce::File& file)
+{
+    juce::MemoryBlock state;
+    file.loadFileAsData (state);
+    auto p = open (format, desc, 48000.0, 512);
+    if (p == nullptr)
+        return 1;
+    p->prepareToPlay (48000.0, 512);
+    p->setStateInformation (state.getData(), (int) state.getSize());
+    wait (compatWait());
+    float base = 0.0f;
+    play (*p, 512, 2.0, 48000.0, base);
+    std::printf ("tal cual: pico %.4f\n", base);
+    for (auto* param : p->getParameters())
+    {
+        if (skipForCompat (*param))
+            continue;
+        const float was = param->getValue(), def = param->getDefaultValue();
+        if (std::abs (was - def) < 1.0e-6f)
+            continue;
+        const auto text = param->getCurrentValueAsText();
+        param->setValueNotifyingHost (def);
+        wait (60);
+        float peak = 0.0f;
+        play (*p, 512, 1.5, 48000.0, peak);
+        if ((base > 1.0e-4f) != (peak > 1.0e-4f))
+            std::printf ("  %s: %s -> %s  pico %.4f\n", param->getName (64).toRawUTF8(), text.toRawUTF8(), param->getCurrentValueAsText().toRawUTF8(), peak);
+        param->setValueNotifyingHost (was);
+        wait (60);
+    }
+    return 0;
+}
+
+bool sameSetting (const juce::AudioProcessorParameter& param, const juce::String& a, const juce::String& b);
+
+int compatOpen (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, const juce::File& folder)
+{
+    auto files = folder.findChildFiles (juce::File::findFiles, false, "*.state");
+    files.sort();
+    int opened = 0, kept = 0, changed = 0, missing = 0, silentBoth = 0;
+    std::map<juce::String, int> changedBy;
+    for (const auto& file : files)
+    {
+        juce::MemoryBlock state;
+        file.loadFileAsData (state);
+        auto p = open (format, desc, 48000.0, 512);
+        if (p == nullptr)
+            return 1;
+        p->prepareToPlay (48000.0, 512);
+        p->setStateInformation (state.getData(), (int) state.getSize());
+        wait (compatWait());
+
+        std::map<juce::String, juce::AudioProcessorParameter*> byId;
+        for (auto* param : p->getParameters())
+            if (! skipForCompat (*param))
+                byId[idOf (*param)] = param;
+        juce::StringArray lines;
+        lines.addLines (juce::File (file.getFullPathName().dropLastCharacters (6) + ".txt").loadFileAsString());
+        juce::String detail;
+        for (const auto& line : lines)
+        {
+            const auto cols = juce::StringArray::fromTokens (line, "\t", "");
+            if (cols.size() < 3)
+                continue;
+            const auto it = byId.find (cols[0]);
+            if (it == byId.end())
+            {
+                ++missing;          // a setting the new build no longer has (renamed or removed)
+                continue;
+            }
+            const auto now = it->second->getCurrentValueAsText();
+            if (sameSetting (*it->second, cols[2], now))
+                ++kept;
+            else
+            {
+                ++changed;
+                ++changedBy[cols[1] + " -> " + it->second->getName (64)];
+                if (detail.length() < 300)
+                    detail << cols[1] << ": " << cols[2] << " -> " << now << "; ";
+            }
+        }
+
+        float peak = 0.0f, oldPeak = -1.0f;
+        if (lines.size() > 0 && lines[0].startsWith ("#peak"))
+            oldPeak = lines[0].fromFirstOccurrenceOf ("\t", false, false).getFloatValue();
+        const bool finite = play (*p, 512, 3.0, 48000.0, peak);
+        // sounds where the old build sounded, silent where it was silent (settings at random can close the sound),
+        // and not much louder than it was
+        const bool soundAsBefore = oldPeak < 0.0f || (oldPeak > 1.0e-3f ? peak > 1.0e-4f : peak < 1.0e-2f);
+        check (finite && soundAsBefore && peak < std::max (4.0f, oldPeak * 2.0f), "abre " + file.getFileNameWithoutExtension(),
+               "pico " + juce::String (peak, 3) + " (antes " + juce::String (oldPeak, 3) + ")"
+                   + (detail.isEmpty() ? juce::String() : "  cambian: " + detail));
+        silentBoth += (peak <= 1.0e-4f && oldPeak <= 1.0e-3f) ? 1 : 0;
+        p->releaseResources();
+        ++opened;
+    }
+    std::printf ("\n%d proyectos abiertos; ajustes conservados %d, cambiados %d, que ya no existen %d; en silencio en las dos versiones %d\n",
+                 opened, kept, changed, missing, silentBoth);
+    for (const auto& [what, n] : changedBy)
+        std::printf ("  cambia %4d x  %s\n", n, what.toRawUTF8());
+    return failures == 0 ? 0 : 1;
+}
+
 // Two settings as the plugin reports them: exact for steps, within float rounding for knobs.
 bool sameSetting (const juce::AudioProcessorParameter& param, const juce::String& a, const juce::String& b)
 {
@@ -724,6 +900,12 @@ int main (int argc, char* argv[])
         return sliceReal (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
     if (argc > 2 && juce::String (argv[2]) == "slices")
         return sliceTest (format, desc);
+    if (argc > 5 && juce::String (argv[2]) == "compat-guardar")
+        return compatSave (format, desc, juce::File (juce::String::fromUTF8 (argv[3])), argv[4], juce::String (argv[5]).getIntValue());
+    if (argc > 3 && juce::String (argv[2]) == "compat-diag")
+        return compatDiag (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
+    if (argc > 3 && juce::String (argv[2]) == "compat-abrir")
+        return compatOpen (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
     if (argc > 4 && juce::String (argv[2]) == "resistencia")
         return soak (format, desc, juce::String (argv[3]).getDoubleValue(), juce::File (juce::String::fromUTF8 (argv[4])));
 

@@ -254,6 +254,14 @@ public:
     std::vector<int> chdNotes() const;
     // CHD's eleven buttons as they act now (bit per button: Mayor ... Dis, 6 ... 13), with the keyboard's
     int chdButtonsShown() const noexcept { return chdKeys.shown.load (std::memory_order_relaxed); }
+    // CHD's keyboard panel (09-12-2026), read by the message thread at its frame rate: what each key does now, one bit
+    // per MIDI note. `in`: the keys down as they come (the keyboard, the host, the panel's mouse); `chord`: CHD's notes;
+    // `playing` / `held`: what the voices play (after ARP · SEQ), key down / kept by the pedal.
+    struct PanelKeys { std::uint64_t in[2] {}, chord[2] {}, playing[2] {}, held[2] {}; int buttons = 0; };
+    PanelKeys panelKeys() const noexcept;
+    // The panel's mouse: a key pressed (velocity 1-127) or let go (0), played as if it came from the MIDI keyboard at
+    // the next block. Message thread only (one writer).
+    void playFromPanel (int note, int velocity) noexcept;
     static Chd::Settings chdSettings (const ParamSnapshot& p) noexcept;
     void fixKey (const KeyDetect::Estimate& e);       // the estimate set by hand (Tonalidad de: A mano)
     static constexpr float keySure = 0.6f;
@@ -474,6 +482,10 @@ private:
     const SampleData* keyEstimatedFor = nullptr;
     KeyDetect::MidiHistogram midiHistogram;
     std::array<std::atomic<int>, 256> noteRing {};
+    std::array<std::atomic<int>, 64> panelRing {};       // the panel's mouse: note | velocity << 8
+    std::atomic<unsigned> panelRingWrite { 0 };
+    unsigned panelRingRead = 0;
+    juce::MidiBuffer panelMidi;
     std::atomic<unsigned> noteRingWrite { 0 };
     unsigned noteRingRead = 0;
     double keyClock = 0.0;

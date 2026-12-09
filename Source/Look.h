@@ -626,6 +626,23 @@ public:
         g.drawLine (c.x, c.y - 6.0f, c.x, c.y + 0.5f, 1.6f);
     }
 
+    // A click of the user's on it (not the host, a preset or undo moving the parameter: those reach onClick too).
+    std::function<void (bool on)> onUserToggle;
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        const bool before = getToggleState();
+        juce::Button::mouseUp (e);
+        if (onUserToggle != nullptr && getToggleState() != before)
+            onUserToggle (getToggleState());
+    }
+    // the same as a click of the user's (the tests)
+    void clickAsUser()
+    {
+        setToggleState (! getToggleState(), juce::sendNotificationSync);
+        if (onUserToggle != nullptr)
+            onUserToggle (getToggleState());
+    }
+
     // the tab's name dims and lights with the switch
     void buttonStateChanged() override
     {

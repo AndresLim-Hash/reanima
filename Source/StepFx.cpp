@@ -475,6 +475,8 @@ void Processor::reset() noexcept
     for (auto& s : shownStep)
         s.store (-1, std::memory_order_relaxed);
     freeBeat = noteBeat = 0.0;
+    anchorBeat = anchorBps = 0.0;
+    anchorSample = processed;
     xyMix = 1.0f;
     wasOn = false;
     restartCount = 0;
@@ -549,10 +551,17 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
     currentBpm = bpm;
     const double beatsPerSample = bpm / 60.0 / rate;
     const bool transport = start == Transport && clock.playing && clock.ppq >= 0.0;
-
-    for (int from = 0; from < n; from += chunk)
+    if (exactClock && beatsPerSample != anchorBps)
     {
-        const int m = std::min (chunk, n - from);
+        // the tempo changed: the clock goes on from where it is, at the new rate
+        anchorBeat += (double) (processed - anchorSample) * anchorBps;
+        anchorSample = processed;
+        anchorBps = beatsPerSample;
+    }
+
+    for (int from = 0, m = 0; from < n; from += m)
+    {
+        m = exactClock ? std::min (chunk - (int) ((processed + from) % chunk), n - from) : std::min (chunk, n - from);
         if (fading)
         {
             std::copy (L + from, L + from + m, dryL.begin());
@@ -600,6 +609,8 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
                     beat = nb;
                     nb += beatsPerSample;
                 }
+                else if (exactClock)
+                    beat = anchorBeat + (double) (processed + at - anchorSample) * beatsPerSample;
                 else
                     beat = freeBeat + i * beatsPerSample;
                 // which step (Swing: each second step starts later, up to three quarters of the pair's first half)
@@ -676,6 +687,7 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
         }
         freeBeat += m * beatsPerSample;
     }
+    processed += n;
     restartCount = 0;
 }
 

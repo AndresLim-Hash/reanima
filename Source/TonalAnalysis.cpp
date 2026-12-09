@@ -363,11 +363,6 @@ juce::String chordName (int root, int kind, const char* const* noteNames)
     return juce::String::fromUTF8 (noteNames[root]) + chordShapes[kind].suffix;
 }
 
-bool chordIsMinor (int kind) noexcept
-{
-    return kind == 1 || kind == 5 || kind == 8 || kind == 9;
-}
-
 // The thresholds come from research/tonalidad_2026-12-01 (scripts/decidir.py, the same rules): measured against 1805
 // reference notes (Iowa, VSCO 2, Karoryfer), 168 chords and 24 progressions made of real piano notes, and the 3451
 // files of the library whose name says their key.

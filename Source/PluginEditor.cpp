@@ -5,6 +5,7 @@
 #include "FactoryPresets.h"
 #include "Mechanism.h"
 #include "Dice.h"
+#include "ChdKeysPanel.h"
 
 namespace
 {
@@ -125,7 +126,8 @@ PresetBar::PresetBar (ReanimaProcessor& p) : proc (p)
 {
     previous.setTooltip ("Preset anterior.");
     next.setTooltip ("Preset siguiente.");
-    save.setTooltip (P::u8 ("Guarda el sonido actual como preset, con un nombre."));
+    save.setTooltip (P::u8 ("Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros "
+                            "(para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."));
     name.setColour (juce::TextButton::textColourOffId, Theme::text);
     previous.onClick = [this] { step (-1); };
     next.onClick = [this] { step (1); };
@@ -174,8 +176,9 @@ void PresetBar::refresh()
         name.setButtonText (current.isNotEmpty() ? current : P::u8 ("Sin preset"));
 
         // A factory preset says what it is for.
-        juce::String tip = P::u8 ("Presets. Los de fábrica son plantillas: cambian motor, envolvente, timbre y efectos y conservan tu sample. "
-                                  "Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets con el sample, los mandos y los efectos.");
+        juce::String tip = P::u8 ("Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, "
+                                  "algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: "
+                                  "«— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo.");
         for (int i = 0; i < (int) Factory::presets().size(); ++i)
             if (ReanimaProcessor::factoryPresetName (i) == current)
             {
@@ -740,8 +743,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     tabs.addTab ("FX", Theme::bg, &fxPage, false);
     tabs.addTab ("STEP FX", Theme::bg, &stepFxPage, false);
     jassert (tabs.getNumTabs() == TabGuides::numTabs);
-    const char* tabHelp[] = { "Sample, motor, timbre, envolvente y voz.", "Recorte, fundidos, bucle, ganancia y envolvente de pitch.", "Filtro, segunda envolvente, macros y LFO.",
-                              "Conecta fuentes de modulación con destinos.", "Tonalidad, arpegiador y secuenciador.",
+    const char* tabHelp[] = { "El alma del sonido: el sample, el motor, el timbre, la envolvente y la voz.", "Recorte, fundidos, bucle, ganancia y envolvente de pitch.", "Filtro, segunda envolvente, macros y LFO.",
+                              "Conecta fuentes de modulación con destinos.", "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD.",
                               "Efectos: cadena Main y dos buses en paralelo.",
                               "Tres carriles de pasos que mueven efectos a ritmo, antes de MASTER." };
     static_assert (std::size (tabHelp) == (size_t) TabGuides::numTabs, "a tooltip for each tab");
@@ -751,14 +754,22 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
         tab->setTooltip (P::u8 (tabHelp[i]));
         // The on/off switch of its section, beside the name (owned by the tab). SAMPLE and EDICIÓN have none: they are
         // the sound itself. The guides of the tabs are in the general "?" menu.
-        const int power = i == 2 ? P::SecFilterMod : i == 3 ? P::SecMatrix : i == 4 ? P::ArpOn : i == 5 ? P::SecFx : i == 6 ? P::StepFxOn : -1;
+        const int power = i == 2 ? P::SecFilterMod : i == 3 ? P::SecMatrix : i == 4 ? P::SecChdSeq : i == 5 ? P::SecFx : i == 6 ? P::StepFxOn : -1;
         if (power >= 0)
-            tab->setExtraComponent (new SectionPower (state, power), juce::TabBarButton::afterText);
+        {
+            auto* sp = new SectionPower (state, power);
+            // CHD · ARP · SEQ's switch also opens and closes CHD's keyboard panel under the window: only a click on it
+            // (a preset, undo or automation leave the panel as it is; the user's choice, 09-12-2026)
+            if (power == P::SecChdSeq)
+                sp->onUserToggle = [this] (bool on) { showChdPanel (on); };
+            tab->setExtraComponent (sp, juce::TabBarButton::afterText);
+        }
     }
     content.addAndMakeVisible (tabs);
 
     // Undo and redo, on the free end of the tab row: there on every page.
-    undoButton.setTooltip (P::u8 ("Deshace el último cambio: un mando, un preset, una edición del sample o un sample cargado."));
+    undoButton.setTooltip (P::u8 ("Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, "
+                                  "los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."));
     redoButton.setTooltip (P::u8 ("Vuelve a hacer lo deshecho."));
     undoButton.onClick = [this] { proc.undo(); };
     redoButton.onClick = [this] { proc.redo(); };
@@ -820,10 +831,15 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
 
     // The size the user chose last time, or as large as fits the screen up to 100 %: on a 4K
     // display at 300 % Windows offers only 1280 x 720 points.
+    // CHD's keyboard panel, under everything: open when the window opens with CHD · ARP · SEQ on; then the switch of
+    // that tab opens and closes it
+    chdPanel = std::make_unique<ChdKeysPanel> (proc);
+    content.addChildComponent (*chdPanel);
+    chdPanelShown = proc.paramValue (P::SecChdSeq) > 0.5f;
+    chdPanel->setVisible (chdPanelShown);
+
     setResizable (true, true);
-    setResizeLimits ((int) (designW * minScale), (int) (designH * minScale), (int) (designW * maxScale), (int) (designH * maxScale));
-    if (auto* c = getConstrainer())
-        c->setFixedAspectRatio ((double) designW / designH);
+    applySizeLimits();
     savedScale = (float) settings().getDoubleValue ("uiScale", 0.0);
     setScale (savedScale > 0.0f ? std::min (savedScale, screenMaxScale()) : screenFitScale(), false);
 
@@ -847,6 +863,7 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
 ReanimaEditor::~ReanimaEditor()
 {
     frames.reset();         // no live frame while the drawings go
+    chdPanel.reset();       // (a key held with the mouse is let go)
     stopTimer();
     proc.removeChangeListener (this);
     setLookAndFeel (nullptr);
@@ -916,15 +933,19 @@ void ReanimaEditor::buildGuide()
     };
     doing ("Guía rápida: tu primer sonido", "Once pasos cortos, cada uno con algo que hacer y lo que vas a oír. Esc la cierra; las flechas avanzan.",
            {}, -1, "", "");
+    steps.back().motto = P::u8 ("Vas a devolverle la vida a un sonido.");
     doing ("1 · Toca", "Reanima empieza con un sample de demostración y el motor A, que lo toca tal cual.", fixed (sampleCard), 0,
            "toca unas notas en tu teclado MIDI o en el clip del DAW.", "oyes el sample afinado en cada tecla.");
     doing ("2 · Trae tu sample", "Cargar abre un archivo; también puedes arrastrarlo sobre la forma de onda o abrir el explorador (carpeta). "
            "Reanima detecta su nota, su envolvente y si es un loop.", fixed (sampleCard), 0,
            "carga un sonido de una sola nota y activa Snap a C.", "el nombre y la nota aparecen junto a Cargar y el teclado queda en tono.");
+    steps.back().motto = P::u8 ("Esto es el alma: el sonido que vas a traer de vuelta.");
     doing ("3 · Elige dónde empieza", "La línea INICIO marca el punto del sample donde empieza cada nota.", of (&waveform), 0,
            "arrastra la pestaña INICIO hasta justo antes del golpe.", "la nota arranca sin el silencio ni el ruido del principio.");
+    steps.back().motto = P::u8 ("Preparar el cuerpo: lo que sobra se queda en la tumba.");
     doing ("4 · Elige el motor", "Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F).", fixed (engineCard), 0,
            "cambia el motor a D y luego a F y toca la misma nota.", "D conserva el golpe y estira el resto; F lo convierte en un drone continuo.");
+    steps.back().motto = P::u8 ("El ritual: de qué forma vuelve a la vida.");
     doing ("5 · Dale forma", "Ataque, Decay, Sustain y Release deciden cómo vive cada nota.", of (ampPanel), 0,
            "vuelve al motor A, sube Release y toca notas cortas.", "las notas se apagan despacio al soltarlas. Detectado lo devuelve al original.");
     doing ("6 · Hazlo real", "TIMBRE imita cómo responde un instrumento: más oscuro tocando suave y el gesto de tocar (Mecanismo).", of (timbrePanel), 0,
@@ -933,14 +954,17 @@ void ReanimaEditor::buildGuide()
            "sube Voces a 5 y toca un acorde.", "el sonido se ensancha como un pad.");
     doing ("8 · Muévelo", "En FILTRO · MOD, los LFO y envolventes mueven lo que conectes. Basta con arrastrar.", pageArea, TabGuides::TabFilter,
            "enciende el filtro (On) y arrastra la etiqueta LFO 1 sobre su mando Frecuencia.", "el filtro se abre y se cierra solo; la conexión queda en la MATRIZ.");
+    steps.back().motto = P::u8 ("Su carácter y su respiración.");
     doing ("9 · Dale espacio", "FX tiene una cadena MAIN, dos buses en paralelo y la etapa MASTER al final.", pageArea, TabGuides::TabFx,
            "elige Reverb en la primera ranura de MAIN.", "el sonido gana espacio.");
+    steps.back().motto = P::u8 ("Su aura: el espacio que la envuelve.");
     doing ("10 · Compara", "A y B guardan dos ajustes; con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen.",
            [this] { return slotA.getBounds().getUnion (matchButton.getBounds()); }, -1,
            "pulsa B, cambia algo y alterna entre A y B.", "oyes los dos ajustes al mismo volumen.");
-    doing ("11 · Guarda", "Un preset guarda el sonido con tu sample. El proyecto del DAW también guarda el sample: se abre igual en otro ordenador.",
+    doing ("11 · Guarda", "Un preset guarda tu sonido con su sample, o solo sus parámetros para usarlos con otros samples. "
+           "El proyecto del DAW también guarda el sample: se abre igual en otro ordenador.",
            fixed (presetCard), -1,
-           "pulsa Guardar y ponle un nombre.", "tu sonido aparece en TUS PRESETS, en el menú de presets.");
+           "pulsa Guardar, ponle un nombre y deja marcada la versión con parámetros + sample.", "tu sonido aparece en TUS PRESETS, en el menú de presets.");
 
     quickSteps = std::move (steps);
     guide = std::make_unique<GuideOverlay> ([this] (int tab) { tabs.setCurrentTabIndex (tab); });
@@ -1037,32 +1061,38 @@ void ReanimaEditor::startWelcome()
         "EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original.",
         "FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado.",
         "MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover.",
-        "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador.",
+        "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador. Su botón de encendido abre el teclado de CHD abajo.",
         "FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador).",
-        "STEP FX: tres carriles de pasos que mueven filtro, volumen, panorama, distorsión, delay, reverb o tono a ritmo." };
+        "STEP FX: tres carriles de pasos que mueven a ritmo filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb." };
     static_assert (std::size (tabText) == (size_t) TabGuides::numTabs, "a text for each tab");
     // The welcome tour (30-11-2026): where things are, nothing more. The quick guide teaches by doing; the guides of the
     // tabs go deeper.
     std::vector<Step> steps {
-        { "Bienvenido a Reanima", P::u8 ("Reanima convierte un solo sample en un instrumento. En un minuto: dónde está cada cosa. "
+        { "Bienvenido a Reanima", P::u8 ("Cada sample tiene un alma, y Reanima la trae de vuelta convertida en un instrumento. En un minuto: dónde está cada cosa. "
                                          "Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir."), {}, 0 },
-        { "Presets y dado", P::u8 ("250 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar."),
+        { "Presets y dado", P::u8 ("350 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar."),
           fixed (presetCard), 0 },
         { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), Snap a C y Original para "
                               "comparar con el sample tal cual."), fixed (sampleCard), 0 },
         { "El motor", P::u8 ("Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, "
                              "E · Granular y F · Drone Maker."), fixed (engineCard), 0 } };
+    // 08-12-2026: the story of the tour, a line for each place (the sample is a soul Reanima brings back to life).
+    steps[2].motto = P::u8 ("Esto es el alma: el sonido que vas a traer de vuelta.");
+    steps[3].motto = P::u8 ("El ritual: de qué forma vuelve a la vida.");
+    const char* tabMotto[] = { "Aquí vive el alma: el sonido que vas a traer de vuelta.", "Preparar el cuerpo: lo que sobra se queda en la tumba.", "Su carácter y su respiración.", "Su respiración: lo que se mueve y lo que mueve.", "Que vuelva a hablar: acordes y frases.", "Su aura: el espacio que la envuelve.", "Su pulso: el ritmo al que late." };
+    static_assert (std::size (tabMotto) == (size_t) TabGuides::numTabs, "a line for each tab");
     for (int t = 0; t < TabGuides::numTabs; ++t)
     {
         Step s { TabGuides::tabName (t), P::u8 (tabText[t]), page, t };
         s.focus = tabButton (t);
+        s.motto = P::u8 (tabMotto[t]);
         steps.push_back (std::move (s));
     }
     steps.push_back ({ "SALIDA", P::u8 ("Volumen (empieza en -6 dB), su medidor, Pan, Graves mono y Mono. Siempre a la vista."),
                        [this] { return guideTargets.rect ("s:SALIDA"); }, 0 });
     steps.push_back ({ P::u8 ("Cómo seguir"), P::u8 ("? abre la Guía rápida (tu primer sonido, haciendo) y el calibrado de tu teclado MIDI; "
                                                     "en su menú está también la guía de cada pestaña. El botón de encendido junto al nombre de FILTRO · MOD, MATRIZ, "
-                                                    "ARP · SEQ, FX y STEP FX apaga esa sección. Deshacer recupera cualquier cambio."),
+                                                    "CHD · ARP · SEQ, FX y STEP FX apaga esa sección (el de CHD · ARP · SEQ también abre y cierra su teclado). Deshacer recupera cualquier cambio."),
                        [this] { return slotA.getBounds().getUnion (helpButton.getBounds()); }, 0 });
     guide->start (std::move (steps), "Bienvenida", true);
     guide->onFinished = [this] (bool never)
@@ -1922,10 +1952,10 @@ public:
     }
     void resized() override
     {
-        const int n = buttons.size(), gap = 6;
-        const int w = (getWidth() - gap * (n - 1)) / n;
+        const int n = buttons.size(), space = 6;
+        const int w = (getWidth() - space * (n - 1)) / n;
         for (int i = 0; i < n; ++i)
-            buttons[i]->setBounds (i * (w + gap), 0, i == n - 1 ? getWidth() - i * (w + gap) : w, getHeight());
+            buttons[i]->setBounds (i * (w + space), 0, i == n - 1 ? getWidth() - i * (w + space) : w, getHeight());
     }
 
 private:
@@ -2066,6 +2096,7 @@ public:
 
     PatternPresetBox (ReanimaProcessor& p, Kind k) : proc (p), kind (k)
     {
+        setComponentID (k == ArpPresets ? "presets:arp" : "presets:stepfx");     // the tab guides point at it
         // a submenu per category; ARP · SEQ first splits into Arpegiador and Secuenciador
         const auto categoryMenus = [this] (int mode)
         {
@@ -3420,25 +3451,25 @@ void ReanimaEditor::showEngineControls (int engine)
     voicePanel->resized();
 }
 
-float ReanimaEditor::screenFitScale()
+float ReanimaEditor::screenFitScale() const
 {
     const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
     if (display == nullptr)
         return 1.0f;
     const auto room = display->userBounds;    // in points, after the system scale and the taskbar
-    const float fit = std::min ((float) (room.getHeight() - 120) / designH, (float) (room.getWidth() - 60) / designW);
+    const float fit = std::min ((float) (room.getHeight() - 120) / (float) designHeight(), (float) (room.getWidth() - 60) / designW);
     return juce::jlimit (minScale, 1.0f, fit);
 }
 
 // The largest size the screen holds whole: a size remembered on a bigger screen (or chosen at 200 %) opens no larger,
 // so the corner and the size button are never left outside the screen. What is remembered stays as it was.
-float ReanimaEditor::screenMaxScale()
+float ReanimaEditor::screenMaxScale() const
 {
     const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
     if (display == nullptr)
         return maxScale;
     const auto room = display->userBounds;
-    const float fit = std::min ((float) (room.getHeight() - 60) / designH, (float) (room.getWidth() - 20) / designW);
+    const float fit = std::min ((float) (room.getHeight() - 60) / (float) designHeight(), (float) (room.getWidth() - 20) / designW);
     return juce::jlimit (minScale, maxScale, fit);
 }
 
@@ -3468,7 +3499,7 @@ void ReanimaEditor::setScale (float scale, bool remember)
     scale = juce::jlimit (minScale, maxScale, scale);
     requestedScale = scale;
     scaleSettleTicks = -1;
-    setSize (juce::roundToInt (designW * scale), juce::roundToInt (designH * scale));
+    setSize (juce::roundToInt (designW * scale), juce::roundToInt ((float) designHeight() * scale));
     if (remember)
         rememberScale (scale);
 }
@@ -3483,6 +3514,29 @@ void ReanimaEditor::rememberScale (float scale)
     savedScale = scale;
     settings().setValue ("uiScale", (double) scale);
     settings().saveIfNeeded();
+}
+
+// The window's limits and proportion for the design as it is now (with or without CHD's keyboard panel).
+void ReanimaEditor::applySizeLimits()
+{
+    setResizeLimits ((int) (designW * minScale), (int) ((float) designHeight() * minScale),
+                     (int) (designW * maxScale), (int) ((float) designHeight() * maxScale));
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio ((double) designW / designHeight());
+}
+
+// CHD's keyboard panel opened or closed: the window grows or shrinks by its height at the same scale (or, when the
+// taller window would not fit the screen, at the largest scale that does).
+void ReanimaEditor::showChdPanel (bool show)
+{
+    if (show == chdPanelShown)
+        return;
+    chdPanelShown = show;
+    chdPanel->setVisible (show);
+    applySizeLimits();
+    const float scale = shownScale > 0.0f ? shownScale : requestedScale;
+    setScale (std::min (scale, screenMaxScale()), false);
+    resized();
 }
 
 void ReanimaEditor::showSizeMenu()
@@ -3516,7 +3570,7 @@ void ReanimaEditor::resized()
 {
     // The whole design fits the size given, whatever its shape: a host that does not keep the proportion (or rounds
     // it to its pixels) gets the design centred, never cut off at the bottom or the right.
-    const float scale = std::min ((float) getWidth() / (float) designW, (float) getHeight() / (float) designH);
+    const float scale = std::min ((float) getWidth() / (float) designW, (float) getHeight() / (float) designHeight());
     if (scale <= 0.0f)
         return;
     shownScale = scale;
@@ -3526,9 +3580,13 @@ void ReanimaEditor::resized()
         fontScale = scale;
         refreshFonts (content);
     }
-    const float x = 0.5f * ((float) getWidth() - designW * scale), y = 0.5f * ((float) getHeight() - designH * scale);
+    const float x = 0.5f * ((float) getWidth() - designW * scale), y = 0.5f * ((float) getHeight() - (float) designHeight() * scale);
     content.setTransform (juce::AffineTransform::scale (scale).translated (std::floor (x), std::floor (y)));
-    content.setBounds (0, 0, designW, designH);
+    content.setBounds (0, 0, designW, designHeight());
+    if (chdPanel != nullptr)
+        chdPanel->setBounds (0, designH, designW, chdPanelHeight);
+    if (guide != nullptr)
+        guide->setBounds (0, 0, designW, designHeight());
     if (sizeButton != nullptr)
         sizeButton->setButtonText (juce::String (juce::roundToInt (scale * 100.0f)) + " %");
 

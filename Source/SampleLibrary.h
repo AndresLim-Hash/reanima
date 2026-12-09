@@ -150,7 +150,6 @@ public:
     void rescan (int library);
     void refreshAll();                  // every library checked against its folder again (on opening the browser)
     void setActive (bool browserOpen);
-    void cancelWork();                  // stops the current pass (it goes on from there when asked again)
     juce::File cacheFolder() const;     // where the catalogue is kept (also settable for the tests)
     void setCacheFolder (const juce::File& f);
 
@@ -159,9 +158,6 @@ public:
     int libraryIndex (const juce::File& root) const;
     std::vector<Entry> query (const Filter& f, int limit = 5000) const;
     bool find (const juce::String& path, Entry& out) const;
-    // The first file of any library with this print of its audio that still exists ("" if none): a preset's sample
-    // found again after it moved (06-12-2026).
-    juce::String findByPrint (juce::uint64 print) const;
     // The entries of one folder of a library (not its subfolders), by path: what the browser's folder view knows.
     std::map<juce::String, Entry> inFolder (int library, const juce::String& folder) const;
     std::vector<Entry> failures (int library) const;

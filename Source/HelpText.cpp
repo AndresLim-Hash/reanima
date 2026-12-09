@@ -303,7 +303,7 @@ const char* controlHelp (int index)
                                    "Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.";
 
         // TONALIDAD
-        case KeySource:     return "De dónde sale la tonalidad que siguen el arpegiador, el secuenciador y Ajustar a la escala.\n"
+        case KeySource:     return "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\n"
                                    "A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. "
                                    "Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\n"
                                    "Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano.\n"
@@ -334,7 +334,7 @@ const char* controlHelp (int index)
         case ArpDensity:    return "Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO).";
 
         // CHD
-        case ChdOn:         return "CHD: cada tecla toca un acorde entero. Desde Do3 las teclas blancas son los grados de la tonalidad en uso (Do3 = I, Re3 = II... Do4 = I una octava más arriba); las negras no suenan. Si2 cambia los botones entre Hold y Latch. De Do2 a La#2, blancas y negras, están los once botones: Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11 y 13; al pulsarlos se encienden en el panel. Las teclas por debajo de Do2 no suenan.\n"
+        case ChdOn:         return "CHD: cada tecla toca un acorde entero. Desde Do3 las teclas blancas son los grados de la tonalidad en uso (Do3 = I, Re3 = II... Do4 = I una octava más arriba); las negras no suenan. Si2 cambia los botones entre Hold y Latch. De Do2 a La#2, blancas y negras, están los once botones: Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11 y 13; al pulsarlos se encienden en el panel y en el teclado de CHD. Las teclas por debajo de Do2 no suenan.\n"
                                    "Con varias teclas manda la última; al soltarla vuelve la anterior que sigue pulsada.\n"
                                    "Al cambiar de acorde, las notas que comparten siguen sonando y sólo empiezan las nuevas.";
         case ChdMode:       return "Tonalidad: el acorde del grado de la tecla en la tonalidad en uso (Re en Do mayor: Re menor). Una tecla fuera de la escala "
@@ -387,6 +387,9 @@ const char* controlHelp (int index)
                                    "Cada nota: vuelven al primer paso con cada nota que tocas. Libre: un reloj propio que no se reinicia.";
         case SecFilterMod:  return "Enciende o apaga la pestaña FILTRO · MOD entera: apagada, el filtro no actúa y ENV 2, los LFO y las macros "
                                    "no modulan nada. Sale y entra con un fundido corto, sin clics.";
+        case SecChdSeq:     return "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan "
+                                   "y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD "
+                                   "bajo la ventana.";
         case SecMatrix:     return "Enciende o apaga la MATRIZ entera: apagada, ninguna fila modula nada. Sale y entra con un fundido corto, sin clics.";
         case StepFxX:       return "El pad XY de STEP FX, de izquierda a derecha: mueve los dos destinos que elijas para X "
                                    "(la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX).";

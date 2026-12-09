@@ -706,8 +706,6 @@ void Catalogue::setActive (bool on)
     wake.signal();
 }
 
-void Catalogue::cancelWork() { cancel = true; }
-
 std::vector<Library> Catalogue::libraries() const
 {
     const juce::ScopedLock sl (lock);
@@ -814,18 +812,6 @@ std::map<juce::String, Entry> Catalogue::inFolder (int library, const juce::Stri
             if (e.folder == folder)
                 out.emplace (e.path, e);
     return out;
-}
-
-juce::String Catalogue::findByPrint (juce::uint64 wanted) const
-{
-    if (wanted == 0)
-        return {};
-    const juce::ScopedLock sl (lock);
-    for (const auto& list : entries)
-        for (const auto& e : list)
-            if (e.print == wanted && e.error.isEmpty() && juce::File (e.path).existsAsFile())
-                return e.path;
-    return {};
 }
 
 bool Catalogue::find (const juce::String& path, Entry& out) const

@@ -101,6 +101,11 @@ public:
     std::atomic<int> listen { ListenAll };
     // Tests: each note's random seed from its key only (ReanimaAudit estres), so that it can be set against itself alone.
     std::atomic<bool> keySeeds { false };
+    // Since 09-12-2026 (on; off = as up to 2.8): the voices' control grid of 32 samples counted from the start, not
+    // from each block or note, and the sample-and-hold LFOs on a sequence of their own, so that 64, 128 or
+    // 512 samples give the same audio.
+    static inline bool fixedGridForTests = true;       // tests (SIN_REJILLA = the old grid): every new engine
+    std::atomic<bool> fixedGrid { fixedGridForTests };
     static inline bool voiceCeilingForTests = true;     // tests: false = no soft ceiling per voice
     static inline float voiceRiderOver = 2.0f;          // E and F: the voice is turned down 6 dB over the sample's peak (tests: RIDER_DB)
     static inline bool voiceCeilingRoundForTests = false; // tests: true = E and F rounded off as before 06-12-2026 (A/B)
@@ -188,6 +193,10 @@ public:
     std::atomic<const RubberRender*> rubberReady { nullptr };
     // SLICE diagnosis for the window: the last key received and the slice its voice took (-1: none).
     std::atomic<int> lastSliceNote { -1 }, lastSliceIndex { -1 }, lastSliceFrom { 0 }, lastSliceTo { 0 };
+    // CHD's keyboard panel (09-12-2026): the keys the voices play now, one bit per MIDI note, written once per block
+    // from the voices themselves (after ARP · SEQ and CHD). `keysPlaying`: its key down; `keysHeld`: its key up but
+    // held by the sustain pedal or the sostenuto. A note in its release tail is in neither.
+    std::array<std::atomic<std::uint64_t>, 2> keysPlaying {}, keysHeld {};
 
 private:
     void handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p);
@@ -307,6 +316,7 @@ private:
     std::array<double, P::numLfos> globalLfoPhase {};
     std::array<float, P::numLfos> globalSampleHold {};
     juce::Random rng { 0x5eed };
+    juce::Random holdRng { 0x5eed51ab };      // fixedGrid: the sample-and-hold LFOs' own sequence
 
     friend class Voice;
 };

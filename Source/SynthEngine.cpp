@@ -85,18 +85,6 @@ inline float readCubic (const float* d, double pos, int len) noexcept
     return hermite (sampleAt (d, i - 1, len), sampleAt (d, i, len), sampleAt (d, i + 1, len), sampleAt (d, i + 2, len), f);
 }
 
-// Cubic read of a periodic buffer.
-inline float readCubicWrap (const float* d, double pos, int len) noexcept
-{
-    const double fl = Dsp::floorFast (pos);
-    const int i = (int) fl;
-    const float f = (float) (pos - fl);
-    if (i >= 1 && i + 2 < len)
-        return hermite (d[i - 1], d[i], d[i + 1], d[i + 2], f);
-    auto w = [len] (int k) { k %= len; return k < 0 ? k + len : k; };
-    return hermite (d[w (i - 1)], d[w (i)], d[w (i + 1)], d[w (i + 2)], f);
-}
-
 struct HannTable
 {
     static constexpr int size = 2048;
@@ -924,7 +912,7 @@ struct WarpReader
     }
 #endif
 
-    // Cubic reads (readCubic / readCubicWrap) of channels first..end-1 of src, which share offset,
+    // Cubic reads (readCubic) of channels first..end-1 of src, which share offset,
     // length and wrapping, at one position. Channels without data are left as they were.
     static void readSet (const Source& src, int first, int end, double pos, float* x) noexcept
     {
@@ -5671,6 +5659,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         renderAndExpress (buffer, pos, n - pos, p);
     fx->process (buffer, p, bpm);
     {
+        stepFx.exactClock = fixedGrid.load (std::memory_order_relaxed);        // A/B 08-12-2026 (off: as before)
         StepFx::Clock clock;
         clock.playing = hostPlaying;
         clock.ppq = hostPlaying ? hostPpq : -1.0;
@@ -5784,6 +5773,25 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
     {
         playheads[i].store (voices[i]->getPlayhead(), std::memory_order_relaxed);
         playSlices[i].store (voices[i]->getSlice(), std::memory_order_relaxed);
+    }
+    // the keys sounding now, for CHD's keyboard panel
+    {
+        std::uint64_t playing[2] {}, held[2] {};
+        for (const auto& v : voices)
+        {
+            if (! v->isActive() || v->isFading() || v->isReleased())
+                continue;
+            const int n = v->getNote();
+            if (n < 0 || n > 127)
+                continue;
+            const bool byPedal = v->pedalHeld || (v->sostenutoHeld && v->sostenutoKeyUp);
+            (byPedal ? held : playing)[n / 64] |= std::uint64_t (1) << (n % 64);
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            keysPlaying[(size_t) i].store (playing[i], std::memory_order_relaxed);
+            keysHeld[(size_t) i].store (held[i], std::memory_order_relaxed);
+        }
     }
 
     // The knobs' outer ring: the newest note's modulation, or the macros alone when none sounds.
@@ -6005,9 +6013,10 @@ void SynthEngine::renderVoices (juce::AudioBuffer<float>& buffer, int start, int
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getWritePointer (1);
 
+    const bool grid = fixedGrid.load (std::memory_order_relaxed);
     for (int done = 0; done < num;)
     {
-        const int chunk = std::min (subBlock, num - done);
+        const int chunk = grid ? std::min (subBlock - (int) (voicesRendered % subBlock), num - done) : std::min (subBlock, num - done);
 
         followSidechain (start + done, chunk, p);
         if (sample != nullptr)
@@ -6063,7 +6072,7 @@ void SynthEngine::renderVoices (juce::AudioBuffer<float>& buffer, int start, int
             if (ph >= 1.0)
             {
                 ph -= Dsp::floorFast (ph);
-                globalSampleHold[(size_t) l] = rng.nextFloat() * 2.0f - 1.0f;
+                globalSampleHold[(size_t) l] = (grid ? holdRng : rng).nextFloat() * 2.0f - 1.0f;
             }
         }
 

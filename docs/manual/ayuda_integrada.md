@@ -13,7 +13,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 
 ## 1. Tooltips de los parámetros
 
-213 parámetros (las ranuras de efecto se documentan aparte).
+241 parámetros (las ranuras de efecto se documentan aparte).
 
 | id | Nombre | Opciones | Tooltip |
 |---|---|---|---|
@@ -144,28 +144,28 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `macro3` | Macro 3 |  | Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. Se automatiza desde el DAW. |
 | `macro4` | Macro 4 |  | Mando libre: conéctalo en la MATRIZ (o arrastra su número sobre un mando) para mover uno o varios destinos a la vez. Se automatiza desde el DAW. |
 | `m1Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m1Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m1Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m1Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `m2Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m2Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m2Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m2Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `m3Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m3Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m3Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m3Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `m4Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m4Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m4Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m4Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `m5Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m5Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m5Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m5Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `m6Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m6Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m6Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m6Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `m7Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m7Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m7Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m7Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `m8Src` | Fuente | — · LFO 1 · LFO 2 · LFO 3 · Env 2 · Env Amp · Velocidad · Nota · Mod Wheel · Aftertouch · Macro 1 · Macro 2 · Macro 3 · Macro 4 · Aleatorio · Sidechain · Expresión | Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal). |
-| `m8Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
+| `m8Dst` | Destino | — · Tono · Volumen · Pan · Frecuencia filtro · Resonancia · Drive filtro · Morph filtro · Inicio · Spray · Grano · Detune unison · Vel. LFO 1 · Vel. LFO 2 · Transitorio · Arco/aliento · Respiración · Tono fino · XY: X · XY: Y | Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. |
 | `m8Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `fxMainLevel` | Main nivel |  | Nivel de la señal que entra en la cadena MAIN. |
 | `fxBus1Send` | Envío Bus 1 |  | Envío: cuánta señal va en paralelo al BUS 1. |
@@ -195,7 +195,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `mechPerHit` | Mecanismo por golpe |  | Por golpe: Mecanismo da su golpe de tecla en cada golpe del loop, más fuerte en los fuertes. Apagado, sólo al pulsar y soltar la tecla.<br>En LOOP con Por golpe. |
 | `loopWinLen` | Ventana | Completo · 4 comp. · 2 comp. · 1 comp. · 1/2 · 1/4. · 1/4 · 1/4T · 1/8. · 1/8 · 1/8T · 1/16 · 1/16T · 1/32 | Ventana: toca sólo una parte del loop, de 1/32 a 4 compases, en bucle y a tempo. Completo: el loop entero. Arrastra la ventana sobre la forma de onda para moverla; en EDICIÓN, sus bordes son INICIO y FINAL.<br>LOOP Normal. |
 | `loopWinPos` | Posición |  | Dónde empieza la Ventana, en tiempos desde el principio del loop. Al arrastrarla se pega a semicorcheas (Alt: libre).<br>LOOP Normal, con una Ventana elegida. |
-| `keySource` | Tonalidad de | A mano · Sample · MIDI · Audio externo | De dónde sale la tonalidad que siguen el arpegiador, el secuenciador y Ajustar a la escala.<br>A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).<br>Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano. |
+| `keySource` | Tonalidad de | A mano · Sample · MIDI · Audio externo | De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.<br>A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).<br>Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano.<br>Con SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live. |
 | `keyRoot` | Tónica | Do · Do# · Re · Re# · Mi · Fa · Fa# · Sol · Sol# · La · La# · Si | Tónica de la tonalidad.<br>Con Tonalidad de: A mano. |
 | `keyScale` | Escala | Mayor · Menor · Dórica · Frigia · Lidia · Mixolidia · Locria · Menor armónica · Menor melódica · Pentatónica mayor · Pentatónica menor · Blues menor · Blues mayor · Mayor armónica · Frigia dominante · Lidia dominante · Alterada · Lidia aumentada · Dórica #4 · Locria natural 2 · Mixolidia b6 · Doble armónica · Húngara menor · Húngara mayor · Napolitana menor · Napolitana mayor · Enigmática · Persa · Árabe · Tonos enteros · Disminuida (tono-semitono) · Disminuida (semitono-tono) · Aumentada · Bebop dominante · Bebop mayor · Hirajoshi · In-sen · Iwato · Kumoi · Pelog · Egipcia · Prometeo · Cromática | Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.<br>Con Tonalidad de: A mano (las estimadas son mayor o menor). |
 | `arpOn` | Arp/Seq |  | Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo. |
@@ -227,9 +227,37 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `mstOutput` | Output |  | Output: ganancia después de la válvula y antes del limitador. 0 dB no cambia nada. |
 | `mstLimiterOn` | Limitador |  | Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, sin recortar. Por debajo del Techo no actúa. |
 | `mstCeiling` | Techo |  | Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming. |
-| `keySnap` | Ajustar a la escala |  | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>No actúa con Tonalidad de: MIDI. |
+| `keySnap` | Ajustar a la escala |  | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>Con CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).<br>No actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW). |
 | `exprCC` | CC de expresión | CC11 · CC4 · CC7 · CC1 · CC2 | El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.<br>Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena. |
-| `mstCircuit` | Circuito | Suave · Intenso | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. |
+| `mstCircuit` | Circuito | Suave · Intenso · Denso | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. Denso: dos etapas en serie y una vía saturada en paralelo (con Color): pegado y lleno, entre los dos. |
+| `mstColour` | Color | Graves · Plano · Agudos | Color de Denso: qué parte del sonido satura su vía paralela. Graves: el bajo engorda. Plano: todo. Agudos: brillo y aire arriba. Sólo actúa con el circuito Denso. |
+| `stepFxOn` | STEP FX |  | Enciende STEP FX: tres carriles de pasos que mueven efectos (filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb) sobre la suma de las voces, después de los FX y antes del MASTER. |
+| `stepFxStart` | Inicio | Transporte · Cada nota · Libre | Desde dónde cuentan los pasos. Transporte: los compases de la canción (con el DAW parado, como Libre). Cada nota: vuelven al primer paso con cada nota que tocas. Libre: un reloj propio que no se reinicia. |
+| `secFilterMod` | FILTRO · MOD |  | Enciende o apaga la pestaña FILTRO · MOD entera: apagada, el filtro no actúa y ENV 2, los LFO y las macros no modulan nada. Sale y entra con un fundido corto, sin clics. |
+| `secMatrix` | MATRIZ |  | Enciende o apaga la MATRIZ entera: apagada, ninguna fila modula nada. Sale y entra con un fundido corto, sin clics. |
+| `secFx` | FX |  | Enciende o apaga la pestaña FX entera (cadena Main y los dos buses): apagada, el sonido pasa limpio al STEP FX y al MASTER. Cruza con un fundido corto, sin clics. |
+| `stepFxX` | XY: X |  | El pad XY de STEP FX, de izquierda a derecha: mueve los dos destinos que elijas para X (la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX). |
+| `stepFxY` | XY: Y |  | El pad XY de STEP FX, de abajo arriba: mueve los dos destinos que elijas para Y (la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX). |
+| `chdOn` | CHD |  | CHD: cada tecla toca un acorde entero. Desde Do3 las teclas blancas son los grados de la tonalidad en uso (Do3 = I, Re3 = II... Do4 = I una octava más arriba); las negras no suenan. Si2 cambia los botones entre Hold y Latch. De Do2 a La#2, blancas y negras, están los once botones: Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11 y 13; al pulsarlos se encienden en el panel y en el teclado de CHD. Las teclas por debajo de Do2 no suenan.<br>Con varias teclas manda la última; al soltarla vuelve la anterior que sigue pulsada.<br>Al cambiar de acorde, las notas que comparten siguen sonando y sólo empiezan las nuevas. |
+| `chdMode` | Modo | Tonalidad · Fijo | Tonalidad: el acorde del grado de la tecla en la tonalidad en uso (Re en Do mayor: Re menor). Una tecla fuera de la escala toca un acorde prestado de un modo de la misma tónica (Lab en Do mayor viene de Do menor).<br>Fijo: todas las teclas tocan el tipo elegido. |
+| `chdType` | Tipo | Auto · Mayor · Menor · Sus2 · Sus4 · Dis | Tipo: Auto deja que la tonalidad decida (en Fijo, Auto es Mayor). Mayor, Menor, Sus2, Sus4 o Dis fuerzan ese acorde en cualquier tecla. |
+| `chd6` | 6 |  | 6: añade la sexta (en Tonalidad, la de la escala). |
+| `chd7` | 7 |  | 7: añade la séptima (en Tonalidad, la de la escala: la 7 de Sol en Do mayor es Fa; en Fijo, la menor). |
+| `chdMaj7` | maj7 |  | maj7: añade la séptima mayor. |
+| `chd9` | 9 |  | 9: añade la novena (en Tonalidad, la de la escala). |
+| `chd11` | 11 |  | 11: añade la oncena (en Tonalidad, la de la escala). |
+| `chd13` | 13 |  | 13: añade la trecena (en Tonalidad, la de la escala). |
+| `chdVoicing` | Voicing |  | Voicing: cada paso hacia arriba sube una octava la nota más grave; hacia abajo baja la más aguda. Recorre las inversiones del acorde por el registro. |
+| `chdLead` | Conducción suave |  | Conducción suave: de los voicings cercanos al elegido, toca el que menos mueve las notas desde el acorde anterior. |
+| `chdBass` | Bajo | Sin bajo · Fundamental · Quinta · Inversión | Bajo: añade una nota grave bajo el acorde: la fundamental, la quinta o la nota más grave del acorde (Inversión). |
+| `chdBassOct` | Octava del bajo | -1 oct · -2 oct | Octava del bajo: una o dos octavas por debajo del acorde. |
+| `chdStrum` | Rasgueo |  | Rasgueo: las notas nuevas del acorde empiezan una tras otra, separadas este tiempo, como en una guitarra. A 0 ms, a la vez. |
+| `chdStrumDir` | Dirección | Arriba · Abajo | Dirección del rasgueo: de la nota más grave a la más aguda (Arriba) o al revés (Abajo). |
+| `chdHumanize` | Humanizar |  | Humanizar: pequeños cambios de tiempo y de fuerza en cada nota del acorde, para que no suene a máquina. |
+| `chdPerStep` | Acordes por paso |  | Acordes por paso: con el ARP · SEQ encendido, CHD va después: cada paso toca un acorde (la tecla elige la nota del paso y CHD la convierte en acorde).<br>Apagado, CHD va antes: el ARP · SEQ arpegia o secuencia el acorde de CHD. |
+| `chdButtons` | Botones del teclado | Hold · Latch | Botones del teclado (Do2 a La#2): Hold, el botón actúa mientras mantienes la tecla y al soltarla vuelve lo de antes (con varios tipos pulsados manda el último). Latch, cada pulsación enciende o apaga el botón y se queda así, como un clic en el panel. Con CHD encendido, Si2 en el teclado cambia de uno a otro. |
+| `chdOctave` | Octava |  | Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena. |
+| `secChdSeq` | CHD · ARP · SEQ |  | Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana. |
 
 ## 2. Tooltips de los efectos
 
@@ -450,6 +478,22 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | Desde | Frecuencia de la banda más grave. |
 | Hasta | Frecuencia de la banda más aguda. |
 
+### Phase Distortion
+
+El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más donde es más fuerte): brillo, mordida, armónicos que siguen a la nota. Retardo modulado: un retardo corto cuyo tiempo sigue a los graves filtrados: un roce más oscuro y vivo.
+
+| Mando | Tooltip |
+|---|---|
+| Modo | Auto-PM: la señal mueve su propia fase. Retardo modulado: un retardo corto que sigue a la señal filtrada. |
+| Drive | Cuánto se dobla la fase. |
+| Tono | Auto-PM: qué parte del sonido mueve la fase (bajo: sólo los graves la mueven, más suave). |
+| Normalizar | Auto-PM: el mismo efecto en los pasajes suaves que en los fuertes. |
+| Asimetría | Auto-PM: la mitad positiva mueve más que la negativa (armónicos pares). |
+| Corte | Retardo modulado: hasta qué frecuencia la señal mueve el retardo. |
+| Resonancia | Retardo modulado: resonancia de ese filtro (un tono propio en el movimiento). |
+| Intensidad | Retardo modulado: cuánto puede llegar a moverse el retardo. |
+| Estéreo | Cada lado mueve también la fase del otro: más ancho. |
+
 ## 3. Otros tooltips de la ventana
 
 | Control | Tooltip |
@@ -457,20 +501,25 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | Cargar | Abre un archivo de audio. También puedes arrastrarlo sobre la forma de onda. |
 | explorar | Explorador de samples: tus carpetas de Ableton Live (también las de Splice: lo que Live descarga de su pestaña Splice y la carpeta de la app de Splice) y las que añadas. Clic escucha, doble clic carga. Ableton no deja arrastrar desde su pestaña Splice a un plug-in de otra marca: desde aquí sí llegas a esos samples. |
 | ◀ | Preset anterior. |
-| Sin preset | Presets. Los de fábrica son plantillas: cambian motor, envolvente, timbre y efectos y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets con el sample, los mandos y los efectos. |
+| Sin preset | Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo. |
 | ▶ | Preset siguiente. |
-| Guardar | Guarda el sonido actual como preset, con un nombre. |
-| Dado | Dado: un sonido al azar con motores, envolvente, timbre, filtro, modulación y efectos; se iguala de volumen y se descarta si saldría mudo. Respeta tu sample, Snap a C y el candado de la envolvente. Deshacer lo recupera. |
+| Guardar | Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo). |
+| Dado | Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera. |
 | Snap a C | Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto. |
 | Original | Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto. |
 | (sin nombre) | Cómo rehace Reanima tu sample.<br>A · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.<br>B · Reenvolvente: lo estira con granos para que siga tu envolvente.<br>C · Resíntesis: lo rehace con senos y ruido.<br>D · Híbrido: como B, pero conserva el golpe original.<br>E · Granular: una nube de granos.<br>F · Drone Maker: lo estira hasta mil veces y lo vuelve un drone. |
+| STEP FX | Tres carriles de pasos que mueven efectos a ritmo, antes de MASTER. |
+| STEP FX | Enciende STEP FX: tres carriles de pasos que mueven efectos (filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb) sobre la suma de las voces, después de los FX y antes del MASTER. |
 | FX | Efectos: cadena Main y dos buses en paralelo. |
-| ? | Guía de esta pestaña, paso a paso: Fundamentos, Práctica y Avanzado. No cambia ningún ajuste. |
-| ARP · SEQ | Tonalidad, arpegiador y secuenciador. |
+| FX | Enciende o apaga la pestaña FX entera (cadena Main y los dos buses): apagada, el sonido pasa limpio al STEP FX y al MASTER. Cruza con un fundido corto, sin clics. |
+| CHD · ARP · SEQ | Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD. |
+| CHD · ARP · SEQ | Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana. |
 | MATRIZ | Conecta fuentes de modulación con destinos. |
+| MATRIZ | Enciende o apaga la MATRIZ entera: apagada, ninguna fila modula nada. Sale y entra con un fundido corto, sin clics. |
 | FILTRO · MOD | Filtro, segunda envolvente, macros y LFO. |
+| FILTRO · MOD | Enciende o apaga la pestaña FILTRO · MOD entera: apagada, el filtro no actúa y ENV 2, los LFO y las macros no modulan nada. Sale y entra con un fundido corto, sin clics. |
 | EDICIÓN | Recorte, fundidos, bucle, ganancia y envolvente de pitch. |
-| SAMPLE | Sample, motor, timbre, envolvente y voz. |
+| SAMPLE | El alma del sonido: el sample, el motor, el timbre, la envolvente y la voz. |
 | (sin nombre) | Rueda: zoom. Doble clic: pone aquí el inicio de la nota. |
 | − | Alejar. También con la rueda del ratón sobre la onda. |
 | + | Acercar alrededor del inicio. Con la rueda, alrededor del ratón; con Mayús y la rueda, o arrastrando el fondo, te desplazas. |
@@ -570,7 +619,7 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | (sin nombre) | Detune: cuánto se separan en afinación las Voces. Fino al principio, amplio al final (al 100 %, ±50 cents las exteriores).<br>Con Voces por encima de 1. |
 | (sin nombre) | Blend: volumen de las Voces exteriores respecto a la central.<br>Con Voces por encima de 1. |
 | (sin nombre) | Ancho: separación estéreo de las Voces.<br>Con Voces por encima de 1. |
-| Deshacer | Deshace el último cambio: un mando, un preset, una edición del sample o un sample cargado. |
+| Deshacer | Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW. |
 | Rehacer | Vuelve a hacer lo deshecho. |
 | ? | Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra. |
 | A | Ajuste A. Pulsa B para guardar aquí lo que suena y probar otra cosa en B; vuelve a A cuando quieras comparar. No toca el sample. |
@@ -582,6 +631,9 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | (sin nombre) | Graves mono: por debajo de esta frecuencia el sonido sale en mono, para que los graves suenen sólidos y no se cancelen en mono. 0 lo desactiva. |
 | Mono | Mono: suma los dos canales en uno, después de los efectos. Para comprobar cómo suena en mono o centrar el sonido. |
 | 100 % | Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez. |
+| chdKeys | Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón. |
+| ◀ | Muestra una octava más grave. Se ilumina si suena una nota a la izquierda, fuera de la vista. |
+| ▶ | Muestra una octava más aguda. Se ilumina si suena una nota a la derecha, fuera de la vista. |
 | (sin nombre) | La velocidad más baja que manda tu teclado al tocar lo más suave que puedes (Calibrar la encuentra). Lo que esté por debajo suena como esa. |
 | (sin nombre) | La velocidad más alta que manda tu teclado al tocar lo más fuerte que puedes. Por encima, todo suena al máximo: si tu teclado no llega a 127, bájala para alcanzar el máximo de Reanima. |
 | (sin nombre) | Suave (a la izquierda): tocando flojo ya suena fuerte, para teclados duros. Dura (a la derecha): cuesta más llegar al fuerte, más control en lo suave. En el centro, recta. |
@@ -656,7 +708,7 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | (sin nombre) | Fol. ataque: lo rápido que reacciona el Follower cuando el sonido sube.<br>Con Follower distinto de 0. |
 | (sin nombre) | Fol. release: lo rápido que vuelve el Follower cuando el sonido baja.<br>Con Follower distinto de 0. |
 | (sin nombre) | Arrastra «Env 2» sobre un mando para modularlo con él (los que puede mover se marcan en verde). La conexión aparece en la MATRIZ al 25 %; clic derecho en el mando o en la fila para ajustarla o quitarla. |
-| (sin nombre) | Forma de la envolvente 2, tal como la hacen las voces. La escala de tiempo es comprimida para que se vean a la vez tiempos cortos y largos. El punto es la envolvente de verdad en la última nota que suena: su etapa y su nivel. |
+| (sin nombre) | Forma de la envolvente 2, tal como la hacen las voces. La escala de tiempo es comprimida para que se vean a la vez tiempos cortos y largos. Cada nota que suena (hasta ocho) es un punto con su nombre, sobre la curva: su etapa y su nivel de verdad. La etapa de la más reciente se ilumina; si sueltas antes de tiempo, su release sale discontinuo desde donde estaba. |
 | (sin nombre) | Ataque de ENV 2, la envolvente que mueve el filtro (Env 2 →) o lo que conectes en la MATRIZ. |
 | (sin nombre) | Decay de ENV 2. |
 | (sin nombre) | Sustain de ENV 2. |
@@ -698,12 +750,40 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | (sin nombre) | Sensibilidad: sube o baja la señal lateral antes de seguirla. Con una pista floja, súbela; si la fuente se queda en 100 %, bájala. |
 | (sin nombre) | Ataque: lo rápido que sube la fuente Sidechain cuando sube la señal lateral. |
 | (sin nombre) | Release: lo rápido que baja la fuente Sidechain cuando baja la señal lateral. |
-| (sin nombre) | De dónde sale la tonalidad que siguen el arpegiador, el secuenciador y Ajustar a la escala.<br>A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).<br>Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano. |
+| (sin nombre) | De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.<br>A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).<br>Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano.<br>Con SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live. |
+| SYNC DAW | SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.<br>Sin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets. |
 | (sin nombre) | Tónica de la tonalidad.<br>Con Tonalidad de: A mano. |
 | (sin nombre) | Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.<br>Con Tonalidad de: A mano (las estimadas son mayor o menor). |
-| Ajustar a la escala | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>No actúa con Tonalidad de: MIDI. |
+| Ajustar a la escala | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>Con CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).<br>No actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW). |
 | Fijar | Pasa la tonalidad sugerida a mano (Tonalidad de: A mano), para que no cambie. |
 | Borrar | Vacía la progresión de acordes. |
+| CHD | CHD: cada tecla toca un acorde entero. Desde Do3 las teclas blancas son los grados de la tonalidad en uso (Do3 = I, Re3 = II... Do4 = I una octava más arriba); las negras no suenan. Si2 cambia los botones entre Hold y Latch. De Do2 a La#2, blancas y negras, están los once botones: Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11 y 13; al pulsarlos se encienden en el panel y en el teclado de CHD. Las teclas por debajo de Do2 no suenan.<br>Con varias teclas manda la última; al soltarla vuelve la anterior que sigue pulsada.<br>Al cambiar de acorde, las notas que comparten siguen sonando y sólo empiezan las nuevas. |
+| (sin nombre) | Tonalidad: el acorde del grado de la tecla en la tonalidad en uso (Re en Do mayor: Re menor). Una tecla fuera de la escala toca un acorde prestado de un modo de la misma tónica (Lab en Do mayor viene de Do menor).<br>Fijo: todas las teclas tocan el tipo elegido. |
+| (sin nombre) | Botones del teclado (Do2 a La#2): Hold, el botón actúa mientras mantienes la tecla y al soltarla vuelve lo de antes (con varios tipos pulsados manda el último). Latch, cada pulsación enciende o apaga el botón y se queda así, como un clic en el panel. Con CHD encendido, Si2 en el teclado cambia de uno a otro. |
+| Acordes por paso | Acordes por paso: con el ARP · SEQ encendido, CHD va después: cada paso toca un acorde (la tecla elige la nota del paso y CHD la convierte en acorde).<br>Apagado, CHD va antes: el ARP · SEQ arpegia o secuencia el acorde de CHD. |
+| Mayor | Fuerza este tipo de acorde en cualquier tecla; pulsado otra vez, vuelve a Auto. En el teclado: Do2 (con CHD encendido). |
+| Menor | Fuerza este tipo de acorde en cualquier tecla; pulsado otra vez, vuelve a Auto. En el teclado: Do#2 (con CHD encendido). |
+| Sus2 | Fuerza este tipo de acorde en cualquier tecla; pulsado otra vez, vuelve a Auto. En el teclado: Re2 (con CHD encendido). |
+| Sus4 | Fuerza este tipo de acorde en cualquier tecla; pulsado otra vez, vuelve a Auto. En el teclado: Re#2 (con CHD encendido). |
+| Dis | Fuerza este tipo de acorde en cualquier tecla; pulsado otra vez, vuelve a Auto. En el teclado: Mi2 (con CHD encendido). |
+| 6 | 6: añade la sexta (en Tonalidad, la de la escala). En el teclado: Fa2 (con CHD encendido). |
+| 7 | 7: añade la séptima (en Tonalidad, la de la escala: la 7 de Sol en Do mayor es Fa; en Fijo, la menor). En el teclado: Fa#2 (con CHD encendido). |
+| maj7 | maj7: añade la séptima mayor. En el teclado: Sol2 (con CHD encendido). |
+| 9 | 9: añade la novena (en Tonalidad, la de la escala). En el teclado: Sol#2 (con CHD encendido). |
+| 11 | 11: añade la oncena (en Tonalidad, la de la escala). En el teclado: La2 (con CHD encendido). |
+| 13 | 13: añade la trecena (en Tonalidad, la de la escala). En el teclado: La#2 (con CHD encendido). |
+| (sin nombre) | Octava: sube o baja el acorde entero (con su bajo) de una a tres octavas. La nota sigue siendo el mismo grado de la tonalidad; cambia al momento también el acorde que suena. |
+| (sin nombre) | Voicing: cada paso hacia arriba sube una octava la nota más grave; hacia abajo baja la más aguda. Recorre las inversiones del acorde por el registro. |
+| Conducción suave | Conducción suave: de los voicings cercanos al elegido, toca el que menos mueve las notas desde el acorde anterior. |
+| (sin nombre) | Rasgueo: las notas nuevas del acorde empiezan una tras otra, separadas este tiempo, como en una guitarra. A 0 ms, a la vez. |
+| (sin nombre) | Humanizar: pequeños cambios de tiempo y de fuerza en cada nota del acorde, para que no suene a máquina. |
+| (sin nombre) | Bajo: añade una nota grave bajo el acorde: la fundamental, la quinta o la nota más grave del acorde (Inversión). |
+| (sin nombre) | Octava del bajo: una o dos octavas por debajo del acorde. |
+| (sin nombre) | Dirección del rasgueo: de la nota más grave a la más aguda (Arriba) o al revés (Abajo). |
+| (sin nombre) | Presets de ARP · SEQ: elige uno y el módulo se enciende con su patrón, modo, estilo o dirección, ritmo, octavas, swing y gate. La tonalidad, Sync, Tempo, Latch y Densidad se quedan como los tengas: las notas siguen tu tonalidad. |
+| ◀ | Preset anterior |
+| ▶ | Preset siguiente |
+| Dado | Dado de ARP · SEQ: un patrón nuevo al azar con su modo, estilo o dirección, ritmo, octavas, swing y gate (arpegios, acordes, tresillos, repeticiones, bajos, melodías, acid, secuencias, polirritmos...). No repite ninguna tirada hasta haber salido todas. Las notas son grados de tu tonalidad; Sync, Tempo, Latch y Densidad se quedan como los tengas. Solo cambia ARP · SEQ (y lo enciende). Deshacer lo recupera. |
 | Arp/Seq | Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo. |
 | (sin nombre) | Arp: cada paso toca la siguiente nota del acorde que mantienes.<br>Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). |
 | (sin nombre) | Estilo: el orden del arpegio (arriba, abajo, arriba y abajo, abajo y arriba, como tocas, aleatorio, o el acorde entero en cada paso).<br>Modo Arp. |
@@ -722,6 +802,7 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | Cargar... | Carga un patrón guardado. |
 | ARRASTRAR MIDI | Arrastra este botón a una pista MIDI de Ableton: crea un clip con lo que tocaría el patrón, desde el compás 1, con el acorde (Arp) o la tecla (Seq) que pulsaste por última vez (si no, Do mayor). Dura hasta que los carriles vuelven a coincidir (de 1 a 8 compases). Clic: guardarlo como archivo .mid. |
 | (sin nombre) | Nivel de la señal que entra en la cadena MAIN. |
+| Dado | Dado de FX: efectos nuevos al azar en Main, Bus 1 y Bus 2, con sus ajustes, mezclas, envíos y orden (pulido, salas, ecos, modulación, saturación cálida o dura, lo-fi, paralelo, dub, ambiente, radio... y Libre: hasta seis efectos repartidos por los dos buses, en cualquier orden). No repite ninguna tirada hasta haber salido todas. Solo cambia FX (y lo enciende), y su nivel no pasa del sonido sin efectos. Deshacer lo recupera. |
 | (sin nombre) | Satura o rompe el sonido, con 16 modos. Trabaja sobremuestreada para no ensuciar los agudos. |
 | On | Enciende o apaga el efecto de esta ranura. |
 | (sin nombre) | Mix: mezcla entre el sonido sin efecto y con efecto. |
@@ -747,29 +828,45 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | (sin nombre) | Character: el color de la válvula, con el mismo volumen. Transparent: limpia. Warm: cálida y redonda. Body: además empuja los graves, más cuerpo abajo. |
 | (sin nombre) | Output: ganancia después de la válvula y antes del limitador. 0 dB no cambia nada. |
 | Válvula | Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. |
-| (sin nombre) | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. |
+| (sin nombre) | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. Denso: dos etapas en serie y una vía saturada en paralelo (con Color): pegado y lleno, entre los dos. |
+| (sin nombre) | Color de Denso: qué parte del sonido satura su vía paralela. Graves: el bajo engorda. Plano: todo. Agudos: brillo y aire arriba. Sólo actúa con el circuito Denso. |
 | Limitador | Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, sin recortar. Por debajo del Techo no actúa. |
 | master-meters | Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).<br>Salida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.<br>Reducción: cuánto baja el limitador ahora.<br>CLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes. |
 | (sin nombre) | Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming. |
+| (sin nombre) | Presets de STEP FX: elige uno y STEP FX se enciende con sus tres carriles. Inicio se queda como lo tengas. |
+| Dado | Dado de STEP FX: tres carriles nuevos al azar con sentido rítmico (gates, bombeo, filtros en secuencia, stutter, envíos de eco y reverb, paneo, lo-fi, subidas, texturas, polirritmos...). No repite ninguna tirada hasta haber salido todas. Solo cambia STEP FX (y lo enciende); Inicio se queda como lo tengas. Deshacer lo recupera. |
+| (sin nombre) | Desde dónde cuentan los pasos. Transporte: los compases de la canción (con el DAW parado, como Libre). Cada nota: vuelven al primer paso con cada nota que tocas. Libre: un reloj propio que no se reinicia. |
+| (sin nombre) | Profundidad: cuánto se aleja el efecto de neutro en cada paso (0: nada; 100 %: lo dibujado). |
+| (sin nombre) | Deslizar: de un paso al siguiente, el cambio de golpe (0) o deslizando durante todo el paso. |
+| (sin nombre) | Swing: cada segundo paso empieza más tarde (0: recto; al máximo, a tres cuartos, 75 %). |
+| (sin nombre) | Ataque: la parte del paso que tarda el efecto en entrar desde neutro (0: de golpe). |
+| (sin nombre) | Mantener: la parte del paso que el efecto se queda entero antes de la Caída (al máximo: todo el paso). |
+| (sin nombre) | Caída: la parte del paso que tarda el efecto en volver a neutro tras Mantener (0: de golpe). |
+| Generar | Pasos nuevos al azar en los tres carriles, según el efecto de cada uno (una puerta para Volumen, subidas y bajadas para el filtro...). |
+| Borrar | Los tres carriles como al principio: Paso bajo y Volumen sin hacer nada, el tercero apagado, y el pad XY sin destinos. |
+| Valor | Arrastrar sobre los pasos dibuja su valor: cuánto actúa el efecto. |
+| Duración | Arrastrar sobre los pasos dibuja su duración: la parte del paso en la que actúa el efecto (el resto, neutro). |
+| Ligado | Un clic en un paso lo liga al siguiente: no vuelve a empezar (sin ataque nuevo) y su valor desliza hasta el del siguiente. |
 
 ## 4. Recorridos
 
-### bienvenida (12 pasos)
+### bienvenida (13 pasos)
 
 | # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
 |---|---|---|---|---|---|---|
-| 1 |  | Bienvenido a Reanima | Reanima convierte un solo sample en un instrumento. En un minuto: dónde está cada cosa. Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir. |  |  |  |
-| 2 |  | Presets y dado | 250 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar. |  |  |  |
+| 1 |  | Bienvenido a Reanima | Cada sample tiene un alma, y Reanima la trae de vuelta convertida en un instrumento. En un minuto: dónde está cada cosa. Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir. |  |  |  |
+| 2 |  | Presets y dado | 350 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar. |  |  |  |
 | 3 |  | Tu sample | Cargar, el explorador de samples (carpeta), Snap a C y Original para comparar con el sample tal cual. |  |  |  |
 | 4 |  | El motor | Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, E · Granular y F · Drone Maker. |  |  |  |
 | 5 |  | SAMPLE | SAMPLE: el motor, el timbre, la envolvente y la voz. Aquí se decide cómo suena. |  |  |  |
 | 6 |  | EDICIÓN | EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original. |  |  |  |
 | 7 |  | FILTRO · MOD | FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado. |  |  |  |
 | 8 |  | MATRIZ | MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover. |  |  |  |
-| 9 |  | ARP · SEQ | ARP · SEQ: la tonalidad, el arpegiador y el secuenciador. |  |  |  |
+| 9 |  | CHD · ARP · SEQ | CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador. Su botón de encendido abre el teclado de CHD abajo. |  |  |  |
 | 10 |  | FX | FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador). |  |  |  |
-| 11 |  | SALIDA | Volumen (empieza en -6 dB), su medidor, Pan, Graves mono y Mono. Siempre a la vista. |  |  |  |
-| 12 |  | Cómo seguir | ? abre la Guía rápida (tu primer sonido, haciendo) y el calibrado de tu teclado MIDI; cada ? junto al nombre de una pestaña, su guía. Deshacer recupera cualquier cambio. |  |  |  |
+| 11 |  | STEP FX | STEP FX: tres carriles de pasos que mueven a ritmo filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb. |  |  |  |
+| 12 |  | SALIDA | Volumen (empieza en -6 dB), su medidor, Pan, Graves mono y Mono. Siempre a la vista. |  |  |  |
+| 13 |  | Cómo seguir | ? abre la Guía rápida (tu primer sonido, haciendo) y el calibrado de tu teclado MIDI; en su menú está también la guía de cada pestaña. El botón de encendido junto al nombre de FILTRO · MOD, MATRIZ, CHD · ARP · SEQ, FX y STEP FX apaga esa sección (el de CHD · ARP · SEQ también abre y cierra su teclado). Deshacer recupera cualquier cambio. |  |  |  |
 
 ### guia rapida (12 pasos)
 
@@ -786,7 +883,7 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | 9 |  | 8 · Muévelo | En FILTRO · MOD, los LFO y envolventes mueven lo que conectes. Basta con arrastrar. | enciende el filtro (On) y arrastra la etiqueta LFO 1 sobre su mando Frecuencia. | el filtro se abre y se cierra solo; la conexión queda en la MATRIZ. |  |
 | 10 |  | 9 · Dale espacio | FX tiene una cadena MAIN, dos buses en paralelo y la etapa MASTER al final. | elige Reverb en la primera ranura de MAIN. | el sonido gana espacio. |  |
 | 11 |  | 10 · Compara | A y B guardan dos ajustes; con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen. | pulsa B, cambia algo y alterna entre A y B. | oyes los dos ajustes al mismo volumen. |  |
-| 12 |  | 11 · Guarda | Un preset guarda el sonido con tu sample. El proyecto del DAW también guarda el sample: se abre igual en otro ordenador. | pulsa Guardar y ponle un nombre. | tu sonido aparece en TUS PRESETS, en el menú de presets. |  |
+| 12 |  | 11 · Guarda | Un preset guarda tu sonido con su sample, o solo sus parámetros para usarlos con otros samples. El proyecto del DAW también guarda el sample: se abre igual en otro ordenador. | pulsa Guardar, ponle un nombre y deja marcada la versión con parámetros + sample. | tu sonido aparece en TUS PRESETS, en el menú de presets. |  |
 
 ### guia SAMPLE (17 pasos)
 
@@ -816,7 +913,7 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 |---|---|---|---|---|---|---|
 | 1 | Fundamentos | La vista de edición | Aquí se edita el audio del sample, sin tocar nunca el archivo original. La rueda acerca y aleja; con Mayús se desplaza. | arrastra sobre el principio del sonido. | queda una zona seleccionada, lista para recortar, borrar o copiar. | acerca con la rueda antes de seleccionar con precisión. |
 | 2 | Fundamentos | Cortar y pegar | Las herramientas trabajan sobre la selección, como en un editor de texto, también entre samples distintos. | selecciona el silencio del principio y pulsa Borrar. | la nota empieza antes al tocar: ya no hay hueco. |  |
-| 3 | Fundamentos | Deshacer y Rehacer | Recuperan cualquier cambio: una edición, un mando, un preset o un sample cargado. | pulsa Deshacer. | vuelve lo que borraste. | edita sin miedo. |
+| 3 | Fundamentos | Deshacer y Rehacer | Recuperan cualquier cambio: una edición, un mando, un preset, una tirada del dado, un sample cargado o un patrón. | pulsa Deshacer. | vuelve lo que borraste. | edita sin miedo. |
 | 4 | Fundamentos | Recorte y nivel | Final y los fundidos recortan el sample sin editarlo (motores A a D; en LOOP, INICIO y FINAL son la Ventana); Ganancia y Normalizar ajustan su nivel antes de todo. | sube Fundido entrada a 5 ms. | desaparece el clic al empezar una nota a mitad de un sonido. |  |
 | 5 | Práctica | Fundidos y nivel de la selección | A diferencia de los mandos de RECORTE Y NIVEL, estas herramientas escriben el cambio en el audio de la selección. | selecciona el final del sonido y pulsa Fundido ↘. | la cola se apaga suave en vez de cortarse. | fundidos cortos en los cortes, largos en las colas. |
 | 6 | Práctica | Bucle | Repite una zona del sample mientras sostienes la nota, como un sampler clásico (motor A). | enciende On, mantén una nota y mueve Fin bucle. | la nota se mantiene repitiendo la zona entre las dos líneas verdes. | una zona estable del sonido y Cruce de 30 a 60 ms. |
@@ -858,23 +955,28 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | 9 | Avanzado | Aleatorio y Expresión | Aleatorio da un valor nuevo en cada nota; Expresión sigue a tu pedal (o a lo que elijas en CC de expresión). | pon Aleatorio → Pan con Cantidad 30 %. | cada nota sale en un sitio distinto del estéreo. |  |
 | 10 | Avanzado | Modular la modulación | Una fila puede cambiar la velocidad de los LFO 1 y 2. | Mod Wheel → Vel. LFO 1, con LFO 1 → Tono en otra fila. | el vibrato se acelera al subir la rueda. |  |
 
-### guia ARP · SEQ (11 pasos)
+### guia CHD · ARP · SEQ (16 pasos)
 
 | # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
 |---|---|---|---|---|---|---|
-| 1 | Fundamentos | La tonalidad | Arriba, la tonalidad en uso; debajo, lo que dicen el sample, tus notas y la entrada lateral, con lo seguras que son. El arpegiador, el secuenciador y Ajustar a la escala la siguen. |  |  | mira qué dice de tu sample. |
+| 1 | Fundamentos | La tonalidad | Arriba, de dónde sale la tonalidad; en DETECCIÓN, la que está en uso y lo que dicen el sample, tus notas y la entrada lateral, con lo seguras que son. CHD, el arpegiador, el secuenciador y Ajustar a la escala la siguen. |  |  | mira qué dice de tu sample. |
 | 2 | Fundamentos | De dónde sale | Puedes elegirla a mano o dejar que Reanima la estime del sample, de lo que tocas o de otra pista. | elige Sample con un sample cuyo nombre diga su tonalidad (por ejemplo «_Cm»). | la tonalidad en uso pasa a la del nombre del archivo. | sin tonalidad en el nombre, mejor A mano. |
-| 3 | Fundamentos | El arpegiador | Con Arp/Seq encendido, las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo. | enciende Arp/Seq y mantén Do-Mi-Sol. | las tres notas suenan una tras otra, en el orden de Estilo. | con Latch el acorde sigue al soltar. |
-| 4 | Fundamentos | Los carriles | Cada fila cambia algo de cada paso: si suena, su nota, octava, velocidad, duración, probabilidad y repeticiones. Clic o arrastre sobre las casillas; doble clic vuelve al valor por defecto. | apaga algunos pasos en PASO. | el patrón deja silencios; el recuadro naranja marca el paso que suena. |  |
-| 5 | Práctica | Ajustar a la escala | Con el ARP · SEQ apagado, corrige las notas que tocas a la escala en uso. | con Do mayor a mano, enciéndelo y toca las teclas negras. | suenan como las blancas más cercanas: no hay notas fuera de la escala. |  |
-| 6 | Práctica | Receta: la tonalidad de tu canción | Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa. | elige MIDI y toca unos compases de los acordes de tu tema. | la tonalidad en uso aparece en cuanto la estimación es segura; Fijar la deja quieta. | unas 16 notas bastan. |
-| 7 | Práctica | El acorde y la progresión | Mientras mantienes tres notas o más, ACORDE dice qué acorde es y su grado en la tonalidad. PROGRESIÓN guarda los últimos ocho. | toca Do, Lam, Fa y Sol. | la progresión muestra I – vi – IV – V. |  |
-| 8 | Práctica | Receta: una frase con el secuenciador | En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta. | pon Modo en Seq, pulsa Generar y mantén una tecla. | suena una frase en la tonalidad; otra tecla la transporta. | baja Densidad para frases con más silencios. |
-| 9 | Avanzado | La tonalidad de otra pista | Con Tonalidad de en Audio externo, Reanima estima la tonalidad de la pista que llega por la entrada lateral (en Ableton, el panel Sidechain del dispositivo). Necesita unos 20 s de música con notas. | elige Audio externo y una pista de acordes o bajo como entrada lateral; dale al Play. | tras unos 20 s, la tonalidad estimada pasa a usarse. | las baterías no dicen tonalidad. |
-| 10 | Avanzado | Carriles de distinta longitud | Cada carril tiene su longitud (el menú «16 pasos»): carriles de 5 y 3 pasos tardan 15 en volver a coincidir (polirritmo). El dado de cada carril sólo cambia ese carril. | pon PASO en 5 pasos. | el patrón se desplaza sobre el compás y tarda más en repetirse. |  |
-| 11 | Avanzado | Llevar el patrón al DAW | ARRASTRAR MIDI crea un clip con lo que tocaría el patrón; Guardar... lo guarda para otros proyectos. | arrastra ARRASTRAR MIDI a una pista MIDI. | aparece un clip con la frase, desde el compás 1. |  |
+| 3 | Fundamentos | Acordes con una tecla | Con CHD encendido, cada tecla toca un acorde de la tonalidad en uso. DETECCIÓN dice qué tocas y qué acorde genera. | enciende CHD y toca Re con Do mayor en uso. | suena Re menor (Re-Fa-La): el acorde de ese grado. | sube 7 para la cuatriada. |
+| 4 | Fundamentos | El teclado de CHD | El botón de encendido de esta pestaña abre un teclado bajo la ventana (y lo cierra). Do2 a La#2 son los botones de acorde, en violeta cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la secuencia (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Se toca también con el ratón. | con el teclado abierto y CHD encendido, haz clic en Re3. | se iluminan Re, Fa y La en naranja y Re3 con borde blanco: Re menor. | las flechas mueven la vista una octava; se iluminan si algo suena fuera. |
+| 5 | Fundamentos | El arpegiador | Con Arp/Seq encendido, las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo. | enciende Arp/Seq y mantén Do-Mi-Sol. | las tres notas suenan una tras otra, en el orden de Estilo. | con Latch el acorde sigue al soltar. |
+| 6 | Fundamentos | Los carriles | Cada fila cambia algo de cada paso: si suena, su nota, octava, velocidad, duración, probabilidad y repeticiones. Clic o arrastre sobre las casillas; doble clic vuelve al valor por defecto. | apaga algunos pasos en PASO. | el patrón deja silencios; el recuadro naranja marca el paso que suena. |  |
+| 7 | Práctica | Presets y dado | El menú del título trae 200 patrones por categorías (100 de arpegiador y 100 de secuenciador); las flechas los recorren y el dado crea uno nuevo. Las notas siguen tu tonalidad; Tempo, Latch y Densidad se quedan como los tengas. | elige un preset del menú y mantén un acorde. | el módulo se enciende y toca ese patrón en tu tonalidad. |  |
+| 8 | Práctica | Ajustar a la escala | Con el ARP · SEQ apagado, corrige las notas que tocas a la escala en uso. | con Do mayor a mano, enciéndelo y toca las teclas negras. | suenan como las blancas más cercanas: no hay notas fuera de la escala. |  |
+| 9 | Práctica | Receta: la tonalidad de tu canción | Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa. | elige MIDI y toca unos compases de los acordes de tu tema. | la tonalidad en uso aparece en cuanto la estimación es segura; Fijar la deja quieta. | unas 16 notas bastan. |
+| 10 | Práctica | Voicing y rasgueo | Voicing reparte el acorde por el registro (inversiones); Conducción suave elige el que menos se mueve. Rasgueo separa las notas como una guitarra y Humanizar les quita la rigidez. | con CHD encendido, gira Voicing mientras mantienes una tecla. | el acorde sube o baja nota a nota sin cambiar de nombre. |  |
+| 11 | Práctica | La escala de Live | Con SYNC DAW y el dispositivo REANIMA Link delante de Reanima, la tonalidad sigue a la escala del transporte de Ableton Live. | pon REANIMA Link en la pista, enciende SYNC DAW y cambia la escala de Live. | la tonalidad en uso cambia con ella y dice «la de Live». | sin señal, se usa la de Tonalidad de. |
+| 12 | Práctica | El acorde y la progresión | Mientras mantienes tres notas o más, TOCAS dice qué acorde es y su grado en la tonalidad. PROGRESIÓN guarda los últimos ocho. | toca Do, Lam, Fa y Sol. | la progresión muestra I – vi – IV – V. |  |
+| 13 | Práctica | Receta: una frase con el secuenciador | En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta. | pon Modo en Seq, pulsa Generar y mantén una tecla. | suena una frase en la tonalidad; otra tecla la transporta. | baja Densidad para frases con más silencios. |
+| 14 | Avanzado | La tonalidad de otra pista | Con Tonalidad de en Audio externo, Reanima estima la tonalidad de la pista que llega por la entrada lateral (en Ableton, el panel Sidechain del dispositivo). Necesita unos 20 s de música con notas. | elige Audio externo y una pista de acordes o bajo como entrada lateral; dale al Play. | tras unos 20 s, la tonalidad estimada pasa a usarse. | las baterías no dicen tonalidad. |
+| 15 | Avanzado | Carriles de distinta longitud | Cada carril tiene su longitud (el menú «16 pasos»): carriles de 5 y 3 pasos tardan 15 en volver a coincidir (polirritmo). El dado de cada carril sólo cambia ese carril. | pon PASO en 5 pasos. | el patrón se desplaza sobre el compás y tarda más en repetirse. |  |
+| 16 | Avanzado | Llevar el patrón al DAW | ARRASTRAR MIDI crea un clip con lo que tocaría el patrón; Guardar... lo guarda para otros proyectos. | arrastra ARRASTRAR MIDI a una pista MIDI. | aparece un clip con la frase, desde el compás 1. |  |
 
-### guia FX (10 pasos)
+### guia FX (12 pasos)
 
 | # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
 |---|---|---|---|---|---|---|
@@ -883,9 +985,26 @@ Colorea el sonido con el espectro de la pista lateral (sidechain): sus graves, m
 | 3 | Fundamentos | MASTER | Lo último por lo que pasa todo: una válvula opcional, Output y un limitador que impide que nada pase del Techo. | toca un acorde fuerte y mira el medidor REDUCCIÓN. | si el sonido llega al Techo, la barra muestra cuánto lo baja el limitador. | Limitador encendido y Techo a -1 dBTP. |
 | 4 | Práctica | Buses en paralelo | Un efecto en un bus suena junto al sonido original, no en su lugar: ideal para ecos y reverbs. | pon un Delay en BUS 1 y sube su Envío. | el eco suena detrás y el sonido sigue delante. | Envío 20-30 %. |
 | 5 | Práctica | Reordenar | El orden cambia el sonido: una distorsión antes de la reverb no suena igual que después. | arrastra la ranura 2 por su asa ⋮⋮ encima de la 1. | los efectos cambian de orden y el sonido cambia con ellos. | Distorsión → EQ → Compresor → Delay → Reverb. |
-| 6 | Práctica | La válvula | Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, densa. El halo del dibujo muestra lo que está haciendo. | haz clic en la válvula y sube Amount al 60 %. | el sonido gana cuerpo y calor; el filamento se calienta. | Suave, Character Warm, Amount 30-40 %. |
-| 7 | Avanzado | Splitters | Dividen la señal en bandas (graves y agudos, tres bandas, o centro y lados) para que los efectos siguientes traten sólo una parte. | pon Splitter L/H y después una Distorsión, con sólo los agudos en Procesar. | los agudos se ensucian y los graves quedan limpios. |  |
-| 8 | Avanzado | Bus → Main | Con → Main, la salida del bus pasa también por MAIN: un compresor en MAIN trata todo junto. | enciéndelo con un Compresor en MAIN. | el eco del bus también se comprime con el resto. |  |
-| 9 | Avanzado | Impronta | Colorea el sonido con el espectro de otra pista (la entrada lateral). Sin entrada lateral, el sonido pasa igual. | pon Impronta en MAIN y lleva una voz a la entrada lateral. | tus notas toman el color de la voz. | Color con Profundidad 50-70 %; Bandas 16. |
-| 10 | Avanzado | Sin exceso | Cada efecto suma volumen y quita claridad. Compara con A/B y = nivel: si el sonido con efectos sólo gana por sonar más fuerte, sobra algo. | apaga un efecto con On. | si no lo echas de menos, quítalo. |  |
+| 6 | Práctica | La válvula | Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, más densa; Denso, pegado y lleno, con su Color. El halo del dibujo muestra lo que está haciendo. | haz clic en la válvula y sube Amount al 60 %. | el sonido gana cuerpo y calor; el filamento se calienta. | Suave, Character Warm, Amount 30-40 %. |
+| 7 | Práctica | El dado de FX | Crea una cadena nueva en MAIN y los buses, con sus ajustes, envíos y orden; a veces Libre, con hasta seis efectos. Su nivel no pasa del sonido sin efectos y Deshacer la recupera. | pulsa el dado de FX y toca un acorde. | cambian los efectos y su orden; el volumen no se dispara. |  |
+| 8 | Avanzado | Phase Distortion | Dobla la fase del propio sonido. Auto-PM: brillo y mordida que siguen a la nota. Retardo modulado: un roce más oscuro y vivo. | pon Phase Distortion en MAIN y sube Drive mientras tocas. | la nota gana armónicos sin sonar a distorsión de guitarra. | Auto-PM con Drive bajo para dar vida a un pad. |
+| 9 | Avanzado | Splitters | Dividen la señal en bandas (graves y agudos, tres bandas, o centro y lados) para que los efectos siguientes traten sólo una parte. | pon Splitter L/H y después una Distorsión, con sólo los agudos en Procesar. | los agudos se ensucian y los graves quedan limpios. |  |
+| 10 | Avanzado | Bus → Main | Con → Main, la salida del bus pasa también por MAIN: un compresor en MAIN trata todo junto. | enciéndelo con un Compresor en MAIN. | el eco del bus también se comprime con el resto. |  |
+| 11 | Avanzado | Impronta | Colorea el sonido con el espectro de otra pista (la entrada lateral). Sin entrada lateral, el sonido pasa igual. | pon Impronta en MAIN y lleva una voz a la entrada lateral. | tus notas toman el color de la voz. | Color con Profundidad 50-70 %; Bandas 16. |
+| 12 | Avanzado | Sin exceso | Cada efecto suma volumen y quita claridad. Compara con A/B y = nivel: si el sonido con efectos sólo gana por sonar más fuerte, sobra algo. | apaga un efecto con On. | si no lo echas de menos, quítalo. |  |
+
+### guia STEP FX (10 pasos)
+
+| # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
+|---|---|---|---|---|---|---|
+| 1 | Fundamentos | STEP FX | Tres carriles de pasos que mueven efectos sobre todo lo que suena, después de FX y antes de MASTER. Al encenderlo no cambia nada: los carriles empiezan en neutro. | enciende STEP FX, pulsa Generar y mantén un acorde. | el acorde se abre y se cierra con el filtro y se corta a ritmo con Volumen. |  |
+| 2 | Fundamentos | Dibujar los pasos | Arrastra sobre las casillas de un carril para dibujar; doble clic devuelve un paso a neutro. La barra sale del punto donde el efecto no hace nada: arriba para Paso bajo, Paso banda, Muesca, Pico y Volumen, abajo para los demás, el centro para Panorama, Tono y Anchura. | con Volumen en un carril, baja a cero un paso de cada dos. | el sonido se corta a semicorcheas; el recuadro naranja marca el paso que suena. |  |
+| 3 | Fundamentos | Presets y dado | El menú del título trae 250 presets por categorías; las flechas los recorren y el dado crea tres carriles nuevos. Inicio se queda como lo tengas. | elige un preset del menú y toca. | STEP FX se enciende con sus tres carriles. |  |
+| 4 | Práctica | Inicio | Transporte: los pasos siguen los compases de la canción (con el DAW parado, van como Libre). Cada nota: vuelven al primer paso con cada nota. Libre: un reloj propio. | pon Cada nota y toca notas sueltas. | cada nota empieza el patrón desde el principio. |  |
+| 5 | Práctica | Efecto, ritmo y longitud | En la cabecera de cada carril: el efecto, en grupos (filtros, con Vocal; Volumen, Panorama y Anchura; color: Distorsión, Excitador, Bitcrusher, Downsampler y Anillo; modulación: Chorus, Flanger, Phaser y Tono; tiempo: Repetidor, Reverse, Frenado, Congelar y Media vel.; envíos: Delay, Eco tiempo, Eco realim. y Reverb), el Ritmo de cada paso y cuántos pasos suenan antes de volver al primero. | pon un carril en Delay con dos pasos arriba. | en esos pasos lo que suena se manda al delay y repite; el resto queda seco. |  |
+| 6 | Avanzado | Profundidad y Deslizar | Profundidad escala lo dibujado (0: nada; al máximo, tal cual). Deslizar pasa de un paso al siguiente deslizando en vez de saltar. | dibuja un filtro con saltos grandes y sube Deslizar. | el filtro barre en vez de saltar. |  |
+| 7 | Avanzado | Swing y envolvente | Swing retrasa cada segundo paso (al máximo, a tres cuartos). Ataque, Mantener y Caída dan forma al efecto dentro de cada paso: entra desde neutro, se queda y vuelve a neutro. | con Volumen a cero en todos los pasos, sube Ataque al máximo. | cada paso empieza sonando y se va apagando: una puerta que respira. |  |
+| 8 | Avanzado | Duración y Ligado | Con los botones de abajo eliges qué dibujas. Duración: la parte de cada paso en la que actúa el efecto. Ligado: un clic une un paso con el siguiente; no vuelve a empezar y su valor desliza hasta el del siguiente. | pulsa Ligado y haz clic en un paso de un filtro. | ese paso barre hasta el valor del siguiente, sin salto. |  |
+| 9 | Avanzado | OPS y pad XY | OPS, en cada carril: invertir, al revés, desplazar y duplicar los pasos. El pad XY mueve dos destinos por eje (Profundidad, Deslizar o Swing de un carril, o la Mezcla de todo STEP FX); se automatiza como XY: X y XY: Y. | pon Mezcla en Y y baja el punto del pad. | STEP FX se mezcla con el sonido seco hasta desaparecer. |  |
+| 10 | Avanzado | Carriles de distinta longitud | Con longitudes distintas (por ejemplo 16 y 12), los carriles se desplazan entre sí y el resultado tarda más en repetirse. | pon el filtro en 16 pasos y Volumen en 12. | la combinación cambia en cada compás y vuelve a coincidir a los tres. |  |
 

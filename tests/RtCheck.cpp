@@ -164,6 +164,7 @@ void report (const char* what, long long a, long long f, long long by)
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
+    SynthEngine::fixedGridForTests = std::getenv ("SIN_REJILLA") == nullptr;   // SIN_REJILLA: the old control grid, for comparisons
     if (argc < 2)
     {
         std::printf ("usage: ReanimaRtCheck <sample.wav> [...]\n");
@@ -360,7 +361,7 @@ int main (int argc, char* argv[])
                     host.set (P::M1Dst, (float) P::DstCutoff);
                     host.set (P::M1Amt, 0.5f);
                     host.messageThread();
-                    for (const int section : { (int) P::SecFilterMod, (int) P::SecMatrix, (int) P::SecFx, (int) P::StepFxOn, (int) P::ArpOn })
+                    for (const int section : { (int) P::SecFilterMod, (int) P::SecMatrix, (int) P::SecFx, (int) P::StepFxOn, (int) P::ArpOn, (int) P::SecChdSeq })
                     {
                         host.set (P::ArpOn, section == P::ArpOn ? 1.0f : 0.0f);
                         host.play ("switch warm-up", 2, {});

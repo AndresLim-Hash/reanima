@@ -727,8 +727,17 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
                 freeBeat = 0.0;
                 lastFired = -1;          // step 0 at once
                 arpIndex = 0;
+                anchorBeat = 0.0;
+                anchorSample = now + from;
+                anchorBps = beatsPerSample;
             }
-            b0 = freeBeat;
+            if (exactClock && beatsPerSample != anchorBps)
+            {
+                anchorBeat += (double) (now + from - anchorSample) * anchorBps;
+                anchorSample = now + from;
+                anchorBps = beatsPerSample;
+            }
+            b0 = exactClock ? anchorBeat + (double) (now + from - anchorSample) * beatsPerSample : freeBeat;
         }
         if (! running && host)
             arpIndex = 0;
@@ -747,7 +756,15 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
                 lastFired = k;          // long gone (a jump): not played late
                 continue;
             }
-            const int offset = juce::jlimit (from, to - 1, from + (int) std::llround ((start - b0) / beatsPerSample));
+            int offset = juce::jlimit (from, to - 1, from + (int) std::llround ((start - b0) / beatsPerSample));
+            if (exactClock && ! host)
+            {
+                // the step's sample from the clock's start: the same whatever the blocks
+                const juce::int64 at = anchorSample + std::llround ((start - anchorBeat) / anchorBps);
+                if (at >= now + to)
+                    break;
+                offset = (int) juce::jlimit ((juce::int64) from, (juce::int64) to - 1, at - now);
+            }
             playStep (k, now + offset, stepSamples, s, pattern);
             lastFired = k;
         }
@@ -772,7 +789,7 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
             heldCount = 0;
             physicallyDown.fill (false);
             for (int i = 0; i < pendingCount;)
-                if (pending[(size_t) i].on)
+                if (pending[(size_t) i].on && (! exactClock || pending[(size_t) i].at >= now + at))
                     pending[(size_t) i] = pending[(size_t) --pendingCount];
                 else
                     ++i;
@@ -811,9 +828,11 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         }
         if (heldCount == 0)
         {
-            // let go: the repeats not yet played are dropped; the notes playing end as they would
+            // let go: the repeats not yet played are dropped; the notes playing end as they would. With exactClock
+            // (A/B 08-12-2026) only those after this moment: before, a step due earlier in the same block, not yet
+            // sent, was dropped too, and the block size decided whether it sounded.
             for (int i = 0; i < pendingCount;)
-                if (pending[(size_t) i].on)
+                if (pending[(size_t) i].on && (! exactClock || pending[(size_t) i].at >= now + at))
                     pending[(size_t) i] = pending[(size_t) --pendingCount];
                 else
                     ++i;

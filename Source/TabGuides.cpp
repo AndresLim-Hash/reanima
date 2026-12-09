@@ -133,14 +133,19 @@ struct Writer
         Step step { P::u8 (title), P::u8 (text), std::move (pick.target), tab, level, P::u8 (action), P::u8 (tip) };
         step.focus = std::move (pick.focus);
         step.expect = P::u8 (expect);
+        step.motto = std::exchange (nextMotto, {});
         steps.push_back (std::move (step));
     }
+    // The line of the story for the next step (08-12-2026): the sample is a soul Reanima brings back to life.
+    void motto (const char* line) { nextMotto = P::u8 (line); }
+    juce::String nextMotto;
 };
 
 //==============================================================================
 void samplePage (Writer& w)
 {
     w.level = 1;
+    w.motto ("Esto es el alma: el sonido que vas a traer de vuelta.");
     w.add ("Tu sample",
            "Todo Reanima parte de un solo sample: lo analiza (nota, envolvente, si es un loop) y lo convierte en un instrumento. "
            "Una instancia nueva trae uno de demostración para practicar.",
@@ -155,6 +160,7 @@ void samplePage (Writer& w)
            "arrastra la pestaña INICIO un poco a la derecha y toca una nota.",
            "la nota empieza más tarde dentro del sample, sin su golpe inicial.",
            "deja INICIO justo antes del golpe.");
+    w.motto ("El ritual: de qué forma vuelve a la vida.");
     w.add ("El motor",
            "Elige cómo se rehace el sample. Cada motor enseña sólo los mandos que usa, así que el panel MOTOR cambia al elegir otro.",
            w.area ("engineCard"),
@@ -258,6 +264,7 @@ void samplePage (Writer& w)
 void editPage (Writer& w)
 {
     w.level = 1;
+    w.motto ("Preparar el cuerpo: lo que sobra se queda en la tumba.");
     w.add ("La vista de edición",
            "Aquí se edita el audio del sample, sin tocar nunca el archivo original. La rueda acerca y aleja; con Mayús se desplaza.",
            w.area ("editView"),
@@ -270,7 +277,7 @@ void editPage (Writer& w)
            "selecciona el silencio del principio y pulsa Borrar.",
            "la nota empieza antes al tocar: ya no hay hueco.");
     w.add ("Deshacer y Rehacer",
-           "Recuperan cualquier cambio: una edición, un mando, un preset o un sample cargado.",
+           "Recuperan cualquier cambio: una edición, un mando, un preset, una tirada del dado, un sample cargado o un patrón.",
            w.buttons ({ "Deshacer", "Rehacer" }),
            "pulsa Deshacer.",
            "vuelve lo que borraste.",
@@ -332,6 +339,7 @@ void editPage (Writer& w)
 void filterPage (Writer& w)
 {
     w.level = 1;
+    w.motto ("Su carácter y su respiración.");
     w.add ("El filtro",
            "Cada nota pasa por su propio filtro. Quita o realza frecuencias; la curva de arriba dibuja su respuesta real.",
            w.params ({ P::FltOn, P::FltType }),
@@ -413,6 +421,7 @@ void matrixPage (Writer& w)
     const int row1 = P::M1Src, row2 = P::M1Src + P::slotStride, row3 = P::M1Src + 2 * P::slotStride;
 
     w.level = 1;
+    w.motto ("Su respiración: lo que se mueve y lo que mueve.");
     w.add ("La matriz",
            "Ocho conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. "
            "También se crean arrastrando una fuente sobre un mando.",
@@ -479,6 +488,7 @@ void fxPage (Writer& w)
     const Pick chains = both (w.section ("MAIN"), both (w.section ("BUS 1"), w.section ("BUS 2")));
 
     w.level = 1;
+    w.motto ("Su aura: el espacio que la envuelve.");
     w.add ("Tres cadenas",
            "MAIN procesa todo el sonido, de arriba abajo. BUS 1 y BUS 2 reciben una copia en paralelo (con su Envío).",
            chains,
@@ -488,6 +498,7 @@ void fxPage (Writer& w)
            w.id ("fxslot:0"),
            "elige Reverb en la primera ranura de MAIN.",
            "el sonido gana espacio y abajo aparecen los mandos de la reverb.");
+    w.motto ("El despertar: el último paso antes de que vuelva a la vida.");
     w.add ("MASTER",
            "Lo último por lo que pasa todo: una válvula opcional, Output y un limitador que impide que nada pase del Techo.",
            w.section ("MASTER"),
@@ -509,13 +520,25 @@ void fxPage (Writer& w)
            "los efectos cambian de orden y el sonido cambia con ellos.",
            "Distorsión → EQ → Compresor → Delay → Reverb.");
     w.add ("La válvula",
-           "Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, densa. El halo del dibujo muestra lo que está haciendo.",
+           "Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, más densa; Denso, pegado y lleno, con su Color. El halo del dibujo muestra lo que está haciendo.",
            w.section ("MASTER"),
            "haz clic en la válvula y sube Amount al 60 %.",
            "el sonido gana cuerpo y calor; el filamento se calienta.",
            "Suave, Character Warm, Amount 30-40 %.");
+    w.add ("El dado de FX",
+           "Crea una cadena nueva en MAIN y los buses, con sus ajustes, envíos y orden; a veces Libre, con hasta seis efectos. "
+           "Su nivel no pasa del sonido sin efectos y Deshacer la recupera.",
+           w.id ("fx-dice"),
+           "pulsa el dado de FX y toca un acorde.",
+           "cambian los efectos y su orden; el volumen no se dispara.");
 
     w.level = 3;
+    w.add ("Phase Distortion",
+           "Dobla la fase del propio sonido. Auto-PM: brillo y mordida que siguen a la nota. Retardo modulado: un roce más oscuro y vivo.",
+           w.id ("fx-editor"),
+           "pon Phase Distortion en MAIN y sube Drive mientras tocas.",
+           "la nota gana armónicos sin sonar a distorsión de guitarra.",
+           "Auto-PM con Drive bajo para dar vida a un pad.");
     w.add ("Splitters",
            "Dividen la señal en bandas (graves y agudos, tres bandas, o centro y lados) para que los efectos siguientes traten sólo una parte.",
            w.id ("fx-editor"),
@@ -543,6 +566,7 @@ void fxPage (Writer& w)
 void arpPage (Writer& w)
 {
     w.level = 1;
+    w.motto ("Que vuelva a hablar: acordes y frases.");
     w.add ("La tonalidad",
            "Arriba, de dónde sale la tonalidad; en DETECCIÓN, la que está en uso y lo que dicen el sample, tus notas y la entrada lateral, "
            "con lo seguras que son. CHD, el arpegiador, el secuenciador y Ajustar a la escala la siguen.",
@@ -560,6 +584,14 @@ void arpPage (Writer& w)
            "enciende CHD y toca Re con Do mayor en uso.",
            "suena Re menor (Re-Fa-La): el acorde de ese grado.",
            "sube 7 para la cuatriada.");
+    w.add ("El teclado de CHD",
+           "El botón de encendido de esta pestaña abre un teclado bajo la ventana (y lo cierra). Do2 a La#2 son los botones de acorde, en violeta "
+           "cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la "
+           "secuencia (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Se toca también con el ratón.",
+           either (w.id ("chdKeys"), w.id ("sec:" + juce::String (P::SecChdSeq))),
+           "con el teclado abierto y CHD encendido, haz clic en Re3.",
+           "se iluminan Re, Fa y La en naranja y Re3 con borde blanco: Re menor.",
+           "las flechas mueven la vista una octava; se iluminan si algo suena fuera.");
     w.add ("El arpegiador",
            "Con Arp/Seq encendido, las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo.",
            w.param (P::ArpOn),
@@ -574,6 +606,12 @@ void arpPage (Writer& w)
            "el patrón deja silencios; el recuadro naranja marca el paso que suena.");
 
     w.level = 2;
+    w.add ("Presets y dado",
+           "El menú del título trae 200 patrones por categorías (100 de arpegiador y 100 de secuenciador); las flechas los recorren y el dado "
+           "crea uno nuevo. Las notas siguen tu tonalidad; Tempo, Latch y Densidad se quedan como los tengas.",
+           either (w.id ("presets:arp"), w.section ("ARPEGIADOR · SECUENCIADOR")),
+           "elige un preset del menú y mantén un acorde.",
+           "el módulo se enciende y toca ese patrón en tu tonalidad.");
     w.add ("Ajustar a la escala",
            "Con el ARP · SEQ apagado, corrige las notas que tocas a la escala en uso.",
            w.param (P::KeySnap),
@@ -633,6 +671,7 @@ void arpPage (Writer& w)
 void stepFxPage (Writer& w)
 {
     w.level = 1;
+    w.motto ("Su pulso: el ritmo al que late.");
     w.add ("STEP FX",
            "Tres carriles de pasos que mueven efectos sobre todo lo que suena, después de FX y antes de MASTER. "
            "Al encenderlo no cambia nada: los carriles empiezan en neutro.",
@@ -646,6 +685,12 @@ void stepFxPage (Writer& w)
            w.section ("STEP FX"),
            "con Volumen en un carril, baja a cero un paso de cada dos.",
            "el sonido se corta a semicorcheas; el recuadro naranja marca el paso que suena.");
+    w.add ("Presets y dado",
+           "El menú del título trae 250 presets por categorías; las flechas los recorren y el dado crea tres carriles nuevos. "
+           "Inicio se queda como lo tengas.",
+           either (w.id ("presets:stepfx"), w.section ("STEP FX")),
+           "elige un preset del menú y toca.",
+           "STEP FX se enciende con sus tres carriles.");
 
     w.level = 2;
     w.add ("Inicio",
