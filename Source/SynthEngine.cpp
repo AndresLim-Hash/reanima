@@ -1431,6 +1431,7 @@ inline bool droneThreadOn = true;        // SynthEngine::setDroneThread
 inline bool evenDroneStages = true;      // SynthEngine::setEvenDroneStages
 inline bool tonesEngineA = false;        // SynthEngine::setTonesEngineA
 inline bool droneGrainStartOn = true;    // SynthEngine::setDroneGrainStart
+inline bool warpEndFade = false;         // SynthEngine::setWarpEndFade: X07's candidate, off (engine A untouched) until approved
 inline bool droneHitAsIs = false;        // SynthEngine::setDroneHitAsIs: engine F makes a clean drone of a low hit (user, 30-11-2026); true: as A does (A/B)
 
 struct GranularCloud
@@ -3209,6 +3210,13 @@ private:
                         fade *= (float) std::max (0.0, (ln.pos - from) / fadeIn);
                     if (fadeOut > 0.0 && ! sampleLooping && ln.pos > end - fadeOut)
                         fade *= (float) std::max (0.0, (end - ln.pos) / fadeOut);
+                    // X07's candidate (off): with Warp the grains still sound at the end; 60 ms of fade, not a cut
+                    if (warpEndFade && warping && ! sampleLooping)
+                    {
+                        const double last = 0.06 * s.sampleRate;           // 60 ms of the note's time, in the source
+                        if (ln.pos > end - last)
+                            fade *= (float) std::max (0.0, (end - ln.pos) / last);
+                    }
 
                     l += a * go * fade;
                     r += b * go * fade;
@@ -6061,6 +6069,11 @@ double SynthEngine::lfoRate (const ParamSnapshot& p, int lfo, double bpm) noexce
 void SynthEngine::setDroneHitAsIs (bool on) noexcept
 {
     droneHitAsIs = on;
+}
+
+void SynthEngine::setWarpEndFade (bool on) noexcept
+{
+    warpEndFade = on;
 }
 
 void SynthEngine::setDroneGrainStart (bool on) noexcept

@@ -51,6 +51,9 @@ public:
     // Engine F with a low hit (a kick): played as engine A does (on), or made a drone of (off; with the partials at
     // their true frequency its low body holds as a clean tone). A/B 23-11.
     static void setDroneHitAsIs (bool on) noexcept;
+    // X07 (audit 08-12, A/B 13-12-2026): engine A with Warp, the original faded out over its last 60 ms (on) instead of
+    // cut at its end (off, as approved). OFF until the user approves it by ear.
+    static void setWarpEndFade (bool on) noexcept;
 
     static constexpr int maxVoices = 32;
     static constexpr int physicalVoices = maxVoices + 8;   // spares so stolen voices can fade out

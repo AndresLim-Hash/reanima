@@ -11450,6 +11450,218 @@ void auditFxSwitch()
 
 // The dice asked for by clicks (11-12-2026): rolled on their own thread. DADOS <sample>: how long a click holds the
 // window, one roll of each die with each engine; bursts; a preset, undo and the plug-in's end in the middle of a roll.
+// 13-12-2026: the STEP FX die against the sound without STEP FX, heard longer than the die measures it (8 s: a lane may
+// be long or slow): a note retriggered each second and a chord held. Writes each roll; the share louder than +2 dB.
+int auditStepFxDiceLevels (const juce::StringArray& files, int rolls, bool verbose)
+{
+    title ("Dado de STEP FX: nivel con STEP FX frente a sin STEP FX (8 s por tirada)");
+    const double rate = 48000.0;
+    constexpr int block = 512;
+    int total = 0, over2 = 0, over4 = 0;
+    float worst = -100.0f;
+    juce::String worstName;
+    for (const auto& path : files)
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, block);
+        proc.prepareToPlay (rate, block);
+        proc.loadSampleNow (juce::File (path));
+        for (int k = 0; k < 6000 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (10);
+            proc.serviceMessageThread();
+        }
+        proc.serviceMessageThread();
+        const auto setOn = [&] (float v)
+        {
+            if (auto* param = proc.apvts.getParameter ("stepFxOn"))
+                param->setValueNotifyingHost (param->convertTo0to1 (v));
+            proc.serviceMessageThread();
+        };
+        const auto play = [&] (double seconds, bool notes, double* peakDb)
+        {
+            juce::AudioBuffer<float> b (2, block);
+            const int blocks = (int) (seconds * rate / block);
+            double sum = 0.0, best = 0.0, run = 0.0;
+            std::vector<double> energy ((size_t) blocks, 0.0);
+            float peak = 0.0f;
+            const int w = (int) (0.4 * rate / block);
+            for (int k = 0; k < blocks; ++k)
+            {
+                juce::MidiBuffer midi;
+                const double t = k * (double) block / rate;
+                const int second = (int) t, prev = (int) ((k - 1) * (double) block / rate);
+                if (notes)
+                {
+                    if (k == 0 || (second != prev && second < 4))        // 0-4 s: one note a second
+                        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                    if (k > 0 && second != prev && second <= 4)
+                        midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+                    if (second == 4 && prev == 3)                          // 4-7.5 s: a chord held
+                        for (const int n : { 60, 64, 67 })
+                            midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 1);
+                    if ((int) (t * 2.0) == 15 && (int) ((k - 1) * (double) block / rate * 2.0) == 14)
+                        for (const int n : { 60, 64, 67 })
+                            midi.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+                }
+                else if (k == 0)
+                    midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+                b.clear();
+                proc.processBlock (b, midi);
+                double here = 0.0;
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < block; ++i)
+                        here += (double) b.getSample (c, i) * b.getSample (c, i);
+                energy[(size_t) k] = here;
+                sum += here;
+                run += here - (k >= w ? energy[(size_t) (k - w)] : 0.0);
+                best = std::max (best, run);
+                peak = std::max (peak, b.getMagnitude (0, block));
+            }
+            if (peakDb != nullptr)
+                *peakDb = juce::Decibels::gainToDecibels (peak, -200.0f);
+            const double rms = std::sqrt (sum / (2.0 * blocks * block)), loud = std::sqrt (best / (2.0 * w * block));
+            return std::pair<double, double> { juce::Decibels::gainToDecibels ((float) rms, -200.0f), juce::Decibels::gainToDecibels ((float) loud, -200.0f) };
+        };
+        for (int r = 0; r < rolls; ++r)
+        {
+            const auto rolled = proc.rollStepFx();
+            const auto name = Dice::describe (Dice::Steps, proc.lastRoll.seed);
+            setOn (1.0f);
+            play (3.0, false, nullptr);
+            double pOn = 0.0, pOff = 0.0;
+            const auto on = play (8.0, true, &pOn);
+            setOn (0.0f);
+            play (3.0, false, nullptr);
+            const auto off = play (8.0, true, &pOff);
+            const float d = (float) std::max (on.first - off.first, on.second - off.second);
+            ++total;
+            over2 += d > 2.0f ? 1 : 0;
+            over4 += d > 4.0f ? 1 : 0;
+            if (d > worst)
+            {
+                worst = d;
+                worstName = juce::File (path).getFileNameWithoutExtension() + " " + rolled + " " + name;
+            }
+            if (verbose || d > 2.0f)
+                std::printf ("   %s %s: %+.1f dB (media %+.1f, 400 ms %+.1f, pico %+.1f)  %s\n", juce::File (path).getFileNameWithoutExtension().toRawUTF8(),
+                             rolled.toRawUTF8(), d, on.first - off.first, on.second - off.second, pOn - pOff, name.toRawUTF8());
+        }
+    }
+    std::printf ("   %d tiradas: %d mas de 2 dB por encima, %d mas de 4 dB; la peor %+.1f dB (%s)\n", total, over2, over4, worst, worstName.toRawUTF8());
+    // (13-12-2026) the 8-11 dB of the 11-12 audit are gone; what is left (+2 to +3.4 dB in 2-3 %) are echoes and risers
+    check (over2 * 100 <= total * 4 && worst <= 4.0f, "Dado de STEP FX: como mucho un 4 % de tiradas mas de 2 dB por encima del sonido sin STEP FX, ninguna mas de 4 dB",
+           juce::String (over2) + "/" + juce::String (total) + ", peor " + juce::String (worst, 1) + " dB");
+    return failures;
+}
+
+// X07 (audit 08-12) for the user's ear, 13-12-2026: engine A with Warp, a note below the sample's held past its end.
+// The same render with the end cut (as now) and with the 60 ms fade (SynthEngine::setWarpEndFade), to a folder; the
+// biggest step between two samples in the last 100 ms of the original and after it, as ClickCheck measures a click.
+int auditX07 (const juce::File& outDir)
+{
+    title ("X07: final del original con Warp (motor A): corte de ahora frente a fundido de 60 ms");
+    outDir.createDirectory();
+    const double rate = 48000.0;
+    constexpr int block = 256;
+    struct Case { const char* name; const char* file; const char* preset; bool reverse; int warp; int below; };
+    const juce::File capturas = juce::File::getCurrentWorkingDirectory().getChildFile ("docs/manual/capturas");
+    const Case cases[] = {
+        { "Voces_del_mas_alla_Pluck", "Pluck A3.wav", "Voces del más allá", false, -1, 12 },
+        { "motorA_reverse_-12_Textura_Pluck", "Pluck A3.wav", nullptr, true, 2, 12 },
+        { "motorA_Tonos_-12_Cello", "Cello A2.wav", nullptr, false, 1, 12 },
+        { "motorA_Textura_-7_Cello", "Cello A2.wav", nullptr, false, 2, 7 },
+    };
+    for (const auto& c : cases)
+    {
+        double stepOf[2] {}, endAt = 0.0;
+        for (const bool fadeOn : { false, true })
+        {
+            SynthEngine::setWarpEndFade (fadeOn);
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, rate, block);
+            proc.prepareToPlay (rate, block);
+            proc.loadSampleNow (capturas.getChildFile (c.file));
+            for (int k = 0; k < 6000 && proc.isLoading(); ++k)
+            {
+                juce::Thread::sleep (10);
+                proc.serviceMessageThread();
+            }
+            proc.serviceMessageThread();
+            const auto set = [&] (const char* id, float v)
+            {
+                if (auto* param = proc.apvts.getParameter (id))
+                    param->setValueNotifyingHost (param->convertTo0to1 (v));
+                proc.serviceMessageThread();
+            };
+            if (c.preset != nullptr)
+            {
+                for (int i = 0; i < (int) Factory::presets().size(); ++i)
+                    if (ReanimaProcessor::factoryPresetName (i) == juce::String::fromUTF8 (c.preset))
+                        proc.applyFactoryPreset (i);
+            }
+            else
+            {
+                set ("engine", (float) P::EngineRebuild);
+                set ("reverse", c.reverse ? 1.0f : 0.0f);
+                set ("warpMode", (float) c.warp);
+            }
+            for (int k = 0; k < 50; ++k)
+                proc.serviceMessageThread();
+            const int root = proc.getSample() != nullptr ? proc.getSample()->rootKey() : 60;
+            const double seconds = proc.getSample() != nullptr ? proc.getSample()->length / proc.getSample()->sampleRate : 2.0;
+            endAt = seconds;
+            const double total = seconds + 2.0;
+            const int length = (int) (total * rate), offAt = (int) ((seconds + 1.0) * rate);
+            Audio out (2, length), buf (2, block);
+            out.clear();
+            for (int pos = 0; pos < length; pos += block)
+            {
+                const int n = std::min (block, length - pos);
+                juce::MidiBuffer midi;
+                if (pos == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, root - c.below, 0.9f), 0);
+                if (offAt >= pos && offAt < pos + n)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, root - c.below), offAt - pos);
+                buf.clear();
+                Audio view (buf.getArrayOfWritePointers(), 2, n);
+                proc.processBlock (view, midi);
+                for (int ch = 0; ch < 2; ++ch)
+                    out.copyFrom (ch, pos, buf, ch, 0, n);
+            }
+            // the biggest jump (second difference: a step in the wave) from 100 ms before the end to 300 ms after it,
+            // against the typical one of the 1 s before
+            const auto jump = [&] (int from, int to)
+            {
+                double most = 0.0;
+                for (int i = std::max (2, from); i < std::min (length, to); ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const float* x = out.getReadPointer (ch);
+                        most = std::max (most, (double) std::abs (x[i] - 2.0f * x[i - 1] + x[i - 2]));
+                    }
+                return most;
+            };
+            const int endSample = (int) (seconds * rate);
+            const double atEnd = jump (endSample - (int) (0.1 * rate), endSample + (int) (0.3 * rate));
+            const double before = jump (endSample - (int) (1.1 * rate), endSample - (int) (0.1 * rate));
+            stepOf[fadeOn ? 1 : 0] = atEnd / std::max (1.0e-9, before);
+            const auto file = outDir.getChildFile (juce::String ("X07_") + c.name + (fadeOn ? "_B_fundido60ms.wav" : "_A_ahora.wav"));
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+            juce::WavAudioFormat wav;
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                w->writeFromAudioSampleBuffer (out, 0, length);
+            std::printf ("   %s %s: salto al final %.1f dBFS, %.1f veces el mayor del segundo anterior\n", c.name, fadeOn ? "B fundido" : "A ahora",
+                         juce::Decibels::gainToDecibels ((float) atEnd, -200.0f), stepOf[fadeOn ? 1 : 0]);
+        }
+        SynthEngine::setWarpEndFade (false);
+        check (stepOf[1] <= std::max (1.5, stepOf[0] * 0.5) || stepOf[0] <= 1.5, juce::String ("X07 ") + c.name + ": con el fundido no queda salto al final del original",
+               juce::String ("final a ") + juce::String (endAt, 2) + " s; ahora " + juce::String (stepOf[0], 1) + "x, fundido " + juce::String (stepOf[1], 1) + "x");
+    }
+    return failures;
+}
+
 void auditDiceThread (const juce::File& sample)
 {
     const auto settle = [] (ReanimaProcessor& p, int ms)
@@ -13742,6 +13954,22 @@ int main (int argc, char* argv[])
     if (argc > 1 && juce::String (argv[1]) == "registro")
     {
         auditErrorLog();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "x07")
+    {
+        auditX07 (juce::File (juce::String::fromUTF8 (argv[2])));
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "dadostep")
+    {
+        Dice::setStoreFile (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_auditoria.dados"));
+        juce::StringArray files;
+        for (int i = 3; i < argc; ++i)
+            files.add (juce::String::fromUTF8 (argv[i]));
+        auditStepFxDiceLevels (files, juce::String (argv[2]).getIntValue(), false);
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
