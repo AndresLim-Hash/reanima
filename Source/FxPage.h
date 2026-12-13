@@ -11,6 +11,7 @@
 class FxPage : public juce::Component, private juce::Timer
 {
 public:
+    juce::Rectangle<int> masterBounds() const { return master.getBounds(); }
     explicit FxPage (ReanimaProcessor& p);
     ~FxPage() override;
 

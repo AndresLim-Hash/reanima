@@ -168,7 +168,7 @@ public:
             slider.textFromValueFunction = [this] (double v) { return Fx::format (spec, (float) v); };
             slider.valueFromTextFunction = [this] (const juce::String& t)
             {
-                return (double) Fx::toNorm (spec, t.retainCharacters ("0123456789.,-").replaceCharacter (',', '.').getFloatValue());
+                return (double) Fx::parse (spec, t);
             };
             slider.setDoubleClickReturnValue (true, Fx::toNorm (spec, spec.def));
             slider.updateText();
@@ -259,9 +259,9 @@ FxPage::FxPage (ReanimaProcessor& p) : proc (p), editor ({}, chainColour (0)), m
                            "y su nivel no pasa del sonido sin efectos. Deshacer lo recupera."));
     die.onClick = [this]
     {
-        proc.rollFx();
-        rebuildEditor();
+        proc.rollInBackground (Dice::Effects);
     };
+    die.watch ([this] { return proc.isRolling (Dice::Effects); }, [this] { rebuildEditor(); });
 
     const auto busRouting = [&] (Section& bus, int send, int level, int toMain, juce::Colour colour)
     {

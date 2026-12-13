@@ -84,7 +84,7 @@ GRUPOS = [
     ("MOTOR y DRONE MAKER · motor F", "turquesa", "droneStretch droneFreeze droneSize droneWidth droneCurveOn droneHarm droneHarmWidth droneTonal droneSpread "
                                                   "droneShift droneFollow droneSub2 droneSub1 droneFifth droneUp1 droneUp2"),
     ("MOTOR · LOOP y Slice", "azul", "playMode loopKind loopWarp loopSync loopBeats loopBpm loopAlgo loopPlay loopWinLen loopWinPos loopHitEnv sliceBy "
-                                     "sliceDivision sliceSensitivity sliceStart sliceThru sliceFade"),
+                                     "sliceDivision sliceSensitivity sliceStart sliceThru sliceFade sliceShot sliceShotPick"),
     ("TIMBRE", "verde", "velBright bow relDark bits downsample mechType relNoise mechDown mechUp mechAdapt mechOn mechPerHit"),
     ("ENVOLVENTE", "naranja", "envMode envLock ampA ampCurve ampD ampS ampFade ampR velAmp velAttack punch"),
     ("VOZ · AFINACIÓN", "violeta", "polyMode glide transpose fine unison uniDetune uniBlend uniWidth"),
@@ -95,7 +95,7 @@ GRUPOS = [
     ("LFO 1, 2 y 3", "violeta", "lfo1Shape lfo1Rate lfo1Sync lfo1Div lfo1Retrig lfo1Smooth"),
     ("MACROS", "verde", "macro1"),
     ("EXPRESIÓN MIDI", "rosa", "atAmount bendRange vibDepth vibRate exprCC"),
-    ("MATRIZ (cada una de las 8 filas)", "verde", "m1Src m1Dst m1Amt"),
+    ("MATRIZ (cada una de las 16 filas)", "verde", "m1Src m1Dst m1Amt"),
     ("SIDECHAIN", "rosa", "scResponse scSens scAttack scRelease"),
     ("TONALIDAD", "violeta", "keySource keyRoot keyScale keySnap"),
     ("CHD", "violeta", "chdOn chdMode chdButtons chdPerStep chdType chd6 chd7 chdMaj7 chd9 chd11 chd13 chdOctave chdVoicing chdLead chdStrum "
@@ -118,8 +118,8 @@ EN_PANTALLA = {
     "secFilterMod": "Encendido de FILTRO · MOD", "secMatrix": "Encendido de MATRIZ", "secChdSeq": "Encendido de CHD · ARP · SEQ",
     "secFx": "Encendido de FX", "chdOn": "CHD",
 }
-# Los que no salen en la tabla porque repiten otro (LFO 2-3, Macro 2-4, filas 2-8, BUS 2).
-REPETIDOS = re.compile(r"^(lfo[23]\w+|macro[234]|m[2-8](Src|Dst|Amt)|fxBus2\w+)$")
+# Los que no salen en la tabla porque repiten otro (LFO 2-3, Macro 2-4, filas 2-16, BUS 2).
+REPETIDOS = re.compile(r"^(lfo[23]\w+|macro[234]|m([2-9]|1[0-6])(Src|Dst|Amt)|fxBus2\w+)$")
 
 
 def referencia(ayuda: dict) -> str:

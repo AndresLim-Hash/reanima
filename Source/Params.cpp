@@ -9,7 +9,7 @@ namespace
 constexpr const char* lfoDivs = "1/32|1/16T|1/16|1/8T|1/8|1/4T|1/4|1/2|1 comp|2 comp|4 comp";
 constexpr const char* lfoShapes = "Seno|Triángulo|Sierra ↑|Sierra ↓|Cuadrada|S&H|Deriva";
 constexpr const char* sources = "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión";
-constexpr const char* dests = "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y";
+constexpr const char* dests = "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character";
 
 using K = Def::Kind;
 
@@ -159,15 +159,20 @@ std::array<Def, Count> buildDefs()
 
     static const char* slotIds[numSlots][3] = {
         { "m1Src", "m1Dst", "m1Amt" }, { "m2Src", "m2Dst", "m2Amt" }, { "m3Src", "m3Dst", "m3Amt" }, { "m4Src", "m4Dst", "m4Amt" },
-        { "m5Src", "m5Dst", "m5Amt" }, { "m6Src", "m6Dst", "m6Amt" }, { "m7Src", "m7Dst", "m7Amt" }, { "m8Src", "m8Dst", "m8Amt" } };
+        { "m5Src", "m5Dst", "m5Amt" }, { "m6Src", "m6Dst", "m6Amt" }, { "m7Src", "m7Dst", "m7Amt" }, { "m8Src", "m8Dst", "m8Amt" },
+        { "m9Src", "m9Dst", "m9Amt" }, { "m10Src", "m10Dst", "m10Amt" }, { "m11Src", "m11Dst", "m11Amt" }, { "m12Src", "m12Dst", "m12Amt" },
+        { "m13Src", "m13Dst", "m13Amt" }, { "m14Src", "m14Dst", "m14Amt" }, { "m15Src", "m15Dst", "m15Amt" }, { "m16Src", "m16Dst", "m16Amt" } };
 
     for (int s = 0; s < numSlots; ++s)
     {
-        const int base = M1Src + s * slotStride;
+        const int base = slotBase (s);
         c (base + 0, slotIds[s][0], "Fuente", sources);
         c (base + 1, slotIds[s][1], "Destino", dests);
         f (base + 2, slotIds[s][2], "Cantidad", -1, 1, 0);
     }
+
+    b (SliceShot, "sliceShot", "Trozo ONE SHOT", false);
+    f (SliceShotPick, "sliceShotPick", "Trozo elegido", 1, 128, 1, 0, "", 1);
 
     f (FxMainLevel, "fxMainLevel", "Main nivel", 0, 1, 1);
     f (FxBus1Send, "fxBus1Send", "Envío Bus 1", 0, 1, 0);
@@ -211,7 +216,7 @@ std::array<Def, Count> buildDefs()
     b (ArpLatch, "arpLatch", "Latch", false);
     c (ArpSync, "arpSync", "Tempo", "DAW|Propio");
     f (ArpBpm, "arpBpm", "BPM propio", 40, 240, 120, 0, "", 1);
-    f (ArpDensity, "arpDensity", "Densidad", 0, 100, 70, 0, "%");
+    f (ArpDensity, "arpDensity", "Densidad", -100, 100, 0, 0, "%");
     b (GrainCoherent, "grainCoherent", "Coherente", false);
     f (FltHarmGain, "fltHarmGain", "Realce", -24, 24, 9, 0, "dB");
     f (FltHarmRegion, "fltHarmRegion", "Región", 0.5f, 10, 4, 3, "oct");
@@ -313,10 +318,35 @@ static juce::String hostName (int index)
         return "Env 2 " + name;
     if (index >= Lfo1Rate && index < Macro1)
         return "LFO " + juce::String (1 + (index - Lfo1Rate) / lfoStride) + " " + name;
-    if (index >= MstValveOn && index <= MstCeiling)
+    // 11-12-2026: what several panels call the same ("Modo", "Densidad", "Dirección"...) told apart in the host's list.
+    if (index == ArpMode || index == ArpStyle || index == SeqDir || (index >= ArpRate && index <= ArpLatch) || index == ArpSync || index == ArpDensity)
+        return u8 ("ARP · SEQ ") + name;
+    if (index > ChdOn && index <= ChdOctave)
+        return "CHD " + name;
+    if (index == StepFxStart)
+        return "STEP FX " + name;
+    if (index >= DroneStretch && index <= DroneCurveOn || index == DroneFollow)
+        return "Drone " + name;
+    if (index >= SliceBy && index <= SliceStart || index == SliceThru || index == SliceFade || index == SliceShot || index == SliceShotPick)
+        return "Slice " + name;
+    if (index >= LoopSync && index <= LoopAlgo || index == LoopWinLen || index == LoopWinPos || index == LoopBpm)
+        return "Loop " + name;
+    if (index >= GrainPos && index <= GrainMix || index == GrainSync || index == GrainCoherent)
+        return "Granos " + name;
+    if (index >= MechAdapt && index <= MechUp)
+        return "Mecanismo " + name;
+    if (index >= Unison && index <= UniWidth)
+        return "Unison " + name;
+    if (index == SustainType)
+        return name + " (tipo)";
+    if (index == PolyMode)
+        return "Voces " + name;
+    if (index == SampleGain || index == StartPos || index == EndPos)
+        return "Sample " + name;
+    if (index >= MstValveOn && index <= MstCeiling || index == MstCircuit || index == MstColour)
         return "Master " + name;
-    if (index >= M1Src && index < FxMainLevel)
-        return "Mod " + juce::String (1 + (index - M1Src) / slotStride) + " " + name;
+    if (matrixRowOf (index) >= 0)
+        return "Mod " + juce::String (1 + matrixRowOf (index)) + " " + name;
     return name;
 }
 
@@ -357,7 +387,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                 const auto n = juce::String (juce::roundToInt (v));
                                 return (v < 25.0f ? "Transp. " : v < 75.0f ? "Warm " : "Body ") + n;
                             })
-                            .withValueFromStringFunction ([] (const juce::String& t) { return t.retainCharacters ("0123456789.").getFloatValue(); })));
+                            .withValueFromStringFunction ([] (const juce::String& t) { return t.substring (std::max (0, t.indexOfAnyOf ("0123456789"))).getFloatValue(); })));
                     break;
                 }
 

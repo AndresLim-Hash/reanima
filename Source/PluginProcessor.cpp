@@ -1,4 +1,6 @@
 #include "PluginProcessor.h"
+#include <utility>
+#include <tuple>
 #include "SampleLibrary.h"
 #include <numeric>
 #include "HitEdits.h"
@@ -12,9 +14,29 @@
 
 namespace
 {
-constexpr int currentStateVersion = 5;      // 2: "Inicio" is a fraction of the whole file; 3: engines renamed; 4: Soplo;
+constexpr int currentStateVersion = 6;      // 2: "Inicio" is a fraction of the whole file; 3: engines renamed; 4: Soplo;
                                             // 5: the attack of a swelling note ends where it settles
 }
+
+// A roll of the dice being worked out (see workOutDice).
+struct ReanimaProcessor::DiceJob
+{
+    int kind = 0;
+    int risk = Dice::RiskMusical;                       // the general die's (its deck)
+    unsigned generation = 0;
+    std::shared_ptr<const SampleData> sample;
+    ParamSnapshot base {}, p {};
+    StepSeq::Pattern seq;
+    StepFx::Pattern step;
+    bool seqSet = false, stepSet = false, pinned = false;
+    Audio raw;                  // the sample itself, to analyse it for the other engines if it was not yet
+    double rawRate = 0.0;
+    bool reverse = false;
+    Dice::Draw drawn;
+    std::atomic<bool> cancel { false };
+    const double began = juce::Time::getMillisecondCounterHiRes();
+    bool stopped() const noexcept { return cancel.load (std::memory_order_relaxed); }
+};
 
 KeyboardCalibration::Settings ReanimaProcessor::savedKeyboardCalibration()
 {
@@ -32,6 +54,12 @@ ReanimaProcessor::ReanimaProcessor()
     : AudioProcessor (buses()),
       apvts (*this, nullptr, "REANIMA", P::createLayout())
 {
+    if (wrapperType != wrapperType_Undefined || Diagnostics::enabledForTests())
+    {
+        monitor = std::make_unique<juce::SharedResourcePointer<Diagnostics::Monitor>>();
+        (*monitor)->add (diagnostics, getWrapperTypeDescription (wrapperType));
+        Diagnostics::note ("Reanima abierto");
+    }
     if (loadKeyboardCalibration)
         setKeyboardCalibration (savedKeyboardCalibration());
     for (int i = 0; i < P::Count; ++i)
@@ -51,13 +79,25 @@ ReanimaProcessor::ReanimaProcessor()
 
 ReanimaProcessor::~ReanimaProcessor()
 {
+    if (monitor != nullptr)
+    {
+        Diagnostics::note ("Reanima quitado");
+        (*monitor)->remove (diagnostics);
+    }
     masterReference.clear();        // a key estimate still on its way finds no processor
     stopTimer();
     // A Rubber Band render still running (seconds on a long loop) is told to give up and waited for here, while the
     // members it writes to still exist: left to the pool's own destructor it was cut after 5 s, or wrote into a
     // processor already half gone (removing the plugin while it rendered).
+    diceStop = true;
+    dropDice();                             // a roll of the dice under way gives up, and is waited for
+    if (diceRunning != nullptr)
+        diceRunning->cancel = true;
+    dicePool.removeAllJobs (true, 60000);
     rubberCancel = true;
     rubberPool.removeAllJobs (true, 60000);
+    ++shotJob;                              // Trozo ONE SHOT: the slices still being analysed are given up
+    shotPool.removeAllJobs (true, 60000);
     ++previewRequest;                       // a preview still being read comes to nothing, and is waited for
     previewPool.removeAllJobs (true, 10000);
     delete rubberDone.exchange (nullptr);
@@ -119,7 +159,7 @@ void ReanimaProcessor::applySectionBypass (ParamSnapshot& p, int numSamples) noe
     // (the filter itself blends sample by sample in each voice, from SecFilterMod)
     for (int slot = 0; slot < P::numSlots; ++slot)
     {
-        const int base = P::M1Src + slot * P::slotStride;
+        const int base = P::slotBase (slot);
         const int src = (int) p[(size_t) base];
         const bool fromFilterMod = (src >= P::SrcLfo1 && src <= P::SrcEnv2) || (src >= P::SrcMacro1 && src <= P::SrcMacro4);
         p[(size_t) base + 2] *= secMatrixGain * (fromFilterMod ? secFilterGain : 1.0f);
@@ -165,8 +205,40 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.prepareFx (p);
 }
 
+// Which modules are on, for the error log.
+juce::String ReanimaProcessor::stateInWords() const
+{
+    const auto on = [this] (int i) { return paramValue (i) > 0.5f; };
+    juce::StringArray parts { "motor " + P::choicesOf (P::Engine)[(int) paramValue (P::Engine)].substring (0, 1) };
+    if (on (P::PlayMode)) parts.add ("LOOP");
+    if (on (P::SecFilterMod) && on (P::FltOn)) parts.add ("filtro");
+    if (on (P::SecChdSeq) && on (P::ChdOn)) parts.add ("CHD");
+    if (on (P::SecChdSeq) && on (P::ArpOn)) parts.add (on (P::ArpMode) ? "SEQ" : "ARP");
+    int effects = 0;
+    for (int s = 0; s < P::numFxSlots; ++s)
+        effects += on (P::fxType (s)) && on (P::fxOn (s)) ? 1 : 0;
+    if (effects > 0) parts.add (juce::String (effects) + " efectos" + (on (P::SecFx) ? "" : " (FX apagado)"));
+    if (on (P::StepFxOn)) parts.add ("STEP FX");
+    if (on (P::MstValveOn)) parts.add (P::u8 ("válvula"));
+    if (uiSample != nullptr) parts.add ("sample de " + juce::String (uiSample->length / std::max (1.0, uiSample->sampleRate), 1) + " s");
+    else parts.add ("sin sample");
+    if (loading.load()) parts.add ("analizando");
+    if (isRolling()) parts.add ("dado rodando");
+    return parts.joinIntoString (P::u8 (" · "));
+}
+
 void ReanimaProcessor::timerCallback()
 {
+    if (monitor != nullptr)
+    {
+        (*monitor)->beat();
+        if (--diagnosticTicks <= 0)
+        {
+            diagnosticTicks = 10;
+            diagnostics->setState (stateInWords());
+        }
+    }
+    const Diagnostics::Operation operation ("Trabajo de fondo de Reanima");
     // A moment after an instance is made: if it is still empty, the demo.
     if (! demoSettled && --demoCountdown <= 0)
     {
@@ -180,8 +252,10 @@ void ReanimaProcessor::timerCallback()
     snapshot (p);
     engine.prepareFx (p);
 
+    finishDice();
     commitHistory();
     updateSlices();
+    serviceShots();
     serviceRubber();
     serviceKey();
 
@@ -464,6 +538,288 @@ void ReanimaProcessor::setSliceOrder (const std::vector<int>& order)
     updateSlices();
 }
 
+//==============================================================================
+// Trozo ONE SHOT (13-12-2026)
+
+bool ReanimaProcessor::shotModeOn() const
+{
+    return paramValue (P::SliceShot) > 0.5f && (int) paramValue (P::PlayMode) == P::PlayLoop
+        && (int) paramValue (P::LoopKind) == P::LoopSlice;
+}
+
+int ReanimaProcessor::shotPick() const
+{
+    const int count = (int) slicePoints.size();
+    return count > 0 ? juce::jlimit (1, count, juce::roundToInt (paramValue (P::SliceShotPick))) : 0;
+}
+
+void ReanimaProcessor::stepShot (int delta)
+{
+    const int count = (int) slicePoints.size();
+    if (count <= 0 || paramValue (P::SliceShot) < 0.5f)
+        return;
+    // round from the ends: after the last the first, before the first the last (the user, 13-12-2026)
+    const int next = ((shotPick() - 1 + delta) % count + count) % count + 1;
+    setParam (P::SliceShotPick, (float) next);
+    apvts.state.setProperty ("sliceShotChosen", true, nullptr);
+}
+
+void ReanimaProcessor::setShotOn (bool on)
+{
+    // Switched on: the slice last chosen with the arrows; never chosen, the slice last played on a key in Slice; else 1.
+    if (on && ! (bool) apvts.state.getProperty ("sliceShotChosen", false))
+    {
+        const int played = engine.lastSliceIndex.load (std::memory_order_relaxed);
+        if (played >= 0 && played < (int) slicePoints.size())
+            setParam (P::SliceShotPick, (float) (played + 1));
+    }
+    setParam (P::SliceShot, on ? 1.0f : 0.0f);
+}
+
+std::shared_ptr<const SampleData> ReanimaProcessor::shotChosen() const
+{
+    const int pick = shotPick();
+    if (pick <= 0 || (size_t) (pick - 1) >= sliceOrder.size())
+        return {};
+    const int slice = sliceOrder[(size_t) (pick - 1)];
+    return slice >= 0 && (size_t) slice < shots.size() ? shots[(size_t) slice] : nullptr;
+}
+
+std::shared_ptr<const SampleData> ReanimaProcessor::shotSounding() const
+{
+    if (auto chosen = shotChosen())
+        return chosen;
+    if (shotKeptSlice >= 0 && (size_t) shotKeptSlice < shots.size() && shots[(size_t) shotKeptSlice] != nullptr)
+        return shots[(size_t) shotKeptSlice];
+    return shotBridge;
+}
+
+int ReanimaProcessor::shotsAnalysed() const
+{
+    int n = 0;
+    for (const auto& shot : shots)
+        n += shot != nullptr ? 1 : 0;
+    return n;
+}
+
+// The slice from `from` to `to` (samples of the loop) copied as a one shot of its own. Its edges without a click and
+// without cutting into its hit: it starts at the zero crossing nearest before its cut (at most 1 ms earlier, where
+// the audio before a hit lies) and rises over 0.5 ms from there; it ends at the zero crossing nearest before its end
+// (at most 1 ms), faded over Fundido (SliceFade, as Slice does) up to it. The loop's file as it is (loopAudio), never
+// the reading with micro-fades at its ends.
+juce::AudioBuffer<float> ReanimaProcessor::sliceShotAudio (const SampleData& s, int from, int to, double fadeMs)
+{
+    const auto& buf = s.loopAudio.getNumSamples() >= s.length ? s.loopAudio : s.audio;
+    const int total = std::min (buf.getNumSamples(), s.length);
+    const int channels = std::max (1, std::min (2, buf.getNumChannels()));
+    from = juce::jlimit (0, std::max (0, total - 1), from);
+    to = juce::jlimit (from + 1, total, to);
+    const auto mono = [&] (int i) { float v = 0.0f; for (int c = 0; c < channels; ++c) v += buf.getSample (c, i); return v; };
+    const int reach = std::max (1, (int) std::lround (0.001 * s.sampleRate));
+    // the zero crossing nearest before `at` (within reach, not before `floor`): the sample where the sign turns
+    const auto crossingBefore = [&] (int at, int floor)
+    {
+        for (int i = at; i > std::max (floor, at - reach); --i)
+            if (i - 1 >= 0 && i < total && (mono (i - 1) <= 0.0f) != (mono (i) <= 0.0f))
+                return i;
+        return at;
+    };
+    const int start = crossingBefore (from, 0);
+    const int end = std::max (start + 1, crossingBefore (to, start + 1));
+    juce::AudioBuffer<float> out (channels, end - start);
+    for (int c = 0; c < channels; ++c)
+        out.copyFrom (c, 0, buf, c, start, end - start);
+    const int n = out.getNumSamples();
+    const int rise = std::min (n / 2, std::max (1, (int) std::lround (0.0005 * s.sampleRate)));
+    const int fall = std::min (n / 2, (int) std::lround (std::max (0.0, fadeMs) * 0.001 * s.sampleRate));
+    for (int c = 0; c < channels; ++c)
+    {
+        float* d = out.getWritePointer (c);
+        for (int i = 0; i < rise; ++i)
+            d[i] *= 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * (float) i / (float) rise);
+        for (int i = 0; i < fall; ++i)
+            d[n - 1 - i] *= 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * (float) i / (float) fall);
+    }
+    return out;
+}
+
+void ReanimaProcessor::retireShots (bool bridge)
+{
+    // `bridge`: the copy the keys play now stays (in the chosen one's place) until the new chosen one is ready
+    std::shared_ptr<const SampleData> keep;
+    if (bridge)
+    {
+        keep = shotSounding();
+        if (keep != nullptr && keep == shotBridge)
+            shotBridge = nullptr;           // (kept below)
+    }
+    for (auto& entry : engine.shotTable)
+        if (keep == nullptr || entry.load (std::memory_order_relaxed) != keep.get())
+            entry.store (nullptr, std::memory_order_release);
+    const unsigned generation = engine.shotGeneration.load() + 1;
+    engine.shotGeneration.store (generation, std::memory_order_release);
+    for (auto& shot : shots)
+        if (shot != nullptr && shot != keep)
+            shotsRetired.emplace_back (std::move (shot), generation);
+    if (shotBridge != nullptr && shotBridge != keep)
+        shotsRetired.emplace_back (std::move (shotBridge), generation);
+    shotBridge = keep;
+    shots.clear();
+    shotSource = {};
+    shotKeptSlice = -1;
+    ++shotJob;
+}
+
+// Message thread (the timer, and as each analysis ends). Each slice analysed takes about 70 MB (engine A's two beds of
+// 43 s, whatever the slice's length) and 1.3 s (measured 13-12-2026), so only the slice chosen and the one on each side
+// of it (in the keys' order, round) are kept, and the last one ready that the keys still play: analysed one at a time,
+// the one chosen first. The others are let go once no note plays them.
+void ReanimaProcessor::serviceShots()
+{
+    const auto data = uiSample;
+    const bool wanted = paramValue (P::SliceShot) > 0.5f && data != nullptr && ! slicePoints.empty();
+    if (! wanted)
+    {
+        if (! shots.empty() || shotSource.isNotEmpty())
+            retireShots();
+    }
+    else if (shotModeOn())
+    {
+        // what the copies are made from: the sample's audio, its cuts, Thru and Fundido (the order of the keys only maps them)
+        if (shotPrintOf != data.get())
+        {
+            // the audio by content: its length, rate and 4096 samples spread over it (both channels)
+            const auto& buf = data->loopAudio.getNumSamples() >= data->length ? data->loopAudio : data->audio;
+            juce::int64 sum = 0;
+            const int total = std::min (buf.getNumSamples(), data->length);
+            for (int k = 0; k < 4096 && total > 0; ++k)
+            {
+                const int i = (int) ((juce::int64) k * total / 4096);
+                for (int c = 0; c < buf.getNumChannels(); ++c)
+                    sum = sum * 31 + (juce::int64) std::lround (buf.getSample (c, i) * 1.0e6f);
+            }
+            shotPrint = juce::String (data->length) + "/" + juce::String (data->sampleRate) + "/" + juce::String (data->reversed ? 1 : 0) + "/" + juce::String (sum);
+            shotPrintOf = data.get();
+        }
+        juce::String source;
+        source << shotPrint << "|" << (paramValue (P::SliceThru) > 0.5f ? 1 : 0)
+               << "|" << juce::String (paramValue (P::SliceFade), 2) << "|";
+        for (const int at : slicePoints)
+            source << at << ",";
+        if (source != shotSource)
+        {
+            retireShots (true);
+            shotSource = source;
+            shots.assign (slicePoints.size(), nullptr);
+            shotKeptSlice = -1;
+        }
+    }
+
+    // the analyses that ended (of the copies still wanted)
+    std::vector<ShotDone> inbox;
+    {
+        const juce::ScopedLock lock (shotLock);
+        inbox.swap (shotInbox);
+    }
+    for (auto& d : inbox)
+        if (d.job == shotJob.load() && d.slice >= 0 && (size_t) d.slice < shots.size())
+            shots[(size_t) d.slice] = std::move (d.data);
+
+    const int count = (int) shots.size();
+    if (count > 0 && shotModeOn())
+    {
+        const auto sliceAt = [&] (int key)
+        {
+            key = ((key % count) + count) % count;
+            return (size_t) key < sliceOrder.size() && sliceOrder[(size_t) key] >= 0 && sliceOrder[(size_t) key] < count ? sliceOrder[(size_t) key] : key;
+        };
+        const int pick = shotPick() - 1;
+        const int chosen = sliceAt (pick);
+        if (shots[(size_t) chosen] != nullptr)
+            shotKeptSlice = chosen;         // what the keys play (until another chosen is ready)
+        // kept: the one chosen, its neighbours, and the last ready one chosen
+        std::vector<int> keep { chosen, sliceAt (pick + 1), sliceAt (pick - 1) };
+        if (shotKeptSlice >= 0)
+            keep.push_back (shotKeptSlice);
+        bool evicted = false;
+        for (int k = 0; k < count; ++k)
+            if (shots[(size_t) k] != nullptr && std::find (keep.begin(), keep.end(), k) == keep.end())
+            {
+                for (auto& entry : engine.shotTable)
+                    if (entry.load (std::memory_order_relaxed) == shots[(size_t) k].get())
+                        entry.store (nullptr, std::memory_order_release);
+                shotsRetired.emplace_back (std::move (shots[(size_t) k]), engine.shotGeneration.load() + 1);
+                shots[(size_t) k] = nullptr;
+                evicted = true;
+            }
+        if (evicted)
+            engine.shotGeneration.store (engine.shotGeneration.load() + 1, std::memory_order_release);
+        // the next to analyse, one at a time: the one chosen, then its neighbours
+        if (shotRunning.load() == 0)
+            for (const int slice : { keep[0], keep[1], keep[2] })
+                if (shots[(size_t) slice] == nullptr)
+                {
+                    const int job = shotJob.load();
+                    const int from = slicePoints[(size_t) slice];
+                    const int length = std::max (1, data->loopInfo.length > 0 ? std::min (data->loopInfo.length, data->length) : data->length);
+                    const int to = slice + 1 < count && paramValue (P::SliceThru) < 0.5f ? slicePoints[(size_t) slice + 1] : length;
+                    const double fadeMs = paramValue (P::SliceFade);
+                    ++shotRunning;
+                    shotPool.addJob ([this, job, data, slice, from, to, fadeMs]
+                    {
+                        if (shotJob.load() == job)
+                        {
+                            auto audio = sliceShotAudio (*data, from, to, fadeMs);
+                            auto shot = SampleAnalysis::analyse (audio, data->sampleRate, data->name + P::u8 (" · trozo ") + juce::String (slice + 1), false, true);
+                            if (shot != nullptr && shotJob.load() == job)
+                            {
+                                const juce::ScopedLock lock (shotLock);
+                                shotInbox.push_back ({ job, slice, std::move (shot) });
+                            }
+                        }
+                        --shotRunning;
+                        triggerAsyncUpdate();
+                    });
+                    break;
+                }
+    }
+
+    // the copy that bridged a change: let go once a new one plays (the one chosen, or the last chosen that is ready)
+    const bool newOneReady = shotKeptSlice >= 0 || shotChosen() != nullptr;
+    if (shotBridge != nullptr && (newOneReady || ! shotModeOn()))
+    {
+        for (auto& entry : engine.shotTable)
+            if (entry.load (std::memory_order_relaxed) == shotBridge.get())
+                entry.store (nullptr, std::memory_order_release);
+        const unsigned generation = engine.shotGeneration.load() + 1;
+        engine.shotGeneration.store (generation, std::memory_order_release);
+        shotsRetired.emplace_back (std::move (shotBridge), generation);
+        shotBridge = nullptr;
+    }
+    // the engine's table, by the slices' place in the keys' order; the bridge, if any, in the chosen one's place
+    const int pickKey = shotPick() - 1;
+    for (int k = 0; k < SynthEngine::maxSlices; ++k)
+    {
+        const int slice = (size_t) k < sliceOrder.size() ? sliceOrder[(size_t) k] : -1;
+        const SampleData* ready = slice >= 0 && (size_t) slice < shots.size() ? shots[(size_t) slice].get() : nullptr;
+        if (ready == nullptr && k == pickKey && shotBridge != nullptr)
+            ready = shotBridge.get();
+        if (engine.shotTable[(size_t) k].load (std::memory_order_relaxed) != ready)
+            engine.shotTable[(size_t) k].store (ready, std::memory_order_release);
+    }
+    // the copies taken out of the table: freed once the audio thread has seen it emptied and no note plays them
+    const unsigned seen = engine.shotSeen.load (std::memory_order_acquire);
+    shotsRetired.erase (std::remove_if (shotsRetired.begin(), shotsRetired.end(), [&] (const auto& r)
+    {
+        if ((int) (seen - r.second) < 0)
+            return false;
+        for (const auto& used : engine.shotInUse)
+            if (used.load (std::memory_order_acquire) == r.first.get())
+                return false;
+        return true;
+    }), shotsRetired.end());
+}
+
 // The slices as the keys play them in order (key k: slice order[k]), one after another, each as long as it is:
 // the loop rebuilt in the order of EDICIÓN. Beats from the loop's start; the loop's tempo.
 std::vector<ReanimaProcessor::SliceNote> ReanimaProcessor::sliceSequence (double& bpm, double& beats) const
@@ -635,6 +991,7 @@ bool ReanimaProcessor::renderExport (const juce::File& out, int format, double r
         e.setTransport (false, 0.0);
         buf.clear();
         e.process (buf, midi, p, tempo);
+        stage.setSettings (MasterStage::settingsFrom (p.data(), &e.globalModNow));
         stage.process (buf.getWritePointer (0), buf.getWritePointer (1), block);
         for (int i = 0; i < block; ++i)
         {
@@ -739,14 +1096,38 @@ void ReanimaProcessor::setSliceMarks (std::vector<int> marks)
     updateSlices();
 }
 
-void ReanimaProcessor::setFxSlotType (int slot, int type)
+namespace
+{
+// An effect put in a slot, with its own defaults. set (index, value): the live parameters, or a roll being tried.
+template <class Set>
+void fxTypeWith (Set&& set, int slot, int type)
 {
     const auto& spec = Fx::spec (type);
-    setParam (P::fxType (slot), (float) type);
-    setParam (P::fxOn (slot), 1.0f);
-    setParam (P::fxMix (slot), spec.defaultMix);
+    set (P::fxType (slot), (float) type);
+    set (P::fxOn (slot), 1.0f);
+    set (P::fxMix (slot), spec.defaultMix);
     for (int k = 0; k < P::fxParamsPerSlot; ++k)
-        setParam (P::fxParam (slot, k), k < (int) spec.params.size() ? Fx::toNorm (spec.params[(size_t) k], spec.params[(size_t) k].def) : 0.5f);
+        set (P::fxParam (slot, k), k < (int) spec.params.size() ? Fx::toNorm (spec.params[(size_t) k], spec.params[(size_t) k].def) : 0.5f);
+}
+
+// The envelope and transient the sample's analysis found.
+template <class Set>
+void detectedWith (Set&& set, const SampleData& data)
+{
+    const auto& d = data.detected;
+    set (P::AmpA, d.attack * 1000.0f);
+    set (P::AmpCurve, d.curve);
+    set (P::AmpD, d.decay * 1000.0f);
+    set (P::AmpS, d.sustain);
+    set (P::AmpFade, d.fadeDbPerSec);
+    set (P::AmpR, d.release * 1000.0f);
+    set (P::TransientMs, data.transientMs);
+}
+}
+
+void ReanimaProcessor::setFxSlotType (int slot, int type)
+{
+    fxTypeWith ([this] (int i, float v) { setParam (i, v); }, slot, type);
     timerCallback();
 }
 
@@ -845,6 +1226,20 @@ void ReanimaProcessor::snapshot (ParamSnapshot& out) const
 void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    // how long the block took, for the error log (two reads of the clock and a few counters)
+    struct Stopwatch
+    {
+        ReanimaProcessor& p;
+        const int samples;
+        const juce::int64 from = juce::Time::getHighResolutionTicks();
+        ~Stopwatch()
+        {
+            if (p.monitor != nullptr)
+                p.diagnostics->blockDone (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - from),
+                                          samples, p.getSampleRate(), p.isNonRealtime());
+        }
+    };
+    const Stopwatch stopwatch { *this, buffer.getNumSamples() };
 
     {
         const juce::SpinLock::ScopedTryLockType lock (swapLock);
@@ -1163,6 +1558,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     engine.nameRootOn.store (nameRootHint.load (std::memory_order_relaxed), std::memory_order_relaxed);
     if (audioParams[(size_t) P::StepFxOn] > 0.5f)
         stepFxShared.read (engine.stepFxPattern);
+    engine.beginShotBlock (audioParams);         // Trozo ONE SHOT: the slice chosen, and the parameters as ONE SHOT's
     engine.process (buffer, *engineMidi, audioParams, bpm);
     if (isNonRealtime() && engine.rubberWanted.load())
     {
@@ -1176,7 +1572,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     matchLoudness (buffer);
     mixPreview (buffer);
     measureOutput (buffer);     // the meter shows the level that enters the output stage (its 0 dB leaves at -4 dBFS)
-    masterStage.setSettings (MasterStage::settingsFrom (audioParams.data()));
+    masterStage.setSettings (MasterStage::settingsFrom (audioParams.data(), &engine.globalModNow));
     if (! skipMasterStageForTests)
         saturateOutput (buffer);
     // Nothing but numbers to the host (integral audit, 01-12-2026): a sample that is not one (NaN, infinite) can mute
@@ -1199,6 +1595,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             engine.reset();
             masterStage.reset();
             nonFiniteBlocks.fetch_add (1, std::memory_order_relaxed);
+            diagnostics->badSamples.fetch_add (1, std::memory_order_relaxed);
         }
     }
     audioSamplesDone.fetch_add (buffer.getNumSamples(), std::memory_order_release);
@@ -1487,8 +1884,11 @@ StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p) const n
     s.direction = (int) p[(size_t) P::SeqDir];
     s.stepBeats = StepSeq::rateBeats ((int) p[(size_t) P::ArpRate]);
     s.octaves = juce::roundToInt (p[(size_t) P::ArpOctaves]);
-    s.swing = p[(size_t) P::ArpSwing] / 100.0f;
-    s.gate = p[(size_t) P::ArpGate] / 100.0f;
+    // the matrix (13-12-2026): the last block's modulation of the three
+    const auto& g = engine.globalModNow;
+    s.swing = juce::jlimit (0.0f, 100.0f, SynthEngine::modulated (P::ArpSwing, p[(size_t) P::ArpSwing], g[P::DstArpSwing])) / 100.0f;
+    s.gate = juce::jlimit (10.0f, 200.0f, SynthEngine::modulated (P::ArpGate, p[(size_t) P::ArpGate], g[P::DstArpGate])) / 100.0f;
+    s.density = juce::jlimit (-100.0f, 100.0f, SynthEngine::modulated (P::ArpDensity, p[(size_t) P::ArpDensity], g[P::DstArpDensity])) / 100.0f;
     s.latch = p[(size_t) P::ArpLatch] > 0.5f;
     s.sync = p[(size_t) P::ArpSync] < 0.5f;
     s.freeBpm = p[(size_t) P::ArpBpm];
@@ -1821,12 +2221,15 @@ void ReanimaProcessor::mixPreview (juce::AudioBuffer<float>& buffer) noexcept
     previewOn.store (previewGain > 0.0f, std::memory_order_release);
 }
 
-MasterStage::Settings MasterStage::settingsFrom (const float* p) noexcept
+MasterStage::Settings MasterStage::settingsFrom (const float* p, const std::array<float, P::NumDests>* modulation) noexcept
 {
     Settings s;
     s.valveOn = p[P::MstValveOn] > 0.5f;
-    s.amount = p[P::MstAmount] * 0.01f;
-    s.character = p[P::MstCharacter] * 0.01f;
+    // Amount and Character with the matrix's modulation (13-12-2026); the stage glides to them
+    const float amount = modulation != nullptr ? SynthEngine::modulated (P::MstAmount, p[P::MstAmount], (*modulation)[P::DstMstAmount]) : p[P::MstAmount];
+    const float character = modulation != nullptr ? SynthEngine::modulated (P::MstCharacter, p[P::MstCharacter], (*modulation)[P::DstMstCharacter]) : p[P::MstCharacter];
+    s.amount = amount * 0.01f;
+    s.character = character * 0.01f;
     s.intense = p[P::MstCircuit] > 0.5f && p[P::MstCircuit] < 1.5f;
     s.dense = p[P::MstCircuit] > 1.5f;
     s.colour = juce::jlimit (0, 2, (int) std::lround (p[P::MstColour]));
@@ -1898,6 +2301,7 @@ void ReanimaProcessor::matchLoudness (juce::AudioBuffer<float>& buffer) noexcept
 void ReanimaProcessor::compareSelect (int slot)
 {
     slot = juce::jlimit (0, 1, slot);
+    dropDice();
     commitHistory();
     ParamSnapshot now;
     snapshot (now);
@@ -1969,6 +2373,9 @@ ReanimaProcessor::MeterReading ReanimaProcessor::takeMeterReading()
 //==============================================================================
 void ReanimaProcessor::loadSample (const juce::File& file)
 {
+    const Diagnostics::Operation operation ("Cargar un sample");
+    Diagnostics::note ("Cargar un sample");
+    dropDice();
     commitHistory (true);       // what was done just before is its own step: Deshacer brings it back whole
     Load load;
     rememberCurrentSample (load);
@@ -2079,15 +2486,24 @@ void ReanimaProcessor::finishLoad (Load& load)
 
     loading = false;
 
+    const Diagnostics::Operation operation ("Poner un sample");
+    Diagnostics::note ("Sample analizado");
     if (load.data == nullptr)
     {
         if (load.file.existsAsFile())
+        {
             loadError = "No se pudo leer el archivo de audio.";
+            Diagnostics::incident ("CARGA_SAMPLE", "Sample", P::u8 ("No se pudo leer un archivo de audio (") + load.file.getFileExtension()
+                                   + ", " + juce::String (load.file.getSize() / 1024) + " KB).");
+        }
         // A project whose sample is neither inside it nor where it was (moved, renamed, another computer): said, with
         // where it was looked for. Before, nothing was said and the instance simply had no sample.
         else if (load.file != juce::File())
+        {
+            Diagnostics::incident ("SAMPLE_PERDIDO", "Sample", P::u8 ("El sample de un proyecto o preset no está donde estaba."), Diagnostics::Severity::Info);
             loadError = juce::String::fromUTF8 ("No se encuentra el sample de este proyecto:\n") + load.file.getFullPathName()
                       + juce::String::fromUTF8 ("\n\nLos ajustes se han conservado. Carga el archivo de nuevo (o arrástralo) para que suene.");
+        }
         sendChangeMessage();
         return;
     }
@@ -2221,7 +2637,7 @@ ReanimaProcessor::Connect ReanimaProcessor::connectModulation (int source, int d
         return Connect::Invalid;
     for (int s = 0; s < P::numSlots; ++s)
     {
-        const int base = P::M1Src + s * P::slotStride;
+        const int base = P::slotBase (s);
         if ((int) paramValue (base) == source && (int) paramValue (base + 1) == destination)
         {
             slot = s;
@@ -2230,7 +2646,7 @@ ReanimaProcessor::Connect ReanimaProcessor::connectModulation (int source, int d
     }
     for (int s = 0; s < P::numSlots; ++s)
     {
-        const int base = P::M1Src + s * P::slotStride;
+        const int base = P::slotBase (s);
         // a free row: no source, or no destination (half made by hand: it moved nothing)
         if ((int) paramValue (base) == P::SrcNone || (int) paramValue (base + 1) == P::DstNone)
         {
@@ -2247,14 +2663,14 @@ ReanimaProcessor::Connect ReanimaProcessor::connectModulation (int source, int d
 void ReanimaProcessor::setModulationAmount (int slot, float amount)
 {
     if (slot >= 0 && slot < P::numSlots)
-        setParam (P::M1Src + slot * P::slotStride + 2, juce::jlimit (-1.0f, 1.0f, amount));
+        setParam (P::slotBase (slot) + 2, juce::jlimit (-1.0f, 1.0f, amount));
 }
 
 void ReanimaProcessor::removeModulation (int slot)
 {
     if (slot < 0 || slot >= P::numSlots)
         return;
-    const int base = P::M1Src + slot * P::slotStride;
+    const int base = P::slotBase (slot);
     setParam (base, (float) P::SrcNone);
     setParam (base + 1, (float) P::DstNone);
     setParam (base + 2, 0.0f);
@@ -2265,7 +2681,7 @@ std::vector<int> ReanimaProcessor::modulationSlotsFor (int destination) const
     std::vector<int> found;
     for (int s = 0; s < P::numSlots; ++s)
     {
-        const int base = P::M1Src + s * P::slotStride;
+        const int base = P::slotBase (s);
         if ((int) paramValue (base) != P::SrcNone && (int) paramValue (base + 1) == destination)
             found.push_back (s);
     }
@@ -2284,14 +2700,7 @@ void ReanimaProcessor::setParam (int index, float value)
 
 void ReanimaProcessor::applyDetected (const SampleData& data)
 {
-    const auto& d = data.detected;
-    setParam (P::AmpA, d.attack * 1000.0f);
-    setParam (P::AmpCurve, d.curve);
-    setParam (P::AmpD, d.decay * 1000.0f);
-    setParam (P::AmpS, d.sustain);
-    setParam (P::AmpFade, d.fadeDbPerSec);
-    setParam (P::AmpR, d.release * 1000.0f);
-    setParam (P::TransientMs, data.transientMs);
+    detectedWith ([this] (int i, float v) { setParam (i, v); }, data);
 }
 
 // A sample the user loads (Cargar, or dropped on the window) starts a session of its own: nothing of what
@@ -2734,6 +3143,9 @@ bool ReanimaProcessor::redo()
 
 void ReanimaProcessor::restore (const Step& step, bool forward)
 {
+    const Diagnostics::Operation operation ("Deshacer o rehacer");
+    Diagnostics::note (forward ? "Rehacer" : "Deshacer");
+    dropDice();
     restoring = true;
     const auto& values = forward ? step.after : step.before;
     const auto& curve = forward ? step.curveAfter : step.curveBefore;
@@ -2888,6 +3300,8 @@ void ReanimaProcessor::handleAsyncUpdate()
     }
     if (done != nullptr)
         finishLoad (*done);
+    finishDice();
+    serviceShots();         // a slice of Trozo ONE SHOT analysed: playable at once
     // Deshacer / Rehacer asked for while the analysis ran: now, one after another (each may start another analysis)
     while (queuedSteps != 0 && ! loading.load())
     {
@@ -3182,6 +3596,7 @@ bool ReanimaProcessor::loadPreset (const juce::File& file, PresetLoad* result)
             xml->removeAttribute (id);
     }
 
+    dropDice();
     commitHistory (true);       // what was done just before is its own step, not part of the preset's
     xml->setAttribute ("presetName", file.getFileNameWithoutExtension());
     xml->removeAttribute ("presetKind");
@@ -3235,6 +3650,12 @@ bool ReanimaProcessor::loadPresetWithSample (const juce::File& preset, const juc
     return ok;
 }
 
+juce::String ReanimaProcessor::shownPresetName (const juce::String& name)
+{
+    const auto prefix = P::u8 ("Fábrica · ");
+    return name.startsWith (prefix) ? name.substring (prefix.length()) : name;
+}
+
 juce::String ReanimaProcessor::factoryPresetName (int index)
 {
     return P::u8 ("Fábrica · ") + P::u8 (Factory::presets()[(size_t) index].name);
@@ -3244,7 +3665,10 @@ juce::String ReanimaProcessor::factoryPresetName (int index)
 // detected envelope) and to the mix (volume, pan, mono); then the template sets its own values.
 void ReanimaProcessor::applyFactoryPreset (int index)
 {
+    const Diagnostics::Operation operation ("Poner un preset");
+    Diagnostics::note ("Preset de Reanima", index);
     const auto& preset = Factory::presets()[(size_t) juce::jlimit (0, (int) Factory::presets().size() - 1, index)];
+    dropDice();
     commitHistory (true);       // what was done just before is its own step, not part of the preset's
     applySetup (preset.values, preset.effects, preset.fx, false);
     // its ARP · SEQ and STEP FX patterns (06-12-2026). An ARP preset sets its mode, rhythm and lanes; what the preset
@@ -3268,14 +3692,19 @@ void ReanimaProcessor::applyFactoryPreset (int index)
 }
 
 // A preset or the dice. Snap a C is the user's while pinned; Fijar ADSR keeps the envelope for the dice.
-void ReanimaProcessor::applySetup (const std::vector<Factory::Setting>& values, const std::vector<std::pair<int, float>>& effects,
-                                   const std::vector<Factory::FxSetting>& fx, bool keepEnvelope)
+// get, set, setType: the live parameters (applySetup), or a roll being tried away from them (DiceJob).
+namespace
+{
+template <class Get, class Set, class Type>
+void setupWith (Get&& get, Set&& set, Type&& setType, const SampleData* sample, bool pinned,
+                const std::vector<Factory::Setting>& values, const std::vector<std::pair<int, float>>& effects,
+                const std::vector<Factory::FxSetting>& fx, bool keepEnvelope)
 {
     constexpr int keep[] = { P::StartPos, P::EndPos, P::LoopStart, P::LoopEnd, P::Volume, P::Pan, P::MonoOut, P::EnvLock,
                              P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR, P::TransientMs, P::MonoBass,
                              P::PlayMode, P::LoopWarp, P::LoopSync, P::LoopBeats, P::LoopAlgo,
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
-                             P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv,
+                             P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv, P::SliceShot, P::SliceShotPick,
                              // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
                              P::ExprCC, P::KeySnap,
                              // the key of the song: a preset or the dice play in it (one that names a key still sets it)
@@ -3286,43 +3715,50 @@ void ReanimaProcessor::applySetup (const std::vector<Factory::Setting>& values, 
         return std::find (std::begin (keep), std::end (keep), i) != std::end (keep)
             || (keepEnvelope && std::find (std::begin (envelope), std::end (envelope), i) != std::end (envelope));
     };
-    const bool pinned = snapPinned();
 
     for (int i = 0; i < P::FxSlotBase; ++i)
         if (! kept (i))
-            setParam (i, P::defs()[(size_t) i].def);
-    if (uiSample != nullptr && ! keepEnvelope)
-        applyDetected (*uiSample);
+            set (i, P::defs()[(size_t) i].def);
+    if (sample != nullptr && ! keepEnvelope)
+        detectedWith (set, *sample);
 
     for (const auto& [param, v] : values)
         if (! (keepEnvelope && kept (param)) && param != P::SnapC)
-            setParam (param, v);
+            set (param, v);
     // Snap a C: pinned by the user, always on; otherwise as the preset says.
     float snap = 0.0f;
     for (const auto& [param, v] : values)
         if (param == P::SnapC)
             snap = v;
-    setParam (P::SnapC, pinned ? 1.0f : snap);
+    set (P::SnapC, pinned ? 1.0f : snap);
 
     for (int slot = 0; slot < P::numFxSlots; ++slot)
-        if (paramValue (P::fxType (slot)) > 0.5f)
-            setFxSlotType (slot, Fx::Empty);
+        if (get (P::fxType (slot)) > 0.5f)
+            setType (slot, Fx::Empty);
     int slot = 0;
     for (const auto& [type, mix] : effects)
     {
-        setFxSlotType (slot, type);
-        setParam (P::fxMix (slot), mix);
+        setType (slot, type);
+        set (P::fxMix (slot), mix);
         ++slot;
     }
     for (const auto& e : fx)
     {
-        setFxSlotType (e.slot, e.type);
-        setParam (P::fxMix (e.slot), e.mix);
+        setType (e.slot, e.type);
+        set (P::fxMix (e.slot), e.mix);
         const auto& spec = Fx::spec (e.type);
         for (const auto& [k, v] : e.params)
             if (k >= 0 && k < (int) spec.params.size() && k < P::fxParamsPerSlot)
-                setParam (P::fxParam (e.slot, k), Fx::toNorm (spec.params[(size_t) k], v));
+                set (P::fxParam (e.slot, k), Fx::toNorm (spec.params[(size_t) k], v));
     }
+}
+}
+
+void ReanimaProcessor::applySetup (const std::vector<Factory::Setting>& values, const std::vector<std::pair<int, float>>& effects,
+                                   const std::vector<Factory::FxSetting>& fx, bool keepEnvelope)
+{
+    setupWith ([this] (int i) { return paramValue (i); }, [this] (int i, float v) { setParam (i, v); },
+               [this] (int slot, int type) { setFxSlotType (slot, type); }, uiSample.get(), snapPinned(), values, effects, fx, keepEnvelope);
 }
 
 void ReanimaProcessor::setSnapPreference (bool on)
@@ -3335,22 +3771,29 @@ void ReanimaProcessor::setSnapPreference (bool on)
 // (RMS over the note) and its peak.
 std::pair<float, float> ReanimaProcessor::measure (float* loudest, bool chord, float* monoLoss) const
 {
-    auto s = uiSample;
-    if (s == nullptr)
-        return { -200.0f, -200.0f };
     ParamSnapshot p;
     snapshot (p);
+    return measureOf (uiSample, p, seqPattern(), stepFxPattern(), nullptr, loudest, chord, monoLoss);
+}
+
+// Any thread. cancel (may be null): set, it gives up at the next block and answers silence.
+std::pair<float, float> ReanimaProcessor::measureOf (const std::shared_ptr<const SampleData>& s, const ParamSnapshot& p,
+                                                     const StepSeq::Pattern& pattern, const StepFx::Pattern& stepFx,
+                                                     const std::atomic<bool>* cancel, float* loudest, bool chord, float* monoLoss) const
+{
+    if (s == nullptr)
+        return { -200.0f, -200.0f };
     const double rate = 48000.0;
     constexpr int block = 512;
-    SynthEngine e;
+    const auto engineCopy = std::make_unique<SynthEngine>();    // not on the stack: it is large, and a host's is small
+    auto& e = *engineCopy;
     e.prepare (rate);
     e.setSample (s);
     e.prepareFx (p);
-    e.stepFxPattern = stepFxPattern();          // STEP FX as set (07-12-2026: it was left out of the measure)
+    e.stepFxPattern = stepFx;          // STEP FX as set (07-12-2026: it was left out of the measure)
     // ARP · SEQ as set, on a chord (07-12-2026: it was left out of the measure too); off, the single note as always
     const auto seq = seqSettings (p);
     StepSeq::Player player;
-    const auto pattern = seqPattern();
     player.prepare (rate);
     player.setSeed (1);
     juce::MidiBuffer arpOut;
@@ -3362,6 +3805,8 @@ std::pair<float, float> ReanimaProcessor::measure (float* loudest, bool chord, f
     double midSum = 0.0;
     for (int k = 0; k < blocks; ++k)
     {
+        if (cancel != nullptr && cancel->load (std::memory_order_relaxed))
+            return { -200.0f, -200.0f };
         juce::MidiBuffer midi;
         for (const int note : seq.on || chord ? std::initializer_list<int> { 60, 64, 67 } : std::initializer_list<int> { 60 })
         {
@@ -3414,219 +3859,227 @@ std::pair<float, float> ReanimaProcessor::measure (float* loudest, bool chord, f
     return { juce::Decibels::gainToDecibels (rms, -200.0f), juce::Decibels::gainToDecibels (peak, -200.0f) };
 }
 
-void ReanimaProcessor::randomize()
+//==============================================================================
+// The dice (11-12-2026: off the message thread). A roll is tried many times over, each time played offline to hear how
+// loud it is; done on the live parameters it froze the window (up to 34 s of audio rendered per roll) and told the
+// host of every try. Now a roll is worked out on a copy of the settings (DiceJob), on a thread of its own, and only
+// its result reaches the parameters: those it changes, at once.
+void ReanimaProcessor::fillDiceJob (DiceJob& j, int kind) const
 {
-    if (uiSample == nullptr)
+    j.kind = kind;
+    j.risk = juce::jlimit (0, Dice::numRisks - 1, diceRisk.load());
+    j.generation = diceGeneration.load();
+    j.sample = uiSample;
+    j.raw = rawAudio;
+    j.rawRate = rawRate;
+    j.reverse = wantedReverse;
+    snapshot (j.base);
+    j.p = j.base;
+    j.seq = seqPattern();
+    j.step = stepFxPattern();
+    j.pinned = snapPinned();
+}
+
+void ReanimaProcessor::workOutDice (DiceJob& j) const
+{
+    if (! Dice::prepare (j.kind, j.cancel))
         return;
-    // What was done before is a step of its own, even while the analysis an earlier roll asked for is still
-    // running (two quick rolls would otherwise be undone together).
-    commitHistory (true);
-    const bool keepEnvelope = paramValue (P::EnvLock) > 0.5f;
-
-    // The reference: the sample itself, as "Fiel al sample" plays it.
-    applySetup (Factory::presets()[0].values, {}, {}, keepEnvelope);
-    const auto [refRms, refPeak] = measure();
-
-    // B, C and D need more of the analysis than engine A: until it is there they cannot be heard (or measured),
-    // so they are not measured. 07-12-2026: each roll is the next of the deck (Dice: 1000, none twice in a cycle).
-    const bool analysed = uiSample->forAllEngines;
-    Dice::Draw drawn;
-    for (int attempt = 0; attempt < 8; ++attempt)
+    // as setting the parameter and reading it back: within its range and on its steps
+    const auto set = [this, &j] (int i, float v)
     {
-        drawn = Dice::draw (Dice::Global);
-        juce::Random rng (drawn.seed);
-        const auto r = Randomizer::make (rng, false, 0x3f);
-        applySetup (r.values, {}, r.fx, keepEnvelope);
-        if (r.arp)
-            setSeqPattern (r.arpPattern);
-        if (r.stepFx)
-            setStepFxPattern (r.stepFxPattern);
-        const int chosen = (int) paramValue (P::Engine);
-        if (! analysed && chosen != P::EngineRebuild && chosen != P::EngineGranular && chosen != P::EngineDrone)
-            break;
-        // As loud as the sample (within 18 dB), never peaking more than 3 dB over it; silence is thrown away.
-        const auto [rms, peak] = measure();
-        if (rms < refRms - 35.0f)
-            continue;
-        float gain = juce::jlimit (-18.0f, 18.0f, refRms - rms);
-        gain = std::min (gain, refPeak + 3.0f - peak);
-        setParam (P::SampleGain, juce::jlimit (-24.0f, 24.0f, gain));
-        float mono = 0.0f;
-        const auto [rms2, peak2] = measure (nullptr, false, &mono);
-        // (07-12-2026) and it must hold up in mono: more than 3.5 dB lost summing to mono, another roll
-        if (rms2 > refRms - 12.0f && peak2 < std::max (refPeak + 6.0f, -1.0f) && mono > -3.5f)
-            break;
-    }
-    knownEnvMode = (int) paramValue (P::EnvMode);
-    knownPlayMode = (int) paramValue (P::PlayMode);
-    lastRoll = drawn;
-    apvts.state.setProperty ("presetName", P::u8 ("Suerte"), nullptr);
-    touched = true;
-    sendChangeMessage();
-}
+        if (const auto* param = apvts.getParameter (P::defs()[(size_t) i].id))
+            j.p[(size_t) i] = param->convertFrom0to1 (param->convertTo0to1 (v));
+    };
+    const auto get = [&j] (int i) { return j.p[(size_t) i]; };
+    const auto setType = [&set] (int slot, int type) { fxTypeWith (set, slot, type); };
+    const auto measure = [this, &j] (float* loudest = nullptr, bool chord = false, float* monoLoss = nullptr)
+    {
+        return measureOf (j.sample, j.p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss);
+    };
+    const bool measured = j.sample != nullptr;
 
-juce::String ReanimaProcessor::rollFx()
-{
-    commitHistory (true);
-    const bool measured = uiSample != nullptr;
-    // the sound without effects is the reference: the rack may colour it, not make it louder
-    // the reference is the quieter of the sound as it is heard now and the sound without effects: the rack may
-    // colour it, not make it louder than either (a preset whose own rack keeps it low does not jump up)
-    // (a chord too: a preset can answer a chord quite unlike a single note, a mono legato bass through a compressor)
-    float nowLoud = 0.0f, refLoud = 0.0f, nowChord = 0.0f, refChord = 0.0f;
-    const auto [nowRms, nowPeak] = measured ? measure (&nowLoud) : std::pair<float, float> { 0.0f, 0.0f };
-    if (measured) measure (&nowChord, true);
-    setParam (P::SecFx, 0.0f);
-    float refMono = 0.0f;
-    auto [refRms, refPeak] = measured ? measure (&refLoud, false, &refMono) : std::pair<float, float> { 0.0f, 0.0f };
-    if (measured) measure (&refChord, true);
-    if (measured && nowRms > -100.0f)
+    if (j.kind == Dice::Global)
     {
-        refRms = std::min (refRms, nowRms);
-        refPeak = std::min (refPeak, nowPeak);
-        refLoud = std::min (refLoud, nowLoud);
-        refChord = std::min (refChord, nowChord);
-    }
-    Dice::Draw drawn;
-    for (int attempt = 0; attempt < 6; ++attempt)
-    {
-        drawn = Dice::draw (Dice::Effects);
-        juce::Random rng (drawn.seed);
-        const auto r = Dice::makeFx (rng, Dice::AnyFlavour, nullptr, 6);
-        for (int slot = 0; slot < P::numFxSlots; ++slot)
-            if (paramValue (P::fxType (slot)) > 0.5f)
-                setFxSlotType (slot, Fx::Empty);
-        for (int i : { P::FxMainLevel, P::FxBus1Send, P::FxBus2Send, P::FxBus1Level, P::FxBus2Level, P::FxBus1ToMain, P::FxBus2ToMain })
-            setParam (i, P::defs()[(size_t) i].def);
-        for (const auto& e : r.fx)
-        {
-            setFxSlotType (e.slot, e.type);
-            setParam (P::fxMix (e.slot), e.mix);
-            const auto& spec = Fx::spec (e.type);
-            for (const auto& [k, v] : e.params)
-                if (k >= 0 && k < (int) spec.params.size() && k < P::fxParamsPerSlot)
-                    setParam (P::fxParam (e.slot, k), Fx::toNorm (spec.params[(size_t) k], v));
-        }
-        for (const auto& [param, v] : r.values)
-            setParam (param, v);
-        setParam (P::SecFx, 1.0f);
         if (! measured)
-            break;
-        // never louder than the sound without effects (1 dB of grace) nor peaking 2 dB over it: the chains' levels
-        // brought down together; far quieter, another roll
-        float loud = 0.0f, chordLoud = 0.0f, mono = 0.0f;
-        const auto [rms, peak] = measure (&loud, false, &mono);
-        measure (&chordLoud, true);
-        // far quieter, or far worse in mono than the sound without effects (a widener on a wide pad): another roll
-        if ((rms < refRms - 12.0f || (mono < -3.5f && mono < refMono - 1.5f)) && attempt < 5)
-            continue;
-        const float over = std::max ({ rms - (refRms + 1.0f), loud - (refLoud + 1.0f), chordLoud - (refChord + 1.0f), peak - (refPeak + 2.0f) });
-        if (over > 0.0f)
+            return;
+        const bool keepEnvelope = get (P::EnvLock) > 0.5f;
+        const auto setup = [&] (const std::vector<Factory::Setting>& values, const std::vector<Factory::FxSetting>& fx)
         {
-            const float gain = std::max (0.1f, juce::Decibels::decibelsToGain (-over));
-            for (int i : { P::FxMainLevel, P::FxBus1Level, P::FxBus2Level })
-                setParam (i, paramValue (i) * gain);
+            setupWith (get, set, setType, j.sample.get(), j.pinned, values, {}, fx, keepEnvelope);
+        };
+        // The reference: the sample itself, as "Fiel al sample" plays it.
+        setup (Factory::presets()[0].values, {});
+        const auto [refRms, refPeak] = measure();
+        // B, C, D and F need more of the analysis than engine A. Until 11-12-2026 a roll of theirs on a sample analysed
+        // only for A was not measured (it could come out mute); now the analysis is made here first, once, if the roll
+        // asks for it. 07-12-2026: each roll is the next of the deck (Dice: 1000, none twice in a cycle).
+        for (int attempt = 0; attempt < 8 && ! j.stopped(); ++attempt)
+        {
+            j.drawn = Dice::draw (Dice::globalDeck (j.risk));
+            juce::Random rng (j.drawn.seed);
+            const auto r = Randomizer::make (rng, false, 0x3f, nullptr, j.risk);
+            setup (r.values, r.fx);
+            if (r.arp)    { j.seq = r.arpPattern; j.seqSet = true; }
+            if (r.stepFx) { j.step = r.stepFxPattern; j.stepSet = true; }
+            const int chosen = (int) get (P::Engine);
+            if (! j.sample->forAllEngines && chosen != P::EngineRebuild && chosen != P::EngineGranular)
+            {
+                auto full = j.raw != nullptr ? SampleAnalysis::analyse (*j.raw, j.rawRate, j.sample->name, j.reverse, true) : nullptr;
+                if (full == nullptr)
+                    break;
+                j.sample = std::move (full);
+                setup (r.values, r.fx);
+            }
+            // As loud as the sample (within 18 dB), never peaking more than 3 dB over it; silence is thrown away.
+            const auto [rms, peak] = measure();
+            if (rms < refRms - 35.0f)
+                continue;
+            float gain = juce::jlimit (-18.0f, 18.0f, refRms - rms);
+            gain = std::min (gain, refPeak + 3.0f - peak);
+            set (P::SampleGain, juce::jlimit (-24.0f, 24.0f, gain));
+            float mono = 0.0f;
+            const auto [rms2, peak2] = measure (nullptr, false, &mono);
+            // (07-12-2026) and it must hold up in mono: more than 3.5 dB lost summing to mono, another roll (Suave and Salvaje,
+            // 13-12-2026: more than 2 and 3 dB; Salvaje moves the stereo most)
+            if (rms2 > refRms - 12.0f && peak2 < std::max (refPeak + 6.0f, -1.0f) && mono > (j.risk == Dice::RiskSoft ? -2.0f : j.risk == Dice::RiskWild ? -3.0f : -3.5f))
+                break;
         }
-        break;
+        return;
     }
-    lastRoll = drawn;
-    touched = true;
-    sendChangeMessage();
-    return juce::String (drawn.number) + "/" + juce::String (drawn.total);
-}
 
-juce::String ReanimaProcessor::rollArp()
-{
-    commitHistory (true);
-    const bool measured = uiSample != nullptr;
-    // the sound played as it is set now (arpeggiated or not) is the reference: a roll that leaves it nearly mute
-    // (short notes on a slow attack, rests on a sound that needs time) is put aside and another one drawn
-    const float refRms = measured ? measure().first : 0.0f;
-    // a slow attack (a pad's 300 ms) never opens on short notes: the notes held longer (the gate, an ARP setting)
-    const float attack = paramValue (P::AmpA);
-    const float minGate = attack > 60.0f ? juce::jlimit (100.0f, 200.0f, 100.0f + attack / 4.0f) : 0.0f;
-    Dice::Draw drawn, best;
-    float bestRms = -1000.0f;
-    for (int attempt = 0; attempt < 6; ++attempt)
+    if (j.kind == Dice::ArpSeq)
     {
-        drawn = Dice::draw (Dice::ArpSeq);
-        juce::Random rng (drawn.seed);
-        const auto r = Dice::makeArp (rng);
-        for (const auto& [param, v] : r.values)
-            setParam (param, v);
-        if (paramValue (P::ArpGate) < minGate)
-            setParam (P::ArpGate, minGate);
-        setSeqPattern (r.pattern);
-        if (! measured)
-            break;
-        // nearly mute (short notes on a slow attack) or far louder (notes piling up on a long release): another
-        // roll; none in range, the one nearest to the sound as it was
-        const float rms = measure().first;
-        if (rms >= refRms - 15.0f && rms <= refRms + 4.0f)
+        // the sound played as it is set now (arpeggiated or not) is the reference: a roll that leaves it nearly mute
+        // (short notes on a slow attack, rests on a sound that needs time) is put aside and another one drawn
+        const float refRms = measured ? measure().first : 0.0f;
+        // a slow attack (a pad's 300 ms) never opens on short notes: the notes held longer (the gate, an ARP setting)
+        const float attack = get (P::AmpA);
+        const float minGate = attack > 60.0f ? juce::jlimit (100.0f, 200.0f, 100.0f + attack / 4.0f) : 0.0f;
+        j.seqSet = true;
+        const auto put = [&] (const Dice::Draw& d)
         {
-            best = drawn;
-            break;
-        }
-        const float miss = rms < refRms ? refRms - 15.0f - rms : rms - refRms - 4.0f;
-        if (-miss > bestRms)
+            juce::Random rng (d.seed);
+            const auto r = Dice::makeArp (rng);
+            for (const auto& [param, v] : r.values)
+                set (param, v);
+            if (get (P::ArpGate) < minGate)
+                set (P::ArpGate, minGate);
+            j.seq = r.pattern;
+        };
+        Dice::Draw best;
+        float bestRms = -1000.0f;
+        for (int attempt = 0; attempt < 6 && ! j.stopped(); ++attempt)
         {
-            bestRms = -miss;
-            best = drawn;
+            j.drawn = Dice::draw (Dice::ArpSeq);
+            put (j.drawn);
+            if (! measured)
+                break;
+            // nearly mute (short notes on a slow attack) or far louder (notes piling up on a long release): another
+            // roll; none in range, the one nearest to the sound as it was
+            const float rms = measure().first;
+            if (rms >= refRms - 15.0f && rms <= refRms + 4.0f)
+            {
+                best = j.drawn;
+                break;
+            }
+            const float miss = rms < refRms ? refRms - 15.0f - rms : rms - refRms - 4.0f;
+            if (-miss > bestRms)
+            {
+                bestRms = -miss;
+                best = j.drawn;
+            }
         }
+        if (measured && best.seed != j.drawn.seed)
+        {
+            // none was loud enough: the most audible of them stays
+            put (best);
+            j.drawn = best;
+        }
+        return;
     }
-    if (measured && best.seed != drawn.seed)
-    {
-        // none was loud enough: the most audible of them stays
-        juce::Random rng (best.seed);
-        const auto r = Dice::makeArp (rng);
-        for (const auto& [param, v] : r.values)
-            setParam (param, v);
-        if (paramValue (P::ArpGate) < minGate)
-            setParam (P::ArpGate, minGate);
-        setSeqPattern (r.pattern);
-        drawn = best;
-    }
-    lastRoll = drawn;
-    touched = true;
-    sendChangeMessage();
-    return juce::String (drawn.number) + "/" + juce::String (drawn.total);
-}
 
-juce::String ReanimaProcessor::rollStepFx()
-{
-    commitHistory (true);
-    const bool measured = uiSample != nullptr;
-    // the reference: the quieter of the sound as heard now (its own lanes may keep it low, a wobble, a gate) and the
-    // sound without STEP FX; a chord as well as a note
-    float nowLoud = 0.0f, nowChord = 0.0f, refLoud = 0.0f, refChord = 0.0f;
-    const auto [nowRms, nowPeak] = measured ? measure (&nowLoud) : std::pair<float, float> { 0.0f, 0.0f };
-    if (measured) measure (&nowChord, true);
-    setParam (P::StepFxOn, 0.0f);
-    auto [refRms, refPeak] = measured ? measure (&refLoud) : std::pair<float, float> { 0.0f, 0.0f };
-    if (measured) measure (&refChord, true);
-    if (measured && nowRms > -100.0f)
+    // FX and STEP FX. The reference is the quieter of the sound as it is heard now (its own rack or lanes may keep it
+    // low) and the sound without them: they may colour it, not make it louder than either. A chord too: a preset can
+    // answer a chord quite unlike a single note, a mono legato bass through a compressor.
+    const bool effects = j.kind == Dice::Effects;
+    float nowLoud = 0.0f, nowChord = 0.0f, refLoud = 0.0f, refChord = 0.0f, refMono = 0.0f, refRms = 0.0f, refPeak = 0.0f;
+    if (measured)
     {
-        refRms = std::min (refRms, nowRms);
-        refPeak = std::min (refPeak, nowPeak);
-        refLoud = std::min (refLoud, nowLoud);
-        refChord = std::min (refChord, nowChord);
+        const auto [nowRms, nowPeak] = measure (&nowLoud);
+        measure (&nowChord, true);
+        set (effects ? P::SecFx : P::StepFxOn, 0.0f);
+        std::tie (refRms, refPeak) = measure (&refLoud, false, &refMono);
+        measure (&refChord, true);
+        if (nowRms > -100.0f)
+        {
+            refRms = std::min (refRms, nowRms);
+            refPeak = std::min (refPeak, nowPeak);
+            refLoud = std::min (refLoud, nowLoud);
+            refChord = std::min (refChord, nowChord);
+        }
     }
-    Dice::Draw drawn;
-    for (int attempt = 0; attempt < 6; ++attempt)
+
+    if (effects)
     {
-        drawn = Dice::draw (Dice::Steps);
-        juce::Random rng (drawn.seed);
-        auto pattern = Dice::makeStepFx (rng);
-        setParam (P::StepFxX, 1.0f);
-        setParam (P::StepFxY, 1.0f);
-        setParam (P::StepFxOn, 1.0f);
-        setStepFxPattern (pattern);
+        for (int attempt = 0; attempt < 6 && ! j.stopped(); ++attempt)
+        {
+            j.drawn = Dice::draw (Dice::Effects);
+            juce::Random rng (j.drawn.seed);
+            const auto r = Dice::makeFx (rng, Dice::AnyFlavour, nullptr, 6);
+            for (int slot = 0; slot < P::numFxSlots; ++slot)
+                if (get (P::fxType (slot)) > 0.5f)
+                    setType (slot, Fx::Empty);
+            for (int i : { P::FxMainLevel, P::FxBus1Send, P::FxBus2Send, P::FxBus1Level, P::FxBus2Level, P::FxBus1ToMain, P::FxBus2ToMain })
+                set (i, P::defs()[(size_t) i].def);
+            for (const auto& e : r.fx)
+            {
+                setType (e.slot, e.type);
+                set (P::fxMix (e.slot), e.mix);
+                const auto& spec = Fx::spec (e.type);
+                for (const auto& [k, v] : e.params)
+                    if (k >= 0 && k < (int) spec.params.size() && k < P::fxParamsPerSlot)
+                        set (P::fxParam (e.slot, k), Fx::toNorm (spec.params[(size_t) k], v));
+            }
+            for (const auto& [param, v] : r.values)
+                set (param, v);
+            set (P::SecFx, 1.0f);
+            if (! measured)
+                break;
+            // never louder than the sound without effects (1 dB of grace) nor peaking 2 dB over it: the chains' levels
+            // brought down together; far quieter, another roll
+            float loud = 0.0f, chordLoud = 0.0f, mono = 0.0f;
+            const auto [rms, peak] = measure (&loud, false, &mono);
+            measure (&chordLoud, true);
+            // far quieter, or far worse in mono than the sound without effects (a widener on a wide pad): another roll
+            if ((rms < refRms - 12.0f || (mono < -3.5f && mono < refMono - 1.5f)) && attempt < 5)
+                continue;
+            const float over = std::max ({ rms - (refRms + 1.0f), loud - (refLoud + 1.0f), chordLoud - (refChord + 1.0f), peak - (refPeak + 2.0f) });
+            if (over > 0.0f)
+            {
+                const float gain = std::max (0.1f, juce::Decibels::decibelsToGain (-over));
+                for (int i : { P::FxMainLevel, P::FxBus1Level, P::FxBus2Level })
+                    set (i, get (i) * gain);
+            }
+            break;
+        }
+        return;
+    }
+
+    j.stepSet = true;
+    for (int attempt = 0; attempt < 6 && ! j.stopped(); ++attempt)
+    {
+        j.drawn = Dice::draw (Dice::Steps);
+        juce::Random rng (j.drawn.seed);
+        j.step = Dice::makeStepFx (rng);
+        set (P::StepFxX, 1.0f);
+        set (P::StepFxY, 1.0f);
+        set (P::StepFxOn, 1.0f);
         if (! measured)
             break;
         // a gate makes it quieter, as it should; louder than the dry sound (a drive, a comb) or peaking over it: the
         // lanes' depths brought down until it is not
         bool silent = false;
-        for (int pass = 0; pass < 5; ++pass)
+        for (int pass = 0; pass < 5 && ! j.stopped(); ++pass)
         {
             float loud = 0.0f, chordLoud = 0.0f;
             const auto [rms, peak] = measure (&loud);
@@ -3634,21 +4087,150 @@ juce::String ReanimaProcessor::rollStepFx()
             silent = rms < refRms - 30.0f;
             if (silent || (rms <= refRms + 2.0f && loud <= refLoud + 2.0f && chordLoud <= refChord + 2.0f && peak <= refPeak + 3.0f))
                 break;
-            for (auto& l : pattern.lane)
+            for (auto& l : j.step.lane)
                 l.depth *= 0.7f;
-            setStepFxPattern (pattern);
         }
         if (! silent)
             break;
     }
-    lastRoll = drawn;
+}
+
+// Message thread: the roll reaches the sound, as one step of the history.
+void ReanimaProcessor::applyDice (const DiceJob& j)
+{
+    const Diagnostics::Operation operation ("Aplicar una tirada del dado");
+    Diagnostics::note ("Tirada del dado lista", j.drawn.number);
+    // What was done before is a step of its own, even while the analysis an earlier roll asked for is still
+    // running (two quick rolls would otherwise be undone together).
+    commitHistory (true);
+    for (int i = 0; i < P::Count; ++i)
+        if (j.p[(size_t) i] != j.base[(size_t) i])
+            setParam (i, j.p[(size_t) i]);
+    if (j.seqSet)
+        setSeqPattern (j.seq);
+    if (j.stepSet)
+        setStepFxPattern (j.step);
+    if (j.kind == Dice::Global)
+    {
+        knownEnvMode = (int) paramValue (P::EnvMode);
+        knownPlayMode = (int) paramValue (P::PlayMode);
+        apvts.state.setProperty ("presetName", P::u8 ("Suerte"), nullptr);
+    }
+    timerCallback();        // the effects just chosen, made ready
+    lastRoll = j.drawn;
     touched = true;
     sendChangeMessage();
-    return juce::String (drawn.number) + "/" + juce::String (drawn.total);
+}
+
+// Rolled and heard before returning (the tests and the tools).
+juce::String ReanimaProcessor::rollNow (int kind)
+{
+    if (kind == Dice::Global && uiSample == nullptr)
+        return {};
+    const auto job = std::make_shared<DiceJob>();
+    fillDiceJob (*job, kind);
+    workOutDice (*job);
+    applyDice (*job);
+    return juce::String (job->drawn.number) + "/" + juce::String (job->drawn.total);
+}
+
+void ReanimaProcessor::randomize() { rollNow (Dice::Global); }
+juce::String ReanimaProcessor::rollFx() { return rollNow (Dice::Effects); }
+juce::String ReanimaProcessor::rollArp() { return rollNow (Dice::ArpSeq); }
+juce::String ReanimaProcessor::rollStepFx() { return rollNow (Dice::Steps); }
+
+// A click on a die: rolled on the dice's thread, heard when it is ready. Of several clicks on the same die the last
+// one counts: the roll under way gives up. Another die waits for its turn, so each starts from what the other left;
+// the general one, which sets everything, takes the place of them all.
+void ReanimaProcessor::rollInBackground (int kind)
+{
+    if (kind < 0 || kind >= Dice::numKinds || (kind == Dice::Global && uiSample == nullptr))
+        return;
+    if (kind == Dice::Global)
+        diceWanted.fill (0);
+    static const char* const clicked[] = { "Clic en el dado general", "Clic en el dado de FX", "Clic en el dado de ARP SEQ", "Clic en el dado de STEP FX" };
+    Diagnostics::note (clicked[kind]);
+    diceWanted[(size_t) kind] = ++diceClicks;
+    diceWantedIn[(size_t) kind] = diceGeneration.load();
+    if (diceRunning != nullptr && (diceRunning->kind == kind || kind == Dice::Global))
+        diceRunning->cancel = true;
+    startNextDice();
+}
+
+bool ReanimaProcessor::isRolling (int kind) const noexcept
+{
+    const auto generation = diceGeneration.load();
+    if (diceRunning != nullptr && (kind < 0 || diceRunning->kind == kind) && diceRunning->generation == generation && ! diceRunning->stopped())
+        return true;
+    for (int k = 0; k < Dice::numKinds; ++k)
+        if ((kind < 0 || k == kind) && diceWanted[(size_t) k] != 0 && diceWantedIn[(size_t) k] == generation)
+            return true;
+    return false;
+}
+
+// Whatever was being rolled no longer applies (a project, a preset, another sample, undo). Any thread.
+void ReanimaProcessor::dropDice() noexcept { ++diceGeneration; }
+
+void ReanimaProcessor::prepareDice()
+{
+    if (std::exchange (dicePrepared, true))
+        return;
+    dicePool.addJob ([this]
+    {
+        for (const int kind : { (int) Dice::ArpSeq, (int) Dice::Steps, (int) Dice::Effects, (int) Dice::Global, (int) Dice::DeckSoft, (int) Dice::DeckWild })
+            if (! Dice::prepare (kind, diceStop))
+                return;
+    });
+}
+
+void ReanimaProcessor::startNextDice()
+{
+    if (diceRunning != nullptr)
+        return;
+    int next = -1;
+    for (int k = 0; k < Dice::numKinds; ++k)
+    {
+        auto& wanted = diceWanted[(size_t) k];
+        if (wanted != 0 && diceWantedIn[(size_t) k] != diceGeneration.load())
+            wanted = 0;
+        if (wanted != 0 && (next < 0 || wanted < diceWanted[(size_t) next]))
+            next = k;
+    }
+    if (next < 0)
+        return;
+    diceWanted[(size_t) next] = 0;
+    diceRunning = std::make_shared<DiceJob>();
+    fillDiceJob (*diceRunning, next);
+    diceDone = false;
+    dicePool.addJob ([this, job = diceRunning]
+    {
+        workOutDice (*job);
+        diceDone.store (true, std::memory_order_release);
+        triggerAsyncUpdate();
+    });
+}
+
+void ReanimaProcessor::finishDice()
+{
+    if (diceRunning == nullptr)
+        return;
+    // dropped while it ran: told to give up (its thread is then free for the next)
+    if (diceRunning->generation != diceGeneration.load())
+        diceRunning->cancel = true;
+    if (! diceDone.load (std::memory_order_acquire))
+        return;
+    const auto job = std::exchange (diceRunning, nullptr);
+    if (const double s = (juce::Time::getMillisecondCounterHiRes() - job->began) / 1000.0; s > 30.0 && ! job->stopped())
+        Diagnostics::incident ("DADO_LENTO", "Dados", P::u8 ("Una tirada tardó ") + juce::String (s, 1) + " s en estar lista.", Diagnostics::Severity::Info);
+    if (! job->stopped() && job->drawn.seed != 0)
+        applyDice (*job);
+    startNextDice();
 }
 
 void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
+    const Diagnostics::Operation operation ("Abrir un proyecto o preset");
+    Diagnostics::note ("Abrir un proyecto o preset");
     // A project (or a preset) is being opened: it decides what the instance holds, never the demo. A demo
     // still being analysed is dropped (unless this is a preset, which keeps the sample loaded).
     if (! demoSettled || (! presetLoading && rawAudio == nullptr && loading.load()))
@@ -3661,6 +4243,7 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
 
+    dropDice();
     auto state = juce::ValueTree::fromXml (*xml);
     const int version = state.getProperty ("stateVersion", 1);
 
@@ -3687,6 +4270,10 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (auto choice = state.getChildWithProperty ("id", P::defs()[P::MechType].id); choice.isValid())
             if ((int) choice.getProperty ("value") == 4)
                 choice.setProperty ("value", 5, nullptr);
+    // Up to version 5 Densidad only said how many steps Generar drew: those projects sound as they were drawn.
+    if (version < 6)
+        if (auto density = state.getChildWithProperty ("id", P::defs()[P::ArpDensity].id); density.isValid())
+            density.setProperty ("value", 0.0f, nullptr);
     apvts.replaceState (state);
     // STEP FX's lanes for the audio thread now (an offline render may start before the timer runs), templates too
     stepFxText = apvts.state.getProperty ("stepFxPattern").toString();
@@ -3740,6 +4327,7 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessorEditor* ReanimaProcessor::createEditor()
 {
+    prepareDice();
     return new ReanimaEditor (*this);
 }
 

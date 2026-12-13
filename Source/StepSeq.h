@@ -38,6 +38,11 @@ struct Pattern
 // of the steps on.
 void generate (Pattern& p, int lane, float density, juce::Random& rng);
 
+// Whether a step sounds with Densidad at `density` (11-12-2026): at 0 as it is drawn. Below, the steps drawn go one by
+// one, the weakest of the bar first (the strongest stays to the end); above, those not drawn come, the strongest first,
+// until all sound. Always the same steps for the same pattern and density; the pattern itself is not touched.
+bool stepSounds (const Pattern& p, int step, float density) noexcept;
+
 // The pattern, written by the message thread and read by the audio thread (a seqlock: the reader retries a
 // copy caught half-written, and keeps its last one if it keeps failing).
 class SharedPattern
@@ -57,6 +62,7 @@ struct Settings
     int style = 0, direction = 0, octaves = 1;
     double stepBeats = 0.25, freeBpm = 120.0;
     float swing = 0.0f, gate = 1.0f;
+    float density = 0.0f;           // -1..1 (11-12-2026): 0 the steps as drawn; see stepSounds
     int keyRoot = 0;
     int keyScale = 0;               // a ScaleId
 };

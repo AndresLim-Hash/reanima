@@ -836,8 +836,8 @@ void SidechainMeter::paint (juce::Graphics& g)
 
 //==============================================================================
 MatrixRow::MatrixRow (ReanimaProcessor& p, int slotIndex)
-    : ParamView (p, { P::M1Src + slotIndex * P::slotStride, P::M1Src + slotIndex * P::slotStride + 1 }),
-      slot (slotIndex), base (P::M1Src + slotIndex * P::slotStride),
+    : ParamView (p, { P::slotBase (slotIndex), P::slotBase (slotIndex) + 1 }),
+      slot (slotIndex), base (P::slotBase (slotIndex)),
       source (p.apvts, base, false), destination (p.apvts, base + 1, false),
       amount (p.apvts, base + 2, {}, juce::Slider::LinearHorizontal)
 {
@@ -849,7 +849,7 @@ MatrixRow::MatrixRow (ReanimaProcessor& p, int slotIndex)
 
 void addModulationSlotItems (juce::PopupMenu& menu, ReanimaProcessor& proc, int slot)
 {
-    const int base = P::M1Src + slot * P::slotStride;
+    const int base = P::slotBase (slot);
     const float now = proc.paramValue (base + 2);
     for (const int percent : { 100, 50, 25, 10, -10, -25, -50, -100 })
         menu.addItem (P::u8 ("Cantidad ") + (percent > 0 ? "+" : "") + juce::String (percent) + " %", true,
@@ -1213,7 +1213,7 @@ public:
         if (heat > 0.01f)
         {
             const auto c = glass.getCentre().translated (0.0f, glass.getHeight() * 0.08f);
-            juce::ColourGradient halo (amber.withAlpha (0.55f * heat), c.x, c.y, amber.withAlpha (0.0f), c.x + w * 1.2f, c.y, true);
+            juce::ColourGradient halo (amber.withAlpha (0.8f * heat), c.x, c.y, amber.withAlpha (0.0f), c.x + w * 1.2f, c.y, true);
             g.setGradientFill (halo);
             g.fillEllipse (juce::Rectangle<float> (w * 2.4f, glass.getHeight() * 1.15f).withCentre (c));
         }
@@ -1231,6 +1231,20 @@ public:
 
         // inside: the plate, the grid, the filament
         const auto inner = glass.reduced (w * 0.2f, 0.0f).withTrimmedTop (glass.getHeight() * 0.2f).withTrimmedBottom (glass.getHeight() * 0.08f);
+        // the light of the filament filling the glass (11-12-2026): only with the valve on, from a warm glow at Amount 0
+        // to the whole bulb alight at 100 %, rising all along the knob
+        const float light = lit ? 0.12f + 0.88f * std::pow (hotness, 0.8f) : 0.0f;
+        if (lit)
+        {
+            const juce::Graphics::ScopedSaveState saved (g);
+            g.reduceClipRegion (envelope);
+            const auto c = inner.getCentre();
+            const auto warm = juce::Colour (0xffff9a2e).interpolatedWith (juce::Colour (0xffffd890), light * light);
+            juce::ColourGradient fill (warm.withAlpha (0.92f * light), c.x, c.y, juce::Colour (0xffff6a10).withAlpha (0.16f * light), c.x, glass.getBottom(), true);
+            fill.addColour (0.45, warm.withAlpha (0.55f * light));
+            g.setGradientFill (fill);
+            g.fillRect (glass);
+        }
         g.setColour (juce::Colour (0xff4a525e));
         g.fillRoundedRectangle (inner.withWidth (inner.getWidth() * 0.18f), 1.5f);
         g.fillRoundedRectangle (inner.withLeft (inner.getRight() - inner.getWidth() * 0.18f), 1.5f);
@@ -1250,10 +1264,10 @@ public:
         if (lit && hotness > 0.01f)
         {
             // its own glow, around the wire: steady, as hot as Amount says
-            g.setColour (orange.withAlpha (0.18f + 0.42f * hotness));
-            g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 2.5f + 6.5f * hotness);
+            g.setColour (orange.withAlpha (0.25f + 0.5f * hotness));
+            g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 3.0f + 10.0f * hotness);
             g.setColour (amber.withAlpha (0.35f + 0.45f * hotness));
-            g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 1.8f + 2.6f * hotness);
+            g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 2.0f + 4.0f * hotness);
         }
         g.setColour (lit ? hot : cold);
         g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 1.4f + 0.8f * hotness);

@@ -79,10 +79,12 @@ target_sources(Reanima
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -172,10 +174,12 @@ target_sources(ReanimaSnapshot
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -199,6 +203,7 @@ target_sources(ReanimaSnapshot
 
 target_include_directories(ReanimaSnapshot PRIVATE Source)
 target_compile_options(ReanimaSnapshot PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_link_options(ReanimaSnapshot PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:16777216>)   # main keeps processors and browsers on its stack
 target_compile_definitions(ReanimaSnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
 
 target_link_libraries(ReanimaSnapshot
@@ -222,10 +227,12 @@ target_sources(ReanimaRtCheck
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -272,10 +279,12 @@ target_sources(ReanimaCpuBench
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -322,10 +331,12 @@ target_sources(ReanimaPresetRender
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -361,6 +372,58 @@ target_link_libraries(ReanimaPresetRender
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# Loops through STEP FX, CHD and ARP · SEQ (13-12-2026): recipes rendered for the A/B examples.
+juce_add_console_app(ReanimaLoopLab PRODUCT_NAME "ReanimaLoopLab")
+
+target_sources(ReanimaLoopLab
+    PRIVATE
+        tests/LoopLab.cpp
+        Source/Params.cpp
+        Source/PluginProcessor.cpp
+        Source/FactoryPresets.cpp
+        Source/Randomizer.cpp
+        Source/Dice.cpp
+        Source/Diagnostics.cpp
+        Source/PluginEditor.cpp
+        Source/PresetUsage.cpp
+        Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
+        Source/TonalAnalysis.cpp
+        Source/CalibrationPanel.cpp
+        Source/Displays.cpp
+        Source/EditPage.cpp
+        Source/Guide.cpp
+        Source/TabGuides.cpp
+        Source/FxPage.cpp
+        Source/FxRack.cpp
+        Source/HelpText.cpp
+        Source/Reconstruct.cpp
+        Source/SampleAnalysis.cpp
+        Source/KeyDetect.cpp
+        Source/StepSeq.cpp
+        Source/ChordGen.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
+        Source/SynthEngine.cpp
+        Source/Mechanism.cpp
+        Source/DroneStretch.cpp
+        Source/WaveformView.cpp)
+
+target_include_directories(ReanimaLoopLab PRIVATE Source)
+target_compile_options(ReanimaLoopLab PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(ReanimaLoopLab PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
+
+target_link_libraries(ReanimaLoopLab
+    PRIVATE
+        ReanimaMechanism
+        signalsmith_stretch
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # Clicks and crackles per preset at host blocks of 64, 512 and 37 samples.
 juce_add_console_app(ReanimaClickCheck PRODUCT_NAME "ReanimaClickCheck")
 
@@ -372,10 +435,12 @@ target_sources(ReanimaClickCheck
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -422,10 +487,12 @@ target_sources(ReanimaDiceCheck
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -535,6 +602,7 @@ target_sources(ReanimaKeyLab
     PRIVATE
         tests/KeyLab.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/Params.cpp
         Source/FxRack.cpp
@@ -607,10 +675,12 @@ target_sources(ReanimaAudit
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -661,10 +731,12 @@ target_sources(ReanimaMasterLab
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -712,10 +784,12 @@ target_sources(ReanimaEngineALab
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp
@@ -789,10 +863,12 @@ target_sources(ReanimaResizeCheck
         Source/FactoryPresets.cpp
         Source/Randomizer.cpp
         Source/Dice.cpp
+        Source/Diagnostics.cpp
         Source/PluginEditor.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
         Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
         Source/TonalAnalysis.cpp
         Source/CalibrationPanel.cpp
         Source/Displays.cpp

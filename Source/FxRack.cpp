@@ -295,6 +295,8 @@ juce::String format (const ParamSpec& s, float norm)
 
     if (unit == "ms")
         return v >= 1000.0f ? juce::String (v / 1000.0f, 2) + " s" : num (v) + " ms";
+    if (unit == "Hz" && std::abs (v) < 10.0f)
+        return juce::String (v, 2) + " Hz";      // an LFO's speed: 0.3 Hz was shown as "0 Hz"
     if (unit == "Hz")
         return std::abs (v) >= 1000.0f ? juce::String (v / 1000.0f, 2) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
     if (unit.isNotEmpty())
@@ -306,6 +308,19 @@ juce::String format (const ParamSpec& s, float norm)
     if (s.min == -1.0f && s.max == 1.0f)
         return juce::String (juce::roundToInt (v * 100.0f)) + " %";
     return juce::String (v, 2);
+}
+
+float parse (const ParamSpec& s, const juce::String& text)
+{
+    float v = text.upToFirstOccurrenceOf (":", false, false).retainCharacters ("0123456789.,-").replaceCharacter (',', '.').getFloatValue();
+    const juce::String unit = juce::String::fromUTF8 (s.unit);
+    if (unit == "Hz" && text.containsIgnoreCase ("k"))
+        v *= 1000.0f;
+    else if (unit == "ms" && text.trimEnd().endsWithIgnoreCase ("s") && ! text.containsIgnoreCase ("ms"))
+        v *= 1000.0f;
+    else if (unit.isEmpty() && s.step < 1.0f && ((s.min >= 0.0f && s.max <= 1.0f) || (s.min == -1.0f && s.max == 1.0f)))
+        v *= 0.01f;                             // shown as a percentage
+    return toNorm (s, v);
 }
 
 //==============================================================================
@@ -1590,6 +1605,7 @@ void FxRack::reset()
         slot.running = neverRan;
     }
     silentSamples = 0;
+    busRest[0] = busRest[1] = busAsleep;
 }
 
 void FxRack::ensureModules (const ParamSnapshot& p)
@@ -1863,6 +1879,7 @@ void FxRack::silenceModules() noexcept
         slot.running = neverRan;
     }
     silentSamples = 0;
+    busRest[0] = busRest[1] = busAsleep;
     // The effects themselves: one per block from the next one on (08-12-2026). Clearing them all in this block (several
     // reverbs and delays of seconds) took longer than the block. Nothing runs them while the switch is off, and switched
     // on they are all cleared first: the sound is the same, bit for bit.
@@ -1886,7 +1903,9 @@ void FxRack::processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot&
 {
 
     const bool mainOn = chainActive (0, p);
-    const bool busOn[2] = { p[P::FxBus1Send] > 0.0f && chainActive (1, p), p[P::FxBus2Send] > 0.0f && chainActive (2, p) };
+    const int tail = (int) (sleepAfterSeconds * sampleRate);
+    const bool busOn[2] = { (p[P::FxBus1Send] > 0.0f || busRest[0] < tail) && chainActive (1, p),
+                            (p[P::FxBus2Send] > 0.0f || busRest[1] < tail) && chainActive (2, p) };
     const int total = buffer.getNumSamples();
 
     if (! mainOn && ! busOn[0] && ! busOn[1] && std::abs (p[P::FxMainLevel] - 1.0f) < 1.0e-6f && std::abs (mainLevel - 1.0f) < 1.0e-6f)
@@ -1936,6 +1955,10 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
             ramp (bb.getWritePointer (ch), n, sendLevel[b], sends[b]);
         }
         processChain (b + 1, bb.getWritePointer (0), bb.getWritePointer (1), n, p, bpm);
+        if (sends[b] > 0.0f || sendLevel[b] > 0.0f)
+            busRest[b] = 0;
+        else
+            busRest[b] = bb.getMagnitude (0, n) < silence && bb.getMagnitude (1, n) < silence ? std::min (busAsleep, busRest[b] + n) : 0;
         ramp (bb.getWritePointer (0), n, busLevel[b], levels[b]);
         ramp (bb.getWritePointer (1), n, busLevel[b], levels[b]);
         sendLevel[b] = sends[b];

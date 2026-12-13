@@ -24,5 +24,8 @@ struct Result
 
 // keepEnvelope: the ADSR is locked (Fijar ADSR) and must not change. engines: the engines it may choose
 // (bit per engine). sig: the roll's choices, for the deck.
-Result make (juce::Random& rng, bool keepEnvelope, int engines = 0x3f, Dice::Signature* sig = nullptr);
+// risk (13-12-2026, Dice::Risk): Suave keeps close to the sample (fewer and gentler moves, no grit), Musical is the die
+// as it was (with CHD and the newer destinations now and then), Salvaje goes far (more routes and wider, bits, odd
+// filters, CHD, the FX sends and the textures moved by the matrix).
+Result make (juce::Random& rng, bool keepEnvelope, int engines = 0x3f, Dice::Signature* sig = nullptr, int risk = Dice::RiskMusical);
 } // namespace Randomizer

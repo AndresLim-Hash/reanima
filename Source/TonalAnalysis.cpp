@@ -366,7 +366,41 @@ juce::String chordName (int root, int kind, const char* const* noteNames)
 // The thresholds come from research/tonalidad_2026-12-01 (scripts/decidir.py, the same rules): measured against 1805
 // reference notes (Iowa, VSCO 2, Karoryfer), 168 chords and 24 progressions made of real piano notes, and the 3451
 // files of the library whose name says their key.
+namespace
+{
+Result decideCore (const Features& f, int heardKey, bool heardMinor);
+}
+
+const char* chordQuality (int kind)
+{
+    static const char* q[] = { "mayor", "menor", "quinta (sin tercera)", "séptima de dominante", "mayor séptima", "menor séptima",
+                               "suspendido 2.ª", "suspendido 4.ª", "disminuido", "menor novena", "mayor con novena" };
+    return kind >= 0 && kind < (int) std::size (q) ? q[kind] : "";
+}
+
 Result decide (const Features& f, int heardKey, bool heardMinor)
+{
+    auto r = decideCore (f, heardKey, heardMinor);
+    if (r.what == What::Note || r.what == What::Chord || r.what == What::Key || r.what == What::Ambiguous)
+    {
+        float bassSum = 0.0f;
+        for (int i = 0; i < 12; ++i)
+        {
+            if (f.pcs[(size_t) i] >= 0.08f)
+                r.notesMask |= 1 << i;
+            bassSum += f.bass[(size_t) i];
+            if (f.bass[(size_t) i] > 0.0f && (r.bassPc < 0 || f.bass[(size_t) i] > f.bass[(size_t) r.bassPc]))
+                r.bassPc = i;
+        }
+        if (bassSum <= 0.0f)
+            r.bassPc = -1;
+    }
+    return r;
+}
+
+namespace
+{
+Result decideCore (const Features& f, int heardKey, bool heardMinor)
 {
     Result r;
     const auto& p = f.pcs;
@@ -434,7 +468,9 @@ Result decide (const Features& f, int heardKey, bool heardMinor)
                     inside += v;
                     low = std::min (low, v);
                 }
-                const float score = inside - 0.5f * (1.0f - inside) + 0.3f * low - 0.02f * (float) c.count;
+                // the lowest note decides between chords of the same notes (Csus4 or Fsus2, C6 or Am7): measured on the
+                // known piano chords, the chord named right in 95 % of the ones found (90 % without), inversions included
+                const float score = inside - 0.5f * (1.0f - inside) + 0.3f * low - 0.02f * (float) c.count + 0.1f * f.bass[(size_t) root];
                 if (score > best)
                 {
                     best = score;
@@ -500,5 +536,6 @@ Result decide (const Features& f, int heardKey, bool heardMinor)
     r.why = "pocas notas";
     r.keyRoot = top;
     return r;
+}
 }
 }

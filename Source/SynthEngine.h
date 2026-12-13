@@ -160,6 +160,16 @@ public:
     // An LFO's wave as the voices make it (phase 0-1; S&H: its held value), for the drawings.
     static float lfoShapeValue (int shape, double phase, float sampleHold) noexcept;
     std::pair<float, float> xyModulation (const ParamSnapshot& p) const noexcept;    // the matrix's XY: X and XY: Y now
+    // 13-12-2026: the destinations that act after the voices (the XY pad, the rack's levels and sends, ARP · SEQ, MASTER):
+    // the newest note's modulation, or with none the sources that need no note. All zero when no row goes to them.
+    void globalModulation (const ParamSnapshot& p, std::array<float, P::NumDests>& out) const noexcept;
+    static bool isGlobalDest (int dst) noexcept { return dst == P::DstXyX || dst == P::DstXyY || dst >= P::DstFxMain; }
+    // ARP · SEQ's and MASTER's, for the processor (they act outside the engine): the last block's. Audio thread.
+    std::array<float, P::NumDests> globalModNow {};
+private:
+    // the rack's parameters with their modulation (audio thread); on the heap: tools keep processors on their stack
+    std::unique_ptr<ParamSnapshot> rackParams = std::make_unique<ParamSnapshot>();
+public:
     // An LFO's rate in cycles per second, without its modulation.
     static double lfoRate (const ParamSnapshot& p, int lfo, double bpm) noexcept;
     // The destination that moves a knob's parameter (DstNone: none), and its value moved by `amount` of that
@@ -198,6 +208,29 @@ public:
     // held by the sustain pedal or the sostenuto. A note in its release tail is in neither.
     std::array<std::atomic<std::uint64_t>, 2> keysPlaying {}, keysHeld {};
 
+    // Trozo ONE SHOT (13-12-2026): the slices of the loop copied and analysed as one shots of their own (owned by the
+    // processor, which fills this table by the slices' place in the keys' order as their analyses end). Every new note
+    // plays the one chosen, a note keeps the one it started with to its end, whatever is chosen meanwhile.
+    std::array<std::atomic<const SampleData*>, maxSlices> shotTable {};
+    // The processor empties the table, then moves this on; the audio thread forgets the slice it kept and answers
+    // with shotSeen. Each voice's slice after every block (null: none) says which copies may still be freed.
+    std::atomic<unsigned> shotGeneration { 0 }, shotSeen { 0 };
+    std::array<std::atomic<const SampleData*>, physicalVoices> shotInUse {};
+    // Audio thread, before process(): whether the mode plays now (LOOP · Slice with Trozo ONE SHOT on) and the slice
+    // chosen (Trozo elegido: its place in the keys' order). The new notes play the one chosen, or while its analysis
+    // is not ready the one chosen before it; none ready yet: Slice plays as it is. While a slice plays, `p` becomes
+    // ONE SHOT's: PlayMode One shot, and what belongs to the loop's file (EDICIÓN's Final, fades and Bucle) left out;
+    // Inicio moves into the slice as much as it was moved past the loop's own start. Returns the slice (or null).
+    const SampleData* beginShotBlock (ParamSnapshot& p) noexcept;
+    static bool shotWanted (const ParamSnapshot& p) noexcept
+    {
+        return p[P::SliceShot] > 0.5f && (int) p[P::PlayMode] == P::PlayLoop && (int) p[P::LoopKind] == P::LoopSlice;
+    }
+
+private:
+    const SampleData* shotNow = nullptr;        // what new notes play in this block (null: not the mode)
+    const SampleData* shotKept = nullptr;       // the last slice ready that was chosen
+    unsigned shotGenerationSeen = 0;
 private:
     void handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p);
     void noteOn (int note, float velocity, const ParamSnapshot& p, int channel = 1);

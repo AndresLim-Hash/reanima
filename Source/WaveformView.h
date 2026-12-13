@@ -61,6 +61,13 @@ public:
 
     void setDropHighlight (bool on) { if (dropHighlight != on) { dropHighlight = on; repaint(); } }
 
+    // What the notes' labels say (NoteDots::Show: MIDI, SONIDO, GRADO), from the selector in the header; the editor keeps
+    // the choice as a preference of the user (all projects). Shown where the notes have dots (ONE SHOT, Trozo ONE SHOT).
+    void setNoteInfo (int show);
+    int noteInfo() const noexcept { return noteShow; }
+    std::function<void (int)> onNoteInfo;
+    void refreshNoteInfo();             // the selector shown or hidden, the key in use (editor's timer)
+
     // Visible part of the timeline: 1 shows everything.
     float getZoom() const noexcept { return zoom; }
     void zoomAround (double seconds, float newZoom);
@@ -88,7 +95,9 @@ private:
     juce::Point<float> handlePos (const Geometry& g, int handle) const;
     int handleAt (juce::Point<float> p) const;
     void setHover (int h);
-    float param (int index) const { return proc.paramValue (index); }
+    // The parameters as the drawing reads them: in Trozo ONE SHOT, those the slice plays with (One shot, no Final, fades
+    // or Bucle of the loop's file, Inicio moved into the slice as the engine moves it).
+    float param (int index) const;
     void setParam (int index, float value);
     void setGesture (int handle, bool starting);
     void setStartFromMouse (const juce::MouseEvent& e, const Geometry& g);
@@ -98,6 +107,10 @@ private:
 
     ReanimaProcessor& proc;
     std::shared_ptr<const SampleData> sample;
+    // Trozo ONE SHOT (13-12-2026): the copy of the slice chosen drawn instead of the loop, as a one shot (null: the
+    // sample itself). Its start is not dragged here (Inicio, on the panel).
+    std::shared_ptr<const SampleData> shotShown;
+    void showSample (std::shared_ptr<const SampleData> data);
     std::vector<std::pair<float, float>> overview;
     double overviewFirst = -1.0, overviewShown = -1.0;
     float samplePeak = 1.0f;
@@ -133,4 +146,8 @@ private:
     float zoom = 1.0f;
     double viewFirst = 0.0;
     juce::TextButton zoomOut { P::u8 ("−") }, zoomIn { "+" }, zoomAll { "Todo" };
+    std::array<juce::TextButton, NoteDots::numShows> infoButtons;
+    int noteShow = NoteDots::ShowMidi;
+    int keyRootShown = 0, keyScaleShown = 0, keyTicks = 0;
+    friend class Playheads;
 };

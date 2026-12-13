@@ -40,7 +40,7 @@ std::vector<int> kindsAsked()
         for (const auto& s : juce::StringArray::fromTokens (k, "|", ""))
             kinds.push_back (s.getIntValue());
     else
-        kinds = { Dice::Global, Dice::Effects, Dice::ArpSeq, Dice::Steps };
+        kinds = { Dice::Global, Dice::Effects, Dice::ArpSeq, Dice::Steps, Dice::DeckSoft, Dice::DeckWild };
     return kinds;
 }
 
@@ -84,7 +84,7 @@ void usage (const std::vector<int>& kinds)
         std::map<juce::String, int> recipes;
         for (int i : list)
             recipes[Dice::describe (kind, Dice::seedOf (kind, i)).upToFirstOccurrenceOf (juce::String::fromUTF8 (" · "), false, false)]++;
-        if (kind == Dice::Global)
+        if (Dice::isGlobalDeck (kind))
         {
             int arp = 0, steps = 0, macros = 0, filter = 0, valve = 0, routes = 0, both = 0, none = 0, xy = 0;
             std::map<int, int> engines, fxRecipes, kinds2, dests, sources;
@@ -93,7 +93,7 @@ void usage (const std::vector<int>& kinds)
             {
                 juce::Random rng (Dice::seedOf (kind, i));
                 Dice::Signature s;
-                const auto r = Randomizer::make (rng, false, 0x3f, &s);
+                const auto r = Randomizer::make (rng, false, 0x3f, &s, Dice::riskOf (kind));
                 arp += r.arp ? 1 : 0;
                 steps += r.stepFx ? 1 : 0;
                 both += r.arp && r.stepFx ? 1 : 0;
@@ -107,7 +107,7 @@ void usage (const std::vector<int>& kinds)
                     for (int slot = 0; slot < P::numSlots; ++slot)
                     {
                         if (v.param == P::M1Dst + slot * P::slotStride) dests[(int) v.value]++;
-                        if (v.param == P::M1Src + slot * P::slotStride) sources[(int) v.value]++;
+                        if (v.param == P::slotBase (slot)) sources[(int) v.value]++;
                     }
                 engines[s[1]]++;
                 kinds2[s[0]]++;
@@ -139,8 +139,15 @@ void usage (const std::vector<int>& kinds)
             e << "  · recetas de FX distintas: " << (int) fxRecipes.size() << "  · efectos distintos: " << (int) fxTypes.size()
               << "  · efectos de STEP FX distintos: " << (int) stepTargets.size();
             std::printf ("%s\n", e.toRawUTF8());
-            check (arp >= n * 35 / 100, "general: ARP · SEQ en menos del 35 %");
-            check (steps >= n * 35 / 100, "general: STEP FX en menos del 35 %");
+            // Suave plays them less (13-12-2026), still in about one roll in five
+            const int least = kind == Dice::DeckSoft ? 18 : 35;
+            check (arp >= n * least / 100, juce::String (Dice::kindName (kind)) + ": ARP · SEQ en menos del " + juce::String (least) + " %");
+            check (steps >= n * least / 100, juce::String (Dice::kindName (kind)) + ": STEP FX en menos del " + juce::String (least) + " %");
+            int chd = 0;
+            for (int i : list)
+                chd += Dice::signatureOf (kind, i).back() > 0 ? 1 : 0;
+            std::printf ("  CHD: %s\n", percent (chd, n).toRawUTF8());
+            check (chd >= n * 4 / 100, juce::String (Dice::kindName (kind)) + ": CHD casi nunca");
             for (int k = 0; k < 6; ++k)
                 check (engines[k] >= n / 30, "general: el motor " + juce::String::charToString ((juce::juce_wchar) ('A' + k)) + " casi no sale");
         }
@@ -218,7 +225,7 @@ void usage (const std::vector<int>& kinds)
             r << "  " << name << " " << c;
         std::printf ("%s\n", r.toRawUTF8());
         for (auto& [name, c] : recipes)
-            check (c >= 3 || kind == Dice::Global, juce::String (Dice::kindName (kind)) + ": la receta " + name + " casi no sale");
+            check (c >= 3 || Dice::isGlobalDeck (kind), juce::String (Dice::kindName (kind)) + ": la receta " + name + " casi no sale");
     }
 }
 
@@ -492,7 +499,7 @@ void sound (const juce::File& folder, const juce::File& sample, const std::vecto
         std::map<int, juce::AudioBuffer<float>> baseAudio;
         const auto base = [&] (int i)
         {
-            const int preset = kind == Dice::Global ? 0 : bases[(size_t) (i % (int) bases.size())];
+            const int preset = Dice::isGlobalDeck (kind) ? 0 : bases[(size_t) (i % (int) bases.size())];
             proc.applyFactoryPreset (preset);
             settle (proc);
             if (baseMetrics.count (preset) == 0)
@@ -514,7 +521,8 @@ void sound (const juce::File& folder, const juce::File& sample, const std::vecto
             const auto before = snapshot (proc);
             float measuredBefore = 0; proc.measure (&measuredBefore);
             juce::String label;
-            if (kind == Dice::Global)
+            proc.diceRisk.store (std::max (0, Dice::riskOf (kind)));
+            if (Dice::isGlobalDeck (kind))
                 proc.randomize();
             else
                 label = kind == Dice::Effects ? proc.rollFx() : kind == Dice::ArpSeq ? proc.rollArp() : proc.rollStepFx();
@@ -526,9 +534,9 @@ void sound (const juce::File& folder, const juce::File& sample, const std::vecto
             // what the roll says is what is set
             juce::Random rng (drawn.seed);
             bool same = true;
-            if (kind == Dice::Global)
+            if (Dice::isGlobalDeck (kind))
             {
-                const auto r = Randomizer::make (rng, false, 0x3f);
+                const auto r = Randomizer::make (rng, false, 0x3f, nullptr, Dice::riskOf (kind));
                 same &= (proc.paramValue (P::ArpOn) > 0.5f) == r.arp && (proc.paramValue (P::StepFxOn) > 0.5f) == r.stepFx;
                 if (r.arp) same &= proc.seqPattern() == StepSeq::Pattern::fromString (r.arpPattern.toString());
                 if (r.stepFx) same &= proc.stepFxPattern() == StepFx::Pattern::fromString (r.stepFxPattern.toString());
@@ -570,7 +578,7 @@ void sound (const juce::File& folder, const juce::File& sample, const std::vecto
             }
 
             // a tab die: only its module
-            if (kind != Dice::Global)
+            if (! Dice::isGlobalDeck (kind))
             {
                 juce::StringArray changed;
                 for (int k = 0; k < P::Count; ++k)
@@ -611,7 +619,7 @@ void sound (const juce::File& folder, const juce::File& sample, const std::vecto
                 std::printf ("  %s %d [%s] sobre %d: %s\n", Dice::kindName (kind), drawn.number, what.toRawUTF8(), preset, flags.joinIntoString ("; ").toRawUTF8());
 
             // heard: different from the sound before the roll
-            if (difference (audio, kind == Dice::Global ? (previous.getNumSamples() > 0 ? previous : baseAudio[preset]) : baseAudio[preset]) < -40.0f)
+            if (difference (audio, Dice::isGlobalDeck (kind) ? (previous.getNumSamples() > 0 ? previous : baseAudio[preset]) : baseAudio[preset]) < -40.0f)
             {
                 ++unheard;
                 std::printf ("  %s %d [%s]: no se oye distinto de antes\n", Dice::kindName (kind), drawn.number, what.toRawUTF8());

@@ -325,7 +325,7 @@ inline juce::String value (int index, double v)
         return (v > 0.05 ? "+" : "") + juce::String (v, 1) + " dB";
     if (index == P::SliceStart)
     {
-        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        static const char* names[] = { "Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si" };   // Do Re Mi since 13-12-2026
         const int key = juce::roundToInt (v);
         return juce::String (names[key % 12]) + juce::String (key / 12 - 2);
     }
@@ -339,6 +339,8 @@ inline juce::String value (int index, double v)
         return v >= 1000.0 ? juce::String (v / 1000.0, 2) + " kHz"
              : v < 10.0    ? juce::String (v, 2) + " Hz"
                            : juce::String (juce::roundToInt (v)) + " Hz";
+    if (unit == "st" && d.step <= 0.0f && std::abs (v - std::round (v)) > 0.04)     // a knob of half steps too: "+0.4 st"
+        return (v > 0 ? "+" : "") + juce::String (v, 1) + " st";
     if (unit == "st" || unit == "ct" || (unit == "oct" && d.step >= 1.0f))
         return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " " + unit;
     if (unit.isNotEmpty())
@@ -356,14 +358,20 @@ inline double parse (int index, const juce::String& text)
 {
     const auto& d = P::defs()[(size_t) index];
     const juce::String unit = P::u8 (d.unit);
-    const double v = text.retainCharacters ("0123456789.,-+").replaceCharacter (',', '.').getDoubleValue();
+    // MASTER's Character shows its zone before the number ("Transp. 10"): the zone's full stop is not a decimal point
+    const auto number = index == P::MstCharacter ? text.substring (std::max (0, text.indexOfAnyOf ("0123456789"))) : text;
+    const double v = number.retainCharacters ("0123456789.,-+").replaceCharacter (',', '.').getDoubleValue();
     if (index == P::LoopBpm && text.trim().startsWithIgnoreCase ("a"))
         return 0.0;
     if (index == P::SliceStart && text.trim().isNotEmpty() && ! juce::CharacterFunctions::isDigit (text.trim()[0]))
     {
-        // A note name as Ableton writes it: C3 is 60.
+        // A note name, as Reanima writes it (Do3) or as Ableton does (C3): both are 60.
+        static const char* latin[] = { "DO", "DO#", "RE", "RE#", "MI", "FA", "FA#", "SOL", "SOL#", "LA", "LA#", "SI" };
         static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const auto t = text.trim().toUpperCase();
+        for (int n = 11; n >= 0; --n)
+            if (t.startsWith (latin[n]))        // the sharps come first (higher n): Do# before Do
+                return (double) (n + 12 * (t.substring ((int) std::strlen (latin[n])).getIntValue() + 2));
         for (int n = 11; n >= 0; --n)
             if (t.startsWith (names[n]))
                 return (double) (n + 12 * (t.substring ((int) std::strlen (names[n])).getIntValue() + 2));
@@ -890,15 +898,24 @@ private:
 
 // A die: a random sound (ReanimaProcessor::randomize), or (07-12-2026) a roll of one module (FX, ARP · SEQ, STEP FX), in
 // the colour of where it is.
-class DiceButton : public juce::Button
+class DiceButton : public juce::Button, private juce::Timer
 {
 public:
     DiceButton() : juce::Button ("Dado") {}
+    // While the roll it asked for is on its way (isRolling) the die turns; done: once it has landed.
+    void watch (std::function<bool()> isRolling, std::function<void()> done) { rolling = std::move (isRolling); landed = std::move (done); }
+    using juce::Button::clicked;
+    void clicked() override { if (rolling != nullptr) startTimerHz (30); }
     void setDieColour (juce::Colour c) { colour = c; repaint(); }
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         auto r = getLocalBounds().toFloat().reduced (3.0f);
         r = r.withSizeKeepingCentre (std::min (r.getWidth(), r.getHeight()), std::min (r.getWidth(), r.getHeight()));
+        if (isTimerRunning())
+        {
+            r = r.reduced (r.getWidth() * 0.12f);
+            g.addTransform (juce::AffineTransform::rotation (turn, r.getCentreX(), r.getCentreY()));
+        }
         g.setColour (colour.withAlpha (down ? 0.5f : over ? 0.3f : 0.15f));
         g.fillRoundedRectangle (r, 4.0f);
         g.setColour (over ? Theme::text : colour);
@@ -909,5 +926,23 @@ public:
     }
 
 private:
+    void timerCallback() override
+    {
+        if (rolling != nullptr && rolling())
+        {
+            turn = std::fmod (turn + 0.22f, juce::MathConstants<float>::twoPi);
+            repaint();
+            return;
+        }
+        stopTimer();
+        turn = 0.0f;
+        repaint();
+        if (landed != nullptr)
+            landed();
+    }
+
     juce::Colour colour = Theme::accent;
+    std::function<bool()> rolling;
+    std::function<void()> landed;
+    float turn = 0.0f;
 };

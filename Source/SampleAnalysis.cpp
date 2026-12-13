@@ -2966,7 +2966,8 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
 
 juce::String midiNoteName (float midi)
 {
-    static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    // Do Re Mi, as everywhere in Reanima (Ableton's octaves: 60 = Do3), 13-12-2026; it was C D E.
+    static const char* names[] = { "Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si" };
     const int note = juce::roundToInt (midi);
     return juce::String (names[((note % 12) + 12) % 12]) + juce::String ((int) std::floor (note / 12.0) - 2);
 }

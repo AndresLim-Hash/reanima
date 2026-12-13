@@ -114,7 +114,7 @@ juce::PopupMenu::Item presetItem (const juce::String& presetName, int id, bool i
                                   std::function<void()> deleter = {})
 {
     if (shownAs.isEmpty())
-        shownAs = presetName;
+        shownAs = ReanimaProcessor::shownPresetName (presetName);
     juce::PopupMenu::Item item (shownAs);
     item.itemID = id;
     item.isTicked = isCurrent;
@@ -136,14 +136,52 @@ PresetBar::PresetBar (ReanimaProcessor& p) : proc (p)
     name.onClick = [this] { showMenu(); };
     save.onClick = [this] { askName(); };
     dice.setTooltip (P::u8 ("Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas "
-                            "tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna "
+                            "tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna "
                             "tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, "
                             "tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."));
-    dice.onClick = [this] { proc.randomize(); refresh(); };
-    for (auto* b : { &previous, &name, &next, &save })
+    dice.onClick = [this] { proc.rollInBackground (Dice::Global); };
+    dice.watch ([this] { return proc.isRolling (Dice::Global); }, [this] { refresh(); });
+    proc.diceRisk.store (juce::jlimit (0, Dice::numRisks - 1, settingsFile().getIntValue ("diceRisk", Dice::RiskMusical)));
+    riskButton.onClick = [this] { showRiskMenu(); };
+    riskButton.setColour (juce::TextButton::textColourOffId, Theme::dim);
+    showRisk();
+    for (auto* b : { &previous, &name, &next, &save, &riskButton })
         addAndMakeVisible (b);
     addAndMakeVisible (dice);
     refresh();
+}
+
+void PresetBar::showRisk()
+{
+    const int risk = proc.diceRisk.load();
+    riskButton.setButtonText (P::u8 (Dice::riskName (risk)));
+    static const char* const what[] = {
+        "Suave: tiradas cerca de tu sample, con pocos movimientos y suaves, sin bits ni filtros raros. Para pads, teclas y plucks limpios.",
+        "Musical: el dado de siempre, variado pero controlado.",
+        "Salvaje: tiradas que se alejan mucho: más modulación y más amplia, filtros de peine y vocales, bits, transposiciones, "
+        "texturas de los motores y envíos de FX moviéndose." };
+    riskButton.setTooltip (P::u8 ("Cuánto se atreve el dado. ") + P::u8 (what[juce::jlimit (0, 2, risk)])
+                           + P::u8 (" Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: "
+                                     "entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."));
+}
+
+void PresetBar::showRiskMenu()
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader (P::u8 ("CÓMO DE ATREVIDO ES EL DADO"));
+    const int risk = proc.diceRisk.load();
+    menu.addItem (1, P::u8 ("Suave · cerca de tu sample"), true, risk == Dice::RiskSoft);
+    menu.addItem (2, P::u8 ("Musical · variado y controlado"), true, risk == Dice::RiskMusical);
+    menu.addItem (3, P::u8 ("Salvaje · lejos, con mucho movimiento"), true, risk == Dice::RiskWild);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&riskButton), [safe = juce::Component::SafePointer<PresetBar> (this)] (int result)
+    {
+        if (safe == nullptr || result < 1)
+            return;
+        safe->proc.diceRisk.store (result - 1);
+        settingsFile().setValue ("diceRisk", result - 1);
+        settingsFile().saveIfNeeded();
+        safe->showRisk();
+    });
 }
 
 void PresetBar::resized()
@@ -154,6 +192,8 @@ void PresetBar::resized()
     save.setBounds (r.removeFromRight (66));
     r.removeFromRight (4);
     dice.setBounds (r.removeFromRight (26));
+    r.removeFromRight (2);
+    riskButton.setBounds (r.removeFromRight (58));
     r.removeFromRight (4);
     next.setBounds (r.removeFromRight (24));
     r.removeFromRight (4);
@@ -175,17 +215,21 @@ void PresetBar::refresh()
             pending.noteBefore = proc.engine.live.read (f) && f.voice != 0 ? f.noteOrder : 0u;
         }
         shown = current;
-        name.setButtonText (current.isNotEmpty() ? current : P::u8 ("Sin preset"));
+        name.setButtonText (current.isNotEmpty() ? ReanimaProcessor::shownPresetName (current) : P::u8 ("Sin preset"));
 
         // A factory preset says what it is for.
-        juce::String tip = P::u8 ("Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, "
-                                  "algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: "
+        juce::String tip = P::u8 ("Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, "
+                                  "motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX "
+                                  "y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: "
                                   "«— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo.");
         for (int i = 0; i < (int) Factory::presets().size(); ++i)
             if (ReanimaProcessor::factoryPresetName (i) == current)
             {
                 const auto& f = Factory::presets()[(size_t) i];
                 tip = P::u8 (f.category) + P::u8 (" · ") + P::u8 (f.why) + P::u8 ("\nPara: ") + P::u8 (f.use);
+                for (const auto* t : { f.genres, f.character, f.modules })
+                    if (t != nullptr && *t != 0)
+                        tip << "\n" << P::u8 (t).replace ("|", P::u8 (" · "));
                 if (f.arp != nullptr)
                     tip << P::u8 ("\nARP · SEQ: ") << P::u8 (f.arp);
                 if (f.stepFx != nullptr)
@@ -294,7 +338,14 @@ void PresetBar::apply (const juce::String& presetName)
 void PresetBar::step (int direction)
 {
     const auto presets = proc.getPresets();
-    const auto& order = Factory::menuOrder();
+    // 13-12-2026: the arrows walk the Archivo only from one of its presets
+    bool inArchive = false;
+    for (int i = 0; i < (int) Factory::presets().size(); ++i)
+        inArchive = inArchive || (Factory::presets()[(size_t) i].archived && ReanimaProcessor::factoryPresetName (i) == proc.getPresetName());
+    std::vector<int> order;
+    for (int i : Factory::menuOrder())
+        if (inArchive || ! Factory::presets()[(size_t) i].archived)
+            order.push_back (i);
     const int factory = (int) order.size(), total = factory + presets.size();
     if (total == 0)
         return;
@@ -367,25 +418,87 @@ juce::PopupMenu PresetBar::buildMenu (const juce::StringArray& favs, const juce:
         sub.addItem (4999, P::u8 ("Marcar automáticamente los más usados"), true, autoFavourites());
         menu.addSubMenu (P::u8 ("♥ FAVS"), sub, true, nullptr, current);
     }
+    // the ones that bring a pattern (or CHD) say so
+    const auto factoryItem = [&] (int i)
+    {
+        const auto presetName = ReanimaProcessor::factoryPresetName (i);
+        const auto& f = factory[(size_t) i];
+        const bool chd = Factory::hasTag (f, Factory::TagModule, "CHD");
+        const auto label = P::u8 (f.name) + (f.arp != nullptr ? P::u8 ("  ·  ARP") : juce::String())
+                                          + (f.stepFx != nullptr ? P::u8 ("  ·  STEP FX") : juce::String())
+                                          + (chd ? P::u8 ("  ·  CHD") : juce::String());
+        return presetItem (presetName, 2000 + i, presetName == proc.getPresetName(), label);
+    };
+    // 13-12-2026: twelve categories by what the sound is; «Inicio» (Fiel al sample) a line of its own; the Archivo
+    // (presets retired in 3.1, still there for projects and favourites) at the end, by family.
     for (const auto* category : Factory::categories())
     {
+        const bool archive = juce::String (category) == Factory::archiveCategory;
         juce::PopupMenu sub;
         bool current = false;
-        for (int i = 0; i < (int) factory.size(); ++i)
+        if (archive)
         {
-            if (juce::String (factory[(size_t) i].category) != juce::String (category))
-                continue;
-            const auto presetName = ReanimaProcessor::factoryPresetName (i);
-            // the ones that bring a pattern say so
-            const auto& f = factory[(size_t) i];
-            const auto label = P::u8 (f.name) + (f.arp != nullptr ? P::u8 ("  ·  ARP") : juce::String())
-                                              + (f.stepFx != nullptr ? P::u8 ("  ·  STEP FX") : juce::String());
-            auto item = presetItem (presetName, 2000 + i, presetName == proc.getPresetName(), label);
-            current = current || item.isTicked;
-            sub.addItem (std::move (item));
+            sub.addItem (-1, P::u8 ("Retirados en la 3.1: siguen sonando igual en tus proyectos y en FAVS"), false);
+            for (const auto* family : Factory::categories())
+            {
+                juce::PopupMenu inner;
+                bool innerCurrent = false;
+                for (int i = 0; i < (int) factory.size(); ++i)
+                    if (factory[(size_t) i].archived && juce::String (factory[(size_t) i].family) == juce::String (family))
+                    {
+                        auto item = factoryItem (i);
+                        innerCurrent = innerCurrent || item.isTicked;
+                        inner.addItem (std::move (item));
+                    }
+                if (inner.getNumItems() > 0)
+                    sub.addSubMenu (P::u8 (family), inner, true, nullptr, innerCurrent);
+                current = current || innerCurrent;
+            }
         }
-        if (sub.getNumItems() > 0)
+        else
+            for (int i = 0; i < (int) factory.size(); ++i)
+                if (juce::String (factory[(size_t) i].category) == juce::String (category))
+                {
+                    auto item = factoryItem (i);
+                    current = current || item.isTicked;
+                    sub.addItem (std::move (item));
+                }
+        if (archive)
+            menu.addSeparator();
+        if (! archive && sub.getNumItems() == 1)
+        {
+            for (int i = 0; i < (int) factory.size(); ++i)
+                if (juce::String (factory[(size_t) i].category) == juce::String (category))
+                    menu.addItem (factoryItem (i));
+        }
+        else if (sub.getNumItems() > 0)
             menu.addSubMenu (P::u8 (category), sub, true, nullptr, current);
+        // after the twelve, the same presets found by their tags, as in the Explorer
+        if (juce::String (category) == juce::String (Factory::categories()[Factory::categories().size() - 2]))
+        {
+            juce::PopupMenu byTag;
+            static const char* const kinds[] = { "Género", "Carácter", "Motor y módulo" };
+            for (int k = 0; k < Factory::numTagKinds; ++k)
+            {
+                juce::PopupMenu kindMenu;
+                for (const auto& tag : Factory::tags (k))
+                {
+                    juce::PopupMenu tagMenu;
+                    bool tagCurrent = false;
+                    for (int i = 0; i < (int) factory.size(); ++i)
+                        if (! factory[(size_t) i].archived && Factory::hasTag (factory[(size_t) i], k, tag))
+                        {
+                            auto item = factoryItem (i);
+                            tagCurrent = tagCurrent || item.isTicked;
+                            tagMenu.addItem (std::move (item));
+                        }
+                    kindMenu.addSubMenu (tag + "  (" + juce::String (tagMenu.getNumItems()) + ")", tagMenu, true, nullptr, tagCurrent);
+                }
+                byTag.addSubMenu (P::u8 (kinds[k]), kindMenu);
+            }
+            menu.addSeparator();
+            menu.addSubMenu (P::u8 ("Buscar por etiqueta"), byTag);
+        }
     }
 
     menu.addSectionHeader ("TUS PRESETS");
@@ -765,8 +878,17 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
             if (power == P::SecChdSeq)
                 sp->onUserToggle = [this] (bool on) { showChdPanel (on); };
             tab->setExtraComponent (sp, juce::TabBarButton::afterText);
+            juce::Component* pages[] = { nullptr, nullptr, &filterPage, &matrixPage, &arpPage, &fxPage, &stepFxPage };
+            dimmed.push_back ({ pages[i], power, std::make_unique<DimCover>() });
+            pages[i]->addChildComponent (*dimmed.back().cover);
         }
+        tab->addMouseListener (&tabClick, false);
     }
+    tabClick.clicked = [this]
+    {
+        if (browser != nullptr && browser->isVisible())
+            showBrowser (false);
+    };
     content.addAndMakeVisible (tabs);
 
     // Undo and redo, on the free end of the tab row: there on every page.
@@ -775,7 +897,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     redoButton.setTooltip (P::u8 ("Vuelve a hacer lo deshecho."));
     undoButton.onClick = [this] { proc.undo(); };
     redoButton.onClick = [this] { proc.redo(); };
-    helpButton.setTooltip (P::u8 ("Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. "
+    helpButton.setTooltip (P::u8 ("Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y "
+                                  "el registro de errores (un punto rojo avisa de que hay una incidencia nueva). "
                                   "Con una guía abierta, la cierra."));
     helpButton.setColour (juce::TextButton::buttonColourId, Theme::accent.withAlpha (0.3f));
     helpButton.onClick = [this]
@@ -794,14 +917,20 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
         menu.addSeparator();
         // The keyboard's calibration: velocity and pressure fitted to the user's keyboard, for every project.
         menu.addItem (3, P::u8 ("Calibrar teclado MIDI..."), true, calibrationShown());
+        menu.addSeparator();
+        menu.addItem (4, P::u8 (Diagnostics::unseen() ? "Abrir registro de errores  (hay una incidencia nueva)" : "Abrir registro de errores"));
+        menu.addItem (5, P::u8 ("Abrir la carpeta del registro"));
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&helpButton), [this] (int r)
         {
             if (r == 1) startWelcome();
             else if (r == 2) startQuickGuide();
+            else if (r == 4) Diagnostics::openLog();
+            else if (r == 5) Diagnostics::openFolder();
             else if (r == 3) showCalibration (! calibrationShown());
             else if (r >= 10) startTabGuide (r - 10);
         });
     };
+    content.addChildComponent (logDot);
     for (auto* b : { &undoButton, &redoButton, &helpButton })
     {
         b->setColour (juce::TextButton::textColourOffId, Theme::text);
@@ -902,6 +1031,11 @@ void ReanimaEditor::buildPages()
     sizeButton->setTooltip (P::u8 ("Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."));
     sizeButton->setColour (juce::TextButton::textColourOffId, Theme::dim);
     sizeButton->onClick = [this] { showSizeMenu(); };
+    rail.row (24);
+    heightButton = &rail.add (make<juce::TextButton> (P::u8 ("Alt. máx.")));
+    heightButton->setTooltip (P::u8 ("Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."));
+    heightButton->setColour (juce::TextButton::textColourOffId, Theme::dim);
+    heightButton->onClick = [this] { toggleFullHeight(); };
 
     buildSamplePage();
     buildEditPage();
@@ -1072,7 +1206,7 @@ void ReanimaEditor::startWelcome()
     std::vector<Step> steps {
         { "Bienvenido a Reanima", P::u8 ("Cada sample tiene un alma, y Reanima la trae de vuelta convertida en un instrumento. En un minuto: dónde está cada cosa. "
                                          "Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir."), {}, 0 },
-        { "Presets y dado", P::u8 ("350 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar."),
+        { "Presets y dado", P::u8 ("250 presets en 12 categorías y por etiquetas que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar, con su riesgo (Suave, Musical, Salvaje) a la izquierda."),
           fixed (presetCard), 0 },
         { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), Snap a C y Original para "
                               "comparar con el sample tal cual."), fixed (sampleCard), 0 },
@@ -1141,6 +1275,9 @@ void ReanimaEditor::buildSamplePage()
 
     samplePage.addAndMakeVisible (waveform);
     samplePage.addAndMakeVisible (waveform.playheads);
+    // MIDI / SONIDO / GRADO on the notes' labels: the user's choice for every project (13-12-2026)
+    waveform.setNoteInfo (PresetBar::settingsFile().getIntValue ("noteInfo", NoteDots::ShowMidi));
+    waveform.onNoteInfo = [] (int show) { PresetBar::settingsFile().setValue ("noteInfo", show); };
 
     auto& motor = addSection (samplePage, "MOTOR", {});
     motorPanel = &motor;
@@ -1154,6 +1291,12 @@ void ReanimaEditor::buildSamplePage()
     // Loop / Granular / Freeze: what the note holds on with once the sample is over. With Sustain Natural the note falls
     // as the sample does and never reaches it (measured 29-11-2026: the three sounded the same, 0.00 dB apart): dimmed.
     dimUnless (onlyFor (motor.add (make<Choice> (st, P::SustainMode)), { B, D }), sustained);
+    // Trozo ONE SHOT on: MOTOR shows ONE SHOT's controls, and its switch and arrows here (13-12-2026)
+    {
+        auto& strip = motor.add (std::make_unique<SliceShotStrip> (proc), 0.8f);
+        shotStrips.push_back (&strip);
+        showOnly (motor, strip, [this] { return proc.shotModeOn(); });
+    }
     motor.row (28);
     motor.add (make<Toggle> (st, P::Reverse));
     onlyFor (motor.add (make<Toggle> (st, P::Stretch)), { B, C, D });      // C reads it too (30-11-2026: shown there)
@@ -1209,6 +1352,11 @@ void ReanimaEditor::buildSamplePage()
     onlyFor (motor.add (make<Choice> (st, P::SliceBy)), { slicePanel });
     dimUnless (onlyFor (motor.add (make<Choice> (st, P::SliceDivision)), { slicePanel }),
                [this] { return (int) proc.paramValue (P::SliceBy) == P::SliceGrid; });
+    {
+        auto& strip = motor.add (std::make_unique<SliceShotStrip> (proc), 0.8f);
+        shotStrips.push_back (&strip);
+        onlyFor (strip, { slicePanel });
+    }
     motor.row (28);
     onlyFor (motor.add (make<Toggle> (st, P::LoopWarp, "Warp")), { loopPanel });
     dimUnless (onlyFor (motor.add (make<Toggle> (st, P::LoopSync, "Tempo del host")), { loopPanel }), warping);
@@ -1266,8 +1414,8 @@ void ReanimaEditor::buildSamplePage()
     dimUnless (timbreKnob (P::Bow), [this]
     {
         const auto sample = proc.getSample();
-        // In a loop with Por golpe it darkens each hit's Ataque.
-        if ((int) proc.paramValue (P::PlayMode) == P::PlayLoop)
+        // In a loop with Por golpe it darkens each hit's Ataque (Trozo ONE SHOT plays as a one shot).
+        if ((int) proc.paramValue (P::PlayMode) == P::PlayLoop && ! proc.shotModeOn())
             return proc.paramValue (P::LoopHitEnv) > 0.5f;
         return (int) proc.paramValue (P::Engine) != P::EngineRebuild
             || (sample != nullptr && proc.paramValue (P::AmpA) * 0.001f > 3.0f * sample->detected.attack);
@@ -1317,7 +1465,7 @@ void ReanimaEditor::buildSamplePage()
     amp.addToTitle (make<LockToggle> (st, P::EnvLock), 26);
     const auto rebuildEngine = [this] { return (int) proc.paramValue (P::Engine) == P::EngineRebuild; };
     amp.row (28);
-    const auto oneShot = [this] { return (int) proc.paramValue (P::PlayMode) != P::PlayLoop; };
+    const auto oneShot = [this] { return (int) proc.paramValue (P::PlayMode) != P::PlayLoop || proc.shotModeOn(); };
     // Remodelar / Sintetizador: engines A to D only (E and F play their own way: there it is not shown), and dimmed in
     // LOOP, where the envelope is a gate.
     dimUnless (onlyFor (amp.add (make<Choice> (st, P::EnvMode, false), 1.7f), { A, B, C, D }), oneShot);
@@ -1450,7 +1598,6 @@ struct SliceOrderStrip : juce::Component, juce::SettableTooltipClient, juce::Tim
                         juce::Justification::centredLeft);
             return;
         }
-        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const float w = r.getWidth() / (float) order.size();
         for (size_t k = 0; k < order.size(); ++k)
         {
@@ -1466,7 +1613,7 @@ struct SliceOrderStrip : juce::Component, juce::SettableTooltipClient, juce::Tim
             g.setFont (Theme::font (9.0f));
             const int key = first + (int) k;
             if (w > 24.0f && key <= 127)
-                g.drawText (juce::String (names[key % 12]) + juce::String (key / 12 - 2), tile.withTrimmedTop (tile.getHeight() * 0.5f),
+                g.drawText (SampleAnalysis::midiNoteName ((float) key), tile.withTrimmedTop (tile.getHeight() * 0.5f),
                             juce::Justification::centred);
         }
         if (from >= 0 && to >= 0 && to != from)
@@ -2190,11 +2337,13 @@ public:
                                      "Sync, Tempo, Latch y Densidad se quedan como los tengas. Solo cambia ARP · SEQ (y lo enciende). Deshacer lo recupera."));
         die.onClick = [this]
         {
-            const auto where = kind == StepFxPresets ? proc.rollStepFx() : proc.rollArp();
-            juce::ignoreUnused (where);
+            proc.rollInBackground (kind == StepFxPresets ? Dice::Steps : Dice::ArpSeq);
+        };
+        die.watch ([this] { return proc.isRolling (kind == StepFxPresets ? Dice::Steps : Dice::ArpSeq); }, [this]
+        {
             box.setTextWhenNothingSelected (P::u8 ("Suerte"));
             sync();
-        };
+        });
         addAndMakeVisible (die);
         sync();
         startTimerHz (8);
@@ -2955,7 +3104,7 @@ public:
             b.setTooltip (P::u8 (tip));
             addAndMakeVisible (b);
         };
-        setup (generateButton, "Generar", "Un patrón nuevo al azar, en la tonalidad: notas del acorde sobre todo, con la Densidad de pasos encendidos. "
+        setup (generateButton, "Generar", "Un patrón nuevo al azar, en la tonalidad: notas del acorde sobre todo. "
                                           "Las longitudes de los carriles se quedan.");
         setup (clearButton, "Borrar", "El patrón por defecto: 16 pasos encendidos, la nota de la tecla, velocidad 100, gate 50 %.");
         setup (saveButton, "Guardar...", "Guarda el patrón en un archivo (Documentos/Blackpanda/Reanima/Patrones) para usarlo en otros proyectos.");
@@ -2963,7 +3112,7 @@ public:
         generateButton.onClick = [this]
         {
             juce::Random rng;
-            StepSeq::generate (pattern, -1, proc.paramValue (P::ArpDensity) / 100.0f, rng);
+            StepSeq::generate (pattern, -1, 0.7f, rng);
             commit();
         };
         clearButton.onClick = [this] { pattern = StepSeq::Pattern(); commit(); };
@@ -3034,7 +3183,7 @@ public:
             if (dieArea (lane).contains (pos))
             {
                 juce::Random rng;
-                StepSeq::generate (pattern, lane, proc.paramValue (P::ArpDensity) / 100.0f, rng);
+                StepSeq::generate (pattern, lane, 0.7f, rng);
                 commit();
                 return;
             }
@@ -3135,8 +3284,19 @@ private:
         g.setColour (colour);
         if (lane == StepSeq::On)
         {
-            if (v > 0.5f)
-                g.fillRoundedRectangle (inner.reduced (inner.getWidth() * 0.12f, inner.getHeight() * 0.18f), 3.0f);
+            // Densidad: a step it adds, half lit; one it takes away, only its outline
+            const auto box = inner.reduced (inner.getWidth() * 0.12f, inner.getHeight() * 0.18f);
+            const bool drawn = v > 0.5f, sounds = inLength ? StepSeq::stepSounds (pattern, k, proc.paramValue (P::ArpDensity) / 100.0f) : drawn;
+            if (drawn && ! sounds)
+            {
+                g.setColour (colour.withMultipliedAlpha (0.55f));
+                g.drawRoundedRectangle (box.reduced (0.5f), 3.0f, 1.0f);
+            }
+            else if (sounds)
+            {
+                g.setColour (colour.withMultipliedAlpha (drawn ? 1.0f : 0.5f));
+                g.fillRoundedRectangle (box, 3.0f);
+            }
             return;
         }
         if (range.lo < 0.0f)
@@ -3387,8 +3547,8 @@ void ReanimaEditor::buildMatrixPage()
     }
 
     auto help = make<juce::Label>();
-    help->setText (P::u8 ("Cada fila conecta una fuente con un destino. Alcance al 100 %: Tono ±24 st · Tono fino ±100 ct · Volumen ±24 dB · Frecuencia ±60 st · "
-                          "Drive ±24 dB. Inicio y Spray se suman al valor del mando."),
+    help->setText (P::u8 ("16 filas: cada una conecta una fuente con un destino. Alcance al 100 %: Tono ±24 st · Tono fino ±100 ct · Volumen ±24 dB · Frecuencia ±60 st · "
+                          "Drive ±24 dB · Velocidades y Densidad x16 · el resto, todo su recorrido. Inicio y Spray se suman al valor del mando."),
                    juce::dontSendNotification);
     help->setFont (Theme::font (12.5f));
     help->setColour (juce::Label::textColourId, Theme::dim);
@@ -3473,6 +3633,49 @@ float ReanimaEditor::screenMaxScale() const
     const auto room = display->userBounds;
     const float fit = std::min ((float) (room.getHeight() - 60) / (float) designHeight(), (float) (room.getWidth() - 20) / designW);
     return juce::jlimit (minScale, maxScale, fit);
+}
+
+// Altura máxima: as tall as the screen of the window lets it be (under the host's title bar), as wide as that asks.
+float ReanimaEditor::fullHeightScale() const
+{
+    const auto& displays = juce::Desktop::getInstance().getDisplays();
+    const auto* display = displays.getDisplayForRect (getScreenBounds());
+    if (display == nullptr)
+        display = displays.getPrimaryDisplay();
+    if (display == nullptr)
+        return 1.0f;
+    const auto room = display->userBounds;
+    return juce::jlimit (minScale, maxScale, std::min ((float) (room.getHeight() - 36) / (float) designHeight(), (float) room.getWidth() / (float) designW));
+}
+
+void ReanimaEditor::toggleFullHeight()
+{
+    const float full = fullHeightScale(), now = shownScale > 0.0f ? shownScale : requestedScale;
+    if (std::abs (now - full) < 0.01f && scaleBeforeHeight > 0.0f)
+        setScale (std::exchange (scaleBeforeHeight, 0.0f), true);
+    else
+    {
+        scaleBeforeHeight = now;
+        setScale (full, true);
+    }
+}
+
+// The pages of the tabs switched off, dimmed.
+void ReanimaEditor::updateDimmed()
+{
+    for (auto& d : dimmed)
+    {
+        d.cover->setBounds (d.page->getLocalBounds());
+        d.cover->clear = d.page == &fxPage ? fxPage.masterBounds() : juce::Rectangle<int>();
+        d.cover->setVisible (proc.paramValue (d.param) < 0.5f);
+    }
+}
+
+void ReanimaEditor::DimCover::paint (juce::Graphics& g)
+{
+    if (! clear.isEmpty())
+        g.excludeClipRegion (clear);
+    g.fillAll (Theme::bg.withAlpha (0.62f));
 }
 
 // Every label's font again at the window's scale (Theme::onScreen keeps text at least 8 px on the screen): its
@@ -3565,11 +3768,15 @@ void ReanimaEditor::paint (juce::Graphics& g)
     // are inside this editor) read the scale of this one.
     if (shownScale > 0.0f)
         Theme::uiScale() = shownScale;
-    g.fillAll (Theme::bg);
+    // what the design does not fill (a window maximised, of another shape) is a panel's colour, not a black band
+    g.fillAll (Theme::panel);
+    g.setColour (Theme::bg);
+    g.fillRect (getLocalArea (&content, content.getLocalBounds()));
 }
 
 void ReanimaEditor::resized()
 {
+    const Diagnostics::Operation operation ("Ajustar el tamaño de la ventana");
     // The whole design fits the size given, whatever its shape: a host that does not keep the proportion (or rounds
     // it to its pixels) gets the design centred, never cut off at the bottom or the right.
     const float scale = std::min ((float) getWidth() / (float) designW, (float) getHeight() / (float) designHeight());
@@ -3617,6 +3824,7 @@ void ReanimaEditor::resized()
     if (browser != nullptr)
         browser->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
     helpButton.setBounds (railX - 4 - margin - 28, headerHeight + 2, 28, tabDepth - 6);
+    logDot.setBounds (helpButton.getRight() - 8, helpButton.getY() - 1, 9, 9);
     redoButton.setBounds (helpButton.getX() - 6 - 86, headerHeight + 2, 86, tabDepth - 6);
     undoButton.setBounds (redoButton.getX() - 6 - 92, headerHeight + 2, 92, tabDepth - 6);
     matchButton.setBounds (undoButton.getX() - 14 - 104, headerHeight + 2, 104, tabDepth - 6);
@@ -3628,6 +3836,7 @@ void ReanimaEditor::resized()
 
 void ReanimaEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    const Diagnostics::Operation operation ("Actualizar la ventana");
     waveform.sampleChanged();
     editView->sampleChanged();
     updateSampleInfo();
@@ -3668,8 +3877,7 @@ juce::String ReanimaEditor::loopText() const
     const bool warp = proc.paramValue (P::LoopWarp) > 0.5f, follow = proc.paramValue (P::LoopSync) > 0.5f;
     if ((int) proc.paramValue (P::LoopKind) == P::LoopSlice)
     {
-        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        const auto note = [] (int k) { return juce::String (names[((k % 12) + 12) % 12]) + juce::String (k / 12 - 2); };
+        const auto note = [] (int k) { return SampleAnalysis::midiNoteName ((float) k); };
         const int count = (int) proc.getSlices().size(), first = juce::roundToInt (proc.paramValue (P::SliceStart));
         const int last = std::min (127, first + count - 1);
         text << "\n" << juce::String (count) << (count == 1 ? P::u8 (" trozo") : P::u8 (" trozos")) << P::u8 (", de ") << note (first)
@@ -3814,7 +4022,7 @@ void ReanimaEditor::connectModulation (juce::Component& knob, int source, int pa
         say (knob, names + P::u8 (": ya estaba conectado (fila ") + juce::String (slot + 1) + ").");
     }
     else if (result == ReanimaProcessor::Connect::Full)
-        say (knob, P::u8 ("Matriz llena: las 8 filas están ocupadas. Quita una (clic derecho en su fila) para conectar ") + names + ".");
+        say (knob, P::u8 ("Matriz llena: las 16 filas están ocupadas. Quita una (clic derecho en su fila) para conectar ") + names + ".");
 }
 
 void ReanimaEditor::showModulationMenu (juce::Component& knob, int param)
@@ -3825,7 +4033,7 @@ void ReanimaEditor::showModulationMenu (juce::Component& knob, int param)
     menu.addSectionHeader (P::u8 ("Modulación de ") + P::choicesOf (P::M1Dst)[dst]);
     for (const int slot : slots)
     {
-        const int base = P::M1Src + slot * P::slotStride;
+        const int base = P::slotBase (slot);
         juce::PopupMenu sub;
         addModulationSlotItems (sub, proc, slot);
         const float amount = proc.paramValue (base + 2);
@@ -3848,7 +4056,14 @@ void ReanimaEditor::showModulationMenu (juce::Component& knob, int param)
 
 void ReanimaEditor::timerCallback()
 {
+    const Diagnostics::Operation operation ("Dibujar la ventana");
+    if (logDot.isVisible() != Diagnostics::unseen())
+    {
+        logDot.setVisible (Diagnostics::unseen());
+        logDot.toFront (false);
+    }
     meter->update (proc.takeMeterReading());
+    updateDimmed();
     // a source held over a tab opens it (0.35 s), so it can be dropped on a knob of another page
     if (ModDrag::dragging > 0)
     {
@@ -3872,16 +4087,20 @@ void ReanimaEditor::timerCallback()
         liveFrame();
 
     // Each engine has its own controls; LOOP has its own instead of the engine's.
-    const bool looping = (int) proc.paramValue (P::PlayMode) == P::PlayLoop;
-    const int engine = ! looping ? (int) proc.paramValue (P::Engine)
+    // Trozo ONE SHOT: in LOOP · Slice, ONE SHOT's controls (the slice plays as one), with the switch and arrows.
+    const bool looping = (int) proc.paramValue (P::PlayMode) == P::PlayLoop, shot = proc.shotModeOn();
+    const int engine = ! looping || shot ? (int) proc.paramValue (P::Engine)
                      : (int) proc.paramValue (P::LoopKind) == P::LoopSlice ? slicePanel : loopPanel;
-    if (engine != shownEngine)
+    if (engine + (looping ? 1000 : 0) != shownEngine)       // (an engine's panel in LOOP is Trozo ONE SHOT's)
     {
-        shownEngine = engine;
+        shownEngine = engine + (looping ? 1000 : 0);
         showEngineControls (engine);
         playToggle->button.setButtonText (looping ? "LOOP" : "ONE SHOT");
-        engineChoice->setAlpha (looping ? 0.38f : 1.0f);
+        engineChoice->setAlpha (looping && ! shot ? 0.38f : 1.0f);
     }
+    for (auto* strip : shotStrips)
+        if (strip->isVisible())
+            strip->update();
     if (looping && loopInfo != nullptr)
     {
         const auto text = loopText();
@@ -3926,6 +4145,7 @@ void ReanimaEditor::timerCallback()
     }
 
     waveform.playheads.update();
+    waveform.refreshNoteInfo();
     editToolbar->refresh();
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());

@@ -68,6 +68,33 @@ Pattern Pattern::fromString (const juce::String& text)
     return p;
 }
 
+bool stepSounds (const Pattern& p, int step, float density) noexcept
+{
+    const auto drawn = [&p] (int k) { return p.at (On, k) > 0.5f; };
+    if (std::abs (density) < 0.005f)
+        return drawn (step);
+    // from the strongest of the bar to the weakest: the beats, the halves of the beats, the rest
+    static constexpr int strength[maxSteps] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
+    const int len = juce::jlimit (1, maxSteps, p.length[(size_t) On]);
+    int active = 0;
+    for (int k = 0; k < len; ++k)
+        active += drawn (k) ? 1 : 0;
+    const bool adding = density > 0.0f;
+    if (drawn (step) == adding)
+        return adding;          // drawn and adding: it stays; not drawn and taking away: it does not come
+    const float amount = juce::jlimit (-1.0f, 1.0f, density);
+    const int chosen = adding ? juce::roundToInt ((float) (len - active) * amount)
+                              : std::max (1, juce::roundToInt ((float) active * (1.0f + amount)));
+    int before = 0;             // those like it (not drawn, or drawn) that are stronger
+    for (const int k : strength)
+    {
+        if (k == step)
+            break;
+        before += k < len && drawn (k) != adding ? 1 : 0;
+    }
+    return before < chosen;
+}
+
 // 29-11-2026: each lane draws a style of its own first, then its values in that style; Generar now and then gives a
 // lane another length (lanes that drift against each other). The notes stay degrees of the key, as always.
 void generate (Pattern& p, int lane, float density, juce::Random& rng)
@@ -607,7 +634,7 @@ void Player::playStep (juce::int64 step, juce::int64 atSample, double stepSample
     int at[numLanes];
     for (int l = 0; l < numLanes; ++l)
         at[l] = indexOf (l);
-    if (p.at (On, at[On]) < 0.5f || heldCount <= 0)
+    if (! stepSounds (p, at[On], s.density) || heldCount <= 0)
         return;
     if (rng.nextFloat() >= p.at (Chance, at[Chance]))
         return;

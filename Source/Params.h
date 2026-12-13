@@ -120,6 +120,12 @@ enum Id : int
     // through (the keys play as they come) whatever their own switches say. A click on it also opens and closes CHD's
     // keyboard panel under the window.
     SecChdSeq,
+    // 13-12-2026: rows 9 to 16 of the matrix (rows 1 to 8 are M1Src... above; P::slotBase finds any of them).
+    M9Src, M9Dst, M9Amt, M10Src, M10Dst, M10Amt, M11Src, M11Dst, M11Amt, M12Src, M12Dst, M12Amt,
+    M13Src, M13Dst, M13Amt, M14Src, M14Dst, M14Amt, M15Src, M15Dst, M15Amt, M16Src, M16Dst, M16Amt,
+    // 13-12-2026: LOOP · Slice's Trozo ONE SHOT: on, every key plays the slice chosen (its place in the keys' order,
+    // 1 to 128) as a one shot of its own, at the key's pitch, through all of ONE SHOT (engines, ADSR, filter, FX).
+    SliceShot, SliceShotPick,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase
@@ -138,8 +144,16 @@ constexpr int fxParam (int slot, int k) noexcept { return fxType (slot) + 3 + k;
 
 constexpr int numLfos = 3;
 constexpr int lfoStride = Lfo2Rate - Lfo1Rate;
-constexpr int numSlots = 8;
+constexpr int numSlots = 16;
 constexpr int slotStride = M2Src - M1Src;
+constexpr int slotBase (int slot) noexcept { return slot < 8 ? M1Src + slot * slotStride : M9Src + (slot - 8) * slotStride; }
+// The matrix row of a parameter (-1: none) and which of its three it is (source, destination, amount).
+constexpr int matrixRowOf (int index) noexcept
+{
+    return index >= M1Src && index <= M8Amt ? (index - M1Src) / slotStride : index >= M9Src && index <= M16Amt ? 8 + (index - M9Src) / slotStride : -1;
+}
+constexpr int matrixPartOf (int index) noexcept { return matrixRowOf (index) < 0 ? -1 : index - slotBase (matrixRowOf (index)); }
+constexpr int diceSlots = 8;        // the dice's rolls use the first 8 rows, as they always did
 
 enum EngineMode { EngineRebuild, EngineReenvelope, EngineResynth, EngineHybrid, EngineGranular, EngineDrone };
 enum SustainTypeId { SustainNatural, SustainHold };
@@ -177,6 +191,14 @@ enum ModDest
     DstNone, DstPitch, DstVolume, DstPan, DstCutoff, DstRes, DstDrive, DstMorph,
     DstStart, DstSpray, DstGrain, DstDetune, DstLfo1Rate, DstLfo2Rate, DstTransient, DstBow, DstBreath, DstFine,
     DstXyX, DstXyY,     // 07-12-2026: STEP FX's XY pad (after the voices: the newest note's modulation, or the sources that need none)
+    // 13-12-2026. In each voice: the filter's Dry/Wet and Env 2 amount, LFO 3's speed, engine E's grains (density, random
+    // pitch, width), B and D's Movimiento and Mezcla gran., C's noise, F's harmonics, tone/noise and stereo.
+    DstFltMix, DstFltEnv, DstLfo3Rate, DstGrainDensity, DstGrainPitch, DstGrainWidth, DstMotion, DstGrainBlend, DstNoise,
+    DstDroneHarm, DstDroneTonal, DstDroneWidth,
+    // After the voices, as the XY pad: the rack's levels and sends, ARP · SEQ's Gate, Swing and Densidad, MASTER's
+    // Amount and Character.
+    DstFxMain, DstBus1Send, DstBus2Send, DstBus1Level, DstBus2Level, DstArpGate, DstArpSwing, DstArpDensity,
+    DstMstAmount, DstMstCharacter,
     NumDests
 };
 

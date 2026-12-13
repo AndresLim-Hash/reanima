@@ -120,7 +120,8 @@ int movement (const Notes& v, const Notes& before) noexcept
 }
 }
 
-void build (int keyNote, const Settings& s, int keyRoot, int keyScale, const Notes& previous, Notes& voices, int& bass) noexcept
+void build (int keyNote, const Settings& s, int keyRoot, int keyScale, const Notes& previous, Notes& voices, int& bass,
+            Notes* unshifted) noexcept
 {
     const auto iv = intervalsFor (keyNote, s, keyRoot, keyScale);
     Notes base;
@@ -145,16 +146,31 @@ void build (int keyNote, const Settings& s, int keyRoot, int keyScale, const Not
         }
     }
     // never out of the keyboard: the whole chord an octave in
-    while (chosen.count > 0 && chosen.note[0] < 0)
-        for (int i = 0; i < chosen.count; ++i)
-            chosen.note[(size_t) i] += 12;
-    while (chosen.count > 0 && chosen.note[(size_t) chosen.count - 1] > 127)
-        for (int i = 0; i < chosen.count; ++i)
-            chosen.note[(size_t) i] -= 12;
-    voices = {};
+    const auto inside = [] (Notes& v)
+    {
+        while (v.count > 0 && v.note[0] < 0)
+            for (int i = 0; i < v.count; ++i)
+                v.note[(size_t) i] += 12;
+        while (v.count > 0 && v.note[(size_t) v.count - 1] > 127)
+            for (int i = 0; i < v.count; ++i)
+                v.note[(size_t) i] -= 12;
+    };
+    const auto voicesOf = [] (const Notes& v)
+    {
+        Notes n;
+        for (int i = 0; i < v.count; ++i)
+            n.add (v.note[(size_t) i]);
+        n.sort();
+        return n;
+    };
+    inside (chosen);
+    if (unshifted != nullptr)
+        *unshifted = voicesOf (chosen);
+    // Octava: the whole chord (its bass is found under it), as far as it stays on the keyboard
     for (int i = 0; i < chosen.count; ++i)
-        voices.add (chosen.note[(size_t) i]);
-    voices.sort();
+        chosen.note[(size_t) i] += 12 * s.octave;
+    inside (chosen);
+    voices = voicesOf (chosen);
 
     bass = -1;
     if (s.bass == BassOff || voices.count == 0)
@@ -284,14 +300,10 @@ void Player::chordFor (const Key& k, const Settings& s, int at, juce::MidiBuffer
         leadFrom = lastVoices;
     Notes voices;
     int bass = -1;
-    // Octava (08-12-2026): the root moved by whole octaves (as far as it stays a MIDI note), so the key and the
-    // degree are the same and the chord, its voicing and its bass move with it
-    int root = k.note + 12 * s.octave;
-    while (root > 127) root -= 12;
-    while (root < 0) root += 12;
-    build (root, s, k.keyRoot, k.keyScale, leadFrom, voices, bass);
+    Notes unshifted;
+    build (k.note, s, k.keyRoot, k.keyScale, leadFrom, voices, bass, &unshifted);
     apply (voices, bass, at, k.velocity, k.channel, s, out);
-    lastVoices = voices;
+    lastVoices = unshifted;
     lastBass = bass;
 }
 

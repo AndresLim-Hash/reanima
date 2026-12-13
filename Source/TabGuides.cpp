@@ -418,12 +418,12 @@ void filterPage (Writer& w)
 //==============================================================================
 void matrixPage (Writer& w)
 {
-    const int row1 = P::M1Src, row2 = P::M1Src + P::slotStride, row3 = P::M1Src + 2 * P::slotStride;
+    const int row1 = P::M1Src, row2 = P::M1Src + P::slotStride, row3 = P::slotBase (2);
 
     w.level = 1;
     w.motto ("Su respiración: lo que se mueve y lo que mueve.");
     w.add ("La matriz",
-           "Ocho conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. "
+           "Dieciséis conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. "
            "También se crean arrastrando una fuente sobre un mando.",
            w.section ("MATRIZ DE MODULACIÓN"),
            "", "", "rellena las filas de arriba abajo.");

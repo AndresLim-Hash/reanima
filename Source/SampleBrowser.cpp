@@ -149,12 +149,13 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
     fileList.setWantsKeyboardFocus (true);
     auto& header = fileList.getHeader();
     header.addColumn ("Nombre", ColName, 260, 120, 900);
-    header.addColumn ("Instrumento", ColInstrument, 92, 60, 160);
+    header.addColumn ("Familia", ColInstrument, 84, 60, 160);
+    header.addColumn ("Etiquetas", ColTags, 150, 60, 400);
     header.addColumn ("Tipo", ColKind, 76, 50, 140);
     header.addColumn (u8 ("Nota / tono"), ColNote, 78, 50, 140);
     header.addColumn ("BPM", ColBpm, 54, 40, 90);
     header.addColumn (u8 ("Duración"), ColLength, 62, 46, 100);
-    header.addColumn ("Lugar", ColPlace, 180, 60, 600);
+    header.addColumn ("Lugar", ColPlace, 140, 60, 600);
     header.setColour (juce::TableHeaderComponent::backgroundColourId, Theme::panel);
     header.setColour (juce::TableHeaderComponent::textColourId, Theme::text);
     header.setColour (juce::TableHeaderComponent::outlineColourId, Theme::panelEdge);
@@ -165,9 +166,13 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
     upButton.onClick = [this] { if (folder.getParentDirectory() != folder && folder != root) openFolder (folder.getParentDirectory()); };
     addAndMakeVisible (upButton);
 
-    search.setTextToShowWhenEmpty (u8 ("Buscar por nombre o carpeta..."), Theme::dim);
+    search.setTextToShowWhenEmpty (u8 ("Buscar: nombre, carpeta o etiqueta (kick, bajo, house...)"), Theme::dim);
+    search.setTooltip (u8 ("Cada palabra que es una etiqueta (en inglés o en español: «bass» o «bajo», «hi hat», «deep house») pide esa etiqueta; "
+                           "cualquier otra palabra tiene que estar entera en el nombre o en las carpetas (no dentro de otra: «hat» ya no encuentra «what»). "
+                           "Busca en todas las bibliotecas salvo que elijas otra cosa en el primer filtro."));
+    addAndMakeVisible (tagBar);
     search.setFont (Theme::font (13.0f));
-    search.onTextChange = [this] { searchCountdown = 9; };     // 0.3 s after the last key
+    search.onTextChange = [this] { searchCountdown = 9; byRelevance = true; };     // 0.3 s after the last key
     search.onReturnKey = [this] { searchCountdown = 1; };
     addAndMakeVisible (search);
 
@@ -227,7 +232,8 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
         addAndMakeVisible (c);
     };
     combo (scopeBox, { "En esta carpeta", "En esta biblioteca", "En todas las bibliotecas" },
-           "Dónde buscan los filtros y el texto: la carpeta abierta (con sus subcarpetas), su biblioteca entera o todas.");
+           "Dónde buscan los filtros y el texto: la carpeta abierta (con sus subcarpetas), su biblioteca entera o todas (lo normal).");
+    scopeBox.setSelectedItemIndex (ScopeAll, juce::dontSendNotification);      // 13-12-2026: everywhere, unless asked
     combo (harmonyBox, { "Notas y acordes", "Solo notas", "Solo acordes" }, "Nota sola o acorde (del nombre, o estimado del sonido).");
     {
         juce::StringArray roots { "Cualquier tono" };
@@ -246,8 +252,18 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
         b->onClick = [this, b] { showFilterMenu (b == &instrumentButton); };
         addAndMakeVisible (*b);
     }
-    instrumentButton.setTooltip (u8 ("Instrumento (piano, bajo, batería...): del nombre del archivo o de sus carpetas, contrastado con el sonido. "
-                                     "Puedes elegir varios."));
+    instrumentButton.setTooltip (u8 ("Familia (piano, bajo, batería...): la de sus etiquetas (palabras enteras del nombre, o una carpeta que es solo "
+                                     "una categoría como «Kicks»). Puedes elegir varias."));
+    for (int c = 0; c < Tags::NumCategories; ++c)
+    {
+        auto& b = tagButtons[c];
+        b.onClick = [this, c] { showTagFilterMenu ((Tags::Category) c, tagButtons[c]); };
+        addAndMakeVisible (b);
+    }
+    tagButtons[Tags::Instrument].setTooltip (u8 ("Instrumento concreto (kick, snare, 808, pluck, pad...): sus etiquetas. Varios: cualquiera de ellos."));
+    tagButtons[Tags::Type].setTooltip (u8 ("One-shot, loop o fill, por sus etiquetas. Varios: cualquiera de ellos."));
+    tagButtons[Tags::Genre].setTooltip (u8 ("Género (house, techno, hip hop, lo-fi...): del nombre o de una carpeta que solo dice el género. Varios: cualquiera."));
+    tagButtons[Tags::Character].setTooltip (u8 ("Carácter (dark, warm, punchy, reversed...): solo del nombre del archivo. Varios: cualquiera."));
     kindButton.setTooltip (u8 ("Tipo: one-shot, loop, textura, ambiente, drone o frase. Puedes elegir varios."));
     bpmLabel.setText ("BPM", juce::dontSendNotification);
     keyLabel.setText ("Tonalidad", juce::dontSendNotification);
@@ -467,6 +483,7 @@ void SampleBrowser::refreshRows()
     if (recentMode && ! searching())
     {
         fillKnown();
+        countTags();
         fileList.updateContent();
         fileList.repaint();
         return;
@@ -487,6 +504,7 @@ void SampleBrowser::refreshRows()
         rows.insert (rows.end(), files.begin(), files.end());
         fillKnown();
         sortRows();
+        countTags();
         pathLabel.setText (folder.getRelativePathFrom (root.getParentDirectory()), juce::dontSendNotification);
         status.setText (juce::String ((int) files.size()) + u8 (" archivos de audio"), juce::dontSendNotification);
     }
@@ -512,6 +530,7 @@ void SampleBrowser::refreshRows()
             rows.push_back (std::move (r));
         }
         sortRows();
+        countTags();
         pathLabel.setText (showingErrors ? u8 ("Archivos que no se pudieron analizar")
                                          : (scope == ScopeAll ? u8 ("Todas las bibliotecas")
                                                               : scope == ScopeLibrary || folder == root ? (currentSource >= 0 ? sources[(size_t) currentSource].name : juce::String())
@@ -561,10 +580,13 @@ void SampleBrowser::fillKnown()
 void SampleBrowser::sortRows()
 {
     const auto key = [this] (const Row& r) -> juce::String { return cellText (r, sortColumn); };
+    const bool relevance = byRelevance && filter.text.isNotEmpty();
     std::stable_sort (rows.begin(), rows.end(), [&] (const Row& a, const Row& b)
     {
         if (a.folder != b.folder)
             return a.folder;            // folders first
+        if (relevance && a.entry.relevance != b.entry.relevance)
+            return a.entry.relevance > b.entry.relevance;      // a word in the name before one only in the folders
         if (sortColumn == ColBpm || sortColumn == ColLength)
         {
             const double x = sortColumn == ColBpm ? a.entry.bpm : a.entry.seconds, y = sortColumn == ColBpm ? b.entry.bpm : b.entry.seconds;
@@ -584,6 +606,7 @@ void SampleBrowser::sortOrderChanged (int column, bool forwards)
 {
     sortColumn = column;
     sortForwards = forwards;
+    byRelevance = false;
     sortRows();
     fileList.updateContent();
     fileList.repaint();
@@ -719,8 +742,14 @@ void SampleBrowser::updateFilterButtons()
                 names.add (u8 (name (i)));
         return names.isEmpty() ? u8 (none) : names.joinIntoString (", ");
     };
-    instrumentButton.setButtonText (chosen (filter.instruments, Catalog::NumInstruments, Catalog::instrumentName, "Instrumento: cualquiera"));
+    instrumentButton.setButtonText (chosen (filter.instruments, Catalog::NumInstruments, Catalog::instrumentName, "Familia: cualquiera"));
     kindButton.setButtonText (chosen (filter.kinds, Catalog::NumKinds, Catalog::kindName, "Tipo: cualquiera"));
+    for (int c = 0; c < Tags::NumCategories; ++c)
+    {
+        juce::String chosenTags = Tags::text (filter.anyOf[c]);
+        static const char* none[] = { "Instrumento: cualq.", "One-shot / loop", "Género: cualquiera", "Carácter: cualquiera" };
+        tagButtons[c].setButtonText (chosenTags.isEmpty() ? u8 (none[c]) : chosenTags);
+    }
     const int library = libraryOfSource (currentSource);
     int failed = 0;
     if (library >= 0)
@@ -847,6 +876,7 @@ juce::String SampleBrowser::cellText (const Row& r, int column) const
         }
         case ColBpm:        return e.bpm > 0.0f ? juce::String (e.bpm, std::abs (e.bpm - std::round (e.bpm)) < 0.05f ? 0 : 1) : juce::String();
         case ColLength:     return lengthText (e.seconds);
+        case ColTags:       return Tags::text (e.tags);
         case ColPlace:
         {
             if (e.error.isNotEmpty())
@@ -919,7 +949,9 @@ juce::String SampleBrowser::getCellTooltip (int row, int column)
     switch (column)
     {
         case ColInstrument: return e.instrument >= 0 ? sureText (e.instFrom, e.instSure) + (e.instWord.isNotEmpty() ? u8 (" («") + e.instWord + u8 ("»)") : juce::String())
-                                                     : u8 ("desconocido");
+                                                     : u8 ("desconocida: ninguna etiqueta dice su familia");
+        case ColTags:       return (e.tags.any() ? Tags::text (e.tags) : u8 ("Sin etiquetas: nada en su nombre ni en sus carpetas lo dice con seguridad"))
+                                 + (e.tagsEdited ? u8 ("\n(corregidas por ti)") : juce::String()) + u8 ("\nClic derecho: añadir o quitar etiquetas");
         case ColKind:       return e.kind >= 0 ? sureText (e.kindFrom, e.kindSure) : u8 ("desconocido");
         case ColBpm:        return e.bpm > 0.0f ? sureText (e.bpmFrom, e.bpmSure) : u8 ("desconocido");
         case ColNote:       return u8 ("Nota: ") + (e.noteFrom != Catalog::From::Unknown ? levelSureText (e.noteFrom, e.noteSure, e.noteLevel) : u8 ("desconocida"))
@@ -927,6 +959,8 @@ juce::String SampleBrowser::getCellTooltip (int row, int column)
                                  + (e.tonalRoot >= 0 && e.keyRoot < 0 && e.noteClass < 0 ? u8 ("\nNota predominante: ") + Catalog::predominantText (e) + u8 (" (la que más suena; no es una tonalidad)") : juce::String())
                                  + (e.chordRoot >= 0 ? u8 ("\nAcorde: ") + Catalog::chordText (e) + u8 (" · ") + levelSureText (e.harmonyFrom, e.harmonySure, e.harmonyLevel) : juce::String())
                                  + (Catalog::tonalText (e).isNotEmpty() ? u8 ("\nEl análisis oye: ") + Catalog::tonalText (e) : juce::String())
+                                 + (Catalog::notesText (e).isNotEmpty() ? u8 ("\nNotas que suenan: ") + Catalog::notesText (e) : juce::String())
+                                 + (Catalog::chordQualityText (e).isNotEmpty() ? u8 ("\nAcorde: ") + Catalog::chordQualityText (e) : juce::String())
                                  + u8 ("\n(«?»: una estimación, no una tonalidad o nota segura)");
         default:            return e.path + (e.duplicateOf >= 0 ? u8 ("\nDuplicado: el mismo audio está en otro sitio") : juce::String())
                                  + (e.moved ? u8 ("\nMovido o renombrado: su análisis se ha conservado") : juce::String());
@@ -964,7 +998,16 @@ void SampleBrowser::loadRow (int row)
     fileList.repaint();
 }
 
-void SampleBrowser::cellClicked (int row, int, const juce::MouseEvent&) { preview (row); }
+void SampleBrowser::cellClicked (int row, int, const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        fileList.selectRow (row);
+        showTagMenu (row);
+        return;
+    }
+    preview (row);
+}
 void SampleBrowser::cellDoubleClicked (int row, int, const juce::MouseEvent&) { activate (row); }
 void SampleBrowser::returnKeyPressed (int row) { activate (row); }
 void SampleBrowser::selectedRowsChanged (int row)     // the arrow keys hear each one
@@ -1068,10 +1111,14 @@ void SampleBrowser::paintCard (juce::Graphics& g, juce::Rectangle<int> area)
             g.drawText (from, l, juce::Justification::centredRight, true);
         }
     };
-    line ("Instrumento", u8 (Catalog::instrumentName (e.instrument)), e.instrument >= 0 ? sureText (e.instFrom, e.instSure) : juce::String());
+    line ("Familia", u8 (Catalog::instrumentName (e.instrument)), e.instrument >= 0 ? sureText (e.instFrom, e.instSure) : juce::String());
+    line ("Etiquetas", Tags::text (e.tags), e.tagsEdited ? u8 ("tuyas") : e.tags.any() ? u8 ("nombre / carpeta") : juce::String());
     line ("Tipo", u8 (Catalog::kindName (e.kind)), e.kind >= 0 ? sureText (e.kindFrom, e.kindSure) : juce::String());
     line ("Contenido", Catalog::tonalText (e), e.tonalWhat != 0 ? u8 ("análisis") : juce::String());
-    line ("Nota/acorde", u8 (Catalog::harmonyName (e.harmony)) + (e.chordRoot >= 0 && e.harmony == Catalog::Chord ? u8 (" ") + Catalog::chordText (e) : juce::String()),
+    // 13-12-2026: the notes heard (never exact: an estimate unless the analysis is at its high level) and the chord's quality
+    line ("Notas", Catalog::notesText (e), e.notesMask != 0 ? (e.tonalLevel >= 3 ? u8 ("análisis") : u8 ("análisis · estimación")) : juce::String());
+    line ("Nota/acorde", e.chordRoot >= 0 && e.harmony == Catalog::Chord ? u8 ("Acorde ") + Catalog::chordQualityText (e) + " (" + Catalog::chordText (e) + ")" + (e.harmonyLevel == 2 ? "?" : "")
+                                                                       : u8 (Catalog::harmonyName (e.harmony)),
           e.harmony >= 0 ? levelSureText (e.harmonyFrom, e.harmonySure, e.harmonyLevel) : juce::String());
     line ("Nota", noteCellText (e), e.noteFrom != Catalog::From::Unknown ? levelSureText (e.noteFrom, e.noteSure, e.noteLevel) : juce::String());
     line ("Tonalidad", e.keyRoot >= 0 ? u8 (KeyDetect::noteName (e.keyRoot)) + (e.keyMinor ? u8 (" menor") : u8 (" mayor")) + (e.keyLevel == 2 ? u8 ("?") : juce::String()) : juce::String(),
@@ -1147,8 +1194,20 @@ void SampleBrowser::resized()
     filterTitle.setBounds (right.removeFromTop (18));
     const auto rowOf = [&right] (int h) { auto x = right.removeFromTop (h); right.removeFromTop (4); return x; };
     scopeBox.setBounds (rowOf (24));
-    instrumentButton.setBounds (rowOf (24));
-    kindButton.setBounds (rowOf (24));
+    {
+        auto a = rowOf (24);
+        instrumentButton.setBounds (a.removeFromLeft (a.getWidth() / 2 - 2));
+        a.removeFromLeft (4);
+        tagButtons[Tags::Instrument].setBounds (a);
+        auto b = rowOf (24);
+        kindButton.setBounds (b.removeFromLeft (b.getWidth() / 2 - 2));
+        b.removeFromLeft (4);
+        tagButtons[Tags::Type].setBounds (b);
+        auto c = rowOf (24);
+        tagButtons[Tags::Genre].setBounds (c.removeFromLeft (c.getWidth() / 2 - 2));
+        c.removeFromLeft (4);
+        tagButtons[Tags::Character].setBounds (c);
+    }
     harmonyBox.setBounds (rowOf (24));
     {
         auto k = rowOf (24);
@@ -1180,12 +1239,163 @@ void SampleBrowser::resized()
     top.removeFromLeft (6);
     search.setBounds (top.removeFromRight (std::min (280, top.getWidth() / 2)));
     pathLabel.setBounds (top);
-    r.removeFromTop (6);
+    r.removeFromTop (4);
+    tagBar.setBounds (r.removeFromTop (24));
+    r.removeFromTop (4);
     fileList.setBounds (r);
     // the name takes what the other columns leave
     auto& header = fileList.getHeader();
     int others = 0;
-    for (const int c : { (int) ColInstrument, (int) ColKind, (int) ColNote, (int) ColBpm, (int) ColLength, (int) ColPlace })
+    for (const int c : { (int) ColInstrument, (int) ColTags, (int) ColKind, (int) ColNote, (int) ColBpm, (int) ColLength, (int) ColPlace })
         others += header.getColumnWidth (c);
     header.setColumnWidth (ColName, std::max (140, r.getWidth() - others - 18));
+}
+
+//==============================================================================
+// 13-12-2026: tags (Splice-like), their bar, their menus and the right click that corrects them.
+void SampleBrowser::countTags()
+{
+    std::vector<int> counts ((size_t) Tags::count(), 0);
+    for (const auto& r : rows)
+        if (! r.folder && r.known)
+            for (int t = 0; t < Tags::count(); ++t)
+                if (r.entry.tags.test ((size_t) t))
+                    ++counts[(size_t) t];
+    tagCounts.clear();
+    for (int t = 0; t < Tags::count(); ++t)
+        if (counts[(size_t) t] > 0 || filter.tags.test ((size_t) t))
+            tagCounts.push_back ({ t, counts[(size_t) t] });
+    std::stable_sort (tagCounts.begin(), tagCounts.end(), [] (const auto& a, const auto& b) { return a.second > b.second; });
+    tagBar.layout();
+    tagBar.repaint();
+}
+
+void SampleBrowser::TagBar::layout()
+{
+    chips.clear();
+    const auto font = Theme::font (11.5f);
+    int x = 0;
+    const auto place = [&] (int tag, int count, bool on)
+    {
+        const auto label = juce::String::fromUTF8 (Tags::name (tag)) + (on ? juce::String::fromUTF8 ("  \xc3\x97") : "  " + juce::String (count));
+        const int w = juce::GlyphArrangement::getStringWidthInt (font, label) + 16;
+        if (x + w > getWidth())
+            return false;
+        chips.push_back ({ tag, count, on, { x, 2, w, getHeight() - 4 } });
+        x += w + 5;
+        return true;
+    };
+    for (int t = 0; t < Tags::count(); ++t)
+        if (owner.filter.tags.test ((size_t) t))
+            place (t, 0, true);
+    for (const auto& [t, n] : owner.tagCounts)
+        if (! owner.filter.tags.test ((size_t) t) && n < owner.entryCount() + 1)
+            if (! place (t, n, false))
+                break;
+}
+
+void SampleBrowser::TagBar::paint (juce::Graphics& g)
+{
+    g.setFont (Theme::font (11.5f));
+    if (chips.empty())
+    {
+        g.setColour (Theme::dim);
+        g.drawText (juce::String::fromUTF8 ("Etiquetas: aparecen las de lo que se muestra (clic: filtrar por ella). Clic derecho en un archivo: corregir las suyas."),
+                    getLocalBounds(), juce::Justification::centredLeft, true);
+        return;
+    }
+    for (const auto& c : chips)
+    {
+        const auto b = c.bounds.toFloat();
+        const auto colour = Tags::categoryOf (c.tag) == Tags::Genre ? Theme::accent2 : Tags::categoryOf (c.tag) == Tags::Character ? Theme::warning
+                          : Tags::categoryOf (c.tag) == Tags::Type ? Theme::good : Theme::accent;
+        g.setColour (c.on ? colour.withAlpha (0.85f) : Theme::well);
+        g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+        g.setColour (colour.withAlpha (c.on ? 1.0f : 0.55f));
+        g.drawRoundedRectangle (b.reduced (0.5f), b.getHeight() * 0.5f, 1.0f);
+        g.setColour (c.on ? Theme::panel : Theme::text);
+        const auto label = juce::String::fromUTF8 (Tags::name (c.tag)) + (c.on ? juce::String::fromUTF8 ("  \xc3\x97") : "  " + juce::String (c.count));
+        g.drawText (label, c.bounds, juce::Justification::centred, false);
+    }
+}
+
+void SampleBrowser::TagBar::mouseUp (const juce::MouseEvent& e)
+{
+    for (const auto& c : chips)
+        if (c.bounds.contains (e.getPosition()))
+        {
+            owner.filter.tags.flip ((size_t) c.tag);
+            owner.refreshRows();
+            return;
+        }
+}
+
+void SampleBrowser::showTagFilterMenu (Tags::Category category, juce::Component& button)
+{
+    juce::PopupMenu menu;
+    auto& chosen = filter.anyOf[category];
+    menu.addItem (1000, u8 ("Cualquiera"), true, chosen.none());
+    menu.addSeparator();
+    // how many of what is shown have each: the ones there are first
+    for (int t = 0; t < Tags::count(); ++t)
+        if (Tags::categoryOf (t) == category)
+        {
+            int n = 0;
+            for (const auto& [tag, count] : tagCounts)
+                if (tag == t)
+                    n = count;
+            menu.addItem (1 + t, juce::String::fromUTF8 (Tags::name (t)) + (n > 0 ? "  (" + juce::String (n) + ")" : juce::String()), true, chosen.test ((size_t) t));
+        }
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button), [self, category] (int r)
+    {
+        if (self == nullptr || r <= 0)
+            return;
+        auto& bits = self->filter.anyOf[category];
+        if (r == 1000)
+            bits.reset();
+        else
+            bits.flip ((size_t) (r - 1));
+        self->refreshRows();
+    });
+}
+
+void SampleBrowser::showTagMenu (int row)
+{
+    if (row < 0 || row >= (int) rows.size() || rows[(size_t) row].folder || ! rows[(size_t) row].known)
+        return;
+    const auto entry = rows[(size_t) row].entry;
+    juce::PopupMenu menu;
+    menu.addSectionHeader (u8 ("Etiquetas de ") + entry.name);
+    for (int c = 0; c < Tags::NumCategories; ++c)
+    {
+        juce::PopupMenu sub;
+        for (int t = 0; t < Tags::count(); ++t)
+            if (Tags::categoryOf (t) == c)
+                sub.addItem (1 + t, juce::String::fromUTF8 (Tags::name (t)), true, entry.tags.test ((size_t) t));
+        menu.addSubMenu (u8 (Tags::categoryName ((Tags::Category) c)), sub);
+    }
+    menu.addSeparator();
+    menu.addItem (1000, u8 ("Volver a las automáticas"), entry.tagsEdited);
+    menu.addSectionHeader (u8 ("Se guardan solo en Reanima: el archivo no se toca."));
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&fileList), [self, entry] (int r)
+    {
+        if (self == nullptr || r <= 0)
+            return;
+        auto& user = self->catalogue->userTags();
+        if (r == 1000)
+            user.reset (entry);
+        else
+            user.set (entry, r - 1, ! entry.tags.test ((size_t) (r - 1)), entry.autoTags);
+        if (self->searching())
+            self->refreshRows();
+        else
+        {
+            self->fillKnown();
+            self->countTags();
+            self->fileList.repaint();
+        }
+        self->repaint (self->cardArea);
+    });
 }

@@ -51,7 +51,7 @@ private:
         bool known = false;         // in the catalogue
         Catalog::Entry entry;
     };
-    enum Column { ColName = 1, ColInstrument, ColKind, ColNote, ColBpm, ColLength, ColPlace };
+    enum Column { ColName = 1, ColInstrument, ColKind, ColNote, ColBpm, ColLength, ColPlace, ColTags };
     enum Scope { ScopeFolder, ScopeLibrary, ScopeAll };
 
     // the table
@@ -59,6 +59,7 @@ private:
     void paintRowBackground (juce::Graphics&, int row, int width, int height, bool selected) override;
     void paintCell (juce::Graphics&, int row, int column, int width, int height, bool selected) override;
     void cellClicked (int row, int column, const juce::MouseEvent&) override;
+    void showTagMenu (int row);         // a right click on a file: its tags, to add or take away
     void cellDoubleClicked (int row, int column, const juce::MouseEvent&) override;
     void returnKeyPressed (int row) override;
     void selectedRowsChanged (int row) override;
@@ -79,6 +80,8 @@ private:
     void preview (int row);
     void loadRow (int row);
     void showFilterMenu (bool instruments);
+    void showTagFilterMenu (Tags::Category category, juce::Component& button);
+    void countTags();                   // what the tag bar offers: the tags of the rows shown, the most frequent first
     void updateFilterButtons();
     void clearFilters();
     int libraryOfSource (int index) const;
@@ -112,6 +115,22 @@ private:
     // the filters (right column)
     juce::ComboBox scopeBox, harmonyBox, keyRootBox, keyModeBox, soundBox, reliabilityBox;
     juce::TextButton instrumentButton, kindButton, clearButton, rescanButton, errorsButton;
+    juce::TextButton tagButtons[Tags::NumCategories];      // 13-12-2026: Instrumento, Tipo, Género, Carácter (tags)
+    // The tag bar over the list (as Splice's): the tags asked for (lit, a click takes them away), then the most frequent
+    // of what is shown, with how many have each (a click asks for it). Right click on a file: its own tags.
+    struct TagBar : juce::Component, juce::SettableTooltipClient
+    {
+        SampleBrowser& owner;
+        explicit TagBar (SampleBrowser& o) : owner (o) {}
+        struct Chip { int tag; int count; bool on; juce::Rectangle<int> bounds; };
+        std::vector<Chip> chips;
+        void layout();
+        void paint (juce::Graphics& g) override;
+        void mouseUp (const juce::MouseEvent& e) override;
+        void resized() override { layout(); }
+    } tagBar { *this };
+    std::vector<std::pair<int, int>> tagCounts;     // tag, rows that have it
+    bool byRelevance = true;                        // a search's rows: the best first, until a column is clicked
     juce::ToggleButton halfDoubleToggle, duplicatesToggle;
     juce::TextEditor bpmMin, bpmMax;
     juce::Label filterTitle, bpmLabel, keyLabel;

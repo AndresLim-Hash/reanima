@@ -175,6 +175,11 @@ const char* controlHelp (int index)
         case SliceThru:     return "Thru: cada tecla toca desde su trozo hasta el final del sample, en vez de parar en el corte siguiente.\nLOOP Slice.";
         case SliceFade:     return "Fundido antes del final de cada trozo, para que un corte en mitad de un sonido no haga clic. "
                                    "2 ms no se oye; súbelo si oyes un clic al final de los trozos largos.\nLOOP Slice.";
+        case SliceShot:     return "Trozo ONE SHOT: encendido, todas las teclas tocan un solo trozo, el elegido con las flechas, como un one shot "
+                                   "propio: cada tecla a su altura, en acordes, con el ADSR y los motores A a F de ONE SHOT. Al soltar la tecla "
+                                   "empieza el Release; si el trozo se acaba antes, termina con su Fundido.\nLOOP Slice; el loop no cambia.";
+        case SliceShotPick: return "El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de EDICIÓN). Las flechas "
+                                   "lo cambian de uno en uno y dan la vuelta en los extremos; las notas que ya suenan siguen con el suyo.";
 
         // TIMBRE
         case VelBright:     return "Brillo (fuerza → brillo): cuanto más suave tocas, más oscura suena la nota, como en un instrumento real. "
@@ -331,7 +336,8 @@ const char* controlHelp (int index)
         case ArpLatch:      return "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde.";
         case ArpSync:       return "Tempo: DAW sigue el tempo del proyecto (y sus compases con el transporte en marcha). Propio usa BPM propio y empieza al pulsar.";
         case ArpBpm:        return "BPM propio: el tempo con Tempo en Propio.";
-        case ArpDensity:    return "Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO).";
+        case ArpDensity:    return "Densidad: cuántos pasos suenan, sin cambiar tu dibujo. En el centro, los pasos tal como están. A la izquierda se van quitando, los débiles primero, hasta dejar el más fuerte; a la derecha se añaden, los fuertes primero, hasta que suenan todos.\n"
+                                   "Se puede automatizar.";
 
         // CHD
         case ChdOn:         return "CHD: cada tecla toca un acorde entero. Desde Do3 las teclas blancas son los grados de la tonalidad en uso (Do3 = I, Re3 = II... Do4 = I una octava más arriba); las negras no suenan. Si2 cambia los botones entre Hold y Latch. De Do2 a La#2, blancas y negras, están los once botones: Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11 y 13; al pulsarlos se encienden en el panel y en el teclado de CHD. Las teclas por debajo de Do2 no suenan.\n"
@@ -431,7 +437,10 @@ const char* matrixHelp (int part)
     {
         case 0:  return "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), "
                         "Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal).";
-        case 1:  return "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles.";
+        case 1:  return "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. "
+                        "Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, "
+                        "Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, "
+                        "y Amount y Character del MASTER (estos últimos siguen a la nota más reciente).";
         default: return "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada.";
     }
 }
@@ -457,8 +466,8 @@ juce::String forParam (int index)
     if (index >= Lfo1Rate && index < Macro1)
         return u8 (lfoHelp ((index - Lfo1Rate) % lfoStride));
 
-    if (index >= M1Src && index < FxMainLevel)
-        return u8 (matrixHelp ((index - M1Src) % slotStride));
+    if (matrixRowOf (index) >= 0)
+        return u8 (matrixHelp (matrixPartOf (index)));
 
     return u8 (controlHelp (index));
 }

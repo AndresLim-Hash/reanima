@@ -54,6 +54,8 @@ float toValue (const ParamSpec& s, float norm);
 float toNorm (const ParamSpec& s, float value);
 int choiceIndex (const ParamSpec& s, float norm);
 juce::String format (const ParamSpec& s, float norm);
+// The value (0..1) of what is typed in a knob's box: as it is shown ("2.50 kHz", "50 %", "1.20 s") or the bare number.
+float parse (const ParamSpec& s, const juce::String& text);
 
 // Value of parameter k of a slot, in real units (index for choices, 0/1 for toggles).
 inline float value (int type, int k, const float* norm) { return toValue (spec (type).params[(size_t) k], norm[k]); }
@@ -141,6 +143,11 @@ private:
     double sampleRate = 48000.0;
     float mainLevel = 1.0f, sendLevel[2] { 0.0f, 0.0f }, busLevel[2] { 1.0f, 1.0f };
     int silentSamples = 0;
+    // 13-12-2026: a bus whose send has gone to 0 keeps running until its own tail is gone (a delay's echoes, a reverb):
+    // before, the bus stopped at once and its tail was cut with a click (a send automated or modulated down to 0).
+    // How long its output has been silent since its send was 0; asleep at the start, so a send never opened costs nothing.
+    static constexpr int busAsleep = 1 << 30;
+    int busRest[2] { busAsleep, busAsleep };
     bool prepared = false;
     const float* sideL = nullptr;
     const float* sideR = nullptr;

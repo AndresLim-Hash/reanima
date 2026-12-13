@@ -10,7 +10,7 @@ namespace
 juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 
 constexpr double listenSeconds = 30.0;      // what the analysis reads of each file
-constexpr int formatVersion = 2;      // 2 (01-12-2026): the analysis of pitch (Tonal); 1 is read, and analysed again
+constexpr int formatVersion = 3;      // 3 (13-12-2026): the notes that sound and the lowest; 2 (01-12-2026): the analysis of pitch (Tonal); 1 is read, and analysed again
 
 // The words that say what a sample is, in Spanish and English, as libraries name their files and folders. A word
 // counts when it is a whole word of the name, or when it is long (5 letters or more) and inside one ("drumloop").
@@ -137,6 +137,7 @@ void writeEntry (juce::OutputStream& o, const Entry& e)
     o.writeByte ((char) e.tonalWhat); o.writeByte ((char) e.tonalLevel); o.writeByte ((char) e.tonalWhy); o.writeByte ((char) e.tonalRoot);
     o.writeByte ((char) e.chordRoot); o.writeByte ((char) e.chordKind);
     o.writeByte ((char) e.keyLevel); o.writeByte ((char) e.noteLevel); o.writeByte ((char) e.harmonyLevel);
+    o.writeShort (e.notesMask); o.writeByte ((char) e.bassPc);
 }
 
 Entry readEntry (juce::InputStream& in, int version)
@@ -160,6 +161,12 @@ Entry readEntry (juce::InputStream& in, int version)
         e.tonalRoot = (juce::int8) in.readByte(); e.chordRoot = (juce::int8) in.readByte(); e.chordKind = (juce::int8) in.readByte();
         e.keyLevel = (juce::int8) in.readByte(); e.noteLevel = (juce::int8) in.readByte(); e.harmonyLevel = (juce::int8) in.readByte();
     }
+    if (version >= 3)
+    {
+        e.notesMask = (juce::int16) in.readShort(); e.bassPc = (juce::int8) in.readByte();
+    }
+    else if (version == 2 && e.stage == 2 && e.error.isEmpty() && e.tonalWhat >= (juce::int8) Tonal::What::Note)
+        e.stage = 1;        // kept as it was (searchable at once), its audio heard again for the notes it has
     else if (e.stage == 2 && e.error.isEmpty())
     {
         // a catalogue from before 01-12-2026: kept as it was (searchable at once), its audio heard again
@@ -227,6 +234,24 @@ juce::String tonalText (const Entry& e)
     return {};
 }
 
+juce::String notesText (const Entry& e)
+{
+    juce::StringArray n;
+    for (int i = 0; i < 12; ++i)
+        if ((e.notesMask & (1 << i)) != 0)
+            n.add (u8 (KeyDetect::noteName (i)));
+    if (n.isEmpty())
+        return {};
+    return n.joinIntoString (u8 (" · ")) + (e.bassPc >= 0 && n.size() > 1 ? u8 (" (grave ") + u8 (KeyDetect::noteName (e.bassPc)) + ")" : juce::String());
+}
+
+juce::String chordQualityText (const Entry& e)
+{
+    if (e.chordRoot < 0 || e.chordKind < 0)
+        return {};
+    return u8 (KeyDetect::noteName (e.chordRoot)) + " " + u8 (Tonal::chordQuality (e.chordKind));
+}
+
 juce::String predominantText (const Entry& e)
 {
     return e.tonalRoot >= 0 ? u8 (KeyDetect::noteName (e.tonalRoot)) : juce::String();
@@ -290,7 +315,9 @@ juce::String Library::stateText() const
 
 bool Filter::active() const noexcept
 {
-    return text.isNotEmpty() || instruments != 0 || kinds != 0 || harmony != 0 || keyRoot >= 0 || keyMode != 0 || reliability == 2 || bpmMin > 0.0f || bpmMax > 0.0f
+    bool menus = false;
+    for (const auto& s : anyOf) menus = menus || s.any();
+    return text.isNotEmpty() || tags.any() || menus || instruments != 0 || kinds != 0 || harmony != 0 || keyRoot >= 0 || keyMode != 0 || reliability == 2 || bpmMin > 0.0f || bpmMax > 0.0f
         || sound != 0 || duplicatesOnly || errorsOnly;
 }
 
@@ -508,6 +535,8 @@ void decide (Entry& e, const NameReading& n, const Heard* heard)
         e.tonalRoot = (juce::int8) (t->what == Tonal::What::Note ? -1 : t->predominant);
         e.chordRoot = (juce::int8) (t->what == Tonal::What::Chord ? t->chordRoot : -1);
         e.chordKind = (juce::int8) (t->what == Tonal::What::Chord ? t->chordKind : -1);
+        e.notesMask = (juce::int16) t->notesMask;
+        e.bassPc = (juce::int8) t->bassPc;
     }
     const bool heardNote = t != nullptr && t->what == Tonal::What::Note && t->level >= Tonal::Level::Medium;
 
@@ -740,10 +769,39 @@ void Catalogue::notice (bool now)
     }
 }
 
+void Catalogue::decorate (Entry& e) const
+{
+    const auto key = e.path + "|" + juce::String ((int) e.stage) + "|" + juce::String ((int) e.metaOneShot);
+    auto it = autoTagCache.find (key);
+    if (it == autoTagCache.end())
+        it = autoTagCache.emplace (key, Tags::automatic (e)).first;
+    e.autoTags = it->second;
+    e.tags = user->apply (e, e.autoTags);
+    e.tagsEdited = user->edited (e);
+    // The family: what the tags say (whole words, category folders); the old reading of the name (a word inside
+    // another, any folder: "Pop Amapiano" made a piano) only when it comes from the file itself or its sound.
+    const int family = Tags::familyOf (e.tags);
+    if (family >= 0)
+    {
+        e.instrument = family;
+        if (e.instFrom != From::Metadata)
+            e.instFrom = e.tagsEdited && Tags::familyOf (e.autoTags) != family ? From::Unknown
+                       : Tags::familyOf (Tags::withFamilies (Tags::ofName (e.name))) == family ? From::Name : From::Folder;
+        e.instSure = 0.85f;
+    }
+    else if (e.instFrom == From::Name || e.instFrom == From::Folder)
+    {
+        e.instrument = InstUnknown;
+        e.instFrom = From::Unknown;
+        e.instSure = 0.0f;
+        e.instWord.clear();
+    }
+}
+
 std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
 {
     std::vector<Entry> out;
-    const auto words = juce::StringArray::fromTokens (f.text.toLowerCase(), " ", "");
+    const auto search = Tags::parse (f.text);
     const float lo = f.bpmMin > 0.0f ? f.bpmMin - (f.bpmMax == f.bpmMin ? 0.5f : 0.0f) : 0.0f;
     const float hi = f.bpmMax > 0.0f ? f.bpmMax + (f.bpmMax == f.bpmMin ? 0.5f : 0.0f) : 1.0e9f;
     const bool bpmAsked = f.bpmMin > 0.0f || f.bpmMax > 0.0f;
@@ -753,9 +811,18 @@ std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
     {
         if (f.library >= 0 && l != f.library)
             continue;
-        for (const auto& e : entries[(size_t) l])
+        for (const auto& stored : entries[(size_t) l])
         {
-            if (f.library >= 0 && f.folder.isNotEmpty() && e.folder != f.folder && ! e.folder.startsWith (f.folder + "/"))
+            if (f.library >= 0 && f.folder.isNotEmpty() && stored.folder != f.folder && ! stored.folder.startsWith (f.folder + "/"))
+                continue;
+            Entry e = stored;
+            decorate (e);
+            if ((e.tags & f.tags) != f.tags)
+                continue;
+            bool menus = true;
+            for (const auto& s : f.anyOf)
+                menus = menus && (s.none() || (e.tags & s).any());
+            if (! menus)
                 continue;
             if (f.errorsOnly != e.error.isNotEmpty() && f.errorsOnly)
                 continue;
@@ -786,16 +853,15 @@ std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
                 continue;
             if (f.sound == 1 && e.tonal != 1) continue;
             if (f.sound == 2 && e.tonal != 0) continue;
-            if (! words.isEmpty())
+            // 13-12-2026: tags (in English or Spanish) and whole words, not pieces of words ("hat" found "what")
+            e.relevance = 0;
+            if (! search.empty())
             {
-                const auto hay = (e.name + " " + e.folder).toLowerCase();
-                bool all = true;
-                for (const auto& w : words)
-                    all = all && hay.contains (w);
-                if (! all)
+                e.relevance = Tags::score (search, e, e.tags);
+                if (e.relevance == 0)
                     continue;
             }
-            out.push_back (e);
+            out.push_back (std::move (e));
             if ((int) out.size() >= limit)
                 return out;
         }
@@ -810,7 +876,11 @@ std::map<juce::String, Entry> Catalogue::inFolder (int library, const juce::Stri
     if (library >= 0 && library < (int) entries.size())
         for (const auto& e : entries[(size_t) library])
             if (e.folder == folder)
-                out.emplace (e.path, e);
+            {
+                auto copy = e;
+                decorate (copy);
+                out.emplace (e.path, std::move (copy));
+            }
     return out;
 }
 
@@ -822,6 +892,7 @@ bool Catalogue::find (const juce::String& path, Entry& out) const
             if (e.path == path)
             {
                 out = e;
+                decorate (out);
                 return true;
             }
     return false;

@@ -14,6 +14,7 @@
 #include "DspUtil.h"
 #include "FactoryPresets.h"
 #include "Dice.h"
+#include "Diagnostics.h"
 
 class ReanimaProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,
@@ -167,6 +168,9 @@ public:
     bool loadPreset (const juce::File& file, PresetLoad* result = nullptr);
     // The preset again, with its sample found elsewhere (moved, or chosen by hand).
     bool loadPresetWithSample (const juce::File& preset, const juce::File& sample);
+    // A preset's name as shown: the factory ones are known inside (projects, favourites) as "Fábrica · X", which tells
+    // them from a preset of the user's called the same; only X is shown (11-12-2026).
+    static juce::String shownPresetName (const juce::String& name);
     juce::String getPresetName() const { return apvts.state.getProperty ("presetName").toString(); }
 
     // Factory presets: templates that keep the loaded sample (see FactoryPresets.h).
@@ -186,6 +190,13 @@ public:
     std::pair<float, float> measure (float* loudest = nullptr, bool chord = false, float* monoLoss = nullptr) const;  // loudness (RMS dB) and peak (dB) of a note played now, offline
                                                                     // (a chord when ARP · SEQ is on); loudest: its loudest 400 ms (dB)
     juce::String rollStepFx();
+    // The same rolls asked for by a click (11-12-2026): worked out on a thread of their own, heard when ready; of
+    // several clicks on a die the last counts. isRolling: one of that kind (-1: any) is on its way.
+    void rollInBackground (int kind);
+    // 13-12-2026: the general die's risk (Dice::Risk), chosen beside it; a preference of this computer, kept by the editor.
+    std::atomic<int> diceRisk { Dice::RiskMusical };
+    bool isRolling (int kind = -1) const noexcept;
+    void prepareDice();              // their decks made ahead (the window opens)
     Dice::Draw lastRoll;            // the last roll of any die (its seed: for the tests)
 
     // Snap a C as the user's own choice: once turned on it stays on through presets, the dice, other
@@ -203,6 +214,21 @@ public:
     // EDICIÓN: the order of the slices on the keys (key k plays slice order[k]); saved with the project.
     std::vector<int> getSliceOrder() const { return sliceOrder; }
     void setSliceOrder (const std::vector<int>& order);
+
+    // Trozo ONE SHOT (13-12-2026): in LOOP · Slice, every key plays the slice chosen as a one shot of its own. The
+    // slices are copied (the loop and its cuts are never touched), their edges cleaned of clicks, and analysed as a
+    // one shot just loaded, on a thread of their own: the one chosen first, then the nearest. Message thread.
+    bool shotModeOn() const;                        // its switch on, in LOOP · Slice (off elsewhere: paused, kept)
+    int shotPick() const;                           // the slice chosen, 1 to the number of slices (0: none)
+    void stepShot (int delta);                      // the arrows: one slice back or on, round from the ends
+    void setShotOn (bool on);                       // the switch: on, the slice last chosen, else the last played
+    std::shared_ptr<const SampleData> shotChosen() const;   // the copy of the slice chosen (null while it is analysed)
+    std::shared_ptr<const SampleData> shotSounding() const; // what the keys play now: the one chosen, else the one before
+    int shotsAnalysed() const;                      // how many slices are ready (the one chosen and its neighbours are kept)
+    bool shotsBusy() const { return shotRunning.load() > 0; }
+    int shotsWaitingToBeFreed() const { return (int) shotsRetired.size(); }     // tests
+    // Tests: the copy of a slice made as the job makes it (its edges, before the analysis); fade in ms at its end.
+    static juce::AudioBuffer<float> sliceShotAudio (const SampleData& s, int from, int to, double fadeMs);
     struct SliceNote { int key; double beat, length; };
     std::vector<SliceNote> sliceSequence (double& bpm, double& beats) const;
     // EXPORTAR AUDIO: what the plug-in plays, rendered offline (format 0 WAV, 1 AIFF, 2 FLAC; bits 16/24/32).
@@ -316,6 +342,13 @@ public:
 private:
     using Audio = std::shared_ptr<const juce::AudioBuffer<float>>;
 
+    // The error log (Diagnostics.h): its thread, shared by every instance, only inside a host or the standalone app.
+    // First of all, so that it is the last to go.
+    std::unique_ptr<juce::SharedResourcePointer<Diagnostics::Monitor>> monitor;
+    std::shared_ptr<Diagnostics::Telemetry> diagnostics = std::make_shared<Diagnostics::Telemetry>();
+    int diagnosticTicks = 0;
+    juce::String stateInWords() const;
+
     // What a load has to do, and what it produced.
     struct Load
     {
@@ -356,6 +389,23 @@ private:
     void install (std::shared_ptr<SampleData> data, bool applyDetected, bool sameSound = false);
     void keepLingering();
     void applyDetected (const SampleData& data);
+    struct DiceJob;
+    void fillDiceJob (DiceJob& job, int kind) const;
+    void workOutDice (DiceJob& job) const;          // any thread
+    void applyDice (const DiceJob& job);
+    juce::String rollNow (int kind);
+    void dropDice() noexcept;
+    void startNextDice();
+    void finishDice();
+    std::pair<float, float> measureOf (const std::shared_ptr<const SampleData>& s, const ParamSnapshot& p, const StepSeq::Pattern& pattern,
+                                       const StepFx::Pattern& stepFx, const std::atomic<bool>* cancel, float* loudest, bool chord, float* monoLoss) const;
+    std::shared_ptr<DiceJob> diceRunning;           // message thread
+    std::array<unsigned, Dice::numKinds> diceWanted {}, diceWantedIn {};
+    unsigned diceClicks = 0;
+    std::atomic<unsigned> diceGeneration { 0 };     // another one: what was being rolled before is dropped
+    std::atomic<bool> diceDone { false }, diceStop { false };
+    bool dicePrepared = false;
+    juce::ThreadPool dicePool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima dice") };
     void startFresh();
     void applyLoopGate();
     void setParam (int index, float value);
@@ -577,6 +627,28 @@ private:
     std::atomic<juce::int64> audioSamplesDone { 0 };    // samples the audio thread has processed (Rubber Band's grace)
     void serviceRubber();
     juce::CriticalSection rubberLock;
+    // Trozo ONE SHOT's copies (see shotModeOn): by slice (the file's order); retired ones wait, with the generation they
+    // left the engine's table at, until no note plays them. The inbox gets each analysis as it ends.
+    void serviceShots();
+    void retireShots (bool bridge = false);
+    struct ShotDone { int job = 0, slice = 0; std::shared_ptr<SampleData> data; };
+    juce::CriticalSection shotLock;
+    std::vector<ShotDone> shotInbox;
+    int shotKeptSlice = -1;                         // the last slice chosen that was ready (the keys play it meanwhile)
+    // The copy the keys were playing when what the copies are made from changed (another Fundido, other cuts, an edit):
+    // it goes on sounding, in the place of the slice chosen, until that one is ready again (Live 13-12-2026: with none,
+    // the keys fell back to plain Slice, a slice each, for those seconds).
+    std::shared_ptr<const SampleData> shotBridge;
+    // The audio the copies come from, by content: changing engine analyses the sample again (another SampleData, the
+    // same audio), and keying on the pointer threw every copy away for nothing (Live 13-12-2026).
+    const SampleData* shotPrintOf = nullptr;
+    juce::String shotPrint;
+    std::vector<std::shared_ptr<SampleData>> shots;
+    std::vector<std::pair<std::shared_ptr<const SampleData>, unsigned>> shotsRetired;
+    juce::String shotSource;                        // what the copies were made from (sample, cuts, Thru, Fundido)
+    std::atomic<int> shotJob { 0 }, shotRunning { 0 };
+    juce::ThreadPool shotPool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima slices")
+                                                           .withDesiredThreadPriority (juce::Thread::Priority::low) };
     juce::ThreadPool loader { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima analysis")
                                                          .withDesiredThreadPriority (juce::Thread::Priority::low) };
     std::atomic<int> latestLoad { 0 };

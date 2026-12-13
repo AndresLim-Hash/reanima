@@ -4,6 +4,7 @@
 #include "StepFx.h"
 #include "StepSeq.h"
 #include <juce_core/juce_core.h>
+#include <atomic>
 
 // The dice (07-12-2026): the general one beside the presets, and one on each of FX, ARP · SEQ and STEP FX.
 // Each die deals from a deck: a catalogue of rolls (1000 for the general die, 500 for each tab's), every roll unlike
@@ -16,7 +17,15 @@
 namespace Dice
 {
 enum Kind { Global, Effects, ArpSeq, Steps, numKinds };
-int cycleLength (int kind) noexcept;                    // 1000, 500, 500, 500
+// 13-12-2026: the general die has a risk beside it (Suave, Musical, Salvaje) and a deck for each: Musical is the deck
+// it always had (Global), so its cycle goes on where it was. The decks are numbered after the dice.
+enum Risk { RiskSoft, RiskMusical, RiskWild, numRisks };
+enum Deck { DeckSoft = numKinds, DeckWild, numDecks };
+int globalDeck (int risk) noexcept;                     // the deck of the general die for a risk
+int riskOf (int deck) noexcept;                         // a general deck's risk; -1 for the other dice
+inline bool isGlobalDeck (int deck) noexcept { return deck == Global || deck == DeckSoft || deck == DeckWild; }
+const char* riskName (int risk) noexcept;               // «Suave», «Musical», «Salvaje»
+int cycleLength (int kind) noexcept;                    // 1000 (each general deck), 500, 500, 500
 const char* kindName (int kind) noexcept;               // for the store and the tests
 
 // A roll's choices, in fields: two rolls of a deck differ in at least minDifference (kind) of them.
@@ -49,6 +58,9 @@ void makeStepFxLane (StepFx::Pattern& p, int lane, juce::Random& rng);
 // The deck. The roll of catalogue entry i is made from seedOf (kind, catalogue (kind)[i]).
 juce::int64 seedOf (int kind, int index) noexcept;
 const std::vector<int>& catalogue (int kind);
+// The first time, the deck takes a while to make (seconds, the general one): made ahead on some thread. cancel set: it
+// gives up (false), and is made the next time it is asked for.
+bool prepare (int kind, const std::atomic<bool>& cancel);
 Signature signatureOf (int kind, int index);
 Signature signatureOfSeed (int kind, juce::int64 seed);
 // What a roll is, in words ("Bajo · C Resíntesis · ARP Acid · STEP FX Bombeo · FX Calidez"), for the listening notes.
@@ -66,4 +78,5 @@ std::pair<int, int> progress (int kind);
 // Tests: the store somewhere else than the user's (an empty file: the user's again).
 void setStoreFile (const juce::File& f);
 juce::File storeFile();
+juce::File defaultStoreFolder();        // Reanima's own folder of this computer
 } // namespace Dice

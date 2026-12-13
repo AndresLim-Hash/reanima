@@ -9,11 +9,37 @@ constexpr int Mechanism_RealPiano = 6, Mechanism_RealPick = 7, Mechanism_RealGui
 
 const std::vector<const char*>& categories()
 {
-    static const std::vector<const char*> list { "Natural", "Transformado", "Híbrido", "Sintético", "Rítmico", "Arpegios", "Secuencias", "Efectos a ritmo", "Urbano latino", "Garage y bass", "Club", "Hip-hop y trap",
-                                                 "STEP FX · Bajos", "STEP FX · Leads y plucks", "STEP FX · Teclas y acordes", "STEP FX · Pads y drones", "STEP FX · Ritmo y efectos",
-                                                 "Percusivo", "Agresivo", "Industrial", "Cinemático", "Oscuro",
-                                                 "Atmósfera", "Evolutivo", "Experimental" };
+    // 13-12-2026: twelve categories by what the sound is (before, 25 by style); the old ones live on as tags.
+    static const std::vector<const char*> list { "Inicio", "Bajos", "Leads", "Plucks y mallets", "Teclas y órganos", "Pads",
+                                                 "Cuerdas, vientos y guitarras", "Acordes y stabs", "Arpegios y secuencias", "Ritmo y STEP FX",
+                                                 "Percusión", "Atmósferas y drones", "Cine y efectos", archiveCategory };
     return list;
+}
+
+bool hasTag (const Preset& p, int kind, const juce::String& tag)
+{
+    const char* list = kind == TagGenre ? p.genres : kind == TagCharacter ? p.character : p.modules;
+    return juce::StringArray::fromTokens (juce::String::fromUTF8 (list), "|", "").contains (tag);
+}
+
+const std::vector<juce::String>& tags (int kind)
+{
+    static const std::array<std::vector<juce::String>, numTagKinds> all = []
+    {
+        std::array<std::vector<juce::String>, numTagKinds> a;
+        for (int k = 0; k < numTagKinds; ++k)
+        {
+            juce::StringArray found;
+            for (const auto& p : presets())
+                if (! p.archived)
+                    for (const auto& t : juce::StringArray::fromTokens (juce::String::fromUTF8 (k == TagGenre ? p.genres : k == TagCharacter ? p.character : p.modules), "|", ""))
+                        found.addIfNotAlreadyThere (t);
+            found.sortNatural();
+            a[(size_t) k] = std::vector<juce::String> (found.begin(), found.end());
+        }
+        return a;
+    }();
+    return all[(size_t) juce::jlimit (0, numTagKinds - 1, kind)];
 }
 
 const std::vector<int>& menuOrder()
@@ -42,6 +68,29 @@ const Level levels[] = {
 #include "FactoryLevels.inc"
     { nullptr, 0.0f }
 };
+
+// 13-12-2026: the category, tags and archive of each (research/presets_2026-12-13/catalogo.py writes FactoryCatalog.inc).
+struct CatalogEntry { const char* name; const char* category; const char* genres; const char* character; const char* modules; bool archived; };
+const CatalogEntry catalog[] = {
+#include "FactoryCatalog.inc"
+    { nullptr, nullptr, nullptr, nullptr, nullptr, false }
+};
+
+void applyCatalog (std::vector<Preset>& list)
+{
+    for (auto& preset : list)
+        for (const auto& c : catalog)
+            if (c.name != nullptr && std::strcmp (c.name, preset.name) == 0)
+            {
+                preset.origin = preset.category;
+                preset.category = c.archived ? archiveCategory : c.category;
+                preset.genres = c.genres;
+                preset.character = c.character;
+                preset.modules = c.modules;
+                preset.archived = c.archived;
+                preset.family = c.category;         // for an archived one, where it would be (the Archivo's submenus)
+            }
+}
 
 void applyLevels (std::vector<Preset>& list)
 {
@@ -409,8 +458,10 @@ const std::vector<Preset>& presets()
 #include "FactoryBank3.inc"    // the 50 of 06-12-2026, to 300, with ARP · SEQ and STEP FX (research/presets/banco300.py)
 #include "FactoryBank4.inc"    // the 50 of 07-12-2026 that replace the 50 most redundant (research/presets/banco_actual.py)
 #include "FactoryBank5.inc"    // the 50 of 07-12-2026 made around the new STEP FX effects (research/presets/banco_stepfx.py)
+#include "FactoryBank6.inc"    // the 12 of 13-12-2026 around CHD and the new matrix destinations (research/presets_2026-12-13/banco_chd.py)
     };
     applyLevels (l);
+    applyCatalog (l);
     return l; }();
     return list;
 }

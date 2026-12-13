@@ -182,9 +182,19 @@ El <a href="#referencia">Apéndice A</a> recoge todos esos textos.</p>
   <li><strong>El catálogo:</strong> cada carpeta es una biblioteca que Reanima lee con sus subcarpetas y describe mientras el explorador
       está abierto, sin tocar tus archivos: instrumento, tipo (one-shot, loop, textura…), nota o acorde, tonalidad, BPM, duración y datos
       técnicos. Cada dato dice de dónde sale (metadatos, nombre, carpeta, análisis o estimado) y lo que no se sabe queda como
-      «desconocido». Los filtros de la derecha se combinan y buscan en la carpeta, en su biblioteca o en todas; la ficha de abajo muestra
-      el archivo seleccionado. Al reabrir, detecta archivos nuevos, cambiados, borrados y movidos, y marca los duplicados.</li>
+      «desconocido». Los filtros de la derecha se combinan y buscan en todas las bibliotecas (o, si lo eliges, en la carpeta o en su
+      biblioteca); la ficha de abajo muestra el archivo seleccionado, con las notas que suenan, la nota grave y la cualidad del acorde
+      («La menor séptima»). Al reabrir, detecta archivos nuevos, cambiados, borrados y movidos, y marca los duplicados.</li>
 </ol>
+<div class="caja consejo"><span class="et">Etiquetas y búsqueda</span>
+<p>Cada archivo lleva <strong>etiquetas</strong> en inglés, como en Splice: instrumento (kick, snare, 808, pad, pluck…), tipo (one-shot, loop,
+fill), género (house, techno, hip hop, lo-fi…) y carácter (dark, warm, punchy, reversed…). Solo se ponen cuando son seguras: una palabra
+entera del nombre («VoxChop» se lee «vox chop») o una carpeta que es solo una categoría («Kicks», «drum_loops»), nunca el nombre de un pack.
+Cada etiqueta trae su familia (kick es drums) y la columna <span class="ctl">Familia</span> sale de ellas. Lo dudoso queda sin etiqueta.</p>
+<p>En el buscador, cada palabra que es una etiqueta, en inglés o en español («bajo» = bass, «caja» = snare, «hi hat», «deep house»), pide esa
+etiqueta; las demás palabras tienen que estar enteras en el nombre o en las carpetas («hat» ya no encuentra «what»). Lo que está en el nombre
+sale antes. La barra de etiquetas sobre la lista muestra las de lo que ves, con cuántos archivos la tienen: un clic filtra por ella, otro la
+quita. <strong>Clic derecho en un archivo</strong> añade o quita etiquetas; se guardan solo en Reanima, el archivo no se toca.</p></div>
 <div class="caja consejo"><span class="et">Nota, acorde y tonalidad</span>
 <p>El análisis distingue lo que de verdad se puede saber de cada archivo: la <strong>nota</strong> de un sonido de una sola nota, el
 <strong>acorde</strong> de un acorde sostenido y la <strong>tonalidad</strong> de una frase, una progresión o un loop con varias notas.
@@ -264,6 +274,11 @@ cerrado, se queda como la tienes.</p>
 es la envolvente detectada. Mientras tocas, cada nota que suena (hasta ocho) es un punto con su nombre que recorre la curva; si
 sueltas la tecla antes de tiempo, su release se dibuja discontinuo desde donde estaba. El dibujo de ENV 2 hace lo mismo y además
 ilumina la etapa de la nota más reciente.</p>
+<p>Los botones <span class="ctl">MIDI</span>, <span class="ctl">SONIDO</span> y <span class="ctl">GRADO</span> de la cabecera de la onda eligen qué dice
+la etiqueta de cada punto: la tecla que pulsas (MIDI, de serie), la nota que suena de verdad con la afinación del sample, Transponer y
+Fino (SONIDO), o su grado en la tonalidad en uso, del 1 al 7, con # o b si está fuera de la escala (GRADO). Si el sample no tiene una nota
+fiable, SONIDO y GRADO llevan «?». La elección vale para todos los proyectos. En el teclado de CHD, cada tecla pulsada lleva un punto cian y
+su grado sube para que se lea.</p>
 <h3>Los demás mandos de ENVOLVENTE</h3>
 <ul>
   <li><span class="ctl">Curva</span>: la forma del ataque (rápido al principio o lento que acelera).</li>
@@ -278,10 +293,17 @@ salvo con <span class="ctl">Por golpe</span> (capítulo <a href="#loop">LOOP</a>
 <p class="entradilla">Probar sin miedo: todo se puede comparar, deshacer y guardar.</p>
 <h3>Presets</h3>
 <ul>
-  <li><strong>De fábrica (350, por categorías).</strong> Son plantillas: cambian motor, envolvente, timbre, filtro, modulación y efectos, y
-      <strong>conservan tu sample</strong>. Algunos traen además un patrón de ARP · SEQ o de STEP FX (el menú lo marca con «· ARP» o «· STEP FX»).
-      El tooltip del nombre dice para qué está pensado cada uno y qué patrones trae. Están igualados de nivel (unos -24,5 LUFS).
+  <li><strong>De fábrica (250, en 12 categorías).</strong> Son plantillas: cambian motor, envolvente, timbre, filtro, modulación y efectos, y
+      <strong>conservan tu sample</strong>. Las categorías dicen qué es el sonido: Bajos, Leads, Plucks y mallets, Teclas y órganos, Pads,
+      Cuerdas, vientos y guitarras, Acordes y stabs, Arpegios y secuencias, Ritmo y STEP FX, Percusión, Atmósferas y drones, y Cine y efectos;
+      «Fiel al sample» va arriba, solo. <span class="ctl">Buscar por etiqueta</span> los reúne por <strong>género</strong> (house, trap, ambient…),
+      <strong>carácter</strong> (oscuro, cálido, rítmico…) y <strong>motor y módulo</strong> (Motor A–F, ARP · SEQ, STEP FX, CHD), como los filtros del explorador.
+      Algunos traen un patrón de ARP · SEQ o de STEP FX, o encienden CHD (el menú lo marca con «· ARP», «· STEP FX» o «· CHD»).
+      El tooltip del nombre dice para qué está pensado cada uno, sus etiquetas y qué patrones trae. Están igualados de nivel (unos -24,5 LUFS).
       Las flechas ◀ ▶ siguen el orden del menú, categoría tras categoría.</li>
+  <li><strong>Archivo.</strong> Los 110 presets retirados en la 3.1 (los que más se parecían a otros) están al final del menú, en
+      <span class="ctl">Archivo</span>, por familias. Siguen funcionando: tus proyectos, tus FAVS y tus presets que los usaban suenan igual.
+      Las flechas sólo entran en el Archivo si ya estás en uno de ellos.</li>
   <li><strong>Tuyos.</strong> <span class="ctl">Guardar</span> pide un nombre y qué versión guardar, una o las dos:
       <strong>«Nombre — Parámetros»</strong>, toda la configuración sin el sample, para aplicarla a otros samples (al cargarla, tu sample se queda), y
       <strong>«Nombre — Parámetros + Sample»</strong>, el sonido completo con su sample dentro, idéntico al original. Van a Documentos/Blackpanda/Reanima/Presets.
@@ -295,9 +317,20 @@ salvo con <span class="ctl">Por golpe</span> (capítulo <a href="#loop">LOOP</a>
 <strong>200 de ARP · SEQ</strong> (100 de arpegiador y 100 de secuenciador) y <strong>250 de STEP FX</strong>, por categorías. Elegir uno enciende
 el módulo. La tonalidad, Tempo, Latch y Densidad (ARP · SEQ) o Inicio (STEP FX) se quedan como los tengas. Si cambias algo, el menú dice «Personalizado».</p>
 <h3>Los dados</h3>
-<p>El dado de la cabecera crea un sonido al azar: motor, envolvente, timbre, filtro, macros, MATRIZ, efectos y, en muchas tiradas, ARP · SEQ y
-STEP FX. Iguala su volumen y descarta las tiradas que saldrían mudas; el preset se llama «Suerte». Sale de una baraja de 1000 tiradas que no se
-repite hasta haber salido todas (se recuerda entre sesiones). Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente.</p>
+<p>El dado de la cabecera crea un sonido al azar: motor, envolvente, timbre, filtro, macros, MATRIZ, efectos y, en muchas tiradas, ARP · SEQ,
+STEP FX y CHD. Iguala su volumen y descarta las tiradas que saldrían mudas o que perderían mucho en mono; el preset se llama «Suerte».
+Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente.</p>
+<p>A su izquierda, el botón de <strong>riesgo</strong> elige cuánto se atreve, y cada nivel tiene su propia baraja de 1000 tiradas que no se repite
+hasta haber salido todas (se recuerda entre sesiones):</p>
+<ul>
+  <li><strong>Suave</strong>: cerca de tu sample. Más pads, teclas y plucks; pocas rutas de MATRIZ y poco profundas; sin bits, sin Drive de filtro;
+      ARP · SEQ y STEP FX en una de cada cinco tiradas, más o menos; exige que el sonido aguante en mono.</li>
+  <li><strong>Musical</strong>: el dado de siempre (sus tiradas son las mismas de antes), variado pero controlado.</li>
+  <li><strong>Salvaje</strong>: lejos del sample. Más texturas, drones, percusión y lo-fi; más rutas de MATRIZ y más amplias, con los destinos
+      nuevos (Dry/Wet del filtro, granos, armónicos del motor F, envíos de bus…); filtros de peine y vocales, bits, transposiciones y válvula.</li>
+</ul>
+<p>Algunas tiradas de pads, teclas, plucks y drones encienden <strong>CHD</strong> (más en Salvaje): entonces Do2–La#2 son sus botones y, desde Do3,
+las teclas blancas tocan los acordes de tu tonalidad, como al encenderlo a mano.</p>
 <p>FX, ARP · SEQ y STEP FX tienen su propio dado, con una baraja de 500 cada uno: sólo cambian su pestaña y la encienden. El de FX a veces
 da una cadena <strong>Libre</strong>, con hasta seis efectos repartidos por MAIN y los dos buses en cualquier orden, y su nivel nunca pasa del
 sonido sin efectos. Cada carril de ARP · SEQ tiene además su dado, que sólo cambia ese carril. Una tirada se deshace de un solo paso.</p>
@@ -539,7 +572,7 @@ y asígnalos en el DAW a tu controlador o automatízalos.</p>
 <div class="caja consejo"><span class="et">Vida sin notarse</span><p>LFO en Deriva a 0,3-1 Hz hacia Tono fino con poca Cantidad: las notas mantenidas se mueven como en un instrumento real o un analógico.</p></div>
 
 <h2 class="cap" id="matriz"><span class="n">19</span>La MATRIZ de modulación</h2>
-<p class="entradilla">Ocho conexiones entre algo que se mueve y algo que quieres mover.</p>
+<p class="entradilla">Dieciséis conexiones entre algo que se mueve y algo que quieres mover.</p>
 <!--#svg diagramas/matriz.svg-->
 <h3>Tres formas de conectar</h3>
 <ol class="pasos">
@@ -565,7 +598,17 @@ y asígnalos en el DAW a tu controlador o automatízalos.</p>
 </table>
 <p>Los destinos <span class="ctl">XY: X</span> y <span class="ctl">XY: Y</span> mueven el pad XY de STEP FX (capítulo <a href="#stepfx">STEP FX</a>):
 cualquier fuente puede llevar sus dos ejes.</p>
-<div class="caja atencion"><span class="et">Matriz llena</span><p>Si las ocho filas están ocupadas, al soltar una fuente aparece «Matriz llena»: quita una conexión antes.</p></div>
+<h3>Destinos más allá de la voz</h3>
+<p>Al final de la lista de destinos están también: <span class="ctl">Dry/Wet filtro</span>, <span class="ctl">Env 2 → filtro</span>,
+<span class="ctl">Vel. LFO 3</span>, las texturas de los motores B a F (<span class="ctl">Densidad granos</span>, <span class="ctl">Pitch aleat.</span>,
+<span class="ctl">Ancho granos</span>, <span class="ctl">Movimiento</span>, <span class="ctl">Mezcla gran.</span>, <span class="ctl">Ruido (C)</span>,
+<span class="ctl">Armónicos (F)</span>, <span class="ctl">Tono/ruido (F)</span>, <span class="ctl">Estéreo (F)</span>; nada del motor A),
+los niveles y envíos de FX (<span class="ctl">FX Main nivel</span>, <span class="ctl">Envío Bus 1</span>, <span class="ctl">Envío Bus 2</span>, <span class="ctl">Nivel Bus 1</span>, <span class="ctl">Nivel Bus 2</span>),
+<span class="ctl">ARP Gate</span>, <span class="ctl">ARP Swing</span>, <span class="ctl">ARP Densidad</span>, <span class="ctl">MASTER Amount</span>
+y <span class="ctl">MASTER Character</span>. Al 100 % recorren todo su mando (las velocidades y la densidad de granos, ×16 arriba o abajo).
+Los de FX, ARP · SEQ y MASTER actúan sobre la mezcla de todas las voces: siguen a la nota más reciente, o sin notas a las fuentes que no
+necesitan nota (LFO libres, macros, rueda, sidechain, expresión).</p>
+<div class="caja atencion"><span class="et">Matriz llena</span><p>Si las dieciséis filas están ocupadas, al soltar una fuente aparece «Matriz llena»: quita una conexión antes.</p></div>
 
 <h2 class="cap" id="fx"><span class="n">20</span>FX y MASTER</h2>
 <p class="entradilla">Tres cadenas de efectos sobre la mezcla de todas las voces, y MASTER al final de todo.</p>
@@ -672,6 +715,13 @@ Con <span class="ctl">Play</span> suena solo con el transporte del DAW, alineado
 <p>El loop se corta en trozos y cada tecla desde <span class="ctl">Primera nota</span> (Do3) toca uno. <span class="ctl">Cortes</span>: por <strong>Transitorios</strong> (Sensibilidad),
 por <strong>Rejilla</strong> (División) o <strong>A mano</strong> (doble clic en la onda añade o quita; arrastra para mover). <span class="ctl">Thru</span> sigue tocando hasta el final del sample.
 La tira de EDICIÓN reordena los trozos.</p>
+<h3>Trozo ONE SHOT</h3>
+<p>El botón <span class="ctl">Trozo</span> del panel MOTOR, con sus dos flechas debajo, convierte un solo trozo en un instrumento: encendido,
+todas las teclas tocan el trozo elegido como un one shot propio, cada una a su altura y en acordes, con el ADSR y los motores A a F de ONE SHOT.
+Las flechas pasan al trozo anterior o siguiente en el orden de las teclas y dan la vuelta en los extremos; la onda muestra el trozo ampliado
+con «TROZO 3 / 16». Al soltar la tecla empieza el Release; si el trozo se acaba antes, termina con su <span class="ctl">Fundido</span>.
+Cada trozo se prepara en segundo plano (alrededor de un segundo); mientras, el botón lleva «…» y suena el anterior. El loop no cambia, y
+al salir de Slice el modo queda en pausa hasta que vuelvas.</p>
 <h3>Calidad del estiramiento</h3>
 <table>
   <thead><tr><th>Calidad</th><th>Para</th></tr></thead>

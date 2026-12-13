@@ -65,6 +65,9 @@ struct Result
     // is not one note: not its key (in the library it is the key's tonic only half the time, but a note of the key
     // 93 % of the time). -1: none stands out.
     int predominant = -1;
+    // 13-12-2026: the notes that sound (pitch classes with 8 % or more of the notes' weight; bit 0 = Do), and the one
+    // most often lowest: for whatever has notes (a note, a chord, a key, ambiguous). 0 / -1: none.
+    int notesMask = 0, bassPc = -1;
 };
 
 Features analyse (const juce::AudioBuffer<float>& audio, int numSamples, double rate);
@@ -72,6 +75,7 @@ Features analyse (const juce::AudioBuffer<float>& audio, int numSamples, double 
 Result decide (const Features& f, int heardKey, bool heardMinor);
 // "Lam7": noteNames are the 12 names to use ("Do", "Do#"...).
 juce::String chordName (int root, int kind, const char* const* noteNames);
+const char* chordQuality (int kind);    // "mayor", "menor", "séptima de dominante"... ("" unknown)
 
 // The 24 keys' fit to a pitch-class profile (the mean of the three profile sets' correlations), for the tests.
 std::array<float, 24> keyFits (const std::array<float, 12>& pcs);

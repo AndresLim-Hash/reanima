@@ -1560,13 +1560,21 @@ juce::int64 printOf (const std::vector<int>& list, int kind)
 } // namespace
 
 //==============================================================================
-int cycleLength (int kind) noexcept { return kind == Global ? 1000 : 500; }
+int cycleLength (int kind) noexcept { return isGlobalDeck (kind) ? 1000 : 500; }
 int minDifference (int) noexcept { return 3; }
+
+int globalDeck (int risk) noexcept { return risk == RiskSoft ? (int) DeckSoft : risk == RiskWild ? (int) DeckWild : (int) Global; }
+int riskOf (int deck) noexcept { return deck == DeckSoft ? (int) RiskSoft : deck == DeckWild ? (int) RiskWild : deck == Global ? (int) RiskMusical : -1; }
+const char* riskName (int risk) noexcept
+{
+    static const char* names[] = { "Suave", "Musical", "Salvaje" };
+    return names[juce::jlimit (0, numRisks - 1, risk)];
+}
 
 const char* kindName (int kind) noexcept
 {
-    static const char* names[] = { "general", "fx", "arpseq", "stepfx" };
-    return names[juce::jlimit (0, numKinds - 1, kind)];
+    static const char* names[] = { "general", "fx", "arpseq", "stepfx", "general_suave", "general_salvaje" };
+    return names[juce::jlimit (0, numDecks - 1, kind)];
 }
 
 FxRoll makeFx (juce::Random& rng, int flavour, Signature* sig, int maxMain)
@@ -1777,7 +1785,8 @@ Signature signatureOfSeed (int kind, juce::int64 seed)
     Signature s;
     switch (kind)
     {
-        case Global:  Randomizer::make (rng, false, 0x3f, &s); break;
+        case Global: case DeckSoft: case DeckWild:
+                      Randomizer::make (rng, false, 0x3f, &s, riskOf (kind)); break;
         case Effects: makeFx (rng, AnyFlavour, &s, 6); break;
         case ArpSeq:  makeArp (rng, AnyFlavour, &s); break;
         default:      makeStepFx (rng, AnyFlavour, &s); break;
@@ -1785,12 +1794,12 @@ Signature signatureOfSeed (int kind, juce::int64 seed)
     return s;
 }
 
-const std::vector<int>& catalogue (int kind)
+static const std::vector<int>& makeCatalogue (int kind, const std::atomic<bool>* cancel)
 {
     static std::mutex mutex;
-    static std::array<std::vector<int>, numKinds> lists;
+    static std::array<std::vector<int>, numDecks> lists;
     const std::lock_guard<std::mutex> guard (mutex);
-    auto& list = lists[(size_t) juce::jlimit (0, numKinds - 1, kind)];
+    auto& list = lists[(size_t) juce::jlimit (0, numDecks - 1, kind)];
     if (! list.empty())
         return list;
     const int n = cycleLength (kind), need = minDifference (kind);
@@ -1818,6 +1827,11 @@ const std::vector<int>& catalogue (int kind)
         {
             if (taken[(size_t) i])
                 continue;
+            if (cancel != nullptr && cancel->load (std::memory_order_relaxed))
+            {
+                list.clear();
+                return list;
+            }
             const auto s = signatureOf (kind, i);
             if (pass == 0 && recipes > 0 && perRecipe[(size_t) juce::jlimit (0, recipes - 1, s[0])] >= quotas[(size_t) juce::jlimit (0, recipes - 1, s[0])])
                 continue;
@@ -1845,6 +1859,9 @@ const std::vector<int>& catalogue (int kind)
     return list;
 }
 
+const std::vector<int>& catalogue (int kind) { return makeCatalogue (kind, nullptr); }
+bool prepare (int kind, const std::atomic<bool>& cancel) { return ! makeCatalogue (kind, &cancel).empty(); }
+
 juce::String describe (int kind, juce::int64 seed)
 {
     static const char* fxNames[] = { "Pulido", "Sala", "Eco", "Modulación", "Calidez", "Agresivo", "Lo-fi", "Experimental", "Paralelo",
@@ -1869,6 +1886,7 @@ juce::String describe (int kind, juce::int64 seed)
             auto text = name (kindNames, 10, s[0]) + juce::String::fromUTF8 (" · ") + name (engineNames, 6, s[1]);
             if (s[14] >= 0) text << juce::String::fromUTF8 (" · ARP ") << name (arpNames, numArpRecipes, s[14]);
             if (s[16] >= 0) text << juce::String::fromUTF8 (" · STEP FX ") << name (stepNames, numSfxRecipes, s[16]);
+            if (s.size() > 24 && s[24] > 0) text << juce::String::fromUTF8 (" · CHD");
             text << juce::String::fromUTF8 (" · FX ") << name (fxNames, numFxRecipes, s[11]);
             if (s[10] > 0) text << juce::String::fromUTF8 (" · ") << s[10] << (s[10] == 1 ? " macro" : " macros");
             return text;
@@ -1882,6 +1900,8 @@ juce::File storeFile()
 {
     return storeOverride() != juce::File() ? storeOverride() : storeOptions().getDefaultFile();
 }
+
+juce::File defaultStoreFolder() { return storeOptions().getDefaultFile().getParentDirectory(); }
 
 Draw draw (int kind)
 {

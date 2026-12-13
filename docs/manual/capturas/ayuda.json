@@ -765,8 +765,8 @@
     {
       "id": "m1Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m1Amt",
@@ -783,8 +783,8 @@
     {
       "id": "m2Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m2Amt",
@@ -801,8 +801,8 @@
     {
       "id": "m3Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m3Amt",
@@ -819,8 +819,8 @@
     {
       "id": "m4Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m4Amt",
@@ -837,8 +837,8 @@
     {
       "id": "m5Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m5Amt",
@@ -855,8 +855,8 @@
     {
       "id": "m6Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m6Amt",
@@ -873,8 +873,8 @@
     {
       "id": "m7Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m7Amt",
@@ -891,8 +891,8 @@
     {
       "id": "m8Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y",
-      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
       "id": "m8Amt",
@@ -1156,7 +1156,7 @@
       "id": "arpDensity",
       "nombre": "Densidad",
       "opciones": "",
-      "ayuda": "Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO)."
+      "ayuda": "Densidad: cuántos pasos suenan, sin cambiar tu dibujo. En el centro, los pasos tal como están. A la izquierda se van quitando, los débiles primero, hasta dejar el más fuerte; a la derecha se añaden, los fuertes primero, hasta que suenan todos.\nSe puede automatizar."
     },
     {
       "id": "grainCoherent",
@@ -1445,6 +1445,162 @@
       "nombre": "CHD · ARP · SEQ",
       "opciones": "",
       "ayuda": "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+    },
+    {
+      "id": "m9Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m9Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m9Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "m10Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m10Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m10Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "m11Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m11Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m11Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "m12Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m12Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m12Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "m13Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m13Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m13Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "m14Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m14Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m14Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "m15Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m15Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m15Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "m16Src",
+      "nombre": "Fuente",
+      "opciones": "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión",
+      "ayuda": "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    },
+    {
+      "id": "m16Dst",
+      "nombre": "Destino",
+      "opciones": "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    },
+    {
+      "id": "m16Amt",
+      "nombre": "Cantidad",
+      "opciones": "",
+      "ayuda": "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    },
+    {
+      "id": "sliceShot",
+      "nombre": "Trozo ONE SHOT",
+      "opciones": "",
+      "ayuda": "Trozo ONE SHOT: encendido, todas las teclas tocan un solo trozo, el elegido con las flechas, como un one shot propio: cada tecla a su altura, en acordes, con el ADSR y los motores A a F de ONE SHOT. Al soltar la tecla empieza el Release; si el trozo se acaba antes, termina con su Fundido.\nLOOP Slice; el loop no cambia."
+    },
+    {
+      "id": "sliceShotPick",
+      "nombre": "Trozo elegido",
+      "opciones": "",
+      "ayuda": "El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de EDICIÓN). Las flechas lo cambian de uno en uno y dan la vuelta en los extremos; las notas que ya suenan siguen con el suyo."
     }
   ],
   "efectos": [
@@ -2020,7 +2176,7 @@
     {
       "titulo": "Presets y dado",
       "lema": "",
-      "texto": "350 presets por categorías que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar.",
+      "texto": "250 presets en 12 categorías y por etiquetas que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar, con su riesgo (Suave, Musical, Salvaje) a la izquierda.",
       "nivel": 0,
       "pruebalo": "",
       "resultado": "",
@@ -2606,7 +2762,7 @@
     {
       "titulo": "La matriz",
       "lema": "Su respiración: lo que se mueve y lo que mueve.",
-      "texto": "Ocho conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. También se crean arrastrando una fuente sobre un mando.",
+      "texto": "Dieciséis conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. También se crean arrastrando una fuente sobre un mando.",
       "nivel": 1,
       "pruebalo": "",
       "resultado": "",
@@ -3057,7 +3213,7 @@
     ],
     [
       "Sin preset",
-      "Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
+      "Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
     ],
     [
       "▶",
@@ -3068,8 +3224,12 @@
       "Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."
     ],
     [
+      "Musical",
+      "Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."
+    ],
+    [
       "Dado",
-      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
+      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
     ],
     [
       "Snap a C",
@@ -3156,6 +3316,18 @@
       "Ver el sample entero."
     ],
     [
+      "MIDI",
+      "Las etiquetas de las notas dicen la tecla que tocas."
+    ],
+    [
+      "SONIDO",
+      "Las etiquetas dicen la nota que suena: la del sample movida por la tecla, Snap a C, Transponer y Fino (sin bend ni vibrato). Es un cálculo, no una escucha: si la nota detectada del sample está mal, también lo estará. Un sample sin nota clara (percusión, ruido, un acorde) muestra la tecla con «?»."
+    ],
+    [
+      "GRADO",
+      "Las etiquetas dicen el grado de la nota que suena en la tonalidad en uso (CHD · ARP · SEQ): 1 a 7 dentro de la escala; una nota fuera de ella, con # o b. Sin nota clara en el sample, con «?»."
+    ],
+    [
       "ONE SHOT",
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
@@ -3194,6 +3366,18 @@
     [
       "",
       "Con qué se mantiene la nota cuando el sample ya no da más.\nLoop: un bucle sin costuras. Granular: granos del sample que se mueven. Freeze: un instante congelado que respira.\nMotores B y D, con Sustain Sostenido o Modo ADSR Sintetizador (en Natural no se llega a oír)."
+    ],
+    [
+      "Trozo OFF",
+      "Trozo ONE SHOT: encendido, todas las teclas tocan el trozo elegido como un one shot propio, cada una a su altura (Do3 tal como se grabó), con todo lo de ONE SHOT: motor A–F, ADSR, filtro, matriz y efectos. Puedes tocar acordes. Las flechas eligen el trozo. El loop y sus cortes no se tocan."
+    ],
+    [
+      "slice-shot-prev",
+      "Trozo anterior (desde el primero, el último)."
+    ],
+    [
+      "slice-shot-next",
+      "Trozo siguiente (desde el último, el primero)."
     ],
     [
       "Reverse",
@@ -3518,6 +3702,18 @@
     [
       "",
       "Tamaño de cada trozo con Cortes en Rejilla: 1/16 da cuatro trozos por tiempo. Cada corte se adelanta al golpe más cercano para no partir un ataque."
+    ],
+    [
+      "Trozo OFF",
+      "Trozo ONE SHOT: encendido, todas las teclas tocan el trozo elegido como un one shot propio, cada una a su altura (Do3 tal como se grabó), con todo lo de ONE SHOT: motor A–F, ADSR, filtro, matriz y efectos. Puedes tocar acordes. Las flechas eligen el trozo. El loop y sus cortes no se tocan."
+    ],
+    [
+      "slice-shot-prev",
+      "Trozo anterior (desde el primero, el último)."
+    ],
+    [
+      "slice-shot-next",
+      "Trozo siguiente (desde el último, el primero)."
     ],
     [
       "Warp",
@@ -3953,7 +4149,7 @@
     ],
     [
       "?",
-      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra."
+      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y el registro de errores (un punto rojo avisa de que hay una incidencia nueva). Con una guía abierta, la cierra."
     ],
     [
       "A",
@@ -4002,6 +4198,10 @@
     [
       "100 %",
       "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
+    ],
+    [
+      "Alt. máx.",
+      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
     ],
     [
       "chdKeys",
@@ -4129,7 +4329,7 @@
     ],
     [
       "Sin preset",
-      "Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
+      "Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
     ],
     [
       "▶",
@@ -4140,8 +4340,12 @@
       "Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."
     ],
     [
+      "Musical",
+      "Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."
+    ],
+    [
       "Dado",
-      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
+      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
     ],
     [
       "Snap a C",
@@ -4381,7 +4585,7 @@
     ],
     [
       "?",
-      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra."
+      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y el registro de errores (un punto rojo avisa de que hay una incidencia nueva). Con una guía abierta, la cierra."
     ],
     [
       "A",
@@ -4430,6 +4634,10 @@
     [
       "100 %",
       "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
+    ],
+    [
+      "Alt. máx.",
+      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
     ],
     [
       "chdKeys",
@@ -4557,7 +4765,7 @@
     ],
     [
       "Sin preset",
-      "Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
+      "Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
     ],
     [
       "▶",
@@ -4568,8 +4776,12 @@
       "Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."
     ],
     [
+      "Musical",
+      "Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."
+    ],
+    [
       "Dado",
-      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
+      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
     ],
     [
       "Snap a C",
@@ -5101,7 +5313,7 @@
     ],
     [
       "?",
-      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra."
+      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y el registro de errores (un punto rojo avisa de que hay una incidencia nueva). Con una guía abierta, la cierra."
     ],
     [
       "A",
@@ -5150,6 +5362,10 @@
     [
       "100 %",
       "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
+    ],
+    [
+      "Alt. máx.",
+      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
     ],
     [
       "chdKeys",
@@ -5277,7 +5493,7 @@
     ],
     [
       "Sin preset",
-      "Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
+      "Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
     ],
     [
       "▶",
@@ -5288,8 +5504,12 @@
       "Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."
     ],
     [
+      "Musical",
+      "Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."
+    ],
+    [
       "Dado",
-      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
+      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
     ],
     [
       "Snap a C",
@@ -5437,47 +5657,15 @@
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
-    ],
-    [
-      "",
-      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
@@ -5501,47 +5689,15 @@
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
-    ],
-    [
-      "",
-      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
@@ -5565,47 +5721,15 @@
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
-    ],
-    [
-      "",
-      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
-    ],
-    [
-      "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
@@ -5629,15 +5753,47 @@
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
@@ -5661,15 +5817,335 @@
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
-      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles."
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
+    ],
+    [
+      "",
+      "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     ],
     [
       "",
@@ -5729,7 +6205,7 @@
     ],
     [
       "?",
-      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra."
+      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y el registro de errores (un punto rojo avisa de que hay una incidencia nueva). Con una guía abierta, la cierra."
     ],
     [
       "A",
@@ -5778,6 +6254,10 @@
     [
       "100 %",
       "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
+    ],
+    [
+      "Alt. máx.",
+      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
     ],
     [
       "chdKeys",
@@ -5905,7 +6385,7 @@
     ],
     [
       "Sin preset",
-      "Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
+      "Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
     ],
     [
       "▶",
@@ -5916,8 +6396,12 @@
       "Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."
     ],
     [
+      "Musical",
+      "Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."
+    ],
+    [
       "Dado",
-      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
+      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
     ],
     [
       "Snap a C",
@@ -6305,11 +6789,11 @@
     ],
     [
       "",
-      "Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO)."
+      "Densidad: cuántos pasos suenan, sin cambiar tu dibujo. En el centro, los pasos tal como están. A la izquierda se van quitando, los débiles primero, hasta dejar el más fuerte; a la derecha se añaden, los fuertes primero, hasta que suenan todos.\nSe puede automatizar."
     ],
     [
       "",
-      "Densidad: cuántos pasos quedan encendidos al pulsar Generar (o el dado del carril PASO)."
+      "Densidad: cuántos pasos suenan, sin cambiar tu dibujo. En el centro, los pasos tal como están. A la izquierda se van quitando, los débiles primero, hasta dejar el más fuerte; a la derecha se añaden, los fuertes primero, hasta que suenan todos.\nSe puede automatizar."
     ],
     [
       "Latch",
@@ -6317,7 +6801,7 @@
     ],
     [
       "Generar",
-      "Un patrón nuevo al azar, en la tonalidad: notas del acorde sobre todo, con la Densidad de pasos encendidos. Las longitudes de los carriles se quedan."
+      "Un patrón nuevo al azar, en la tonalidad: notas del acorde sobre todo. Las longitudes de los carriles se quedan."
     ],
     [
       "Borrar",
@@ -6345,7 +6829,7 @@
     ],
     [
       "?",
-      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra."
+      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y el registro de errores (un punto rojo avisa de que hay una incidencia nueva). Con una guía abierta, la cierra."
     ],
     [
       "A",
@@ -6394,6 +6878,10 @@
     [
       "100 %",
       "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
+    ],
+    [
+      "Alt. máx.",
+      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
     ],
     [
       "chdKeys",
@@ -6521,7 +7009,7 @@
     ],
     [
       "Sin preset",
-      "Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
+      "Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
     ],
     [
       "▶",
@@ -6532,8 +7020,12 @@
       "Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."
     ],
     [
+      "Musical",
+      "Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."
+    ],
+    [
       "Dado",
-      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
+      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
     ],
     [
       "Snap a C",
@@ -7101,7 +7593,7 @@
     ],
     [
       "?",
-      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra."
+      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y el registro de errores (un punto rojo avisa de que hay una incidencia nueva). Con una guía abierta, la cierra."
     ],
     [
       "A",
@@ -7150,6 +7642,10 @@
     [
       "100 %",
       "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
+    ],
+    [
+      "Alt. máx.",
+      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
     ],
     [
       "chdKeys",
@@ -7277,7 +7773,7 @@
     ],
     [
       "Sin preset",
-      "Presets. Los de fábrica (350, por categorías) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ y STEP FX, y conservan tu sample. Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
+      "Presets. Los de fábrica (250, en 12 categorías por lo que suenan, y por etiquetas de género, carácter, motor y módulo) son plantillas: cambian motor, envolvente, timbre, efectos y, algunos, ARP · SEQ, STEP FX y CHD, y conservan tu sample. Los retirados siguen en «Archivo». Los tuyos se guardan en Documentos/Blackpanda/Reanima/Presets: «— Parámetros» conserva el sample que tengas; «— Parámetros + Sample» trae el suyo."
     ],
     [
       "▶",
@@ -7288,8 +7784,12 @@
       "Guarda el sonido actual como preset, con un nombre, en una versión o en las dos: solo con parámetros (para aplicarla a otros samples) y con parámetros + sample (el sonido completo)."
     ],
     [
+      "Musical",
+      "Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad."
+    ],
+    [
       "Dado",
-      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ y STEP FX; se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
+      "Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera."
     ],
     [
       "Snap a C",
@@ -7497,7 +7997,7 @@
     ],
     [
       "?",
-      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI. Con una guía abierta, la cierra."
+      "Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y el registro de errores (un punto rojo avisa de que hay una incidencia nueva). Con una guía abierta, la cierra."
     ],
     [
       "A",
@@ -7546,6 +8046,10 @@
     [
       "100 %",
       "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
+    ],
+    [
+      "Alt. máx.",
+      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
     ],
     [
       "chdKeys",

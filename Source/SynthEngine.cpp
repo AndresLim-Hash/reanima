@@ -1596,9 +1596,11 @@ public:
 
     bool isActive() const noexcept { return active; }
     // This note's envelopes, for their drawings (one dot per note).
-    void fillNote (LiveTelemetry::Frame::Note& n) const noexcept
+    void fillNote (LiveTelemetry::Frame::Note& n, const SampleData* s, const ParamSnapshot& p) const noexcept
     {
         n.key = note;
+        n.sure = s != nullptr && s->pitched ? 1 : 0;
+        n.sounding = s != nullptr ? soundingNote (*s, p) : (float) note;
         n.order = order;
         n.released = released ? 1 : 0;
         n.noteSeconds = (float) t;
@@ -1638,7 +1640,7 @@ public:
         f.vibratoPhase = (float) (vibPhase / Dsp::twoPi);
         for (int slot = 0; slot < P::numSlots; ++slot)
         {
-            const int base = P::M1Src + slot * P::slotStride;
+            const int base = P::slotBase (slot);
             const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
             f.slot[(size_t) slot] = src > 0 && src < P::NumSources && dst > 0 && dst < P::NumDests ? sourcesNow[(size_t) src] * p[(size_t) base + 2] : 0.0f;
         }
@@ -1680,6 +1682,7 @@ public:
     bool sostenutoHeld = false, sostenutoKeyUp = false;     // held by the sostenuto (CC66); its key let go meanwhile
     float pressure = 0.0f;      // polyphonic aftertouch of this voice's key
     bool onPrevious = false;    // started before the sample's analysis was extended: plays that one to its end
+    const SampleData* own = nullptr;    // Trozo ONE SHOT: the slice it plays to its end (null: the engine's sample)
     int channel = 1;            // the MIDI channel it was played on (MPE: its own)
     bool original = false;      // started under Original (CP9): plays with engine.originalParams, after the effects
 
@@ -2571,12 +2574,12 @@ private:
         d.regionStart = s.onset;
         d.regionEnd = std::max (s.onset + 2.0, s.usableEnd);
         d.fundamentalHz = s.pitched ? 440.0f * std::exp2 ((s.rootMidi - 69.0f) / 12.0f) : 0.0f;
-        d.harmonics = p[P::DroneHarm];
+        d.harmonics = SynthEngine::modulated (P::DroneHarm, p[P::DroneHarm], mod[P::DstDroneHarm]);
         d.harmonicWidthCents = p[P::DroneHarmWidth];
-        d.tonal = p[P::DroneTonal];
+        d.tonal = SynthEngine::modulated (P::DroneTonal, p[P::DroneTonal], mod[P::DstDroneTonal]);
         d.spread = juce::jlimit (0.0f, 1.0f, p[P::DroneSpread] + mod[P::DstSpray]);
         d.shiftHz = p[P::DroneShift];
-        d.width = p[P::DroneWidth];
+        d.width = SynthEngine::modulated (P::DroneWidth, p[P::DroneWidth], mod[P::DstDroneWidth]);
         d.curve = p[P::DroneCurveOn] > 0.5f ? engine.droneCurve.data() : nullptr;
         if (p[P::DroneFollow] > 0.0f && ! s.colourBands.empty())
             d.colour = followCurve.data();      // the sample's colour, set in render
@@ -2788,7 +2791,7 @@ private:
     {
         CloudSettings c;
         c.size = grainLength (p);       // the matrix's Grano too (07-12-2026: the cloud read the knob alone)
-        c.interval = hostRate / std::max (1.0f, p[P::GrainDensity]);
+        c.interval = hostRate / std::max (1.0f, SynthEngine::modulated (P::GrainDensity, p[P::GrainDensity], mod[P::DstGrainDensity]));
         // Ritmo (CP9): grains born on the host's tempo, at exact intervals.
         if (const int sync = (int) p[P::GrainSync]; sync > 0)
         {
@@ -2797,9 +2800,9 @@ private:
             c.regular = true;
         }
         c.spray = juce::jlimit (0.0f, 1.0f, p[P::Spray] + mod[P::DstSpray]) * 0.25 * s.sampleRate;
-        c.pitchSpread = p[P::GrainPitch];
+        c.pitchSpread = SynthEngine::modulated (P::GrainPitch, p[P::GrainPitch], mod[P::DstGrainPitch]);
         c.reverseChance = p[P::GrainReverse];
-        c.width = p[P::GrainWidth];
+        c.width = SynthEngine::modulated (P::GrainWidth, p[P::GrainWidth], mod[P::DstGrainWidth]);
         // Coherente, and by itself on a low note (under 150 Hz): placed at random, grains of a sub cancel each
         // other and it sounds rough (heard on a sub-bass loop).
         const bool low = s.pitched && s.period > 1.0 && s.sampleRate / s.period < 150.0;
@@ -3310,10 +3313,10 @@ private:
         // The hand-over to the sustain source: its time and how far it goes (Fundido gran., Mezcla gran.),
         // with equal power on both sides (the grains and the original are not in phase with each other).
         const float srcRamp = (float) (1.0 / (std::max (0.01f, p[P::GrainFade] * 0.001f) * hostRate));
-        const float srcTarget = juce::jlimit (0.0f, 1.0f, p[P::GrainBlend]);
+        const float srcTarget = juce::jlimit (0.0f, 1.0f, SynthEngine::modulated (P::GrainBlend, p[P::GrainBlend], mod[P::DstGrainBlend]));
         const float granSpeed = p[P::GranSpeed];
         // Movimiento: the source's part kept apart to be coloured (applyMotion), also while it fades back to flat.
-        const float motionAmount = juce::jlimit (0.0f, 1.0f, p[P::SustainMotion]);
+        const float motionAmount = juce::jlimit (0.0f, 1.0f, SynthEngine::modulated (P::SustainMotion, p[P::SustainMotion], mod[P::DstMotion]));
         const bool moving = hasSource && s.colour.valid() && (motionAmount > 0.0f || motion.engaged());
         if (moving)
         {
@@ -3558,7 +3561,7 @@ private:
         const int f0 = (int) frame, f1 = std::min (c.lastGood, f0 + 1);
         const float fr = (float) (frame - f0);
         // In with the hand-over: nothing before the source is heard.
-        const float handover = juce::jlimit (0.0f, 1.0f, ln.srcMix / std::max (0.05f, p[P::GrainBlend]));
+        const float handover = juce::jlimit (0.0f, 1.0f, ln.srcMix / std::max (0.05f, SynthEngine::modulated (P::GrainBlend, p[P::GrainBlend], mod[P::DstGrainBlend])));
 
         std::array<float, C::numBands> diff {};
         std::array<bool, C::numBands> valid {};
@@ -3635,7 +3638,7 @@ private:
         const double kA = stretch ? (double) s.detected.attack / user.attack : 1.0;
         const double kD = stretch ? (double) s.detected.decay / user.decay : 1.0;
         const float transGain = dbToGain (p[P::TransientGain] + 24.0f * mod[P::DstTransient]);
-        const float noiseLevel = p[P::NoiseLevel];
+        const float noiseLevel = SynthEngine::modulated (P::NoiseLevel, p[P::NoiseLevel], mod[P::DstNoise]);
         const float velBright = p[P::VelBright], relDark = p[P::RelDark];
         const float* rawL = s.audio.getReadPointer (0);
         const float* rawR = s.audio.getReadPointer (1);
@@ -4658,13 +4661,13 @@ private:
         if (filterOn)
         {
             const float semis = p[P::FltKey] * (pitch - 60.0f)
-                              + p[P::FltEnvAmt] * 60.0f * e2Level
+                              + SynthEngine::modulated (P::FltEnvAmt, p[P::FltEnvAmt], mod[P::DstFltEnv]) * 60.0f * e2Level
                               + p[P::FltFollow] * 48.0f * std::min (1.0f, follower * 2.0f)
                               + mod[P::DstCutoff] * 60.0f + 8.0f * timbreOct();
             filter.set ((int) p[P::FltType], (int) p[P::FltSlope], (int) p[P::FltCircuit],
                         p[P::FltFreq] * std::exp2 (semis / 12.0f),
                         p[P::FltRes] + mod[P::DstRes], p[P::FltDrive] + 24.0f * mod[P::DstDrive],
-                        p[P::FltMorph] + mod[P::DstMorph], p[P::FltMix]);
+                        p[P::FltMorph] + mod[P::DstMorph], SynthEngine::modulated (P::FltMix, p[P::FltMix], mod[P::DstFltMix]));
             // Armónico: on the harmonics of the note that sounds now (bend, vibrato, glide and pitch modulation
             // included), so that they stay on the sound's own as it moves.
             if ((int) p[P::FltType] == P::Harmonic)
@@ -4843,7 +4846,7 @@ private:
             const int base = P::Lfo1Rate + l * P::lfoStride;
             const int shape = (int) p[(size_t) base + 3];
 
-            const float rateMod = l == 0 ? mod[P::DstLfo1Rate] : (l == 1 ? mod[P::DstLfo2Rate] : 0.0f);
+            const float rateMod = l == 0 ? mod[P::DstLfo1Rate] : (l == 1 ? mod[P::DstLfo2Rate] : mod[P::DstLfo3Rate]);
             const double rate = lfoRateHz (p, l, engine.bpm) * std::exp2 (4.0f * rateMod);
             lfoRateNow[(size_t) l] = (float) rate;
             const float smooth = p[(size_t) base + 5];
@@ -4882,7 +4885,7 @@ private:
         mod.fill (0.0f);
         for (int slot = 0; slot < P::numSlots; ++slot)
         {
-            const int base = P::M1Src + slot * P::slotStride;
+            const int base = P::slotBase (slot);
             const int src = (int) p[(size_t) base];
             const int dst = (int) p[(size_t) base + 1];
             if (src > 0 && src < P::NumSources && dst > 0 && dst < P::NumDests)
@@ -5278,6 +5281,13 @@ void SynthEngine::reset()
     bassHigh2.reset();
     bassAll.reset();
     bassMonoHz = -1.0f;
+    // Tests only (keySeeds is off in the plugin): the same notes played again are the same sound, the notes' count and
+    // the free LFOs from the start.
+    if (keySeeds.load (std::memory_order_relaxed))
+    {
+        noteCounter = 0;
+        globalLfoPhase.fill (0.0);
+    }
 }
 
 std::shared_ptr<const SampleData> SynthEngine::setSample (std::shared_ptr<const SampleData> newSample)
@@ -5293,6 +5303,44 @@ std::shared_ptr<const SampleData> SynthEngine::setSample (std::shared_ptr<const 
     previousInUse.store (false, std::memory_order_release);
     std::swap (sample, newSample);
     return newSample;
+}
+
+const SampleData* SynthEngine::beginShotBlock (ParamSnapshot& p) noexcept
+{
+    const bool active = shotWanted (p);
+    const int count = sliceCount();
+    const int pick = count > 0 ? juce::jlimit (0, count - 1, juce::roundToInt (p[P::SliceShotPick]) - 1) : -1;
+    // what each voice plays of the copies, as the last block left them (the processor frees only those not here)
+    for (size_t i = 0; i < voices.size() && i < shotInUse.size(); ++i)
+        shotInUse[i].store (voices[i]->isActive() ? voices[i]->own : nullptr, std::memory_order_relaxed);
+    const unsigned generation = shotGeneration.load (std::memory_order_acquire);
+    if (generation != shotGenerationSeen)
+    {
+        // copies taken out of the table: the one kept is forgotten unless it is still there (never played again)
+        bool still = false;
+        for (const auto& entry : shotTable)
+            still = still || (shotKept != nullptr && entry.load (std::memory_order_acquire) == shotKept);
+        if (! still)
+            shotKept = nullptr;
+        shotGenerationSeen = generation;
+    }
+    shotSeen.store (generation, std::memory_order_release);
+    if (pick >= 0 && pick < maxSlices)
+        if (const auto* chosen = shotTable[(size_t) pick].load (std::memory_order_acquire))
+            shotKept = chosen;
+    shotNow = active && sample != nullptr ? shotKept : nullptr;
+    if (shotNow != nullptr)
+    {
+        const double loopStart = sample->length > 0 ? sample->onset / (double) sample->length : 0.0;
+        const double moved = std::max (0.0, ((double) p[P::StartPos] - loopStart) / std::max (1.0e-6, 1.0 - loopStart));
+        p[P::PlayMode] = (float) P::PlayOneShot;
+        p[P::StartPos] = (float) juce::jlimit (0.0, 0.99, moved);
+        p[P::EndPos] = 1.0f;
+        p[P::FadeIn] = 0.0f;
+        p[P::FadeOut] = 0.0f;
+        p[P::LoopOn] = 0.0f;
+    }
+    return shotNow;
 }
 
 std::shared_ptr<const SampleData> SynthEngine::upgradeSample (std::shared_ptr<const SampleData> newSample)
@@ -5319,6 +5367,8 @@ std::shared_ptr<const SampleData> SynthEngine::upgradeSample (std::shared_ptr<co
 
 const SampleData& SynthEngine::sampleFor (const Voice& v) const noexcept
 {
+    if (v.own != nullptr)
+        return *v.own;
     return v.onPrevious && previous != nullptr ? *previous : *sample;
 }
 
@@ -5347,6 +5397,28 @@ int SynthEngine::destOf (int id) noexcept
         case P::Breath:         return P::DstBreath;
         case P::StepFxX:        return P::DstXyX;
         case P::StepFxY:        return P::DstXyY;
+        case P::FltMix:         return P::DstFltMix;
+        case P::FltEnvAmt:      return P::DstFltEnv;
+        case P::Lfo3Rate:       return P::DstLfo3Rate;
+        case P::GrainDensity:   return P::DstGrainDensity;
+        case P::GrainPitch:     return P::DstGrainPitch;
+        case P::GrainWidth:     return P::DstGrainWidth;
+        case P::SustainMotion:  return P::DstMotion;
+        case P::GrainBlend:     return P::DstGrainBlend;
+        case P::NoiseLevel:     return P::DstNoise;
+        case P::DroneHarm:      return P::DstDroneHarm;
+        case P::DroneTonal:     return P::DstDroneTonal;
+        case P::DroneWidth:     return P::DstDroneWidth;
+        case P::FxMainLevel:    return P::DstFxMain;
+        case P::FxBus1Send:     return P::DstBus1Send;
+        case P::FxBus2Send:     return P::DstBus2Send;
+        case P::FxBus1Level:    return P::DstBus1Level;
+        case P::FxBus2Level:    return P::DstBus2Level;
+        case P::ArpGate:        return P::DstArpGate;
+        case P::ArpSwing:       return P::DstArpSwing;
+        case P::ArpDensity:     return P::DstArpDensity;
+        case P::MstAmount:      return P::DstMstAmount;
+        case P::MstCharacter:   return P::DstMstCharacter;
         default:                return P::DstNone;
     }
 }
@@ -5367,8 +5439,16 @@ float SynthEngine::modulated (int id, float v, float m) noexcept
         case P::DstDetune:      out = v + 100.0f * m; break;                      // %
         case P::DstGrain:       out = v * std::exp2 (2.0f * m); break;
         case P::DstLfo1Rate:
-        case P::DstLfo2Rate:    out = v * std::exp2 (4.0f * m); break;
+        case P::DstLfo2Rate:
+        case P::DstLfo3Rate:
+        case P::DstGrainDensity: out = v * std::exp2 (4.0f * m); break;
         case P::DstNone:        return v;
+        // 13-12-2026: the new ones, a unit of modulation across their whole range
+        case P::DstFltMix: case P::DstFltEnv: case P::DstGrainPitch: case P::DstGrainWidth: case P::DstMotion: case P::DstGrainBlend:
+        case P::DstNoise: case P::DstDroneHarm: case P::DstDroneTonal: case P::DstDroneWidth: case P::DstFxMain: case P::DstBus1Send:
+        case P::DstBus2Send: case P::DstBus1Level: case P::DstBus2Level: case P::DstArpGate: case P::DstArpSwing: case P::DstArpDensity:
+        case P::DstMstAmount: case P::DstMstCharacter:
+                                out = v + (d.max - d.min) * m; break;
         default:                out = v + m; break;                               // Res, Morph, Pan, Start, Spray, Bow, Breath
     }
     return juce::jlimit (d.min, d.max, out);
@@ -5544,6 +5624,7 @@ void SynthEngine::manageTransport (const ParamSnapshot& p)
             v->channel = 1;
             transportPpqNow = hostPpq;
             v->start (*sample, p, transportNote, 1.0f, (float) transportNote, ++noteCounter);
+            v->own = nullptr;
             v->transport = true;
             transportVoice = v;
         }
@@ -5657,14 +5738,30 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
 
     if (pos < n)
         renderAndExpress (buffer, pos, n - pos, p);
-    fx->process (buffer, p, bpm);
+    // 13-12-2026: what the matrix does after the voices (the rack's levels and sends here; ARP · SEQ and MASTER in the processor)
+    std::array<float, P::NumDests> globalNow {};
+    globalModulation (p, globalNow);
+    globalModNow = globalNow;
+    bool rackModulated = false;
+    for (int d = P::DstFxMain; d <= P::DstBus2Level; ++d)
+        rackModulated = rackModulated || globalNow[(size_t) d] != 0.0f;
+    if (rackModulated)
+    {
+        auto& rackParams = *this->rackParams;
+        rackParams = p;
+        for (const int id : { (int) P::FxMainLevel, (int) P::FxBus1Send, (int) P::FxBus2Send, (int) P::FxBus1Level, (int) P::FxBus2Level })
+            rackParams[(size_t) id] = modulated (id, p[(size_t) id], globalNow[(size_t) destOf (id)]);
+        fx->process (buffer, rackParams, bpm);
+    }
+    else
+        fx->process (buffer, p, bpm);
     {
         stepFx.exactClock = fixedGrid.load (std::memory_order_relaxed);        // A/B 08-12-2026 (off: as before)
         StepFx::Clock clock;
         clock.playing = hostPlaying;
         clock.ppq = hostPlaying ? hostPpq : -1.0;
         clock.bpm = tempoKnown ? bpm : 120.0;
-        const auto xy = xyModulation (p);
+        const auto xy = std::pair<float, float> { globalNow[P::DstXyX], globalNow[P::DstXyY] };
         stepFx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, p[P::StepFxOn] > 0.5f, (int) p[P::StepFxStart], clock, stepFxPattern,
                         modulated (P::StepFxX, p[P::StepFxX], xy.first), modulated (P::StepFxY, p[P::StepFxY], xy.second));
     }
@@ -5807,7 +5904,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         else
             for (int slot = 0; slot < P::numSlots; ++slot)
             {
-                const int base = P::M1Src + slot * P::slotStride;
+                const int base = P::slotBase (slot);
                 const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
                 if (src >= P::SrcMacro1 && src <= P::SrcMacro4 && dst > 0 && dst < P::NumDests)
                     shown[(size_t) dst] += p[(size_t) (P::Macro1 + src - P::SrcMacro1)] * p[(size_t) base + 2];
@@ -5841,7 +5938,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             }
             f.notes = count;
             for (int k = 0; k < count; ++k)
-                chosen[(size_t) k]->fillNote (f.note[(size_t) k]);
+                chosen[(size_t) k]->fillNote (f.note[(size_t) k], &sampleFor (*chosen[(size_t) k]), p);
         }
         else
         {
@@ -5865,7 +5962,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             engineSources[P::SrcExpression] = exprNow;
             for (int slot = 0; slot < P::numSlots; ++slot)
             {
-                const int base = P::M1Src + slot * P::slotStride;
+                const int base = P::slotBase (slot);
                 const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
                 f.slot[(size_t) slot] = src > 0 && src < P::NumSources && dst > 0 && dst < P::NumDests ? engineSources[src] * p[(size_t) base + 2] : 0.0f;
             }
@@ -5879,12 +5976,52 @@ float SynthEngine::lfoShapeValue (int shape, double phase, float sampleHold) noe
 // The matrix on STEP FX's XY pad, which works on the sum of the voices: the newest note's modulation (its LFOs,
 // envelopes, velocity, key... as on any destination); with none sounding, the sources that need no note (the LFOs'
 // free phases, the wheel, the pressure, the macros, the sidechain, the pedal).
+void SynthEngine::globalModulation (const ParamSnapshot& p, std::array<float, P::NumDests>& out) const noexcept
+{
+    out.fill (0.0f);
+    bool used = false;
+    for (int slot = 0; slot < P::numSlots; ++slot)
+        used = used || isGlobalDest ((int) p[(size_t) (P::slotBase (slot) + 1)]);
+    if (! used)
+        return;
+    const Voice* newest = nullptr;
+    for (const auto& v : voices)
+        if (v->isActive() && ! v->isFading() && (newest == nullptr || (juce::int32) (v->startOrder() - newest->startOrder()) > 0))
+            newest = v.get();
+    if (newest != nullptr)
+    {
+        for (int d = 0; d < P::NumDests; ++d)
+            if (isGlobalDest (d))
+                out[(size_t) d] = newest->modulationOf (d);
+        return;
+    }
+    float sources[P::NumSources] {};
+    for (int l = 0; l < P::numLfos; ++l)
+    {
+        const int shape = (int) p[(size_t) (P::Lfo1Rate + l * P::lfoStride + 3)];
+        sources[P::SrcLfo1 + l] = shape == P::Drift ? 0.0f : lfoValue (shape, globalLfoPhase[(size_t) l], globalSampleHold[(size_t) l]);
+    }
+    sources[P::SrcModWheel] = modWheel;
+    sources[P::SrcAftertouch] = aftertouch;
+    for (int m = 0; m < 4; ++m)
+        sources[P::SrcMacro1 + m] = p[(size_t) (P::Macro1 + m)];
+    sources[P::SrcSidechain] = sideValue;
+    sources[P::SrcExpression] = exprNow;
+    for (int slot = 0; slot < P::numSlots; ++slot)
+    {
+        const int base = P::slotBase (slot);
+        const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
+        if (src > 0 && src < P::NumSources && dst > 0 && dst < P::NumDests && isGlobalDest (dst))
+            out[(size_t) dst] += sources[src] * p[(size_t) base + 2];
+    }
+}
+
 std::pair<float, float> SynthEngine::xyModulation (const ParamSnapshot& p) const noexcept
 {
     bool used = false;
     for (int slot = 0; slot < P::numSlots; ++slot)
     {
-        const int dst = (int) p[(size_t) (P::M1Src + slot * P::slotStride + 1)];
+        const int dst = (int) p[(size_t) (P::slotBase (slot) + 1)];
         used = used || dst == P::DstXyX || dst == P::DstXyY;
     }
     if (! used)
@@ -5910,7 +6047,7 @@ std::pair<float, float> SynthEngine::xyModulation (const ParamSnapshot& p) const
     std::pair<float, float> out { 0.0f, 0.0f };
     for (int slot = 0; slot < P::numSlots; ++slot)
     {
-        const int base = P::M1Src + slot * P::slotStride;
+        const int base = P::slotBase (slot);
         const int src = (int) p[(size_t) base], dst = (int) p[(size_t) base + 1];
         if (src <= 0 || src >= P::NumSources)
             continue;
@@ -6364,7 +6501,10 @@ void SynthEngine::noteOn (int note, float velocity, const ParamSnapshot& p, int 
     {
         v->channel = channel;
         const bool asIs = listenOriginal.load (std::memory_order_relaxed);
-        v->start (*sample, asIs ? originalParams : p, note, velocity, startPitch, ++noteCounter);
+        // Trozo ONE SHOT: the slice chosen, with all of ONE SHOT (the processor passes the parameters as ONE SHOT then)
+        const SampleData* shot = asIs ? nullptr : shotNow;
+        v->start (shot != nullptr ? *shot : *sample, asIs ? originalParams : p, note, velocity, startPitch, ++noteCounter);
+        v->own = shot;
         v->original = asIs;
     }
 }

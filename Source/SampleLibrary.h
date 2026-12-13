@@ -4,6 +4,7 @@
 #include <juce_events/juce_events.h>
 #include <juce_data_structures/juce_data_structures.h>
 #include "TonalAnalysis.h"
+#include "SampleTags.h"
 #include <atomic>
 #include <map>
 #include <vector>
@@ -63,6 +64,8 @@ struct Entry
     juce::int8 tonalWhat = 0, tonalLevel = 0, tonalWhy = 0, tonalRoot = -1;     // tonalRoot: the strongest pitch class (ambiguous)
     juce::int8 chordRoot = -1, chordKind = -1;
     juce::int8 keyLevel = 0, noteLevel = 0, harmonyLevel = 0;
+    juce::int16 notesMask = 0;  // 13-12-2026: the notes that sound (bit 0 = Do), from the analysis; 0 none
+    juce::int8 bassPc = -1;     // the one most often lowest
     juce::int8 metaOneShot = -1; // the file's own flag (ACID): 1 one-shot, 0 loop, -1 none
     int tonal = -1;             // 1 tonal, 0 percussive, -1 unknown (analysis)
     float percussive = -1.0f;   // share of the energy in hits, 0..1 (analysis)
@@ -73,6 +76,12 @@ struct Entry
     juce::String error;         // why it could not be read or analysed ("" if it could)
     int duplicateOf = -1;       // the first entry with the same audio, or -1
     bool moved = false;         // found again under another name or folder (its analysis kept)
+
+    // 13-12-2026, not kept on disk: worked out each time the browser asks (Catalogue::decorate)
+    Tags::Set tags;             // its tags (automatic, with the user's corrections)
+    Tags::Set autoTags;         // the automatic ones alone
+    bool tagsEdited = false;    // the user changed them
+    int relevance = 0;          // how well it matches the search text (0: no text)
 };
 
 struct Library
@@ -116,6 +125,8 @@ juce::String levelText (int level);     // "alta", "media", "baja", ""
 juce::String tonalText (const Entry& e);    // "Nota (alta)", "Acorde Lam7 (media)", "Ambigua: pocas notas"...
 juce::String chordText (const Entry& e);    // "Lam7" or ""
 juce::String predominantText (const Entry& e);  // the predominant note's name ("Fa#") or ""
+juce::String notesText (const Entry& e);        // "Do · Mi · Sol (grave Do)" or ""
+juce::String chordQualityText (const Entry& e); // "La menor séptima" or ""
 Heard listen (const juce::AudioBuffer<float>& audio, int numSamples, double rate, const juce::String& name);
 
 // Every entry made from what was read and heard: the fields chosen in order metadata > name > analysis > estimate.
@@ -134,6 +145,8 @@ struct Filter
     float bpmMin = 0.0f, bpmMax = 0.0f; // 0: any
     bool halfDouble = false;            // 60 or 240 count as 120
     int sound = 0;                      // 0 any, 1 tonal, 2 percussive
+    Tags::Set tags;                     // 13-12-2026: every one of these (the tag bar and the words typed)
+    Tags::Set anyOf[Tags::NumCategories];   // and one at least of each of these (the menus: Instrumento, Tipo, Género, Carácter)
     bool duplicatesOnly = false, errorsOnly = false;
     bool active() const noexcept;
 };
@@ -158,6 +171,9 @@ public:
     int libraryIndex (const juce::File& root) const;
     std::vector<Entry> query (const Filter& f, int limit = 5000) const;
     bool find (const juce::String& path, Entry& out) const;
+    // Its tags and family (from the tags when they say one) worked out; what query, inFolder and find hand out has them.
+    void decorate (Entry& e) const;
+    Tags::UserTags& userTags() noexcept { return *user; }
     // The entries of one folder of a library (not its subfolders), by path: what the browser's folder view knows.
     std::map<juce::String, Entry> inFolder (int library, const juce::String& folder) const;
     std::vector<Entry> failures (int library) const;
@@ -189,5 +205,7 @@ private:
     juce::AudioFormatManager formats;
     juce::AudioBuffer<float> scratch;               // the 30 s read for the analysis (the worker's own)
     juce::uint32 lastNotice = 0;
+    juce::SharedResourcePointer<Tags::UserTags> user;
+    mutable std::map<juce::String, Tags::Set> autoTagCache;    // by path and stage (under the lock)
 };
 }

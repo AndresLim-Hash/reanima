@@ -33,10 +33,23 @@ struct Preset
     std::vector<FxSetting> fx {};                   // effects set in detail, in any chain
     const char* arp = nullptr;                      // an ARP · SEQ preset by name (PatternPresets), turned on with it
     const char* stepFx = nullptr;                   // a STEP FX preset by name, turned on with it
+    // 13-12-2026 (FactoryCatalog.inc): tags, "|" between them, in Spanish as the menu shows them: genres, character,
+    // engine and modules. archived: kept for the projects and favourites that use it, shown only under «Archivo».
+    const char* genres = "";
+    const char* character = "";
+    const char* modules = "";
+    bool archived = false;
+    const char* family = "";                        // its category of the twelve, archived or not
+    const char* origin = "";                        // the category it was written under (before 13-12-2026: one of 25)
 };
 
 const std::vector<Preset>& presets();
-const std::vector<const char*>& categories();      // in the order the browser shows them
+const std::vector<const char*>& categories();      // in the order the browser shows them (Inicio first, Archivo last)
+constexpr const char* archiveCategory = "Archivo";
+// Every tag of one kind in use by presets not archived (0 genres, 1 character, 2 engine and modules), sorted.
+enum TagKind { TagGenre, TagCharacter, TagModule, numTagKinds };
+const std::vector<juce::String>& tags (int kind);
+bool hasTag (const Preset& p, int kind, const juce::String& tag);
 // The presets in the order the menu shows them (category by category, as categories() lists them): the order the
 // arrows walk (07-12-2026; they used to walk the list as written, which jumps between categories).
 const std::vector<int>& menuOrder();

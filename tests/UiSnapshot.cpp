@@ -11,6 +11,7 @@
 #include "FxRack.h"
 #include "FactoryPresets.h"
 #include "SampleBrowser.h"
+#include "SampleTags.h"
 #include "HelpText.h"
 #include "StepFx.h"
 #include "PatternPresets.h"
@@ -1614,7 +1615,11 @@ void checkAudit (const juce::File& sampleFile)
                         ++others;
                 }
                 onlyFavs = marked == 2 && others == 0;
-                sameLevel = top[1]->subMenu != nullptr && top[2]->subMenu != nullptr;
+                // (13-12-2026) the twelve categories and the Archivo beside FAVS; Fiel al sample a line of its own
+                int subMenus = 0;
+                for (const auto* t : top)
+                    subMenus += t->subMenu != nullptr ? 1 : 0;
+                sameLevel = subMenus >= 15 && top[1]->text.contains ("Fiel al sample");
             }
         }
         check (favsFirst && onlyFavs && sameLevel, "FAVS es la primera categoría del navegador y sólo muestra los presets con corazón",
@@ -2404,6 +2409,11 @@ int sweepAutomation (ReanimaProcessor& p)
     }
     check (wrong.isEmpty() && good > 200, "automatización: cada control enlazado a un parámetro muestra el valor que pone el host",
            juce::String (good) + " controles, " + juce::String ((int) params.size()) + " parámetros; " + wrong.joinIntoString (", "));
+    juce::String without;
+    for (int i = 0; i < P::FxSlotBase; ++i)
+        if (params.count (i) == 0)
+            without << P::defs()[(size_t) i].id << " ";
+    std::printf ("(info) sin control enlazado por su identificador: %s\n", without.toRawUTF8());
     editor.reset();
     std::printf ("\n%d fallos\n", failures);
     return failures == 0 ? 0 : 1;
@@ -2827,6 +2837,287 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
     return failures == 0 ? 0 : 1;
 }
 
+// Phase 2 (11-12-2026): tabs switched off dimmed but usable, Altura máxima, a click on a tab closes the Explorer, the
+// factory presets without their prefix, and the valve's light.
+int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
+{
+    p.apvts.state.setProperty ("welcomeShown", true, nullptr);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    auto* e = dynamic_cast<ReanimaEditor*> (ed.get());
+    e->addToDesktop (0);
+    e->setVisible (true);
+    std::function<juce::Component* (juce::Component&, const std::function<bool (juce::Component&)>&)> find =
+        [&] (juce::Component& c, const std::function<bool (juce::Component&)>& f) -> juce::Component*
+    {
+        for (auto* ch : c.getChildren()) { if (f (*ch)) return ch; if (auto* r = find (*ch, f)) return r; }
+        return nullptr;
+    };
+    auto* tabs = dynamic_cast<juce::TabbedComponent*> (find (*e, [] (juce::Component& c) { return dynamic_cast<juce::TabbedComponent*> (&c) != nullptr; }));
+    const auto shot = [&] (const juce::String& name)
+    {
+        const auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream os (out.getChildFile (name + ".png")); os.setPosition (0); os.truncate();
+        juce::PNGImageFormat().writeImageToStream (img, os);
+        return img;
+    };
+    const auto brightness = [&] (const juce::Image& img, juce::Rectangle<int> r)
+    {
+        double sum = 0; int n = 0;
+        for (int y = r.getY(); y < r.getBottom(); y += 2) for (int x = r.getX(); x < r.getRight(); x += 2) { { const auto px = img.getPixelAt (x, y); sum += std::max (0.0f, px.getPerceivedBrightness() - Theme::panel.getPerceivedBrightness()); ++n; } }
+        return sum / std::max (1, n);
+    };
+    const char* ids[] = { nullptr, nullptr, "secFilterMod", "secMatrix", "secChdSeq", "secFx", "stepFxOn" };
+    wait (400);
+    for (int t = 2; t < 7; ++t)
+    {
+        tabs->setCurrentTabIndex (t);
+        setValue (p, ids[t], 1.0f); wait (300);
+        const auto lit = shot ("fase2_tab" + juce::String (t) + "_on");
+        setValue (p, ids[t], 0.0f); wait (300);
+        const auto off = shot ("fase2_tab" + juce::String (t) + "_off");
+        auto* page = tabs->getTabContentComponent (t);
+        auto area = e->getLocalArea (page, page->getLocalBounds());
+        auto body = area; if (t == 5) body = area.withHeight (area.getHeight() / 2);
+        const double a = brightness (lit, body), b = brightness (off, body);
+        check (b < a * 0.75, "pestaña " + juce::String (t) + " apagada: se atenúa", juce::String (a, 3) + " -> " + juce::String (b, 3));
+        if (t == 5)
+        {
+            auto* master = find (*page, [] (juce::Component& c) { return dynamic_cast<MasterPanel*> (&c) != nullptr; });
+            const auto m = e->getLocalArea (master, master->getLocalBounds()).reduced (10);
+            const double ma = brightness (lit, m), mb = brightness (off, m);
+            check (std::abs (ma - mb) < ma * 0.1, "con FX apagado, MASTER no se atenúa", juce::String (ma, 3) + " -> " + juce::String (mb, 3));
+        }
+        // the controls under it are still reached by the mouse
+        auto* knob = find (*page, [&] (juce::Component& c) { return dynamic_cast<juce::Slider*> (&c) != nullptr && c.isShowing() && c.getWidth() > 10; });
+        if (knob == nullptr) knob = find (*page, [&] (juce::Component& c) { return dynamic_cast<juce::ComboBox*> (&c) != nullptr && c.isShowing(); });
+        auto* hit = knob != nullptr ? e->getComponentAt (e->getLocalPoint (knob, knob->getLocalBounds().getCentre())) : nullptr;
+        check (hit != nullptr && (hit == knob || knob->isParentOf (hit)), "pestaña " + juce::String (t) + " apagada: sus controles siguen al alcance del ratón");
+        setValue (p, ids[t], t == 6 ? 0.0f : 1.0f);
+    }
+    // density drawn on the steps
+    tabs->setCurrentTabIndex (4);
+    setValue (p, "secChdSeq", 1.0f);
+    for (const float d : { -0.6f, 0.6f })
+    {
+        if (auto* prm = p.apvts.getParameter ("arpDensity")) prm->setValueNotifyingHost (0.5f + d * 0.5f);
+        StepSeq::Pattern pat; for (int k = 0; k < 16; ++k) pat.value[StepSeq::On][(size_t) k] = k % 2 == 0 ? 1.0f : 0.0f;
+        p.setSeqPattern (pat);
+        wait (300);
+        shot (d < 0 ? "fase2_densidad_menos" : "fase2_densidad_mas");
+    }
+    // the Explorer: a click on a tab closes it
+    auto* folder = dynamic_cast<juce::Button*> (find (*e, [] (juce::Component& c) { return c.getName() == "explorar"; }));
+    const auto browser = [&] { return find (*e, [] (juce::Component& c) { return dynamic_cast<SampleBrowser*> (&c) != nullptr; }); };
+    for (const int t : { 1, 4 })
+    {
+        folder->setToggleState (true, juce::dontSendNotification);
+        folder->onClick();
+        wait (200);
+        const bool opened = browser() != nullptr && browser()->isVisible();
+        auto* b = tabs->getTabbedButtonBar().getTabButton (t);
+        const auto src = juce::Desktop::getInstance().getMainMouseSource();
+        const juce::MouseEvent ev (src, { 20.0f, 8.0f }, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, b, b, juce::Time::getCurrentTime(), { 20.0f, 8.0f }, juce::Time::getCurrentTime(), 1, false);
+        e->tabClick.mouseDown (ev);          // what the tab's own listener is told
+        tabs->setCurrentTabIndex (t);
+        wait (200);
+        check (opened && ! browser()->isVisible() && ! folder->getToggleState(), "el Explorador se abre con la carpeta y se cierra al pulsar otra pestaña");
+    }
+    // the factory presets' names
+    p.applyFactoryPreset (3);
+    wait (200);
+    const auto wanted = P::u8 (Factory::presets()[3].name);
+    auto* nameButton = find (*e, [&] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText() == wanted; });
+    check (nameButton != nullptr, "el preset de fábrica se muestra sin «Fábrica»", wanted);
+    check (p.getPresetName() == ReanimaProcessor::factoryPresetName (3), "y por dentro conserva su nombre (favoritos y proyectos anteriores)");
+    // Altura máxima
+    auto* height = dynamic_cast<juce::TextButton*> (find (*e, [] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getTooltip().startsWith (P::u8 ("Altura máxima")); }));
+    const int w0 = e->getWidth(), h0 = e->getHeight();
+    height->onClick(); wait (200);
+    const int w1 = e->getWidth(), h1 = e->getHeight();
+    const auto room = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds;
+    check (h1 >= h0 && (h1 > room.getHeight() - 60 || w1 >= room.getWidth() - 4) && h1 <= room.getHeight() && std::abs ((double) w1 / h1 - (double) w0 / h0) < 0.01,
+           "Altura máxima: todo lo alto que cabe, en proporción", juce::String (w1) + " x " + juce::String (h1) + " en " + juce::String (room.getWidth()) + " x " + juce::String (room.getHeight()));
+    height->onClick(); wait (200);
+    check (std::abs (e->getWidth() - w0) <= 2, "Altura máxima otra vez: el tamaño de antes", juce::String (e->getWidth()));
+    // the window given another shape: its sides are a panel's colour
+    if (auto* con = e->getConstrainer()) con->setFixedAspectRatio (0.0);
+    e->setSize (w0 + 300, h0);
+    wait (100);
+    const auto wide = shot ("fase2_ancha");
+    check (wide.getPixelAt (20, h0 / 2) == Theme::panel, "ventana más ancha: los lados, del color de los paneles", wide.getPixelAt (20, h0 / 2).toString());
+    e->setSize (w0, h0);
+    // the valve, by Amount
+    tabs->setCurrentTabIndex (5);
+    auto* valve = find (*e, [] (juce::Component& c) { return c.getComponentID() == "master-valve"; });
+    setValue (p, "secFx", 1.0f);
+    const auto level = [&] (float on, float amount)
+    {
+        setValue (p, "mstValveOn", on);
+        if (auto* prm = p.apvts.getParameter ("mstAmount")) prm->setValueNotifyingHost (prm->convertTo0to1 (amount));
+        wait (1000);
+        const auto img = shot ("fase2_valvula_" + juce::String (on > 0 ? "on_" : "off_") + juce::String ((int) amount));
+        return brightness (img, e->getLocalArea (valve, valve->getLocalBounds()));
+    };
+    const double off = level (0, 100), v0 = level (1, 0), v25 = level (1, 25), v50 = level (1, 50), v75 = level (1, 75), v100 = level (1, 100);
+    check (v0 > off && v25 > v0 * 1.05 && v50 > v25 * 1.05 && v75 > v50 * 1.05 && v100 > v75 * 1.05, "la válvula: fría apagada, y más luz en todo el recorrido de Amount",
+           juce::String (off, 3) + " | " + juce::String (v0, 3) + " " + juce::String (v25, 3) + " " + juce::String (v50, 3) + " " + juce::String (v75, 3) + " " + juce::String (v100, 3));
+    std::printf ("\n%s\n", failures == 0 ? "FASE 2 OK" : "FASE 2 CON FALLOS");
+    return failures == 0 ? 0 : 1;
+}
+
+// 13-12-2026: the note selector of SAMPLE's waveform (MIDI / SONIDO / GRADO), the keyboard's dot, and Trozo ONE SHOT:
+// its switch and arrows in Slice's MOTOR panel, and the slice shown as a one shot. Pictures of each, with notes held.
+int checkSliceShotUi (const juce::File& out)
+{
+    std::printf ("\n=== Selector de notas, teclado y Trozo ONE SHOT ===\n");
+    ReanimaEditor::offerWelcome = false;
+    auto& settings = PresetBar::settingsFile();
+    const int infoBefore = settings.getIntValue ("noteInfo", 0);      // the user's choice: put back at the end
+    const double rate = 48000.0;
+    const int seg = (int) (0.5 * rate), n = 8 * seg;
+    juce::AudioBuffer<float> loop (2, n);
+    for (int k = 0; k < 8; ++k)
+        for (int i = 0; i < seg; ++i)
+        {
+            const double t = i / rate, hz = 220.0 * std::exp2 (k / 4.0);
+            const float v = (float) (0.5 * std::exp (-t / 0.15) * std::sin (2.0 * juce::MathConstants<double>::pi * hz * t));
+            loop.setSample (0, k * seg + i, v);
+            loop.setSample (1, k * seg + i, v);
+        }
+    const auto file = out.getChildFile ("Tonos loop 120bpm.wav");
+    file.deleteFile();
+    {
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+            w->writeFromAudioSampleBuffer (loop, 0, n);
+    }
+    ReanimaProcessor p;
+    p.prepareToPlay (rate, 512);
+    p.loadSampleNow (file);
+    waitFor ([&] { return ! p.isLoading(); });
+    setValue (p, "playMode", (float) P::PlayLoop);
+    setValue (p, "loopKind", (float) P::LoopSlice);
+    setValue (p, "sliceBy", (float) P::SliceGrid);
+    setValue (p, "sliceDivision", 2.0f);
+    std::unique_ptr<juce::AudioProcessorEditor> owner (p.createEditor());
+    auto* e = dynamic_cast<ReanimaEditor*> (owner.get());
+    if (e == nullptr)
+        return 1;
+    e->setVisible (true);
+    wait (300);
+    const auto shoot = [&] (const juce::String& name)
+    {
+        const auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f);
+        auto pic = out.getChildFile (name + ".png");
+        pic.deleteFile();
+        juce::FileOutputStream os (pic);
+        juce::PNGImageFormat().writeImageToStream (img, os);
+    };
+    std::function<juce::Component* (juce::Component&, const juce::String&)> byId = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id)
+            return &c;
+        for (auto* ch : c.getChildren())
+            if (auto* f = byId (*ch, id))
+                return f;
+        return nullptr;
+    };
+    // (two strips share their IDs: the one of Slice's panel and the one of ONE SHOT's; shown when either is)
+    std::function<bool (juce::Component&, const juce::String&)> shownIn = [&] (juce::Component& c, const juce::String& id) -> bool
+    {
+        if (! c.isVisible() && &c != e)
+            return false;
+        if (c.getComponentID() == id)
+            return true;
+        for (auto* ch : c.getChildren())
+            if (shownIn (*ch, id))
+                return true;
+        return false;
+    };
+    const auto shown = [&] (const juce::String& id) { return shownIn (*e, id); };
+    juce::AudioBuffer<float> buf (2, 512);
+    const auto run = [&] (juce::MidiBuffer midi, int blocks)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            buf.clear();
+            p.processBlock (buf, midi);
+            midi.clear();
+            e->runLiveFrame();      // (no window here: the screen's frames by hand, as the live checks do)
+            wait (10);              // as in real time (512 samples: about 10 ms), so the screen follows the notes
+        }
+    };
+    const auto chord = [&] (bool on)
+    {
+        juce::MidiBuffer m;
+        for (const int key : { 60, 64, 67 })
+            m.addEvent (on ? juce::MidiMessage::noteOn (1, key, 0.9f) : juce::MidiMessage::noteOff (1, key), 0);
+        return m;
+    };
+
+    // Slice without the mode: no selector (each key its slice), the switch off in MOTOR
+    run (chord (true), 20);
+    check (! shown ("note-info-MIDI") && shown ("slice-shot") && shown ("slice-shot-prev"),
+           "Slice: sin selector de notas; la franja Trozo esta en el panel MOTOR",
+           juce::String ((int) shown ("note-info-MIDI")) + juce::String ((int) shown ("slice-shot")) + juce::String ((int) shown ("slice-shot-prev")));
+    if (auto* b = dynamic_cast<juce::Button*> (byId (*e, "slice-shot")))
+        check (b->getButtonText() == "Trozo OFF", "la franja empieza apagada: «Trozo OFF»", b->getButtonText());
+    shoot ("trozo_1_slice_apagado");
+    run (chord (false), 40);
+
+    // the mode on: the slice chosen as a one shot, the selector, ONE SHOT's controls
+    if (auto* b = dynamic_cast<juce::Button*> (byId (*e, "slice-shot")))
+        b->triggerClick();
+    wait (100);
+    check (p.shotModeOn() && p.shotPick() >= 1, "un clic en «Trozo OFF» enciende el modo", juce::String (p.shotPick()));
+    check (waitFor ([&] { p.serviceMessageThread(); return p.shotChosen() != nullptr; }, 30000), "el trozo elegido se prepara en segundo plano");
+    wait (300);
+    check (shown ("note-info-MIDI") && shown ("note-info-SONIDO") && shown ("note-info-GRADO"), "Trozo ONE SHOT: el selector MIDI / SONIDO / GRADO esta en el waveform");
+    check (shown ("slice-shot-prev") && shown ("slice-shot-next"), "las dos flechas se ven");
+    for (const auto& [id, name] : { std::pair<const char*, const char*> { "note-info-MIDI", "trozo_2_midi" }, { "note-info-SONIDO", "trozo_3_sonido" }, { "note-info-GRADO", "trozo_4_grado" } })
+    {
+        if (auto* b = dynamic_cast<juce::Button*> (byId (*e, id)))
+            b->triggerClick();
+        wait (100);
+        run (chord (true), 20);
+        if (auto* wave = findChild<WaveformView> (*e))
+            check (wave->playheads.envelopeDots() == 3, juce::String (name) + ": un punto con su etiqueta por nota del acorde", juce::String (wave->playheads.envelopeDots()));
+        shoot (name);
+        run (chord (false), 40);
+    }
+    check (settings.getIntValue ("noteInfo", -1) == 2, "la eleccion GRADO se guarda como preferencia global");
+    const int before = p.shotPick();
+    if (auto* b = dynamic_cast<juce::Button*> (byId (*e, "slice-shot-next")))
+        b->triggerClick();
+    wait (100);
+    check (p.shotPick() == before % (int) p.getSlices().size() + 1, "la flecha derecha pasa al trozo siguiente", juce::String (before) + " -> " + juce::String (p.shotPick()));
+    waitFor ([&] { p.serviceMessageThread(); return p.shotChosen() != nullptr; }, 30000);
+    wait (300);
+    shoot ("trozo_5_siguiente");
+    // ONE SHOT's engine selector and MOTOR's first row: the strip there too
+    check (shown ("slice-shot"), "con el modo encendido la franja sigue en MOTOR (controles de ONE SHOT)");
+
+    // a pitched one shot on SAMPLE (not a loop): the selector, the keyboard's dot
+    setValue (p, "sliceShot", 0.0f);
+    setValue (p, "playMode", (float) P::PlayOneShot);
+    wait (300);
+    check (shown ("note-info-MIDI") && ! shown ("slice-shot"), "ONE SHOT normal: el selector esta; la franja Trozo no");
+    if (auto* b = dynamic_cast<juce::Button*> (byId (*e, "note-info-SONIDO")))
+        b->triggerClick();
+    run (chord (true), 20);
+    shoot ("trozo_6_oneshot_sonido_teclado");
+    run (chord (false), 40);
+    setValue (p, "playMode", (float) P::PlayLoop);
+    setValue (p, "loopKind", (float) P::LoopNormal);
+    wait (300);
+    check (! shown ("note-info-MIDI"), "LOOP normal: sin selector (un loop no lleva notas)");
+
+    settings.setValue ("noteInfo", infoBefore);
+    settings.saveIfNeeded();
+    return failures == 0 ? 0 : 1;
+}
+
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
@@ -2836,6 +3127,18 @@ int main (int argc, char* argv[])
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     const juce::File out (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     out.createDirectory();
+    // 13-12-2026: the browser's catalogue and the tag corrections of the tests go to a copy here: the user's are only read
+    juce::SharedResourcePointer<Catalog::Catalogue> testCatalogue;
+    juce::SharedResourcePointer<Tags::UserTags> testTags;
+    {
+        const auto real = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("BlackPanda/Reanima/Catalogo");
+        const auto copy = out.getChildFile ("Catalogo_copia");
+        copy.deleteRecursively();
+        real.copyDirectoryTo (copy);
+        testCatalogue->setCacheFolder (copy);
+        out.getChildFile ("Etiquetas_prueba.xml").deleteFile();
+        testTags->setFileForTests (out.getChildFile ("Etiquetas_prueba.xml"));
+    }
 
     ReanimaProcessor proc;
     proc.prepareToPlay (48000.0, 512);
@@ -2848,6 +3151,10 @@ int main (int argc, char* argv[])
         return sweepAutomation (proc);
     if (argc > 2 && juce::String (argv[2]) == "historial")
         return sweepHistory (proc, out);
+    if (argc > 2 && juce::String (argv[2]) == "fase2")
+        return checkPhase2 (proc, out);
+    if (argc > 2 && juce::String (argv[2]) == "trozo")
+        return checkSliceShotUi (out);
     if (argc > 2 && juce::String (argv[2]) == "chdpanel")
         return checkChdPanel (sampleFile, out);
     if (argc > 2 && juce::String (argv[2]) == "glifo")
@@ -3181,6 +3488,156 @@ int main (int argc, char* argv[])
         return 0;
     }
 
+    // etiquetas: the browser's tags and search (13-12-2026) over a copy of this computer's catalogue (the real one and
+    // the user's tag corrections are never written): whole words only, tags in both languages, family from the tags,
+    // corrections by right click, the tag bar; and pictures.
+    if (argc > 2 && juce::String (argv[2]) == "etiquetas")
+    {
+        const auto copy = out.getChildFile ("Catalogo_copia");
+        juce::SharedResourcePointer<Catalog::Catalogue> cat;
+        juce::SharedResourcePointer<Tags::UserTags> user;
+        for (const auto& f : copy.findChildFiles (juce::File::findFiles, false, "*.cat"))
+        {
+            juce::FileInputStream in (f);
+            if (in.readString() != "RCAT") continue;
+            in.readInt();
+            const juce::File root (in.readString());
+            if (root.isDirectory() && ! root.getFullPathName().containsIgnoreCase ("scratchpad"))
+                cat->addLibrary (root, root.getFileName(), false);
+        }
+        for (int k = 0, last = -1; k < 200; ++k)
+        {
+            wait (100);
+            const int n = cat->totalFiles();
+            if (n > 0 && n == last) break;
+            last = n;
+        }
+        std::printf ("catálogo copiado: %d archivos\n", cat->totalFiles());
+        const auto run = [&] (const juce::String& text) { Catalog::Filter f; f.text = text; return cat->query (f, 20000); };
+        const auto names = [] (const std::vector<Catalog::Entry>& r, int n)
+        {
+            juce::StringArray s;
+            for (int i = 0; i < std::min (n, (int) r.size()); ++i) s.add (r[(size_t) i].name);
+            return s.joinIntoString (" | ");
+        };
+        for (const auto* t : { "kick", "hat", "hi hat", "bass", "bajo", "snare", "caja", "piano", "vox chop", "house", "deep house", "sub", "zenhiser", "guitarra acustica", "pad oscuro" })
+        {
+            const auto r = run (juce::String::fromUTF8 (t));
+            std::printf ("  «%s»: %d · %s\n", t, (int) r.size(), names (r, 3).toRawUTF8());
+        }
+        // whole words: no "what", "bachata" for hat; no "submerged" for sub
+        {
+            int bad = 0;
+            for (const auto& e : run ("hat")) bad += e.name.containsIgnoreCase ("what") || e.name.containsIgnoreCase ("bachata") ? 1 : 0;
+            check (bad == 0, "etiquetas: «hat» no encuentra palabras que solo la contienen (what, bachata)", juce::String (bad));
+            int sub = 0;
+            for (const auto& e : run ("sub")) sub += e.name.containsIgnoreCase ("submerged") || e.name.containsIgnoreCase ("subtle") ? 1 : 0;
+            check (sub == 0, "etiquetas: «sub» no encuentra «submerged» ni «subtle»", juce::String (sub));
+        }
+        // a pack's name does not make its files a bass; the tag comes from the name or a category folder
+        {
+            int fromPack = 0;
+            for (const auto& e : run ("bass"))
+                fromPack += ! Tags::ofName (e.name).test ((size_t) Tags::find ("bass")) && ! Tags::ofName (e.name).test ((size_t) Tags::find ("808"))
+                         && ! Tags::ofFolder (e.folder, false).test ((size_t) Tags::find ("bass")) && ! Tags::ofFolder (e.folder, false).test ((size_t) Tags::find ("808")) ? 1 : 0;
+            check (fromPack == 0, "etiquetas: «bass» solo trae archivos cuyo nombre o carpeta de categoría lo dice", juce::String (fromPack));
+            check (run ("bass").size() == run (juce::String::fromUTF8 ("bajo")).size(), "etiquetas: «bajo» y «bass» encuentran lo mismo");
+            check (run ("snare").size() == run ("caja").size(), "etiquetas: «caja» y «snare» encuentran lo mismo");
+            check (run ("hat").size() == run ("hi hat").size(), "etiquetas: «hat» y «hi hat» encuentran lo mismo");
+        }
+        // "Pop Amapiano" no longer makes a log drum a piano
+        {
+            Catalog::Filter f; f.instruments = 1u << Catalog::Piano;
+            int amapiano = 0;
+            for (const auto& e : cat->query (f, 20000)) amapiano += e.folder.containsIgnoreCase ("amapiano") && ! e.name.containsIgnoreCase ("piano") ? 1 : 0;
+            check (amapiano == 0, "etiquetas: la familia Piano no incluye muestras de packs «Amapiano» sin piano en el nombre", juce::String (amapiano));
+        }
+        // the tags' words read in the name: camel case, digits, two words, two known words together
+        {
+            const auto has = [] (const char* name, const char* tag) { return Tags::ofName (juce::String::fromUTF8 (name)).test ((size_t) Tags::find (tag)); };
+            check (has ("110_Bm_KlessPad_01_TL", "pad"), "etiquetas: «KlessPad» lleva pad");
+            check (has ("ff_btr_130_fx_loop_voximpact", "impact") && has ("ff_btr_130_fx_loop_voximpact", "vocals"), "etiquetas: «voximpact» lleva vocals e impact");
+            check (has ("DS_SG2_drum_hat_open_classic", "hihat"), "etiquetas: «hat» lleva hihat");
+            check (has ("dfg2_gtr120_hoxtonqueen_Em7", "guitar"), "etiquetas: «gtr120» lleva guitar");
+            check (! has ("MO_US_180_vocal_chop_whatareyou_F#maj", "hihat"), "etiquetas: «whatareyou» no lleva hihat");
+            check (! has ("SS_KD_logdrum_default_C", "piano"), "etiquetas: un log drum no es un piano");
+            check (has ("deep_house_bass_01", "deep house") && ! has ("deep_house_bass_01", "deep"), "etiquetas: «deep house» es el género, no «deep»");
+            check (Tags::withFamilies (Tags::ofName ("kick_01")).test ((size_t) Tags::find ("drums")), "etiquetas: kick lleva su familia drums");
+        }
+        // the user's corrections: on top of the automatic ones, kept apart, taken back
+        {
+            auto r = run ("kick");
+            if (! r.empty())
+            {
+                const auto e = r.front();
+                const int dark = Tags::find ("dark"), kick = Tags::find ("kick");
+                const int before = (int) run ("kick dark").size();
+                user->set (e, dark, true, e.autoTags);
+                user->set (e, kick, false, e.autoTags);
+                const int after = (int) run ("dark").size();
+                Catalog::Entry again;
+                cat->find (e.path, again);
+                check (again.tags.test ((size_t) dark) && ! again.tags.test ((size_t) kick) && again.tagsEdited, "etiquetas: clic derecho añade dark y quita kick");
+                check (after >= 1 && (int) run ("kick dark").size() <= before, "etiquetas: la búsqueda usa las corregidas");
+                check (out.getChildFile ("Etiquetas_prueba.xml").loadFileAsString().contains ("dark"), "etiquetas: se guardan en el archivo de Reanima");
+                user->reset (e);
+                cat->find (e.path, again);
+                check (again.tags == again.autoTags && ! again.tagsEdited, "etiquetas: «Volver a las automáticas» las deja como estaban");
+            }
+        }
+        // the browser: scope everywhere by default, the bar, the pictures
+        {
+            SampleBrowser sb (proc);
+            sb.setSize (1156, 640);
+            sb.setVisible (true);
+            wait (300);
+            auto* box = findChild<juce::ComboBox> (sb);
+            check (box != nullptr && box->getSelectedItemIndex() == 2, "etiquetas: el buscador busca en todas las bibliotecas por defecto");
+            const auto snap = [&] (const char* name)
+            {
+                const auto img = sb.createComponentSnapshot (sb.getLocalBounds(), true, 1.5f);
+                auto file = out.getChildFile (juce::String (name) + ".png");
+                file.deleteFile();
+                juce::FileOutputStream os (file);
+                juce::PNGImageFormat().writeImageToStream (img, os);
+            };
+            juce::TextEditor* text = nullptr;
+            std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+            {
+                if (auto* t = dynamic_cast<juce::TextEditor*> (&c); t != nullptr && text == nullptr && t->getTextToShowWhenEmpty().startsWith ("Buscar"))
+                    text = t;
+                for (auto* ch : c.getChildren()) visit (*ch);
+            };
+            visit (sb);
+            if (text != nullptr)
+            {
+                text->setText ("bajo", false);
+                sb.applyFiltersForTests();
+                wait (300);
+                std::printf ("«bajo» en el explorador: %d\n", sb.entryCount());
+                snap ("etiquetas_1_bajo");
+                text->setText ("hat", false);
+                sb.filterForTests().anyOf[Tags::Genre].set ((size_t) Tags::find ("house"));
+                sb.applyFiltersForTests();
+                wait (300);
+                std::printf ("«hat» + house: %d\n", sb.entryCount());
+                snap ("etiquetas_2_hat_house");
+                text->setText ({}, false);
+                sb.filterForTests().anyOf[Tags::Genre].reset();
+                sb.filterForTests().tags.set ((size_t) Tags::find ("one-shot"));
+                sb.filterForTests().tags.set ((size_t) Tags::find ("808"));
+                sb.applyFiltersForTests();
+                wait (300);
+                std::printf ("808 + one-shot: %d\n", sb.entryCount());
+                snap ("etiquetas_3_808_oneshot");
+            }
+            check (text != nullptr, "etiquetas: el cuadro de búsqueda existe");
+        }
+        cat->setActive (false);
+        std::printf ("\n%d fallos\n", failures);
+        return failures;
+    }
+
     // catalogo <carpeta>: the browser of 30-11-2026 (three columns) over a library catalogued here: the folder view, a
     // search across all libraries with filters, a file selected (its card), and the files with errors.
     if (argc > 3 && juce::String (argv[2]) == "catalogo")
@@ -3204,6 +3661,9 @@ int main (int argc, char* argv[])
             juce::PNGImageFormat().writeImageToStream (img, os);
         };
         sb.openFolder (lib);
+        wait (300);
+        if (auto* table = findChild<juce::TableListBox> (sb))
+            table->selectRow (std::max (0, std::min (sb.entryCount() - 1, juce::String (std::getenv ("FILA") != nullptr ? std::getenv ("FILA") : "0").getIntValue())));
         wait (300);
         snap ("explorador_1_carpeta");
         auto* scope = findChild<juce::ComboBox> (sb);

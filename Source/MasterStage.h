@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 #include <vector>
+#include "Params.h"
 #if defined (__SSE2__) || defined (_M_X64)
  #include <emmintrin.h>
  #define MASTER_SSE 1
@@ -688,7 +689,7 @@ public:
         return (u - u * u * u * (1.0f / 3.0f)) / d2;
     }
 
-    static Settings settingsFrom (const float* p) noexcept;     // defined where the parameters are known
+    static Settings settingsFrom (const float* p, const std::array<float, P::NumDests>* modulation = nullptr) noexcept;     // defined where the parameters are known (modulation: the matrix's, 13-12-2026)
 
 private:
     struct Shelf

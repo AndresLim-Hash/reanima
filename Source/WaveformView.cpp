@@ -22,6 +22,71 @@ WaveformView::WaveformView (ReanimaProcessor& p) : proc (p)
     for (auto* b : { &zoomOut, &zoomIn, &zoomAll })
         addAndMakeVisible (b);
     updateZoomButtons();
+
+    // MIDI / SONIDO / GRADO: what the notes' labels say (one at a time)
+    static const char* names[] = { "MIDI", "SONIDO", "GRADO" };
+    static const char* tips[] = {
+        "Las etiquetas de las notas dicen la tecla que tocas.",
+        "Las etiquetas dicen la nota que suena: la del sample movida por la tecla, Snap a C, Transponer y Fino (sin bend ni "
+        "vibrato). Es un cálculo, no una escucha: si la nota detectada del sample está mal, también lo estará. Un sample sin "
+        "nota clara (percusión, ruido, un acorde) muestra la tecla con «?».",
+        "Las etiquetas dicen el grado de la nota que suena en la tonalidad en uso (CHD · ARP · SEQ): 1 a 7 dentro de la escala; "
+        "una nota fuera de ella, con # o b. Sin nota clara en el sample, con «?»." };
+    for (int i = 0; i < NoteDots::numShows; ++i)
+    {
+        auto& b = infoButtons[(size_t) i];
+        b.setButtonText (names[i]);
+        b.setTooltip (P::u8 (tips[i]));
+        b.setClickingTogglesState (false);
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < NoteDots::numShows - 1 ? juce::Button::ConnectedOnRight : 0));
+        b.setComponentID (juce::String ("note-info-") + names[i]);
+        b.onClick = [this, i]
+        {
+            setNoteInfo (i);
+            if (onNoteInfo)
+                onNoteInfo (i);
+        };
+        addChildComponent (b);
+    }
+    setNoteInfo (NoteDots::ShowMidi);
+}
+
+void WaveformView::setNoteInfo (int show)
+{
+    noteShow = juce::jlimit (0, NoteDots::numShows - 1, show);
+    for (int i = 0; i < NoteDots::numShows; ++i)
+        infoButtons[(size_t) i].setToggleState (i == noteShow, juce::dontSendNotification);
+    playheads.repaint();
+}
+
+void WaveformView::refreshNoteInfo()
+{
+    // Trozo ONE SHOT: the slice chosen (once analysed), else the sample
+    {
+        // the slice the keys play: the one chosen, or while it is analysed the one before
+        auto chosen = proc.shotModeOn() ? proc.shotSounding() : nullptr;
+        if (chosen != shotShown)
+        {
+            shotShown = chosen;
+            showSample (chosen != nullptr ? chosen : proc.getSample());
+            playheads.repaint();
+        }
+    }
+    // where notes have dots: ONE SHOT, or LOOP · Slice playing a slice as a one shot
+    const bool shown = sample != nullptr && (int) param (P::PlayMode) != P::PlayLoop;
+    for (auto& b : infoButtons)
+        if (b.isVisible() != shown)
+        {
+            b.setVisible (shown);
+            repaint();
+        }
+    if (noteShow == NoteDots::ShowDegree && keyTicks-- <= 0)
+    {
+        keyTicks = 8;
+        const auto k = proc.keyInUse();
+        keyRootShown = k.root;
+        keyScaleShown = k.scale;
+    }
 }
 
 void WaveformView::resized()
@@ -33,6 +98,13 @@ void WaveformView::resized()
         const int w = b == &zoomAll ? 44 : 24;
         b->setBounds (x, 4, w, 18);
         x += w + 4;
+    }
+    x += 6;
+    for (int i = 0; i < NoteDots::numShows; ++i)
+    {
+        const int w = i == 0 ? 40 : 54;
+        infoButtons[(size_t) i].setBounds (x, 4, w, 18);
+        x += w;
     }
 }
 
@@ -198,7 +270,10 @@ void WaveformView::Playheads::live (const LiveFrame& f)
     const auto before = dots;
     const auto beforeDot = ampDot;
     const bool looping = (int) owner.param (P::PlayMode) == P::PlayLoop;
-    ampOn = f.sounding && f.t.notes > 0 && owner.sample != nullptr && ! looping;
+    ampOn = f.sounding && f.t.notes > 0 && owner.sample != nullptr && ! looping;      // (Trozo ONE SHOT: param() says One shot)
+    dots.show = owner.noteShow;
+    dots.keyRoot = owner.keyRootShown;
+    dots.keyScale = owner.keyScaleShown;
     const auto g = owner.geometry (owner.dragging >= 0);
     if (ampOn)
     {
@@ -231,6 +306,8 @@ void WaveformView::Playheads::live (const LiveFrame& f)
                 d.alpha = 1.0f;
             }
             d.key = n.key;
+            d.sounding = n.sounding;
+            d.sure = n.sure != 0;
             d.order = n.order;
             d.released = released;
             if (i == 0)
@@ -279,7 +356,36 @@ void WaveformView::Playheads::live (const LiveFrame& f)
 
 void WaveformView::sampleChanged()
 {
-    sample = proc.getSample();
+    shotShown = nullptr;
+    showSample (proc.getSample());
+}
+
+float WaveformView::param (int index) const
+{
+    if (shotShown != nullptr)
+        switch (index)
+        {
+            case P::PlayMode: return (float) P::PlayOneShot;
+            case P::EndPos:   return 1.0f;
+            case P::FadeIn:
+            case P::FadeOut:
+            case P::LoopOn:   return 0.0f;
+            case P::StartPos:
+            {
+                // as SynthEngine::beginShotBlock: Inicio moved past the loop's own start moves into the slice as much
+                const auto loop = proc.getSample();
+                const double loopStart = loop != nullptr && loop->length > 0 ? loop->onset / (double) loop->length : 0.0;
+                const double moved = std::max (0.0, ((double) proc.paramValue (P::StartPos) - loopStart) / std::max (1.0e-6, 1.0 - loopStart));
+                return (float) juce::jlimit (0.0, 0.99, moved);
+            }
+            default: break;
+        }
+    return proc.paramValue (index);
+}
+
+void WaveformView::showSample (std::shared_ptr<const SampleData> data)
+{
+    sample = std::move (data);
     overview.clear();
     zoom = 1.0f;
     viewFirst = 0.0;
@@ -356,7 +462,7 @@ juce::Point<float> WaveformView::handlePos (const Geometry& g, int handle) const
 
 bool WaveformView::slicing() const
 {
-    return sample != nullptr && (int) proc.paramValue (P::PlayMode) == P::PlayLoop && (int) proc.paramValue (P::LoopKind) == P::LoopSlice;
+    return sample != nullptr && (int) param (P::PlayMode) == P::PlayLoop && (int) param (P::LoopKind) == P::LoopSlice;
 }
 
 int WaveformView::sliceAt (juce::Point<float> p) const
@@ -448,7 +554,7 @@ int WaveformView::hitAt (juce::Point<float> p, bool& isCut) const
 
 SynthEngine::LoopWindow WaveformView::window() const
 {
-    if (sample == nullptr || (int) proc.paramValue (P::PlayMode) != P::PlayLoop)
+    if (sample == nullptr || (int) param (P::PlayMode) != P::PlayLoop)
         return {};
     ParamSnapshot q {};
     for (const int id : { P::LoopWinLen, P::LoopWinPos, P::LoopKind, P::LoopBpm, P::LoopBeats })
@@ -493,7 +599,7 @@ int WaveformView::handleAt (juce::Point<float> p) const
         self->hoverHitIsCut = isCut;
         return hoverHit >= 0 ? HHit : -1;
     }
-    if (sample != nullptr && (int) proc.paramValue (P::PlayMode) == P::PlayLoop)
+    if (sample != nullptr && (int) param (P::PlayMode) == P::PlayLoop)
     {
         // LOOP: no ADSR handles; the cuts are, and the Ventana's body.
         bool isCut = false;
@@ -515,7 +621,7 @@ int WaveformView::handleAt (juce::Point<float> p) const
     }
 
     const float x = g.xFor (g.startSeconds);
-    if (g.visible (x) && (startTab (g).contains (p) || (std::abs (p.x - x) < markerGrab && p.y >= g.area.getY() && p.y <= g.area.getBottom())))
+    if (shotShown == nullptr && g.visible (x) && (startTab (g).contains (p) || (std::abs (p.x - x) < markerGrab && p.y >= g.area.getY() && p.y <= g.area.getBottom())))
         return HStart;
     if (zoom > 1.0f && g.area.contains (p))
         return HPan;
@@ -810,7 +916,7 @@ void WaveformView::mouseDoubleClick (const juce::MouseEvent& e)
         return;
     }
     const int under = handleAt (e.position);
-    if (sample == nullptr || (under >= 0 && under != HStart && under != HPan))
+    if (sample == nullptr || shotShown != nullptr || (under >= 0 && under != HStart && under != HPan))
         return;
 
     const auto g = geometry (false);
@@ -1034,7 +1140,6 @@ void WaveformView::paint (juce::Graphics& gfx)
                     if (order[k] >= 0 && order[k] < (int) marks.size())
                         keyOf[(size_t) order[k]] = (int) k;
                 const int first = juce::roundToInt (param (P::SliceStart));
-                static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
                 gfx.setFont (Theme::font (10.0f, true));
                 for (size_t i = 0; i < marks.size(); ++i)
                 {
@@ -1052,7 +1157,7 @@ void WaveformView::paint (juce::Graphics& gfx)
                     gfx.fillRect (x0 - (hot ? 1.0f : 0.5f), area.getY(), hot ? 2.0f : 1.0f, area.getHeight());
                     const int key = first + (i < keyOf.size() ? keyOf[i] : (int) i);
                     if (x1 - x0 > 18.0f && key <= 127)
-                        gfx.drawText (juce::String (names[key % 12]) + juce::String (key / 12 - 2), (int) x0 + 3, (int) area.getY() + 3,
+                        gfx.drawText (SampleAnalysis::midiNoteName ((float) key), (int) x0 + 3, (int) area.getY() + 3,
                                       (int) std::min (60.0f, x1 - x0 - 4.0f), 12, juce::Justification::centredLeft);
                 }
                 if ((int) param (P::SliceBy) == P::SliceTransients)
@@ -1144,7 +1249,7 @@ void WaveformView::paint (juce::Graphics& gfx)
                 label << P::u8 (" · ") << juce::String (loopBeats) << " TIEMPOS · " << juce::String (loopBeats * 60.0 / loopSeconds, 1) << " BPM";
             gfx.drawText (label, (int) g.xFor (0.0) + 3, (int) area.getBottom() - 20, 260, 12, juce::Justification::centredLeft);
         }
-        else if (loop.beats > 0 && loop.confidence >= 0.4f)
+        else if (loop.beats > 0 && loop.confidence >= 0.4f && shotShown == nullptr)    // (a slice of Trozo ONE SHOT: no hint)
         {
             gfx.setColour (Theme::good.withAlpha (0.85f));
             gfx.setFont (Theme::font (10.0f, true));
@@ -1406,12 +1511,20 @@ void WaveformView::paint (juce::Graphics& gfx)
 
     // Header text.
     gfx.setFont (Theme::font (12.0f));
-    int x = zoomAll.getRight() + 10;
+    int x = (infoButtons[0].isVisible() ? infoButtons.back().getRight() : zoomAll.getRight()) + 10;
     gfx.setColour (Theme::dim);
     if (zoom > 1.0f)
     {
         gfx.drawText (juce::String::formatted ("x%.1f", (double) zoom), x, 5, 60, 16, juce::Justification::centredLeft);
         x += 60;
+    }
+    if (shotShown != nullptr)
+    {
+        gfx.setColour (Theme::accent);
+        const auto label = P::u8 ("TROZO ") + juce::String (proc.shotPick()) + " / " + juce::String ((int) proc.getSlices().size());
+        gfx.drawText (label, x, 5, 90, 16, juce::Justification::centredLeft);
+        x += 92;
+        gfx.setColour (Theme::dim);
     }
     gfx.drawText (juce::String ((double) s.length / sr, 2) + P::u8 (" s  ·  ") + juce::String (sr / 1000.0, 1) + " kHz"
                       + (s.reversed ? "  ·  Reverse" : ""), x, 5, 260, 16, juce::Justification::centredLeft);

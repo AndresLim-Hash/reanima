@@ -11,3 +11,10 @@ Deslizar
 Mantener
 Caída
 Fiabilidad
+Trozo
+MIDI
+SONIDO
+GRADO
+Archivo
+Buscar por etiqueta
+Familia

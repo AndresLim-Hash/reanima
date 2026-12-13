@@ -50,6 +50,11 @@ struct LiveTelemetry
             std::int32_t e2Stage = 0;
             float e2Level = 0.0f, e2From = 0.0f;    // ENV 2 now, and where its release started
             float ampLevel = 0.0f, ampFrom = 0.0f;  // the amplitude envelope now, and where its release started
+            // The note it sounds (13-12-2026, the waveform's SONIDO and GRADO): the sample's own note moved as the voice
+            // moves it (key, Snap a C, Transponer, Fino; not bend, vibrato or modulation), in MIDI. `sure` 0: the sample
+            // has no note found (drums, noise, a chord), the value is then the key moved by Transponer.
+            float sounding = 60.0f;
+            std::int32_t sure = 0;
         };
         static constexpr int maxNotes = 8;
         std::int32_t notes = 0;

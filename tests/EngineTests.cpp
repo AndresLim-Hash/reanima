@@ -287,6 +287,27 @@ void matrixChecks (std::shared_ptr<const SampleData> pad)
         if (dst == P::DstDrive) p[P::FltCircuit] = (float) P::OSR;              // Clean does not saturate (its knob neither)
         if (dst == P::DstBreath) p[P::SustainType] = (float) P::SustainHold;   // Respiración lives in the held part
         p[P::Unison] = 3.0f; p[P::UniDetune] = 20.0f;
+        // 13-12-2026: the new ones from the middle of their range (at their end, +60 % has nowhere to go)
+        if (dst == P::DstFltMix) p[P::FltMix] = 0.5f;
+        if (dst == P::DstGrainBlend) { p[P::GrainBlend] = 0.4f; p[P::SustainType] = (float) P::SustainHold; p[P::GrainFade] = 50.0f; }
+        if (dst == P::DstDroneWidth) p[P::DroneWidth] = 0.3f;
+        if (dst >= P::DstFxMain && dst <= P::DstBus2Level)
+        {
+            for (const int slot : { 0, P::fxMainSlots, P::fxMainSlots + P::fxBusSlots })
+            {
+                p[(size_t) P::fxType (slot)] = (float) Fx::Delay;
+                p[(size_t) P::fxOn (slot)] = 1.0f;
+                p[(size_t) P::fxMix (slot)] = 1.0f;
+            }
+            p[P::FxMainLevel] = p[P::FxBus1Level] = p[P::FxBus2Level] = 0.4f;
+            p[P::FxBus1Send] = p[P::FxBus2Send] = 0.3f;
+        }
+        if (dst == P::DstLfo3Rate)
+        {
+            p[P::M2Src] = (float) P::SrcLfo3;
+            p[P::M2Dst] = (float) P::DstPitch;
+            p[P::M2Amt] = 0.05f;
+        }
         if (dst == P::DstLfo1Rate || dst == P::DstLfo2Rate)
         {
             // an LFO's speed is heard through what that LFO moves
@@ -343,10 +364,13 @@ void matrixChecks (std::shared_ptr<const SampleData> pad)
         return 10.0 * std::log10 (std::max (1.0e-20, d) / std::max (1.0e-20, s));
     };
     const char* engineNames = "ABCDEF";
-    juce::String table;
+    juce::String table, clickTable;
     int unreached = 0;
     for (int dst = 1; dst < P::NumDests; ++dst)
     {
+        // ARP · SEQ's and MASTER's act outside the engine, in the processor (ReanimaAudit matriz)
+        if (dst >= P::DstArpGate && dst <= P::DstMstCharacter)
+            continue;
         std::vector<int> engines;
         juce::String where;
         for (int engine = 0; engine < 6; ++engine)
@@ -372,7 +396,39 @@ void matrixChecks (std::shared_ptr<const SampleData> pad)
         }
         unreached += deaf.size();
         check (deaf.isEmpty(), ("matrix: every source reaches " + P::choicesOf (P::M1Dst)[dst]).toRawUTF8(), deaf.joinIntoString (", "));
+        // 13-12-2026: a 3 Hz LFO moving it at 50 % clicks no more than it does on the old destinations (smooth enough)
+        {
+            const auto clicks = [] (const std::vector<float>& v)
+            {
+                // the blocks are L then R, 512 each: the left channel's second difference against its surroundings
+                std::vector<float> x;
+                for (size_t b = 0; b + 1024 <= v.size(); b += 1024)
+                    x.insert (x.end(), v.begin() + (long) b, v.begin() + (long) b + 512);
+                const int n = (int) x.size(), w = 480;
+                std::vector<double> cum ((size_t) n + 1, 0.0);
+                std::vector<float> d2 ((size_t) n, 0.0f);
+                for (int i = 2; i < n; ++i) d2[(size_t) i] = x[(size_t) i] - 2.0f * x[(size_t) i - 1] + x[(size_t) i - 2];
+                for (int i = 0; i < n; ++i) cum[(size_t) i + 1] = cum[(size_t) i] + (double) d2[(size_t) i] * d2[(size_t) i];
+                float peak = 0.0f;
+                for (const float s : x) peak = std::max (peak, std::abs (s));
+                int count = 0;
+                for (int i = w; i < n - w; ++i)
+                {
+                    const double around = std::sqrt ((cum[(size_t) (i + w)] - cum[(size_t) (i - w)]) / (2.0 * w));
+                    if (std::abs (d2[(size_t) i]) > std::max (0.001f, 0.004f * peak) && std::abs (d2[(size_t) i]) > 8.0 * around + 1.0e-6)
+                        ++count;
+                }
+                return count;
+            };
+            const int engine = engines.front();
+            const int moved = clicks (render (engine, P::SrcLfo1, dst, 0.5f)), still = clicks (render (engine, P::SrcLfo1, dst, 0.0f));
+            clickTable << juce::String::fromUTF8 (P::choicesOf (P::M1Dst)[dst].toRawUTF8()) << " " << (moved - still) << " · ";
+            if (dst >= P::DstFltMix)
+                check (moved - still <= 2, ("matrix: " + P::choicesOf (P::M1Dst)[dst] + " moved by an LFO adds no clicks").toRawUTF8(),
+                       juce::String (moved) + " vs " + juce::String (still) + " (" + engineNames[engine] + ")");
+        }
     }
+    std::printf ("(info) clicks an LFO adds on each destination: %s\n", clickTable.toRawUTF8());
     std::printf ("(info) matrix destinations and the engines they act on: %s\n", table.toRawUTF8());
     check (unreached == 0, "matrix: all sources x all destinations connect", juce::String (unreached) + " pairs not heard");
 }

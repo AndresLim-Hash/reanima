@@ -2,6 +2,7 @@
 
 #include "SynthEngine.h"
 #include "KeyDetect.h"
+#include "StepSeq.h"
 #include "Look.h"
 #include <cmath>
 
@@ -210,9 +211,47 @@ struct NoteDots
         std::uint32_t order = 0;
         bool released = false;
         float alpha = 1.0f;
+        float sounding = 60.0f;     // the note it sounds (MIDI, fractional), and whether the sample has a note at all
+        bool sure = false;
     };
     std::array<Dot, maxNotes> dots {};     // the newest first
     int count = 0;
+
+    // What the labels say (13-12-2026, the waveform of SAMPLE; the envelopes' drawings keep the keys): the key played
+    // (MIDI), the note that sounds (Sonido: the sample's own moved by the key, Snap a C, Transponer and Fino), or its
+    // degree in the key in use (Grado: 1 to 7 in the scale; a note outside it, the degree under it sharpened, or the one
+    // over it flattened when there is none a semitone under). A sample with no note found: the key (moved by
+    // Transponer) with "?".
+    enum Show { ShowMidi, ShowSound, ShowDegree, numShows };
+    int show = ShowMidi;
+    int keyRoot = 0, keyScale = 0;
+
+    static juce::String degreeOf (int midi, int root, int scale)
+    {
+        const auto& sc = StepSeq::scaleOf (scale);
+        const int count = juce::jlimit (1, 12, sc.count);
+        const int i = (((midi - root) % 12) + 12) % 12;
+        int lower = 0;
+        for (int j = 0; j < count; ++j)
+        {
+            if (sc.steps[j] == i)
+                return juce::String (j + 1);
+            if (sc.steps[j] < i)
+                lower = j;
+        }
+        if (sc.steps[lower] == i - 1)
+            return "#" + juce::String (lower + 1);
+        if (lower + 1 < count && sc.steps[lower + 1] == i + 1)
+            return "b" + juce::String (lower + 2);
+        return "#" + juce::String (lower + 1);
+    }
+    juce::String labelOf (const Dot& d) const
+    {
+        if (show == ShowMidi)
+            return nameOf (d.key);
+        const int note = juce::roundToInt (d.sounding);
+        return show == ShowSound ? nameOf (note) : degreeOf (note, keyRoot, keyScale);
+    }
 
     static juce::Colour colourFor (std::uint32_t order) noexcept
     {
@@ -239,14 +278,18 @@ struct NoteDots
             juce::String text;
             auto top = dots[(size_t) i].at;
             float alpha = 0.0f;
+            bool unsure = false;
             for (int j = i; j < count; ++j)
                 if (! done[(size_t) j] && dots[(size_t) j].at.getDistanceFrom (dots[(size_t) i].at) < 9.0f)
                 {
                     done[(size_t) j] = true;
-                    text << (text.isEmpty() ? "" : " ") << nameOf (dots[(size_t) j].key);
+                    text << (text.isEmpty() ? "" : " ") << labelOf (dots[(size_t) j]);
+                    unsure = unsure || (show != ShowMidi && ! dots[(size_t) j].sure);
                     top.y = std::min (top.y, dots[(size_t) j].at.y);
                     alpha = std::max (alpha, dots[(size_t) j].alpha);
                 }
+            if (unsure)
+                text << " ?";       // the sample has no note found: what sounds is not known
             const float w = juce::GlyphArrangement::getStringWidth (font, text) + 6.0f;
             auto box = juce::Rectangle<float> (w, 12.0f).withCentre ({ top.x, top.y - 14.0f });
             if (box.getY() < area.getY() - 6.0f)

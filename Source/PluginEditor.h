@@ -8,6 +8,7 @@
 #include "EditPage.h"
 #include "TabGuides.h"
 #include "PresetUsage.h"
+#include "SliceShotStrip.h"
 
 // A heart, filled when on: a favourite preset (drawn beside each preset in the list).
 void drawHeart (juce::Graphics& g, juce::Rectangle<float> area, bool on, bool over);
@@ -56,6 +57,10 @@ private:
     ReanimaProcessor& proc;
     juce::TextButton previous { P::u8 ("◀") }, next { P::u8 ("▶") }, name, save { "Guardar" };
     DiceButton dice;
+    // 13-12-2026: the general die's risk (Suave, Musical, Salvaje), a menu beside it; kept on this computer.
+    juce::TextButton riskButton;
+    void showRiskMenu();
+    void showRisk();
     juce::String shown;
     struct Pending { juce::String name; double since = 0.0; std::uint32_t noteBefore = 0; bool played = false, counted = false; } pending;
 };
@@ -252,6 +257,12 @@ public:
     // grows downward and nothing above it moves or shrinks.
     int designHeight() const noexcept { return designH + (chdPanelShown ? chdPanelHeight : 0); }
     static constexpr int chdPanelHeight = 132;
+    // a click on a tab closes the browser (11-12-2026)
+    struct TabClick : public juce::MouseListener
+    {
+        std::function<void()> clicked;
+        void mouseDown (const juce::MouseEvent&) override { if (clicked != nullptr) clicked(); }
+    } tabClick;
     class ChdKeysPanel* chdKeysPanel() const noexcept { return chdPanel.get(); }
     bool chdPanelOpen() const noexcept { return chdPanelShown; }
     void showChdPanel (bool show);         // the switch of the tab CHD · ARP · SEQ (a click on it) opens and closes it
@@ -335,6 +346,16 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override;
     } browseButton;
     std::unique_ptr<class SampleBrowser> browser;
+    // What a switched-off tab's page is seen through: dark, its controls still work (11-12-2026).
+    struct DimCover : public juce::Component
+    {
+        DimCover() { setInterceptsMouseClicks (false, false); setAlwaysOnTop (true); }
+        juce::Rectangle<int> clear;         // left as it is (FX: MASTER, which the switch does not turn off)
+        void paint (juce::Graphics& g) override;
+    };
+    struct Dimmed { juce::Component* page; int param; std::unique_ptr<DimCover> cover; };
+    std::vector<Dimmed> dimmed;
+    void updateDimmed();
     void showBrowser (bool show);
     // The calibration of the MIDI keyboard (29-11-2026), over the tabs while it is open. Opened from the ? menu
     // (30-11-2026: its icon on the tab row sat against FX's guide; the user chose the menu).
@@ -344,7 +365,21 @@ private:
     std::unique_ptr<Choice> engineChoice;
     OutputMeter* meter = nullptr;
     juce::TextButton* sizeButton = nullptr;
+    juce::TextButton* heightButton = nullptr;       // Altura máxima, and back
+    float scaleBeforeHeight = 0.0f;
+    void toggleFullHeight();
+    float fullHeightScale() const;
     juce::TextButton undoButton { "Deshacer" }, redoButton { "Rehacer" }, helpButton { "?" };
+    // A dot on "?": the error log has something serious nobody has read yet.
+    struct Dot : public juce::Component
+    {
+        Dot() { setInterceptsMouseClicks (false, false); }
+        void paint (juce::Graphics& g) override
+        {
+            g.setColour (juce::Colour (0xffff5a4a));
+            g.fillEllipse (getLocalBounds().toFloat().reduced (1.0f));
+        }
+    } logDot;
     juce::TextButton slotA { "A" }, slotB { "B" }, matchButton { "= nivel" };
     juce::TextButton* listenButton = nullptr;     // TIMBRE: hear everything, the note alone or Mecanismo alone
     std::unique_ptr<GuideOverlay> guide;
@@ -385,7 +420,8 @@ private:
     std::vector<std::unique_ptr<juce::Component>> editExtras;      // EDICIÓN: the order of the slices, the exports
     juce::String loopText() const;
     static void refreshFonts (juce::Component& c);
-    std::vector<std::pair<juce::Component*, int>> engineControls;   // a control and the engines it belongs to, as bits
+    std::vector<std::pair<juce::Component*, int>> engineControls;
+    std::vector<SliceShotStrip*> shotStrips;      // Trozo ONE SHOT's switch and arrows: in Slice's panel, and in ONE SHOT's   // a control and the engines it belongs to, as bits
     std::vector<ParamView*> views;
     // The live drawings (LiveView): each with its component, to skip those not on screen.
     std::vector<std::pair<juce::Component*, LiveView*>> liveViews;

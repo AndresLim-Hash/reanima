@@ -24,6 +24,7 @@ class ChdKeysPanel : public juce::Component, public juce::SettableTooltipClient,
 public:
     static constexpr int height = 132;                  // in the design's units (the window grows by this)
     static constexpr int stripHeight = 22, octavesShown = 5;
+    static constexpr float dotSize = 9.0f, dotBottom = 4.0f;     // the dot of a key pressed: its size, its gap to the key's foot
 
     explicit ChdKeysPanel (ReanimaProcessor& p) : proc (p)
     {
@@ -203,13 +204,22 @@ private:
         g.setColour (juce::Colours::black.withAlpha (0.55f));
         g.drawRoundedRectangle (r, 2.5f, 0.8f);
 
-        // a key as it comes (MIDI, the host, the mouse): white outline and a dot
+        // a key as it comes (MIDI, the host, the mouse): an outline and a dot in Reanima's cyan, each with a near-black
+        // edge (13-12-2026; they were white, 1.2:1 on a white key). The edge carries the contrast on the white, orange
+        // and violet keys (15, 8.8 and 7.2:1), the cyan on the black ones (8.8:1).
         if (in)
         {
-            g.setColour (juce::Colours::white);
-            g.drawRoundedRectangle (r.reduced (1.2f), 2.5f, 2.0f);
-            const float d = std::min (r.getWidth() * 0.4f, 7.0f);
-            g.fillEllipse (r.getCentreX() - d * 0.5f, r.getBottom() - d - 4.0f, d, d);
+            const auto ink = juce::Colour (0xff10131a);
+            g.setColour (ink);
+            g.drawRoundedRectangle (r.reduced (1.0f), 2.5f, 3.2f);
+            g.setColour (Theme::accent);
+            g.drawRoundedRectangle (r.reduced (1.4f), 2.5f, 1.6f);
+            const float d = std::min (r.getWidth() * 0.5f, dotSize);
+            const auto dot = juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX(), r.getBottom() - dotBottom - d * 0.5f });
+            g.setColour (ink);
+            g.fillEllipse (dot.expanded (1.5f));
+            g.setColour (Theme::accent);
+            g.fillEllipse (dot);
         }
 
         // the white keys' labels: CHD's button names (the black ones are in the strip), Si2, the degrees (no note names:
@@ -218,7 +228,8 @@ private:
         {
             const bool lit = buttonOn || playing;
             g.setColour (lit ? juce::Colours::black : juce::Colour (0xff3a404c));
-            float y = r.getBottom() - 15.0f - (in ? 10.0f : 0.0f);
+            // pressed, the degree goes up over the dot (as the user wants: the note and its degree seen together), 3 px clear of it
+            float y = r.getBottom() - 15.0f - (in ? dotBottom + dotSize + 1.5f : 0.0f);
             const auto line = [&] (const juce::String& text, bool bold)
             {
                 g.setFont (Theme::font (8.5f, bold));

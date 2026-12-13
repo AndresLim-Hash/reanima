@@ -68,8 +68,11 @@ struct Notes
 // The chord's intervals over its root (ascending, the root's 0 first), from the settings and the key.
 Notes intervalsFor (int rootNote, const Settings& s, int keyRoot, int keyScale) noexcept;
 // The chord for a key: its voices (sorted, without the bass) and the bass (-1: none). `previous`: the voices of the
-// chord before, for Conducción suave (count 0: none).
-void build (int keyNote, const Settings& s, int keyRoot, int keyScale, const Notes& previous, Notes& voices, int& bass) noexcept;
+// chord before, for Conducción suave (count 0: none), before Octava moved them: Octava (11-12-2026) moves the chord once
+// its voices are chosen, or the voice leading would choose the inversion that brings it back to where it was.
+// unshifted: the voices before Octava (the next chord's `previous`).
+void build (int keyNote, const Settings& s, int keyRoot, int keyScale, const Notes& previous, Notes& voices, int& bass,
+            Notes* unshifted = nullptr) noexcept;
 
 class Player
 {
