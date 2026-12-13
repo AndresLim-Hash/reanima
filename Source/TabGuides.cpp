@@ -585,11 +585,11 @@ void arpPage (Writer& w)
            "suena Re menor (Re-Fa-La): el acorde de ese grado.",
            "sube 7 para la cuatriada.");
     w.add ("El teclado de CHD",
-           "El botón de encendido de esta pestaña abre un teclado bajo la ventana (y lo cierra). Do2 a La#2 son los botones de acorde, en violeta "
+           "El teclado bajo la ventana (lo abre y lo cierra su botón de la cabecera) cambia con CHD encendido: Do2 a La#2 son los botones de acorde, en violeta "
            "cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la "
            "secuencia (más tenue si lo sostiene el pedal), siempre en la zona de los grados aunque Octava lo suba o lo baje; con borde blanco "
-           "las teclas que llegan por MIDI. Se toca también con el ratón.",
-           either (w.id ("chdKeys"), w.id ("sec:" + juce::String (P::SecChdSeq))),
+           "las teclas que llegan por MIDI. Se toca también con el ratón. Con CHD apagado es un teclado de sampler normal.",
+           either (w.id ("chdKeys"), w.id ("keys-panel")),
            "con el teclado abierto y CHD encendido, haz clic en Re3.",
            "se iluminan Re, Fa y La en naranja y Re3 con borde blanco: Re menor.",
            "las flechas mueven la vista una octava; se iluminan si algo suena fuera.");

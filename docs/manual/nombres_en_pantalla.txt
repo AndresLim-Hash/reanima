@@ -18,3 +18,5 @@ GRADO
 Archivo
 Buscar por etiqueta
 Familia
+Teclado
+TECLADO

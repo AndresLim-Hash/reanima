@@ -1985,13 +1985,20 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
                 walk (*editor);
                 return found;
             };
-            // the general presets
-            const auto& order = Factory::menuOrder();
+            // the general presets: the arrows walk those the menu shows, not the Archivo (only from one of its presets:
+            // the user's decision of 13-12-2026; this test still walked it and failed at its door)
             const auto& list = Factory::presets();
+            std::vector<int> order;
+            for (const int i : Factory::menuOrder())
+                if (! list[(size_t) i].archived)
+                    order.push_back (i);
+            int shownCount = 0;
+            for (const auto& preset : list)
+                shownCount += preset.archived ? 0 : 1;
             juce::StringArray names;
             for (int i = 0; i < (int) list.size(); ++i)
                 names.addIfNotAlreadyThere (juce::String::fromUTF8 (list[(size_t) i].name));
-            bool orderOk = (int) order.size() == (int) list.size() && names.size() == (int) list.size();
+            bool orderOk = (int) order.size() == shownCount && names.size() == (int) list.size();
             for (size_t i = 1; i < order.size(); ++i)
             {
                 const auto& cats = Factory::categories();
@@ -2037,6 +2044,31 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
                    juce::String (forward) + "/" + juce::String (steps) + P::u8 (" adelante, ") + juce::String (backward) + "/" + juce::String (steps)
                        + P::u8 (" atrás, ") + juce::String (crossings) + P::u8 (" cambios de categoría, nombres únicos ") + juce::String (names.size()) + " " + firstBad);
             check (wrongParams == 0, P::u8 ("Presets generales: con las flechas se carga el sonido del preset que se muestra"), juce::String (wrongParams) + P::u8 (" distintos"));
+            // from the last preset shown, the next arrow leaves the factory ones (the user's presets, or round to the first);
+            // from a preset of the Archivo, the arrows walk the Archivo
+            if (nextB != nullptr && ! order.empty())
+            {
+                p.applyFactoryPreset (order.back());
+                nextB->onClick();
+                const auto afterLast = p.getPresetName();
+                bool outOfArchive = true;
+                for (int i = 0; i < (int) list.size(); ++i)
+                    if (list[(size_t) i].archived && p.getPresetName() == ReanimaProcessor::factoryPresetName (i))
+                        outOfArchive = false;
+                std::vector<int> archive;
+                for (const int i : Factory::menuOrder())
+                    if (list[(size_t) i].archived)
+                        archive.push_back (i);
+                bool walksArchive = archive.size() < 2;
+                if (archive.size() >= 2)
+                {
+                    p.applyFactoryPreset (archive[0]);
+                    nextB->onClick();
+                    walksArchive = p.getPresetName() == ReanimaProcessor::factoryPresetName (archive[1]);
+                }
+                check (outOfArchive && walksArchive, P::u8 ("Presets generales: las flechas no entran en el Archivo, salvo desde uno de sus presets"),
+                       P::u8 ("tras el último visible: ") + afterLast);
+            }
 
             // the pattern presets: STEP FX and ARP · SEQ
             for (int kind = 0; kind < 2; ++kind)
@@ -2544,6 +2576,11 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
 {
     std::printf ("\n=== Panel de teclado de CHD ===\n");
     ReanimaEditor::offerWelcome = false;
+    // (13-12-2026) the keyboard is a global preference of its own button: the user's, put back at the end
+    auto& settings = PresetBar::settingsFile();
+    const bool keysBefore = settings.getBoolValue ("keysPanel", true);
+    settings.setValue ("keysPanel", true);
+    struct PutBack { juce::PropertiesFile& s; bool v; ~PutBack() { s.setValue ("keysPanel", v); s.saveIfNeeded(); } } putBack { settings, keysBefore };
     ReanimaProcessor p;
     p.prepareToPlay (48000.0, 512);
     p.loadSampleNow (sampleFile);
@@ -2573,18 +2610,89 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
     check (chdSwitch != nullptr, "el interruptor de la pestaña CHD · ARP · SEQ existe");
     if (chdSwitch == nullptr)
         return 1;
+    // (13-12-2026, the user) the keyboard has a button of its own in the header; the tab's switch no longer moves it
+    juce::Button* keysButton = nullptr;
+    std::function<void (juce::Component&)> findKeys = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getComponentID() == "keys-panel")
+                keysButton = b;
+            findKeys (*ch);
+        }
+    };
+    findKeys (*e);
+    check (keysButton != nullptr && keysButton->isVisible(), "el botón del teclado está en la cabecera");
+    if (keysButton == nullptr)
+        return 1;
     const auto clickChd = [&] { chdSwitch->clickAsUser(); wait (200); };
-    // a preset, undo or automation switching the tab do not open it
-    // (the tab starts on: the window opened with it on has the panel; switched off here by automation, it stays)
-    check (e->chdPanelOpen(), "la pestaña encendida al abrir: el panel está");
+    const auto clickKeys = [&] { keysButton->triggerClick(); wait (300); };
+    {
+        // a real mouse click through the window (its peer, as Windows sends it): the keyboard button and a tab answer it
+        // (13-12-2026: in Live the window seemed not to take clicks; this tells the plugin from the way the clicks came)
+        e->addToDesktop (juce::ComponentPeer::windowAppearsOnTaskbar);
+        e->setVisible (true);
+        wait (300);
+        auto* peer = e->getPeer();
+        const auto realClick = [&] (juce::Component& target)
+        {
+            const auto at = e->getLocalPoint (&target, target.getLocalBounds().getCentre()).toFloat();
+            const auto pos = peer != nullptr ? peer->globalToLocal (e->localPointToGlobal (at)) : at;
+            const auto t = juce::Time::getMillisecondCounter();
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, pos, juce::ModifierKeys(), juce::MouseInputSource::defaultPressure,
+                                    juce::MouseInputSource::defaultOrientation, t);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, pos, juce::ModifierKeys::leftButtonModifier,
+                                    juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation, t + 5);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, pos, juce::ModifierKeys(), juce::MouseInputSource::defaultPressure,
+                                    juce::MouseInputSource::defaultOrientation, t + 60);
+            wait (300);
+        };
+        if (peer != nullptr)
+        {
+            const bool before = e->chdPanelOpen();
+            const auto under = e->getComponentAt (e->getLocalPoint (keysButton, keysButton->getLocalBounds().getCentre()));
+            realClick (*keysButton);
+            const bool after = e->chdPanelOpen();
+            realClick (*keysButton);
+            check (before != after && e->chdPanelOpen() == before, "un clic real de ratón en la ventana llega al botón del teclado (abre y cierra)",
+                   juce::String ("bajo el puntero: ") + (under != nullptr ? under->getName() + " / " + under->getComponentID() + " / " + typeid (*under).name() : "nada"));
+            auto& bar = *[&]() -> juce::TabbedButtonBar*
+            {
+                juce::TabbedButtonBar* found = nullptr;
+                std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                {
+                    for (auto* ch : c.getChildren())
+                    {
+                        if (auto* b = dynamic_cast<juce::TabbedButtonBar*> (ch))
+                            found = b;
+                        walk (*ch);
+                    }
+                };
+                walk (*e);
+                return found;
+            }();
+            const int tabBefore = bar.getCurrentTabIndex();
+            realClick (*bar.getTabButton (tabBefore == 1 ? 0 : 1));
+            check (bar.getCurrentTabIndex() != tabBefore, "un clic real de ratón cambia de pestaña", juce::String (tabBefore) + " -> " + juce::String (bar.getCurrentTabIndex()));
+            realClick (*bar.getTabButton (tabBefore));
+        }
+        else
+            check (false, "la ventana tiene peer para los clics reales");
+    }
+    check (e->chdPanelOpen() && keysButton->getToggleState(), "abierto la primera vez (preferencia global), con el botón encendido");
+    clickChd();
+    check (e->chdPanelOpen() && p.paramValue (P::SecChdSeq) < 0.5f, "un clic en el interruptor de la pestaña la apaga y el teclado sigue abierto");
+    clickChd();
+    check (e->chdPanelOpen() && p.paramValue (P::SecChdSeq) > 0.5f, "otro clic la enciende y el teclado sigue igual");
     setValue (p, "secChdSeq", 0.0f);
     wait (400);
-    check (e->chdPanelOpen(), "la pestaña apagada por automatización: el panel no se mueve");
+    check (e->chdPanelOpen(), "la pestaña apagada por automatización: el teclado no se mueve");
     setValue (p, "secChdSeq", 1.0f);
     wait (100);
-    // a click off closes it, a click on opens it
-    clickChd();
-    check (! e->chdPanelOpen() && p.paramValue (P::SecChdSeq) < 0.5f, "un clic en el interruptor de la pestaña la apaga y cierra el panel");
+    clickKeys();
+    check (! e->chdPanelOpen() && ! keysButton->getToggleState() && ! settings.getBoolValue ("keysPanel", true),
+           "el botón del teclado lo cierra y se guarda como preferencia global");
+    check (p.paramValue (P::SecChdSeq) > 0.5f, "cerrar el teclado no apaga la pestaña CHD · ARP · SEQ");
     check (std::abs (ratio() - closedRatio) < 0.01, "sin panel la ventana tiene su proporción de siempre", juce::String (ratio(), 3));
     const int closedW = e->getWidth();
     juce::ignoreUnused (closedWidth);
@@ -2622,12 +2730,39 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
         return bits (k.in).empty() && bits (k.chord).empty() && bits (k.playing).empty() && bits (k.held).empty();
     };
 
-    clickChd();
+    clickKeys();
     run ({}, 2);
     waitFor ([&] { return e->chdPanelOpen(); }, 2000);
     wait (100);
-    check (p.paramValue (P::SecChdSeq) > 0.5f && p.paramValue (P::ArpOn) < 0.5f && p.paramValue (P::ChdOn) < 0.5f,
-           "el clic enciende la pestaña sin tocar Arp/Seq ni CHD");
+    check (e->chdPanelOpen() && settings.getBoolValue ("keysPanel", false) && p.paramValue (P::ArpOn) < 0.5f && p.paramValue (P::ChdOn) < 0.5f,
+           "el botón lo vuelve a abrir sin tocar Arp/Seq ni CHD");
+    {
+        // a new window opens as the user left it: closed here
+        settings.setValue ("keysPanel", false);
+        std::unique_ptr<juce::AudioProcessorEditor> second (p.createEditor());
+        auto* e2 = dynamic_cast<ReanimaEditor*> (second.get());
+        check (e2 != nullptr && ! e2->chdPanelOpen(), "una ventana nueva se abre como se dejó el teclado (cerrado)");
+        second.reset();
+        settings.setValue ("keysPanel", true);
+    }
+    {
+        // (13-12-2026, the user) CHD off: a sampler's keyboard, a key held, the note names on the Do keys; a picture
+        auto* keys = e->chdKeysPanel();
+        run (on (64), 2);
+        wait (200);
+        if (keys != nullptr)
+        {
+            keys->refreshNow();
+            const auto img = keys->createComponentSnapshot (keys->getLocalBounds(), true, 1.0f);
+            juce::FileOutputStream os (out.getChildFile ("teclado_sampler.png"));
+            os.setPosition (0);
+            os.truncate();
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        check (keys != nullptr && bits (p.panelKeys().playing) == std::vector<int> { 64 }, "con CHD apagado el teclado toca la tecla tal cual, como un sampler",
+               text (bits (p.panelKeys().playing)));
+        run (off (64), 2);
+    }
     setValue (p, "chdOn", 1.0f);
     run ({}, 2);
     wait (300);
@@ -2824,14 +2959,14 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
     run (off (62), 2);
     setValue (p, "secChdSeq", 1.0f);
     run ({}, 2);
-    // the click on the tab's switch closes it and the window is as it was
-    clickChd();
+    // the keyboard button closes it and the window is as it was
+    clickKeys();
     run ({}, 2);
     waitFor ([&] { return ! e->chdPanelOpen(); }, 2000);
     wait (100);
     check (! e->chdPanelOpen() && std::abs (ratio() - closedRatio) < 0.01 && std::abs (e->getWidth() - closedW) <= 2,
-           "al apagar CHD el panel se va y la ventana vuelve a su tamaño", juce::String (e->getWidth()) + " x " + juce::String (e->getHeight()));
-    check (p.paramValue (P::SecChdSeq) < 0.5f, "el clic apaga la pestaña");
+           "al cerrar el teclado la ventana vuelve a su tamaño", juce::String (e->getWidth()) + " x " + juce::String (e->getHeight()));
+    check (p.paramValue (P::SecChdSeq) > 0.5f, "la pestaña sigue encendida");
     juce::ignoreUnused (minorChord);
     std::printf ("\n%s\n", failures == 0 ? "PANEL CHD OK" : "PANEL CHD CON FALLOS");
     return failures == 0 ? 0 : 1;

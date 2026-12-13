@@ -222,6 +222,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 juce::StringArray choicesOf (int index);
 
 inline juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
+// The key of Slice's first slice: Primera nota, or lower while the slices from it would not fit under the top key (127)
+// (13-12-2026, the user: «bajar Primera nota sola», without moving the knob; back to it when they fit again).
+inline int sliceFirstKey (float sliceStart, int count) noexcept
+{
+    const int wanted = (int) std::lround (sliceStart);
+    return count <= 0 ? wanted : std::max (0, std::min (wanted, 128 - count));
+}
 } // namespace P
 
 using ParamSnapshot = std::array<float, P::Count>;

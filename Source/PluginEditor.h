@@ -265,7 +265,7 @@ public:
     } tabClick;
     class ChdKeysPanel* chdKeysPanel() const noexcept { return chdPanel.get(); }
     bool chdPanelOpen() const noexcept { return chdPanelShown; }
-    void showChdPanel (bool show);         // the switch of the tab CHD · ARP · SEQ (a click on it) opens and closes it
+    void showChdPanel (bool show);         // the keyboard button in the header opens and closes it
 
     // The guides: the quick one (header "?") and the one of each tab (from the general "?" menu).
     void startQuickGuide();
@@ -370,6 +370,30 @@ private:
     void toggleFullHeight();
     float fullHeightScale() const;
     juce::TextButton undoButton { "Deshacer" }, redoButton { "Rehacer" }, helpButton { "?" };
+    // The keyboard under the window: opened and closed by this button only (13-12-2026, the user: the sampler's keyboard
+    // always there unless switched off here; before, the switch of CHD · ARP · SEQ opened and closed it). A drawn keyboard.
+    struct KeysButton : public juce::Button
+    {
+        KeysButton() : juce::Button ("Teclado") { setClickingTogglesState (false); }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const auto r = getLocalBounds().toFloat().reduced (0.5f);
+            const bool on = getToggleState();
+            g.setColour (on ? Theme::accent.withAlpha (down ? 0.45f : 0.3f) : Theme::well);
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (over || on ? Theme::accent : Theme::panelEdge);
+            g.drawRoundedRectangle (r, 4.0f, 1.0f);
+            // five white keys and three black ones
+            const auto k = r.withSizeKeepingCentre (std::min (r.getWidth() - 8.0f, 18.0f), std::min (r.getHeight() - 8.0f, 12.0f));
+            const float w = k.getWidth() / 5.0f;
+            g.setColour (on ? Theme::text : Theme::dim);
+            for (int i = 0; i < 5; ++i)
+                g.drawRect (juce::Rectangle<float> (k.getX() + i * w, k.getY(), w, k.getHeight()), 0.9f);
+            for (const int i : { 1, 2, 4 })
+                g.fillRect (juce::Rectangle<float> (k.getX() + i * w - w * 0.3f, k.getY(), w * 0.6f, k.getHeight() * 0.6f));
+        }
+    };
+    KeysButton keysButton;
     // A dot on "?": the error log has something serious nobody has read yet.
     struct Dot : public juce::Component
     {

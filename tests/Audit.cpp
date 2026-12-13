@@ -12370,6 +12370,44 @@ void auditSliceShot()
                juce::String (mostVoices) + " voces; niveles " + juce::String (toDb (r / top), 1) + " / " + juce::String (toDb (t / top), 1) + " / " + juce::String (toDb (q / top), 1) + " dB");
     }
 
+    // 3b. (13-12-2026, the user) a sampler's one shot keyboard: every key, low or high, the slice chosen at its pitch
+    {
+        const double f = freqs[2];
+        int good = 0;
+        juce::String bad;
+        const int keys[] = { 36, 43, 50, 55, 67, 79, 84, 91 };
+        for (const int key : keys)
+        {
+            const auto y = play (proc, { { key, 0.0, 0.4 } }, 0.6);
+            const double want = f * std::exp2 ((key - 60) / 12.0);
+            const double own = amp (y, 0.05, 0.2, want), slicePitch = amp (y, 0.05, 0.2, freqs[3] * std::exp2 ((key - 60) / 12.0));
+            const bool ok = own > 1.0e-3 && own > 4.0 * slicePitch;
+            good += ok ? 1 : 0;
+            if (! ok)
+                bad << SampleAnalysis::midiNoteName ((float) key) << " ";
+        }
+        check (good == (int) std::size (keys), "Teclado de one shot: de Do1 a Sol5 cada tecla toca el trozo elegido a su altura (ninguna su propio trozo)",
+               juce::String (good) + "/" + juce::String ((int) std::size (keys)) + (bad.isEmpty() ? juce::String() : " mal: " + bad));
+    }
+
+    // 3c. with CHD on, the rules of any one shot: a degree key plays its chord with the slice; CHD's buttons do not sound
+    {
+        set (proc, "secChdSeq", 1.0f);
+        set (proc, "chdOn", 1.0f);
+        proc.serviceMessageThread();
+        const double f = freqs[2];
+        const auto y = play (proc, { { 60, 0.0, 0.6 } }, 0.8);
+        const int chordVoices = mostVoices;
+        const double root = amp (y, 0.05, 0.25, f), other = amp (y, 0.05, 0.25, freqs[3]);
+        const auto b = play (proc, { { 49, 0.0, 0.3 } }, 0.5);
+        const double button = rms (b, 0.02, 0.3);
+        set (proc, "chdOn", 0.0f);
+        proc.serviceMessageThread();
+        check (chordVoices >= 3 && root > 1.0e-3 && root > 4.0 * other && button < 1.0e-4,
+               "Con CHD encendido: Do3 toca su acorde con el trozo elegido (como un one shot) y Do#2, boton de acorde, no suena",
+               juce::String (chordVoices) + " voces; boton " + juce::String (toDb (button), 1) + " dBFS");
+    }
+
     // 4. the slice changed while a note sounds: it keeps its own, the new note takes the new one
     {
         const auto y = play (proc, { { 60, 0.0, 0.9 }, { 64, 0.3, 0.6 } }, 1.2, { { 0.2, "sliceShotPick", 6.0f } });
@@ -12605,6 +12643,30 @@ void auditSliceShot()
                    && std::abs (Format::parse (P::SliceStart, "Re#4") - 75.0) < 0.01 && std::abs (Format::parse (P::SliceStart, "C3") - 60.0) < 0.01,
                "Nombres de nota en Do Re Mi (y se puede escribir Re#4 o C3)");
     }
+    // 9. (13-12-2026, the user: «bajar Primera nota sola») more slices than keys from Primera nota: they start lower, the
+    // knob untouched; back to it when they fit
+    {
+        ReanimaProcessor q;
+        prepare (q);
+        set (q, "sliceDivision", 5.0f);             // 1/32: 64 slices, 8 in each tone
+        set (q, "sliceStart", 96.0f);               // from Do7 they would end at 159: they start at 64 (Mi4)
+        q.serviceMessageThread();
+        const int count = (int) q.getSlices().size();
+        const auto top = play (q, { { 127, 0.0, 0.05 } }, 0.2), low = play (q, { { 64, 0.0, 0.05 } }, 0.2);
+        const double last = amp (top, 0.008, 0.04, freqs[7]), lastWrong = amp (top, 0.008, 0.04, freqs[3]);
+        const double first = amp (low, 0.008, 0.04, freqs[0]), firstWrong = amp (low, 0.008, 0.04, freqs[4]);
+        const bool knob = std::abs (q.paramValue (P::SliceStart) - 96.0f) < 0.01f;
+        set (q, "sliceStart", 60.0f);               // they fit: from Primera nota again
+        q.serviceMessageThread();
+        const auto back = play (q, { { 60, 0.0, 0.05 } }, 0.2);
+        const double again = amp (back, 0.008, 0.04, freqs[0]);
+        check (count == 64 && last > 4.0 * lastWrong && first > 4.0 * firstWrong && last > 1.0e-3 && first > 1.0e-3 && knob && again > 1.0e-3
+                   && P::sliceFirstKey (96.0f, 64) == 64 && P::sliceFirstKey (60.0f, 64) == 60 && P::sliceFirstKey (60.0f, 88) == 40,
+               "Mas trozos que teclas: empiezan mas abajo para que quepan todos (Primera nota no se mueve) y vuelven a ella cuando caben",
+               juce::String (count) + " trozos; Sol8 " + juce::String (toDb (last), 1) + " dB, Mi4 " + juce::String (toDb (first), 1)
+                   + " dB, mando " + juce::String (q.paramValue (P::SliceStart), 0));
+    }
+
 }
 
 int main (int argc, char* argv[])

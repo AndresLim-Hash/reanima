@@ -113,7 +113,7 @@ desde las preferencias del DAW. Los presets y patrones que guardes van a <strong
 diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.</p></div>
 
 <h2 class="cap" id="ventana"><span class="n">2</span>La ventana</h2>
-<p class="entradilla">Una cabecera, siete pestañas y la columna SALIDA; debajo, si lo abres, el teclado de CHD. Cada panel tiene su color, que se repite en sus mandos y dibujos.</p>
+<p class="entradilla">Una cabecera, siete pestañas y la columna SALIDA; debajo, si lo abres, el teclado. Cada panel tiene su color, que se repite en sus mandos y dibujos.</p>
 <figure class="anotada">
   <img src="capturas/sample_motor_a.png" alt="La ventana de Reanima" class="oscura">
   <span class="marca" data-en="sample_motor_a:b:◀">1</span>
@@ -137,7 +137,7 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
   <li><b class="k">6</b>Motor.</li>
   <li><b class="k">7</b>Las siete pestañas. FILTRO · MOD, MATRIZ, CHD · ARP · SEQ, FX y STEP FX llevan su botón de encendido.</li>
   <li><b class="k">8</b>A / B y = nivel.</li>
-  <li><b class="k">9</b>Deshacer y Rehacer.</li>
+  <li><b class="k">9</b>Deshacer y Rehacer; a su derecha, el botón del teclado.</li>
   <li><b class="k">10</b>Ayuda: bienvenida, guía rápida, la guía de cada pestaña y el calibrado del teclado MIDI.</li>
   <li><b class="k">11</b>SALIDA: Volumen, medidor, Pan, Graves mono, Mono, tamaño.</li>
 </ul>
@@ -355,7 +355,8 @@ termine. Al abrir un proyecto el historial empieza de cero. En la vista de EDICI
     <tr><td class="m">Bienvenida</td><td>Orientación: dónde está cada cosa, con la frase de cada parte (<a href="#alma">Resucitar un alma</a>). Se abre sola la primera vez en cada instancia; «No volver a mostrar» la desactiva en todas.</td></tr>
     <tr><td class="m">Guía rápida</td><td>Tu primer sonido haciendo: once pasos con acción y resultado.</td></tr>
     <tr><td class="m">Guía de pestaña</td><td>En el menú del <kbd>?</kbd> de la esquina: «Guía de …» para cada una de las siete pestañas, con niveles Fundamentos, Práctica y Avanzado.</td></tr>
-    <tr><td class="m">Encendido de pestaña</td><td>El botón de encendido junto al nombre de <span class="tab">FILTRO · MOD</span>, <span class="tab">MATRIZ</span>, <span class="tab">CHD · ARP · SEQ</span>, <span class="tab">FX</span> y <span class="tab">STEP FX</span>: apaga esa sección del sonido (bypass) con un fundido corto, sin clics. Apagada, su nombre se atenúa. El de <span class="tab">CHD · ARP · SEQ</span> también abre y cierra el teclado de CHD.</td></tr>
+    <tr><td class="m">Encendido de pestaña</td><td>El botón de encendido junto al nombre de <span class="tab">FILTRO · MOD</span>, <span class="tab">MATRIZ</span>, <span class="tab">CHD · ARP · SEQ</span>, <span class="tab">FX</span> y <span class="tab">STEP FX</span>: apaga esa sección del sonido (bypass) con un fundido corto, sin clics. Apagada, su nombre se atenúa.</td></tr>
+    <tr><td class="m">Botón del teclado</td><td>En la cabecera, entre Rehacer y «?»: abre y cierra el teclado bajo la ventana. Se recuerda para todos los proyectos.</td></tr>
   </tbody>
 </table>
 <p>Mientras una guía está abierta, el control que señala sigue funcionando: puedes probarlo en el mismo momento. <kbd>←</kbd> y
@@ -839,12 +840,15 @@ once botones (Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11, 13), Si2 cambia 
 desde Do3 las teclas blancas son los grados (cada Do, la tónica). <span class="ctl">Octava</span>, <span class="ctl">Voicing</span>,
 <span class="ctl">Conducción suave</span>, el bajo, el rasgueo y <span class="ctl">Humanizar</span> dan forma al acorde; con
 <span class="ctl">Acordes por paso</span>, cada paso del arpegiador o del secuenciador es un acorde.</p>
-<h3>El teclado de CHD</h3>
-<figure><img src="capturas/chd_teclado.png" alt="El teclado de CHD bajo la ventana" class="oscura">
-<figcaption><b>El teclado de CHD.</b> Dis activo (violeta), el grado iii pulsado (borde blanco) y su acorde, Do disminuido, sonando (naranja).</figcaption></figure>
+<h3>El teclado</h3>
+<figure><img src="capturas/chd_teclado.png" alt="El teclado bajo la ventana, con CHD encendido" class="oscura">
+<figcaption><b>El teclado con CHD encendido.</b> Dis activo (violeta), el grado iii pulsado (borde blanco) y su acorde, Do disminuido, sonando (naranja).</figcaption></figure>
 <p>El botón de encendido junto al nombre de la pestaña <span class="tab">CHD · ARP · SEQ</span> la apaga entera (CHD y el arpegiador o
-secuenciador dejan pasar las teclas tal cual, sin cambiar sus propios botones) y, al pulsarlo, abre o cierra un teclado bajo la ventana: la
-ventana crece hacia abajo y lo demás no cambia de tamaño.</p>
+secuenciador dejan pasar las teclas tal cual, sin cambiar sus propios botones). El teclado bajo la ventana no depende de ese botón: lo abre y
+lo cierra el botón del teclado de la cabecera (un dibujo de teclas), junto a «?», y se recuerda para todos los proyectos (abierto la primera
+vez). La ventana crece hacia abajo y lo demás no cambia de tamaño.</p>
+<p>Con CHD apagado es un teclado de sampler normal: el nombre de cada Do (Do1, Do2...) y todas las teclas tocan el sonido a su altura, también un
+trozo de Slice con <span class="ctl">Trozo ONE SHOT</span>. Con CHD encendido enseña lo de CHD:</p>
 <ul>
   <li><strong>Violeta</strong>: los botones de acorde (Do2 a La#2) mientras actúan; Si2 dice Hold o Latch.</li>
   <li><strong>Naranja</strong>: lo que suena, venga de CHD, del arpegiador o del secuenciador. Más tenue si lo sostiene el pedal; muy tenue, las notas
@@ -994,7 +998,7 @@ y Reanima se la declara al DAW para que la compense:</p>
     <tr><td>Una LFO no hace nada</td><td>Hay que conectarla en la MATRIZ o arrastrarla sobre un mando.</td></tr>
     <tr><td>«Analizando…» en la cabecera</td><td>El análisis para B, C y D sigue en segundo plano; A ya suena. Espera unos segundos.</td></tr>
     <tr><td>Clics al tocar mucho con F a 96 kHz</td><td>Sube el buffer del DAW a 128 o más.</td></tr>
-    <tr><td>No aparece el teclado de CHD</td><td>Lo abre y lo cierra el botón de encendido de la pestaña CHD · ARP · SEQ: púlsalo.</td></tr>
+    <tr><td>No aparece el teclado</td><td>Lo abre y lo cierra el botón del teclado de la cabecera, junto a «?»: púlsalo.</td></tr>
     <tr><td>Las teclas no hacen acordes</td><td>Enciende CHD, y comprueba que la pestaña CHD · ARP · SEQ está encendida.</td></tr>
     <tr><td>CHD o el arpegiador no hacen nada</td><td>La pestaña CHD · ARP · SEQ está apagada (su nombre atenuado): enciéndela con su botón.</td></tr>
     <tr><td>Al cargar mi preset no cambia el sample</td><td>Es la versión «— Parámetros»: carga la «— Parámetros + Sample».</td></tr>
@@ -1043,7 +1047,7 @@ si un tooltip cambia, cambia aquí.</p>
     <tr><td>Calibrado</td><td><kbd>Esc</kbd></td><td>Cerrar (lo ajustado ya está guardado)</td></tr>
     <tr><td>ARP · SEQ (carriles)</td><td>Clic o arrastre · doble clic</td><td>Cambiar casillas · valor por defecto</td></tr>
     <tr><td>STEP FX (carriles)</td><td>Arrastre · doble clic</td><td>Dibujar valor, duración o ligados · paso a neutro</td></tr>
-    <tr><td>Teclado de CHD</td><td>Clic (más abajo, más fuerte) · arrastre · ◀ ▶</td><td>Tocar · glissando · mover la vista una octava</td></tr>
+    <tr><td>Teclado</td><td>Clic (más abajo, más fuerte) · arrastre · ◀ ▶</td><td>Tocar · glissando · mover la vista una octava</td></tr>
   </tbody>
 </table>
 <p>En macOS, <kbd>Cmd</kbd> en lugar de <kbd>Ctrl</kbd>.</p>

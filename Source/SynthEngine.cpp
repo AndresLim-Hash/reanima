@@ -1881,7 +1881,7 @@ public:
         slicing = looping && (int) p[P::LoopKind] == P::LoopSlice;
         if (slicing)
         {
-            const int count = engine.sliceCount(), index = newNote - juce::roundToInt (p[P::SliceStart]);
+            const int count = engine.sliceCount(), index = newNote - P::sliceFirstKey (p[P::SliceStart], count);
             if (index >= 0 && index < count)
             {
                 const int len = std::max (1, s.loopInfo.length > 0 ? std::min (s.loopInfo.length, s.length) : s.length);

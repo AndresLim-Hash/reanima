@@ -835,7 +835,7 @@ std::vector<ReanimaProcessor::SliceNote> ReanimaProcessor::sliceSequence (double
     if (beats <= 0.0)
         beats = 4.0 * std::max (1.0, std::round (seconds / 2.0));        // unknown: bars of 120 BPM
     bpm = beats * 60.0 / seconds;
-    const int first = juce::roundToInt (paramValue (P::SliceStart));
+    const int first = P::sliceFirstKey (paramValue (P::SliceStart), (int) slicePoints.size());
     double at = 0.0;
     for (size_t k = 0; k < slicePoints.size() && first + (int) k <= 127; ++k)
     {

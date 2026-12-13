@@ -859,7 +859,7 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     tabs.addTab ("STEP FX", Theme::bg, &stepFxPage, false);
     jassert (tabs.getNumTabs() == TabGuides::numTabs);
     const char* tabHelp[] = { "El alma del sonido: el sample, el motor, el timbre, la envolvente y la voz.", "Recorte, fundidos, bucle, ganancia y envolvente de pitch.", "Filtro, segunda envolvente, macros y LFO.",
-                              "Conecta fuentes de modulación con destinos.", "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD.",
+                              "Conecta fuentes de modulación con destinos.", "Tonalidad, acordes (CHD), arpegiador y secuenciador.",
                               "Efectos: cadena Main y dos buses en paralelo.",
                               "Tres carriles de pasos que mueven efectos a ritmo, antes de MASTER." };
     static_assert (std::size (tabHelp) == (size_t) TabGuides::numTabs, "a tooltip for each tab");
@@ -875,8 +875,7 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
             auto* sp = new SectionPower (state, power);
             // CHD · ARP · SEQ's switch also opens and closes CHD's keyboard panel under the window: only a click on it
             // (a preset, undo or automation leave the panel as it is; the user's choice, 09-12-2026)
-            if (power == P::SecChdSeq)
-                sp->onUserToggle = [this] (bool on) { showChdPanel (on); };
+            // (13-12-2026: it no longer opens or closes the keyboard: that is the keyboard button's, in the header)
             tab->setExtraComponent (sp, juce::TabBarButton::afterText);
             juce::Component* pages[] = { nullptr, nullptr, &filterPage, &matrixPage, &arpPage, &fxPage, &stepFxPage };
             dimmed.push_back ({ pages[i], power, std::make_unique<DimCover>() });
@@ -930,6 +929,17 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
             else if (r >= 10) startTabGuide (r - 10);
         });
     };
+    keysButton.setComponentID ("keys-panel");
+    keysButton.setTooltip (P::u8 ("Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña "
+                                  "las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para "
+                                  "todos los proyectos."));
+    keysButton.onClick = [this]
+    {
+        showChdPanel (! chdPanelShown);
+        settings().setValue ("keysPanel", chdPanelShown);
+        settings().saveIfNeeded();
+    };
+    content.addAndMakeVisible (keysButton);
     content.addChildComponent (logDot);
     for (auto* b : { &undoButton, &redoButton, &helpButton })
     {
@@ -962,12 +972,12 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
 
     // The size the user chose last time, or as large as fits the screen up to 100 %: on a 4K
     // display at 300 % Windows offers only 1280 x 720 points.
-    // CHD's keyboard panel, under everything: open when the window opens with CHD · ARP · SEQ on; then the switch of
-    // that tab opens and closes it
+    // The keyboard panel, under everything: open or closed as the user left it (the keyboard button in the header)
     chdPanel = std::make_unique<ChdKeysPanel> (proc);
     content.addChildComponent (*chdPanel);
-    chdPanelShown = proc.paramValue (P::SecChdSeq) > 0.5f;
+    chdPanelShown = settings().getBoolValue ("keysPanel", true);       // a global preference, open the first time
     chdPanel->setVisible (chdPanelShown);
+    keysButton.setToggleState (chdPanelShown, juce::dontSendNotification);
 
     setResizable (true, true);
     applySizeLimits();
@@ -1197,7 +1207,7 @@ void ReanimaEditor::startWelcome()
         "EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original.",
         "FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado.",
         "MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover.",
-        "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador. Su botón de encendido abre el teclado de CHD abajo.",
+        "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador. Con CHD encendido, el teclado de abajo enseña sus botones y grados.",
         "FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador).",
         "STEP FX: tres carriles de pasos que mueven a ritmo filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb." };
     static_assert (std::size (tabText) == (size_t) TabGuides::numTabs, "a text for each tab");
@@ -1571,11 +1581,12 @@ struct SliceOrderStrip : juce::Component, juce::SettableTooltipClient, juce::Tim
     {
         const auto o = proc.getSliceOrder();
         const bool on = (int) proc.paramValue (P::PlayMode) == P::PlayLoop && (int) proc.paramValue (P::LoopKind) == P::LoopSlice;
-        if (o != order || on != active || juce::roundToInt (proc.paramValue (P::SliceStart)) != first)
+        const int firstNow = P::sliceFirstKey (proc.paramValue (P::SliceStart), (int) o.size());
+        if (o != order || on != active || firstNow != first)
         {
             order = o;
             active = on;
-            first = juce::roundToInt (proc.paramValue (P::SliceStart));
+            first = firstNow;
             repaint();
         }
     }
@@ -3738,6 +3749,7 @@ void ReanimaEditor::showChdPanel (bool show)
         return;
     chdPanelShown = show;
     chdPanel->setVisible (show);
+    keysButton.setToggleState (show, juce::dontSendNotification);
     applySizeLimits();
     const float scale = shownScale > 0.0f ? shownScale : requestedScale;
     setScale (std::min (scale, screenMaxScale()), false);
@@ -3825,9 +3837,11 @@ void ReanimaEditor::resized()
         browser->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
     helpButton.setBounds (railX - 4 - margin - 28, headerHeight + 2, 28, tabDepth - 6);
     logDot.setBounds (helpButton.getRight() - 8, helpButton.getY() - 1, 9, 9);
-    redoButton.setBounds (helpButton.getX() - 6 - 86, headerHeight + 2, 86, tabDepth - 6);
-    undoButton.setBounds (redoButton.getX() - 6 - 92, headerHeight + 2, 92, tabDepth - 6);
-    matchButton.setBounds (undoButton.getX() - 14 - 104, headerHeight + 2, 104, tabDepth - 6);
+    keysButton.setBounds (helpButton.getX() - 6 - 32, headerHeight + 2, 32, tabDepth - 6);
+    // (13-12-2026) narrower by the keyboard button's room, so A/B stay clear of STEP FX's name
+    redoButton.setBounds (keysButton.getX() - 6 - 80, headerHeight + 2, 80, tabDepth - 6);
+    undoButton.setBounds (redoButton.getX() - 6 - 84, headerHeight + 2, 84, tabDepth - 6);
+    matchButton.setBounds (undoButton.getX() - 14 - 80, headerHeight + 2, 80, tabDepth - 6);
     slotB.setBounds (matchButton.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
     slotA.setBounds (slotB.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
     if (calibration != nullptr)
@@ -3878,10 +3892,13 @@ juce::String ReanimaEditor::loopText() const
     if ((int) proc.paramValue (P::LoopKind) == P::LoopSlice)
     {
         const auto note = [] (int k) { return SampleAnalysis::midiNoteName ((float) k); };
-        const int count = (int) proc.getSlices().size(), first = juce::roundToInt (proc.paramValue (P::SliceStart));
-        const int last = std::min (127, first + count - 1);
+        const int count = (int) proc.getSlices().size(), wanted = juce::roundToInt (proc.paramValue (P::SliceStart));
+        const int first = P::sliceFirstKey ((float) wanted, count), last = std::min (127, first + count - 1);
         text << "\n" << juce::String (count) << (count == 1 ? P::u8 (" trozo") : P::u8 (" trozos")) << P::u8 (", de ") << note (first)
              << P::u8 (" a ") << note (last) << P::u8 (". Cada tecla toca su trozo entero.");
+        if (first < wanted)
+            text << P::u8 ("\nEmpiezan en ") << note (first) << P::u8 (" (no en ") << note (wanted) << P::u8 (") para que quepan los ")
+                 << juce::String (count) << P::u8 (" en el teclado.");
         // The last key received and the slice its voice took (what the engine did, not what the window guesses).
         const int key = proc.engine.lastSliceNote.load (std::memory_order_acquire);
         if (key >= 0)

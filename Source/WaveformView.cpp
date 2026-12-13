@@ -1139,7 +1139,7 @@ void WaveformView::paint (juce::Graphics& gfx)
                 for (size_t k = 0; k < order.size() && k < marks.size(); ++k)
                     if (order[k] >= 0 && order[k] < (int) marks.size())
                         keyOf[(size_t) order[k]] = (int) k;
-                const int first = juce::roundToInt (param (P::SliceStart));
+                const int first = P::sliceFirstKey (param (P::SliceStart), (int) marks.size());
                 gfx.setFont (Theme::font (10.0f, true));
                 for (size_t i = 0; i < marks.size(); ++i)
                 {

@@ -394,8 +394,8 @@ const char* controlHelp (int index)
         case SecFilterMod:  return "Enciende o apaga la pestaña FILTRO · MOD entera: apagada, el filtro no actúa y ENV 2, los LFO y las macros "
                                    "no modulan nada. Sale y entra con un fundido corto, sin clics.";
         case SecChdSeq:     return "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan "
-                                   "y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD "
-                                   "bajo la ventana.";
+                                   "y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: "
+                                   "lo abre y lo cierra el botón del teclado de la cabecera.";
         case SecMatrix:     return "Enciende o apaga la MATRIZ entera: apagada, ninguna fila modula nada. Sale y entra con un fundido corto, sin clics.";
         case StepFxX:       return "El pad XY de STEP FX, de izquierda a derecha: mueve los dos destinos que elijas para X "
                                    "(la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX).";

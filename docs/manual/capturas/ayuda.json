@@ -1444,7 +1444,7 @@
       "id": "secChdSeq",
       "nombre": "CHD · ARP · SEQ",
       "opciones": "",
-      "ayuda": "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "ayuda": "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     },
     {
       "id": "m9Src",
@@ -2239,7 +2239,7 @@
     {
       "titulo": "CHD · ARP · SEQ",
       "lema": "Que vuelva a hablar: acordes y frases.",
-      "texto": "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador. Su botón de encendido abre el teclado de CHD abajo.",
+      "texto": "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador. Con CHD encendido, el teclado de abajo enseña sus botones y grados.",
       "nivel": 0,
       "pruebalo": "",
       "resultado": "",
@@ -2881,7 +2881,7 @@
     {
       "titulo": "El teclado de CHD",
       "lema": "",
-      "texto": "El botón de encendido de esta pestaña abre un teclado bajo la ventana (y lo cierra). Do2 a La#2 son los botones de acorde, en violeta cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la secuencia (más tenue si lo sostiene el pedal), siempre en la zona de los grados aunque Octava lo suba o lo baje; con borde blanco las teclas que llegan por MIDI. Se toca también con el ratón.",
+      "texto": "El teclado bajo la ventana (lo abre y lo cierra su botón de la cabecera) cambia con CHD encendido: Do2 a La#2 son los botones de acorde, en violeta cuando actúan; Si2 cambia Hold/Latch; desde Do3 las teclas blancas son los grados. En naranja lo que suena, con CHD, el arpegio o la secuencia (más tenue si lo sostiene el pedal), siempre en la zona de los grados aunque Octava lo suba o lo baje; con borde blanco las teclas que llegan por MIDI. Se toca también con el ratón. Con CHD apagado es un teclado de sampler normal.",
       "nivel": 1,
       "pruebalo": "con el teclado abierto y CHD encendido, haz clic en Re3.",
       "resultado": "se iluminan Re, Fa y La en naranja y Re3 con borde blanco: Re menor.",
@@ -3269,11 +3269,11 @@
     ],
     [
       "CHD · ARP · SEQ",
-      "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD."
+      "Tonalidad, acordes (CHD), arpegiador y secuenciador."
     ],
     [
       "CHD · ARP · SEQ",
-      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     ],
     [
       "MATRIZ",
@@ -3973,7 +3973,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco real (por el nombre: cello, 100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -4140,6 +4140,10 @@
       "Ancho: separación estéreo de las Voces.\nCon Voces por encima de 1."
     ],
     [
+      "Teclado",
+      "Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para todos los proyectos."
+    ],
+    [
       "Deshacer",
       "Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."
     ],
@@ -4205,7 +4209,7 @@
     ],
     [
       "chdKeys",
-      "Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón."
+      "Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."
     ],
     [
       "◀",
@@ -4385,11 +4389,11 @@
     ],
     [
       "CHD · ARP · SEQ",
-      "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD."
+      "Tonalidad, acordes (CHD), arpegiador y secuenciador."
     ],
     [
       "CHD · ARP · SEQ",
-      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     ],
     [
       "MATRIZ",
@@ -4576,6 +4580,10 @@
       "Tiempo pitch: lo que tarda el tono en volver a su sitio.\nCon Pitch env. distinto de 0."
     ],
     [
+      "Teclado",
+      "Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para todos los proyectos."
+    ],
+    [
       "Deshacer",
       "Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."
     ],
@@ -4641,7 +4649,7 @@
     ],
     [
       "chdKeys",
-      "Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón."
+      "Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."
     ],
     [
       "◀",
@@ -4821,11 +4829,11 @@
     ],
     [
       "CHD · ARP · SEQ",
-      "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD."
+      "Tonalidad, acordes (CHD), arpegiador y secuenciador."
     ],
     [
       "CHD · ARP · SEQ",
-      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     ],
     [
       "MATRIZ",
@@ -5304,6 +5312,10 @@
       "Lo que el teclado envía ahora y lo que hace a la nota: Bend (semitonos que la mueve), la rueda de modulación, la presión (aftertouch, breath o la presión MPE, por el mando Aftertouch) y el vibrato: dónde está dentro de su profundidad, en la última nota que suena."
     ],
     [
+      "Teclado",
+      "Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para todos los proyectos."
+    ],
+    [
       "Deshacer",
       "Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."
     ],
@@ -5369,7 +5381,7 @@
     ],
     [
       "chdKeys",
-      "Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón."
+      "Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."
     ],
     [
       "◀",
@@ -5549,11 +5561,11 @@
     ],
     [
       "CHD · ARP · SEQ",
-      "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD."
+      "Tonalidad, acordes (CHD), arpegiador y secuenciador."
     ],
     [
       "CHD · ARP · SEQ",
-      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     ],
     [
       "FILTRO · MOD",
@@ -6196,6 +6208,10 @@
       "Release: lo rápido que baja la fuente Sidechain cuando baja la señal lateral."
     ],
     [
+      "Teclado",
+      "Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para todos los proyectos."
+    ],
+    [
       "Deshacer",
       "Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."
     ],
@@ -6261,7 +6277,7 @@
     ],
     [
       "chdKeys",
-      "Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón."
+      "Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."
     ],
     [
       "◀",
@@ -6465,11 +6481,11 @@
     ],
     [
       "CHD · ARP · SEQ",
-      "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD."
+      "Tonalidad, acordes (CHD), arpegiador y secuenciador."
     ],
     [
       "CHD · ARP · SEQ",
-      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     ],
     [
       "",
@@ -6820,6 +6836,10 @@
       "Arrastra este botón a una pista MIDI de Ableton: crea un clip con lo que tocaría el patrón, desde el compás 1, con el acorde (Arp) o la tecla (Seq) que pulsaste por última vez (si no, Do mayor). Dura hasta que los carriles vuelven a coincidir (de 1 a 8 compases). Clic: guardarlo como archivo .mid."
     ],
     [
+      "Teclado",
+      "Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para todos los proyectos."
+    ],
+    [
       "Deshacer",
       "Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."
     ],
@@ -6885,7 +6905,7 @@
     ],
     [
       "chdKeys",
-      "Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón."
+      "Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."
     ],
     [
       "◀",
@@ -7057,11 +7077,11 @@
     ],
     [
       "CHD · ARP · SEQ",
-      "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD."
+      "Tonalidad, acordes (CHD), arpegiador y secuenciador."
     ],
     [
       "CHD · ARP · SEQ",
-      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     ],
     [
       "MATRIZ",
@@ -7584,6 +7604,10 @@
       "Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming."
     ],
     [
+      "Teclado",
+      "Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para todos los proyectos."
+    ],
+    [
       "Deshacer",
       "Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."
     ],
@@ -7649,7 +7673,7 @@
     ],
     [
       "chdKeys",
-      "Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón."
+      "Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."
     ],
     [
       "◀",
@@ -7821,11 +7845,11 @@
     ],
     [
       "CHD · ARP · SEQ",
-      "Tonalidad, acordes (CHD), arpegiador y secuenciador. Su botón de encendido abre el teclado de CHD."
+      "Tonalidad, acordes (CHD), arpegiador y secuenciador."
     ],
     [
       "CHD · ARP · SEQ",
-      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). Al pulsarlo se abre o se cierra el teclado de CHD bajo la ventana."
+      "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: lo abre y lo cierra el botón del teclado de la cabecera."
     ],
     [
       "MATRIZ",
@@ -7988,6 +8012,10 @@
       "Un clic en un paso lo liga al siguiente: no vuelve a empezar (sin ataque nuevo) y su valor desliza hasta el del siguiente."
     ],
     [
+      "Teclado",
+      "Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para todos los proyectos."
+    ],
+    [
       "Deshacer",
       "Deshace el último cambio: un mando, un preset, una tirada del dado, una edición del sample, un sample cargado, los patrones de ARP · SEQ y STEP FX, los cortes de Slice o SYNC DAW."
     ],
@@ -8053,7 +8081,7 @@
     ],
     [
       "chdKeys",
-      "Teclado de CHD: Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch, desde Do3 las teclas blancas son los grados de la tonalidad. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde blanco las teclas que llegan por MIDI. Puedes tocarlo con el ratón."
+      "Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."
     ],
     [
       "◀",
