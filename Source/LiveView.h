@@ -265,12 +265,15 @@ struct NoteDots
         return P::u8 (KeyDetect::noteName (((key % 12) + 12) % 12)) + juce::String (key / 12 - 2);
     }
 
+    // the notes / degrees / MIDI over the dots (14-12-2026: the user asked for them bigger twice; were 10, then 12.5 and 15; 20 asked)
+    static constexpr float labelFont = 20.0f;
+
     // Where the labels go: above their dot (below it when there is no room), one per group of dots that touch.
     template <typename Visit>
     void forEachLabel (juce::Rectangle<float> area, Visit&& visit) const
     {
         std::array<bool, maxNotes> done {};
-        const auto font = Theme::font (10.0f);
+        const auto font = Theme::font (labelFont);
         for (int i = 0; i < count; ++i)
         {
             if (done[(size_t) i])
@@ -291,9 +294,9 @@ struct NoteDots
             if (unsure)
                 text << " ?";       // the sample has no note found: what sounds is not known
             const float w = juce::GlyphArrangement::getStringWidth (font, text) + 6.0f;
-            auto box = juce::Rectangle<float> (w, 12.0f).withCentre ({ top.x, top.y - 14.0f });
+            auto box = juce::Rectangle<float> (w, labelFont + 3.0f).withCentre ({ top.x, top.y - 21.0f });
             if (box.getY() < area.getY() - 6.0f)
-                box.setCentre (top.x, dots[(size_t) i].at.y + 14.0f);
+                box.setCentre (top.x, dots[(size_t) i].at.y + 21.0f);
             box.setX (juce::jlimit (area.getX() - 6.0f, std::max (area.getX() - 6.0f, area.getRight() + 6.0f - w), box.getX()));
             visit (box, text, colourFor (dots[(size_t) i].order), alpha);
         }
@@ -325,7 +328,7 @@ struct NoteDots
                 g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (d.at));
             }
         }
-        g.setFont (Theme::font (10.0f));
+        g.setFont (Theme::font (labelFont));
         forEachLabel (area, [&g] (juce::Rectangle<float> box, const juce::String& text, juce::Colour c, float alpha)
         {
             g.setColour (juce::Colour (0xff10141a).withAlpha (0.7f * alpha));

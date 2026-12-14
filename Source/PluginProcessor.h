@@ -62,6 +62,7 @@ public:
     bool isLoading() const noexcept { return loading.load(); }
     // Offline tools without a message loop: what the timer and the async updates would do now.
     void serviceMessageThread() { timerCallback(); handleAsyncUpdate(); }
+    const SampleData* engineSampleForTest() const noexcept { return engine.sampleForTest(); }   // tests only, audio thread
     juce::String takeLoadError();
 
     // A new, empty instance plays a demonstration sample (built into the plugin) so there is something to
@@ -129,7 +130,8 @@ public:
     std::vector<int> modulationSlotsFor (int destination) const;
     MeterReading takeMeterReading();
     // The MASTER stage's meters (the valve's activity, the true peak out, the limiter's reduction): the editor reads them.
-    MasterStage::Telemetry& masterTelemetry() noexcept { return masterStage.telemetry(); }
+    MasterStage::Telemetry& masterTelemetry() noexcept { return directShown ? masterDirect.telemetry() : masterStage.telemetry(); }
+    int masterLatency (bool direct) const noexcept { return direct ? masterDirect.latency() : masterStage.latency(); }
 
     // Presets: the whole state, sample path included, in a file the user names (message thread).
     static constexpr const char* presetExtension = ".reanimapreset";
@@ -338,6 +340,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     SynthEngine engine;
+    bool cpuGuardInTests = false;      // the tests switch Protección de CPU on (a host has it on when playing live)
 
 private:
     using Audio = std::shared_ptr<const juce::AudioBuffer<float>>;
@@ -384,7 +387,7 @@ private:
 
     bool needsAllEngines() const;
     void startLoad (Load load);
-    static void runLoad (Load& load);
+    static void runLoad (Load& load, const std::function<bool()>& giveUp = nullptr);
     void finishLoad (Load& load);
     void install (std::shared_ptr<SampleData> data, bool applyDetected, bool sameSound = false);
     void keepLingering();
@@ -416,7 +419,13 @@ private:
     void timerCallback() override;
     void loadDemo();
     void saturateOutput (juce::AudioBuffer<float>& buffer) noexcept;
+    void runMaster (float* l, float* r, int n) noexcept;
     MasterStage masterStage;
+    // Modo directo (13-12-2026): the second stage, which one the message thread wants, the switch's fade
+    MasterStage masterDirect;
+    std::atomic<bool> directWanted { false };
+    bool directShown = false, directNow = false;
+    int directFade = 0, directFadeLength = 1;      // > 0: fading out; < 0: coming in (its delay, then up)
 public:
     static inline bool skipMasterStageForTests = false;     // tests: the signal as it enters the output stage
     // Blocks whose output had a sample that was not a number (NaN or infinite) and was silenced (see processBlock);
@@ -652,6 +661,25 @@ private:
     juce::ThreadPool loader { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima analysis")
                                                          .withDesiredThreadPriority (juce::Thread::Priority::low) };
     std::atomic<int> latestLoad { 0 };
+    // 13-12-2026: the analysis for all engines, made in the background as soon as a sample analysed for engine A alone
+    // is in, so that the dice and a change of engine find it ready (the first roll of a loop waited 5-13 s for it). On
+    // 14-12-2026: on this instance's own thread, stopped between stages when the plugin is removed or another sample
+    // comes (SampleAnalysis::cancelFlag) and waited for. It was on a static pool shared by all instances, let go
+    // rather than waited: still analysing when the program or the plugin's library was closed, it crashed (the night
+    // bench, 25 of 197 runs, always at exit).
+    struct UpgradeBox
+    {
+        juce::CriticalSection lock;
+        ReanimaProcessor* owner = nullptr;
+        std::shared_ptr<SampleData> ready;
+        const SampleData* forSample = nullptr;
+        std::shared_ptr<std::atomic<bool>> stop;    // the running job's
+    };
+    std::shared_ptr<UpgradeBox> upgradeBox = std::make_shared<UpgradeBox>();
+    juce::ThreadPool upgrader { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima all engines")
+                                                           .withDesiredThreadPriority (juce::Thread::Priority::low) };
+    void upgradeInBackground (const std::shared_ptr<SampleData>& analysed, std::shared_ptr<const juce::AudioBuffer<float>> audio, double rate, bool reverse);
+    void installUpgrade();
     std::atomic<bool> loading { false };
     // The load running only adds the other engines' analysis of the sample that sounds (an engine left A, after the
     // dice for one): it changes no knob and no step of the history, so undo and redo need not wait for it (30-11-2026:

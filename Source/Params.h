@@ -126,6 +126,11 @@ enum Id : int
     // 13-12-2026: LOOP · Slice's Trozo ONE SHOT: on, every key plays the slice chosen (its place in the keys' order,
     // 1 to 128) as a one shot of its own, at the key's pitch, through all of ONE SHOT (engines, ADSR, filter, FX).
     SliceShot, SliceShotPick,
+    // 13-12-2026: Trozo ONE SHOT's Sostener: off (Tal cual, the default), a slice ends where it ends, as a sampler plays
+    // it (its copy has no beds: ready in milliseconds); on, engine A holds it past its end with its beds, as before.
+    SliceShotHold,
+    // 13-12-2026: MASTER's Modo directo, the output stage with the least delay for playing live (off: as approved).
+    MstDirect,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase

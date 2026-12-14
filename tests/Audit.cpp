@@ -1,3 +1,4 @@
+#include <malloc.h>
 // Professional audit of the engine and the rack, at every sample rate the plugin must support.
 // Each check measures one promise: no allocation on the audio thread, zero latency, exact
 // polarity, flat response, no aliasing, stable effects, parameters that really do something.
@@ -7,6 +8,7 @@
 #include "SampleAnalysis.h"
 #include "PluginProcessor.h"
 #include "MasterStage.h"
+#include "Mechanism.h"
 #include "MasterStageLegacy.h"
 #include <functional>
 #include <tuple>
@@ -31,6 +33,8 @@
 #include <functional>
 #include <tuple>
 #include <new>
+#include <bungee/Bungee.h>
+#include <rubberband/RubberBandStretcher.h>
 
 // Counts every allocation, so that a single one during process() fails the audit.
 // Only on the thread that set it (the one calling process()): background threads may allocate freely.
@@ -603,7 +607,7 @@ void auditVariation()
 
     // Since 29-11-2026 (BETA 2.0) the bed of engine A moves every note on its own, as a real sound does: twelve
     // notes differ a little without Variación too. What is checked is what Variación adds to that.
-    double worstShape = 0.0;
+    double worstShape = 0.0, ownShape = 0.0;
     int worstStart = 0;
     const auto spreadWith = [&] (float variation)
     {
@@ -631,12 +635,13 @@ void auditVariation()
                 out.copyFrom (0, pos, buf, 0, 0, n);
             }
 
-            if (variation > 0.0f)
             {
+                // (13-12-2026) without Variación too: the bed's own movement, which Variación's share is measured over
                 const auto varied = shapeOf (out);
                 for (size_t i = 0; i < shape.size(); ++i)
-                    worstShape = std::max (worstShape, std::abs (varied[i] - shape[i]));
-                worstStart = std::max (worstStart, std::abs (firstSound (out) - start));
+                    (variation > 0.0f ? worstShape : ownShape) = std::max (variation > 0.0f ? worstShape : ownShape, std::abs (varied[i] - shape[i]));
+                if (variation > 0.0f)
+                    worstStart = std::max (worstStart, std::abs (firstSound (out) - start));
             }
             const double level = toDb (rmsOf (out.getReadPointer (0) + (int) (0.5 * rate), (int) (0.05 * rate)));
             spread = std::max (spread, level);
@@ -646,7 +651,8 @@ void auditVariation()
     };
     const double own = spreadWith (0.0f), varied = spreadWith (1.0f);
 
-    check (worstShape < 1.0, "Variación no cambia la forma de la nota", db (worstShape));
+    check (worstShape - ownShape < 1.0, "Variación no cambia la forma de la nota (lo que añade a la cama, que ya se mueve sola)",
+           db (worstShape) + " con Variación, " + db (ownShape) + " sin ella");
     check (worstStart <= 2, "Variación no mueve el inicio", juce::String (worstStart) + " muestras");
     check (varied - own > 0.3 && varied - own < 3.2, "Variación hace distintas las notas",
            db (varied - own) + " más que sin ella (" + db (own) + " de la propia cama)");
@@ -1705,7 +1711,10 @@ void auditParameters()
             || id == P::LoopPlay || id == P::SliceThru || id == P::SliceFade || id == P::LoopHitEnv || id == P::MechPerHit || id == P::LoopWinLen || id == P::LoopWinPos)    // auditTimbreHits, auditLoopWindow
             return true;
         // 13-12-2026: Trozo ONE SHOT acts only in LOOP Slice (auditSliceShot).
-        if (id == P::SliceShot || id == P::SliceShotPick)
+        if (id == P::SliceShot || id == P::SliceShotPick || id == P::SliceShotHold)
+            return true;
+        // 13-12-2026: MASTER's Modo directo changes the delay, not the sound (auditDirect).
+        if (id == P::MstDirect)
             return true;
         // The key: for the arpeggiator and sequencer, it does not sound by itself (auditKey).
         if (id == P::KeySource || id == P::KeyRoot || id == P::KeyScale)
@@ -11662,6 +11671,1098 @@ int auditX07 (const juce::File& outDir)
     return failures;
 }
 
+// 13-12-2026: the user's state from Live that overloads the host. It is loaded as Live would, held and played, and the
+// time of each block measured against real time, with parts switched off one at a time to see who takes it.
+int auditLoad (const juce::File& stateFile)
+{
+    title ("Carga: el estado del usuario que sobrecarga Live");
+    juce::MemoryBlock data;
+    stateFile.loadFileAsData (data);
+    const double rate = 44100.0;
+    struct Variant { const char* name; std::vector<std::pair<const char*, float>> set; };
+    const std::vector<Variant> variants = {
+        { "tal cual", {} },
+        { "STEP FX apagado", { { "stepFxOn", 0.0f } } },
+        { "FX apagado", { { "secFx", 0.0f } } },
+        { "Unisono 1", { { "unison", 1.0f } } },
+        { "Arp apagado", { { "arpOn", 0.0f } } },
+        { "CHD apagado", { { "chdOn", 0.0f } } },
+        { "Release 300 ms", { { "ampR", 300.0f } } },
+        { "Motor A", { { "engine", 0.0f } } },
+    };
+    for (const bool guard : { false, true })
+    for (const int block : { 512, 128 })
+        for (const auto& v : variants)
+        {
+            if (guard && ! v.set.empty())
+                continue;
+            ReanimaProcessor proc;
+            proc.cpuGuardInTests = guard;
+            proc.setPlayConfigDetails (0, 2, rate, block);
+            proc.prepareToPlay (rate, block);
+            proc.setStateInformation (data.getData(), (int) data.getSize());
+            for (int k = 0; k < 6000 && proc.isLoading(); ++k)
+            {
+                juce::Thread::sleep (10);
+                proc.serviceMessageThread();
+            }
+            for (int k = 0; k < 100; ++k)
+            {
+                proc.serviceMessageThread();
+                juce::Thread::sleep (2);
+            }
+            for (const auto& [id, value] : v.set)
+                if (auto* param = proc.apvts.getParameter (id))
+                    param->setValueNotifyingHost (param->convertTo0to1 (value));
+            for (int k = 0; k < 20; ++k)
+                proc.serviceMessageThread();
+            const double seconds = 12.0;
+            const int blocks = (int) (seconds * rate / block);
+            juce::AudioBuffer<float> b (2, block);
+            double total = 0.0, worst = 0.0;
+            int over = 0;
+            const double budget = 1000.0 * block / rate;
+            float peak = 0.0f;
+            std::uint64_t print = 1469598103934665603ull;
+            for (int k = 0; k < blocks; ++k)
+            {
+                juce::MidiBuffer midi;
+                const double t = k * (double) block / rate;
+                if (k == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                if (k == (int) (2.0 * rate / block))
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 67, 0.8f), 0);
+                if (k == (int) (8.0 * rate / block))
+                {
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 67), 0);
+                }
+                juce::ignoreUnused (t);
+                b.clear();
+                const double a = juce::Time::getMillisecondCounterHiRes();
+                proc.processBlock (b, midi);
+                const double ms = juce::Time::getMillisecondCounterHiRes() - a;
+                total += ms;
+                worst = std::max (worst, ms);
+                over += ms > budget ? 1 : 0;
+                peak = std::max (peak, b.getMagnitude (0, block));
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < block; ++i)
+                    {
+                        std::uint32_t bits;
+                        const float x = b.getSample (ch, i);
+                        std::memcpy (&bits, &x, 4);
+                        print = (print ^ bits) * 1099511628211ull;
+                    }
+                if (k % 16 == 0)
+                    proc.serviceMessageThread();
+            }
+            std::printf ("   bloque %4d  %-16s media %5.1f %%  peor %6.0f %%  bloques fuera de tiempo %4d/%d  (pico %.1f dBFS, huella %016llx)%s\n", block, guard ? "CON PROTECCION" : v.name,
+                         100.0 * total / (blocks * budget), 100.0 * worst / budget, over, blocks,
+                         juce::Decibels::gainToDecibels (peak, -200.0f), (unsigned long long) print,
+                         guard ? juce::String ("  colas apagadas " + juce::String (proc.engine.guardFades.load())).toRawUTF8() : "");
+        }
+    return failures;
+}
+
+// 13-12-2026 (investigation): Trozo ONE SHOT on real loops with «Fiel al sample»: how long a slice takes to be ready,
+// what its analysis costs, whether the keys sound, and what the general die does while it is on.
+// MASTER's Modo directo (13-12-2026): the output stage with the least delay for playing live. What it costs against
+// the stage as approved (off by default): its delay, what it does to the sound with the valve off and on, whether the
+// limiter still holds the ceiling, its CPU, and the switch in the plugin (the delay told to the host, no click).
+void auditDirect()
+{
+    const auto set = [] (ReanimaProcessor& p, const char* id, float v)
+    {
+        if (auto* param = p.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    title ("MASTER · Modo directo frente al de siempre");
+    const auto run = [] (MasterStage& st, Audio x, int block)
+    {
+        for (int pos = 0; pos < x.getNumSamples(); pos += block)
+        {
+            const int n = std::min (block, x.getNumSamples() - pos);
+            st.process (x.getWritePointer (0) + pos, x.getWritePointer (1) + pos, n);
+        }
+        return x;
+    };
+    const auto settings = [] (bool valve, bool limiter, float outDb)
+    {
+        MasterStage::Settings s;
+        s.valveOn = valve;
+        s.amount = 0.5f;
+        s.limiterOn = limiter;
+        s.outputDb = outDb;
+        return s;
+    };
+    for (const double rate : rates)
+    {
+        const juce::String at = " a " + juce::String (rate / 1000.0, 1) + " kHz";
+        MasterStage normal, direct;
+        normal.prepare (rate, 64);
+        direct.prepare (rate, 64, true);
+        // its delay: a click through it, where its peak comes out
+        Audio click (2, 4096);
+        click.clear();
+        click.setSample (0, 100, 0.1f);
+        click.setSample (1, 100, 0.1f);
+        direct.setSettings (settings (false, true, 0.0f));
+        const auto y = run (direct, click, 64);
+        int peakAt = 0;
+        for (int i = 0; i < y.getNumSamples(); ++i)
+            if (std::abs (y.getSample (0, i)) > std::abs (y.getSample (0, peakAt)))
+                peakAt = i;
+        const double ms = 1000.0 * direct.latency() / rate, before = 1000.0 * normal.latency() / rate;
+        check (std::abs (peakAt - 100 - direct.latency()) <= 1 && ms < 1.1,
+               "Directo" + at + ": el retardo real es el declarado, por debajo de 1,1 ms",
+               "declarado " + juce::String (direct.latency()) + " muestras = " + juce::String (ms, 2) + " ms (el de siempre " + juce::String (normal.latency())
+               + " = " + juce::String (before, 2) + " ms); pico a " + juce::String (peakAt - 100));
+        direct.reset();
+
+        // the valve and the limiter off: how flat it is from 20 Hz to 18 kHz (the IIR filters bend the phase, not the level)
+        double worst = 0.0, at18 = 0.0;
+        for (const double hz : { 20.0, 100.0, 1000.0, 5000.0, 10000.0, 15000.0, 18000.0, 20000.0 })
+        {
+            if (hz > 0.45 * rate)
+                continue;
+            MasterStage st;
+            st.prepare (rate, 64, true);
+            st.setSettings (settings (false, false, 0.0f));
+            const auto in = tone (hz, 1.0, rate, 0.2f);
+            Audio x (2, in.getNumSamples());
+            x.copyFrom (0, 0, in, 0, 0, in.getNumSamples());
+            x.copyFrom (1, 0, in, 0, 0, in.getNumSamples());
+            const auto out = run (st, x, 64);
+            const int from = (int) (0.3 * rate), len = (int) (0.5 * rate);
+            const double gain = toDb (out.getRMSLevel (0, from, len) / x.getRMSLevel (0, from, len)) - toDb (MasterStage::room());
+            if (hz <= 18000.0)
+                worst = std::max (worst, std::abs (gain));
+            else
+                at18 = gain;
+        }
+        check (worst < 0.1, "Directo" + at + ": plano de 20 Hz a 18 kHz con la válvula y el limitador apagados",
+               "desvío mayor " + juce::String (worst, 3) + " dB; a 20 kHz " + juce::String (at18, 2) + " dB");
+
+        // the limiter: real loops pushed 12 dB into it (OUTPUT +12), never past -1 dBTP (true peak, read strictly)
+        const juce::File library ("H:\\Proyectos de IA\\Reanima\\samples_prueba\\all samples");
+        for (const char* name : { "012_c__Drum_Beat_100bpm_Am_-_80SCYBERPUNK_Zenhiser.wav", "120BPM_Funky_Sub_06_Emin.wav",
+                                  "African_Harp_Dmin_Loop_124bpm_11.wav" })
+        {
+            const auto file = library.getChildFile (name);
+            if (! file.existsAsFile())
+            {
+                std::printf ("[NO EJECUTABLE] %s no está\n", name);
+                continue;
+            }
+            double fileRate = 0.0;
+            auto loud = EditRegion::readFile (file, fileRate);
+            if (loud.getNumSamples() > (int) (8.0 * fileRate))
+                loud.setSize (loud.getNumChannels(), (int) (8.0 * fileRate), true);
+            if (loud.getNumChannels() < 2)
+            {
+                loud.setSize (2, loud.getNumSamples(), true);
+                loud.copyFrom (1, 0, loud, 0, 0, loud.getNumSamples());
+            }
+            const auto gain = 1.0f / std::max (1.0e-6f, loud.getMagnitude (0, loud.getNumSamples()));
+            loud.applyGain (gain);
+            for (const bool valve : { false, true })
+            {
+                MasterStage a, b;
+                a.prepare (rate, 64);
+                b.prepare (rate, 64, true);
+                a.setSettings (settings (valve, true, 12.0f));
+                b.setSettings (settings (valve, true, 12.0f));
+                const auto ya = run (a, loud, 64), yb = run (b, loud, 64);
+                const double tpA = toDb (truePeakStrict (ya)), tpB = toDb (truePeakStrict (yb));
+                check (tpB <= -1.0 + 0.1, "Directo" + at + (valve ? " (válvula)" : "") + ", " + juce::String (name).substring (0, 18) + " +12 dB: el limitador no pasa de -1 dBTP",
+                       "pico real " + juce::String (tpB, 2) + " dBTP (el de siempre " + juce::String (tpA, 2) + " dBTP)");
+            }
+        }
+    }
+
+    title ("MASTER · Modo directo: CPU por bloque de 64 a 48 kHz, válvula encendida");
+    {
+        const double rate = 48000.0;
+        MasterStage a, b;
+        a.prepare (rate, 64);
+        b.prepare (rate, 64, true);
+        a.setSettings (settings (true, true, 0.0f));
+        b.setSettings (settings (true, true, 0.0f));
+        const auto x = colorplay::noise (10.0, 3, 0.2f);
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        run (a, x, 64);
+        const auto t1 = juce::Time::getHighResolutionTicks();
+        run (b, x, 64);
+        const auto t2 = juce::Time::getHighResolutionTicks();
+        const double secA = juce::Time::highResolutionTicksToSeconds (t1 - t0), secB = juce::Time::highResolutionTicksToSeconds (t2 - t1);
+        check (secB <= secA * 1.1, "Directo no gasta más CPU que el de siempre",
+               "10 s de audio: " + juce::String (1000.0 * secB, 1) + " ms frente a " + juce::String (1000.0 * secA, 1) + " ms ("
+               + juce::String (100.0 * secB / 10.0, 2) + " % de un núcleo)");
+    }
+
+    title ("MASTER · Modo directo en el plugin: el host sabe el retardo, el cambio no chasquea");
+    for (const double rate : rates)
+        for (const int block : { 64, 128, 256 })
+        {
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, rate, block);
+            proc.prepareToPlay (rate, block);
+            const int off = proc.getLatencySamples();
+            set (proc, "mstDirect", 1.0f);
+            proc.serviceMessageThread();
+            const int on = proc.getLatencySamples();
+            set (proc, "mstDirect", 0.0f);
+            proc.serviceMessageThread();
+            const int back = proc.getLatencySamples();
+            check (on == proc.masterLatency (true) && back == off && off == proc.masterLatency (false) && on < off,
+                   "Directo " + juce::String (rate / 1000.0, 1) + " kHz, bloque " + juce::String (block) + ": la latencia informada sigue al interruptor",
+                   juce::String (off) + " -> " + juce::String (on) + " -> " + juce::String (back) + " muestras ("
+                   + juce::String (1000.0 * off / rate, 2) + " -> " + juce::String (1000.0 * on / rate, 2) + " ms)");
+        }
+    {
+        // a held tone; Directo on and off while it sounds: the largest jump between samples, against the steady tone's
+        const double rate = 48000.0;
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 64);
+        proc.prepareToPlay (rate, 64);
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_directo_tono.wav");
+        const auto t = tone (220.0, 6.0, rate, 0.4f);
+        Audio st (2, t.getNumSamples());
+        st.copyFrom (0, 0, t, 0, 0, t.getNumSamples());
+        st.copyFrom (1, 0, t, 0, 0, t.getNumSamples());
+        CatalogTest::writeWav (file, st, rate);
+        proc.loadSampleNow (file);
+        state2311::waitLoad (proc);
+        set (proc, "sustainType", (float) P::SustainHold);
+        Audio out (2, (int) (4.0 * rate));
+        juce::AudioBuffer<float> buf (2, 64);
+        for (int pos = 0; pos + 64 <= out.getNumSamples(); pos += 64)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
+            if (pos == (int) (1.5 * rate) / 64 * 64 || pos == (int) (2.5 * rate) / 64 * 64)
+            {
+                set (proc, "mstDirect", pos < (int) (2.0 * rate) ? 1.0f : 0.0f);
+                proc.serviceMessageThread();
+            }
+            buf.clear();
+            proc.processBlock (buf, midi);
+            out.copyFrom (0, pos, buf, 0, 0, 64);
+            out.copyFrom (1, pos, buf, 1, 0, 64);
+        }
+        const auto jump = [&] (double from, double to)
+        {
+            double j = 0.0;
+            const float* x = out.getReadPointer (0);
+            for (int i = (int) (from * rate) + 1; i < (int) (to * rate); ++i)
+                j = std::max (j, (double) std::abs (x[i] - x[i - 1]));
+            return j;
+        };
+        const double steady = jump (0.8, 1.4), switchOn = jump (1.45, 1.6), switchOff = jump (2.45, 2.6);
+        check (switchOn <= steady * 1.3 && switchOff <= steady * 1.3, "Encender y apagar Directo con una nota sonando: sin chasquido (fundido de 5 ms y hueco de su retardo)",
+               "salto mayor x" + juce::String (switchOn / steady, 2) + " al encender, x" + juce::String (switchOff / steady, 2) + " al apagar (del tono estable)");
+    }
+}
+
+// The A/B to listen to (13-12-2026): real loops through MASTER as approved and through Modo directo, each delay taken
+// out so both start together, with the valve off and on (Suave, 50 %) and pushed into the limiter (+12 dB).
+void renderDirectAB (const juce::File& folder)
+{
+    folder.createDirectory();
+    const juce::File library ("H:\\Proyectos de IA\\Reanima\\samples_prueba\\all samples");
+    const std::pair<const char*, const char*> files[] = {
+        { "bateria", "012_c__Drum_Beat_100bpm_Am_-_80SCYBERPUNK_Zenhiser.wav" },
+        { "bajo", "120BPM_Funky_Sub_06_Emin.wav" },
+        { "arpa", "African_Harp_Dmin_Loop_124bpm_11.wav" } };
+    for (const auto& [label, name] : files)
+    {
+        double rate = 0.0;
+        auto in = EditRegion::readFile (library.getChildFile (name), rate);
+        if (in.getNumSamples() == 0)
+            continue;
+        if (in.getNumSamples() > (int) (10.0 * rate))
+            in.setSize (in.getNumChannels(), (int) (10.0 * rate), true);
+        if (in.getNumChannels() < 2)
+        {
+            in.setSize (2, in.getNumSamples(), true);
+            in.copyFrom (1, 0, in, 0, 0, in.getNumSamples());
+        }
+        in.applyGain (0.5f / std::max (1.0e-6f, in.getMagnitude (0, in.getNumSamples())));      // -6 dBFS peaks
+        for (const auto& [setting, valve, push] : { std::tuple<const char*, bool, float> { "limpio", false, 0.0f },
+                                                    { "valvula", true, 0.0f }, { "limitador_12dB", true, 12.0f } })
+        {
+            double diff = 0.0, level = 0.0;
+            Audio out[2];
+            for (int mode = 0; mode < 2; ++mode)
+            {
+                MasterStage st;
+                st.prepare (rate, 64, mode == 1);
+                MasterStage::Settings s;
+                s.valveOn = valve;
+                s.amount = 0.5f;
+                s.outputDb = push;
+                st.setSettings (s);
+                const int lat = st.latency();
+                Audio x (2, in.getNumSamples() + lat);
+                x.clear();
+                x.copyFrom (0, 0, in, 0, 0, in.getNumSamples());
+                x.copyFrom (1, 0, in, 1, 0, in.getNumSamples());
+                for (int pos = 0; pos < x.getNumSamples(); pos += 64)
+                {
+                    const int n = std::min (64, x.getNumSamples() - pos);
+                    st.process (x.getWritePointer (0) + pos, x.getWritePointer (1) + pos, n);
+                }
+                out[mode].setSize (2, in.getNumSamples());
+                out[mode].copyFrom (0, 0, x, 0, lat, in.getNumSamples());
+                out[mode].copyFrom (1, 0, x, 1, lat, in.getNumSamples());
+                CatalogTest::writeWav (folder.getChildFile (juce::String (label) + "_" + setting + (mode == 0 ? "_A_siempre.wav" : "_B_directo.wav")), out[mode], rate);
+            }
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < in.getNumSamples(); ++i)
+                {
+                    const double a = out[0].getSample (ch, i), b = out[1].getSample (ch, i);
+                    diff += (a - b) * (a - b);
+                    level += a * a;
+                }
+            std::printf ("   %-8s %-14s diferencia A-B %.1f dB bajo la senal; pico A %.2f dBFS, B %.2f dBFS; RMS A %.2f dB\n", label, setting,
+                         toDb (std::sqrt (diff / std::max (1.0e-12, level))), toDb (out[0].getMagnitude (0, out[0].getNumSamples())),
+                         toDb (out[1].getMagnitude (0, out[1].getNumSamples())), toDb (out[0].getRMSLevel (0, 0, out[0].getNumSamples())));
+        }
+    }
+}
+
+// «Duración fija» A/B (13-12-2026, the user's choice: listen first). One slice of each loop (drums, bass, voice,
+// harp) at five keys: A as Trozo ONE SHOT plays it now (the pitch changes its length), B Bungee and C Rubber Band R3,
+// both keeping its length. Offline renders of the slice itself for B and C (the comparison of the methods; the
+// switch would be built after the user picks one).
+namespace durationab
+{
+Audio bungeeShift (const Audio& in, double rate, double pitch)
+{
+    Bungee::Stretcher<Bungee::Basic> bg (Bungee::SampleRates { (int) std::lround (rate), (int) std::lround (rate) }, 2);
+    Bungee::Request req {};
+    req.position = 0.0;
+    req.speed = 1.0;
+    req.pitch = pitch;
+    req.reset = true;
+    bg.preroll (req);
+    const int length = in.getNumSamples();
+    Audio out (2, length);
+    out.clear();
+    int written = 0;
+    std::vector<float> grain;
+    for (int guard = 0; written < length && guard < 100000; ++guard)
+    {
+        const auto chunk = bg.specifyGrain (req);
+        const int frames = chunk.end - chunk.begin;
+        grain.assign ((size_t) std::max (0, 2 * frames), 0.0f);
+        for (int i = 0; i < frames; ++i)
+        {
+            const int k = chunk.begin + i;
+            if (k >= 0 && k < length)
+            {
+                grain[(size_t) i] = in.getSample (0, k);
+                grain[(size_t) (frames + i)] = in.getSample (std::min (1, in.getNumChannels() - 1), k);
+            }
+        }
+        bg.analyseGrain (grain.data(), frames);
+        Bungee::OutputChunk o {};
+        bg.synthesiseGrain (o);
+        bg.next (req);
+        req.reset = false;
+        const double from = o.request[0]->position, to = o.request[1]->position;
+        for (int f = 0; f < o.frameCount && written < length; ++f)
+        {
+            const double at = from + (to - from) * f / o.frameCount;
+            if (std::isnan (at) || at < 0.0)
+                continue;
+            out.setSample (0, written, o.data[f]);
+            out.setSample (1, written, o.data[f + o.channelStride]);
+            ++written;
+        }
+    }
+    return out;
+}
+
+Audio rubberShift (const Audio& in, double rate, double pitch)
+{
+    using RB = RubberBand::RubberBandStretcher;
+    const int length = in.getNumSamples();
+    RB rb ((size_t) std::lround (rate), 2, RB::OptionProcessOffline | RB::OptionEngineFiner | RB::OptionChannelsTogether, 1.0, pitch);
+    rb.setExpectedInputDuration ((size_t) length);
+    const float* src[2] = { in.getReadPointer (0), in.getReadPointer (std::min (1, in.getNumChannels() - 1)) };
+    rb.study (src, (size_t) length, true);
+    rb.process (src, (size_t) length, true);
+    Audio out (2, length);
+    out.clear();
+    int got = 0;
+    std::vector<float> l ((size_t) length + 8192), r ((size_t) length + 8192);
+    while (rb.available() > 0 && got < length)
+    {
+        float* w[2] = { l.data() + got, r.data() + got };
+        got += (int) rb.retrieve (w, (size_t) std::min ((int) rb.available(), (int) l.size() - got));
+    }
+    for (int i = 0; i < std::min (got, length); ++i)
+    {
+        out.setSample (0, i, l[(size_t) i]);
+        out.setSample (1, i, r[(size_t) i]);
+    }
+    return out;
+}
+}
+
+void renderDurationAB (const juce::File& folder)
+{
+    folder.createDirectory();
+    const juce::File library ("H:\\Proyectos de IA\\Reanima\\samples_prueba\\all samples");
+    const std::pair<const char*, const char*> files[] = {
+        { "bateria", "012_c__Drum_Beat_100bpm_Am_-_80SCYBERPUNK_Zenhiser.wav" },
+        { "bajo", "120BPM_Funky_Sub_06_Emin.wav" },
+        { "voz", "91V_DHE_118_vocal_hook_my_temptation_pitched_dry_F#m.wav" },
+        { "arpa", "African_Harp_Dmin_Loop_124bpm_11.wav" } };
+    const int keys[] = { 48, 55, 60, 67, 72 };
+    const double rate = 48000.0;
+    const int block = 256;
+    const auto set = [] (ReanimaProcessor& proc, const char* id, float v)
+    {
+        if (auto* param = proc.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    juce::String index;
+    for (const auto& [label, name] : files)
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, block);
+        proc.prepareToPlay (rate, block);
+        proc.loadSampleNow (library.getChildFile (name));
+        for (int k = 0; k < 12000 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (5);
+            proc.serviceMessageThread();
+        }
+        proc.serviceMessageThread();
+        set (proc, "playMode", (float) P::PlayLoop);
+        set (proc, "loopKind", (float) P::LoopSlice);
+        set (proc, "polyMode", (float) P::Poly);
+        proc.serviceMessageThread();
+        const auto slices = proc.getSlices();
+        const auto data = proc.getSample();
+        if (data == nullptr || slices.empty())
+        {
+            std::printf ("   %s: sin trozos\n", label);
+            continue;
+        }
+        // the slice: the loudest of the first twelve that lasts 0.25 s or more
+        const int length = data->loopInfo.length > 0 ? std::min (data->loopInfo.length, data->length) : data->length;
+        int best = 0;
+        double bestScore = -1.0;
+        for (int k = 0; k < std::min (12, (int) slices.size()); ++k)
+        {
+            const int from = slices[(size_t) k], to = k + 1 < (int) slices.size() ? slices[(size_t) k + 1] : length;
+            if (to - from < (int) (0.25 * data->sampleRate))
+                continue;
+            const double score = data->audio.getRMSLevel (0, from, std::min (to - from, data->audio.getNumSamples() - from));
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = k;
+            }
+        }
+        set (proc, "sliceShot", 1.0f);
+        set (proc, "sliceShotPick", (float) (best + 1));
+        for (int k = 0; k < 4000 && proc.shotChosen() == nullptr; ++k)
+        {
+            proc.serviceMessageThread();
+            juce::Thread::sleep (5);
+        }
+        const auto shot = proc.shotChosen();
+        if (shot == nullptr)
+        {
+            std::printf ("   %s: el trozo no se preparo\n", label);
+            continue;
+        }
+        const int lat = proc.getLatencySamples();
+        std::printf ("   %s: trozo %d de %d, %.2f s\n", label, best + 1, (int) slices.size(), shot->length / shot->sampleRate);
+        index << label << ": trozo " << (best + 1) << ", " << juce::String (shot->length / shot->sampleRate, 2) << " s\n";
+        // the slice at the plugin's rate, for B and C
+        Audio slice (2, shot->audio.getNumSamples());
+        for (int ch = 0; ch < 2; ++ch)
+            slice.copyFrom (ch, 0, shot->audio, std::min (ch, shot->audio.getNumChannels() - 1), 0, shot->audio.getNumSamples());
+        for (const int key : keys)
+        {
+            const double ratio = std::exp2 ((key - 60) / 12.0);
+            const juce::String tag = juce::String (label) + "_" + (key >= 60 ? "+" : "") + juce::String (key - 60) + "st";
+            // A: as it plays now (Tal cual), held to its end
+            const int n = (int) std::ceil (shot->length / ratio * rate / shot->sampleRate) + lat + block;
+            Audio a (2, n);
+            a.clear();
+            juce::AudioBuffer<float> b (2, block);
+            for (int pos = 0; pos < n; pos += block)
+            {
+                juce::MidiBuffer midi;
+                if (pos == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, key, 1.0f), 0);
+                b.clear();
+                proc.processBlock (b, midi);
+                for (int ch = 0; ch < 2; ++ch)
+                    a.copyFrom (ch, pos, b, ch, 0, std::min (block, n - pos));
+            }
+            for (int pos = 0; pos < (int) (0.5 * rate); pos += block)      // the note let go, silence before the next
+            {
+                juce::MidiBuffer midi;
+                if (pos == 0)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+                b.clear();
+                proc.processBlock (b, midi);
+            }
+            Audio aOut (2, n - lat);
+            for (int ch = 0; ch < 2; ++ch)
+                aOut.copyFrom (ch, 0, a, ch, lat, n - lat);
+            // level: B and C matched to A's loudness (RMS), so the ear hears the method, not a level
+            const auto bOut = durationab::bungeeShift (slice, shot->sampleRate, ratio);
+            const auto cOut = durationab::rubberShift (slice, shot->sampleRate, ratio);
+            const double ref = aOut.getRMSLevel (0, 0, aOut.getNumSamples());
+            for (auto* x : { &bOut, &cOut })
+            {
+                const double level = x->getRMSLevel (0, 0, x->getNumSamples());
+                const_cast<Audio*> (x)->applyGain ((float) (ref / std::max (1.0e-9, level)));
+            }
+            CatalogTest::writeWav (folder.getChildFile (tag + "_A_clasico.wav"), aOut, rate);
+            CatalogTest::writeWav (folder.getChildFile (tag + "_B_bungee.wav"), bOut, shot->sampleRate);
+            CatalogTest::writeWav (folder.getChildFile (tag + "_C_rubberband.wav"), cOut, shot->sampleRate);
+            std::printf ("      %+3d st: A %.2f s, B %.2f s, C %.2f s\n", key - 60, aOut.getNumSamples() / rate,
+                         bOut.getNumSamples() / shot->sampleRate, cOut.getNumSamples() / shot->sampleRate);
+        }
+    }
+    folder.getChildFile ("trozos.txt").replaceWithText (index);
+}
+
+// The night's bench (13-12-2026, the user: «una noche, unas 10 h», factory presets only, chords of 4-6 notes).
+// Each call measures a stretch of a list and appends one CSV line per item, so a driver can run it in batches,
+// resume, and find an item that crashes. Layers: fiel (every sample with «Fiel al sample»), presets (each factory
+// preset with a share of ~300 samples), dados (every die with ~60 samples), trozo (~200 loops in Trozo ONE SHOT),
+// carga (chords of 4-6 notes on every engine at four rates and three block sizes).
+namespace night
+{
+struct Pmc { unsigned long cb, faults; size_t peakWs, ws, qpp, qp, qnpp, qnp, pagefile, peakPagefile, privateUsage; };
+extern "C" __declspec(dllimport) int __stdcall K32GetProcessMemoryInfo (void*, Pmc*, unsigned long);
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentProcess();
+
+double memoryMb()
+{
+    Pmc m {};
+    m.cb = sizeof (m);
+    return K32GetProcessMemoryInfo (GetCurrentProcess(), &m, sizeof (m)) != 0 ? m.privateUsage / 1048576.0 : -1.0;
+}
+
+struct Played
+{
+    double meanPct = 0.0, worstPct = 0.0, p999Pct = 0.0, peakDb = -200.0, rmsDb = -200.0;
+    int overruns = 0, nonFinite = 0;
+};
+
+// Notes held `held` s then `tail` s more; each block timed against its own length (Protección de CPU on, as live).
+Played play (ReanimaProcessor& proc, const std::vector<int>& notes, double held, double tail, double rate, int block)
+{
+    Played r;
+    proc.cpuGuardInTests = true;
+    const int total = (int) ((held + tail) * rate), offAt = (int) (held * rate);
+    juce::AudioBuffer<float> b (2, block);
+    std::vector<double> times;
+    times.reserve ((size_t) (total / block + 1));
+    double sum = 0.0;
+    float peak = 0.0f;
+    const double blockSec = block / rate;
+    for (int pos = 0; pos < total; pos += block)
+    {
+        juce::MidiBuffer midi;
+        if (pos == 0)
+            for (const int n : notes)
+                midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 0);
+        if (pos <= offAt && pos + block > offAt)
+            for (const int n : notes)
+                midi.addEvent (juce::MidiMessage::noteOff (1, n), offAt - pos);
+        b.clear();
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        proc.processBlock (b, midi);
+        const double sec = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+        times.push_back (100.0 * sec / blockSec);
+        if (sec > blockSec)
+            ++r.overruns;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const float* x = b.getReadPointer (ch);
+            for (int i = 0; i < block; ++i)
+            {
+                if (! std::isfinite (x[i]))
+                {
+                    ++r.nonFinite;
+                    continue;
+                }
+                peak = std::max (peak, std::abs (x[i]));
+                sum += (double) x[i] * x[i];
+            }
+        }
+        if ((pos / block) % 64 == 0)
+            proc.serviceMessageThread();
+    }
+    if (! times.empty())
+    {
+        double s = 0.0;
+        for (const double t : times)
+            s += t;
+        r.meanPct = s / (double) times.size();
+        std::sort (times.begin(), times.end());
+        r.worstPct = times.back();
+        r.p999Pct = times[(size_t) std::min (times.size() - 1, (size_t) (0.999 * (double) times.size()))];
+    }
+    r.peakDb = toDb (peak);
+    r.rmsDb = toDb (std::sqrt (sum / std::max (1, 2 * total)));
+    return r;
+}
+
+void set (ReanimaProcessor& proc, const char* id, float v)
+{
+    if (auto* param = proc.apvts.getParameter (id))
+        param->setValueNotifyingHost (param->convertTo0to1 (v));
+}
+
+double settle (ReanimaProcessor& proc, double limitMs, double* worstService = nullptr)
+{
+    const double t0 = juce::Time::getMillisecondCounterHiRes();
+    double worst = 0.0;
+    do
+    {
+        const double a = juce::Time::getMillisecondCounterHiRes();
+        proc.serviceMessageThread();
+        worst = std::max (worst, juce::Time::getMillisecondCounterHiRes() - a);
+        if (! (proc.isLoading() || proc.isRolling()))
+            break;
+        juce::Thread::sleep (3);
+    }
+    while (juce::Time::getMillisecondCounterHiRes() - t0 < limitMs);
+    for (int k = 0; k < 3; ++k)
+        proc.serviceMessageThread();
+    if (worstService != nullptr)
+        *worstService = std::max (*worstService, worst);
+    return juce::Time::getMillisecondCounterHiRes() - t0;
+}
+
+int presetNamed (const juce::String& name)
+{
+    const auto& list = Factory::presets();
+    for (int i = 0; i < (int) list.size(); ++i)
+        if (juce::String::fromUTF8 (list[(size_t) i].name) == name)
+            return i;
+    return 0;
+}
+
+juce::String csv (const Played& r)
+{
+    return juce::String (r.meanPct, 2) + ";" + juce::String (r.p999Pct, 2) + ";" + juce::String (r.worstPct, 2) + ";" + juce::String (r.overruns) + ";"
+         + juce::String (r.peakDb, 1) + ";" + juce::String (r.rmsDb, 1) + ";" + juce::String (r.nonFinite);
+}
+
+const char* playedHeader = "media %;p99.9 %;peor %;fuera de tiempo;pico dB;rms dB;no finitos";
+
+void run (const juce::String& layer, const juce::File& listFile, int from, int count, const juce::File& out)
+{
+    juce::StringArray items;
+    items.addLines (listFile.loadFileAsString());
+    items.removeEmptyStrings();
+    const bool fresh = ! out.existsAsFile();
+    juce::FileOutputStream os (out);
+    if (fresh)
+    {
+        if (layer == "fiel")
+            os << "archivo;carga ms;memoria MB;" << playedHeader << ";silencio\n";
+        else if (layer == "presets")
+            os << "archivo;preset;nombre;aplicar ms;memoria MB;" << playedHeader << ";silencio\n";
+        else if (layer == "dados")
+            os << "archivo;motor;dado;tirada ms;ventana parada ms;memoria MB;" << playedHeader << ";silencio\n";
+        else if (layer == "trozo")
+            os << "archivo;trozos;trozo;listo ms;ventana parada ms;memoria MB;" << playedHeader << ";silencio\n";
+        else if (layer == "carga")
+            os << "archivo;kHz;bloque;motor;notas;voces;" << playedHeader << ";protegidas\n";
+    }
+    const int end = std::min (items.size(), from + count);
+    for (int k = from; k < end; ++k)
+    {
+        const juce::File file (items[k].trim());
+        const auto name = file.getFileName().replace (";", ",");
+        if (layer == "fiel")
+        {
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, 48000.0, 64);
+            proc.prepareToPlay (48000.0, 64);
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            proc.loadSampleNow (file);
+            settle (proc, 120000.0);
+            const double loadMs = juce::Time::getMillisecondCounterHiRes() - t0;
+            proc.applyFactoryPreset (presetNamed ("Fiel al sample"));
+            settle (proc, 60000.0);
+            const auto data = proc.getSample();
+            const bool sourceSilent = data == nullptr || data->audio.getMagnitude (0, data->audio.getNumSamples()) < 1.0e-4f;
+            const auto r = play (proc, { 60 }, 1.0, 0.5, 48000.0, 64);
+            os << name << ";" << juce::String (loadMs, 0) << ";" << juce::String (memoryMb(), 0) << ";" << csv (r) << ";"
+               << (data == nullptr ? "sin sample" : (r.rmsDb < -90.0 && ! sourceSilent ? "SI" : "no")) << "\n";
+        }
+        else if (layer == "presets")
+        {
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, 48000.0, 64);
+            proc.prepareToPlay (48000.0, 64);
+            proc.loadSampleNow (file);
+            settle (proc, 120000.0);
+            const int presets = (int) Factory::presets().size();
+            for (int p = k % 12; p < presets; p += 12)
+            {
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+                proc.applyFactoryPreset (p);
+                settle (proc, 60000.0);
+                const double applyMs = juce::Time::getMillisecondCounterHiRes() - t0;
+                const auto r = play (proc, { 60, 64, 67, 71 }, 1.0, 1.0, 48000.0, 64);
+                os << name << ";" << p << ";" << juce::String::fromUTF8 (Factory::presets()[(size_t) p].name).replace (";", ",") << ";"
+                   << juce::String (applyMs, 0) << ";" << juce::String (memoryMb(), 0) << ";" << csv (r) << ";" << (r.rmsDb < -90.0 ? "SI" : "no") << "\n";
+                os.flush();
+            }
+        }
+        else if (layer == "dados")
+        {
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, 48000.0, 64);
+            proc.prepareToPlay (48000.0, 64);
+            proc.loadSampleNow (file);
+            settle (proc, 120000.0);
+            const char* names[] = { "general", "FX", "ARP SEQ", "STEP FX" };
+            for (int engine = 0; engine < 6; ++engine)
+                for (int kind = 0; kind < 4; ++kind)
+                {
+                    set (proc, "engine", (float) engine);
+                    settle (proc, 60000.0);
+                    double service = 0.0;
+                    const double t0 = juce::Time::getMillisecondCounterHiRes();
+                    proc.rollInBackground (kind);
+                    settle (proc, 120000.0, &service);
+                    const double rollMs = juce::Time::getMillisecondCounterHiRes() - t0;
+                    const auto r = play (proc, { 60, 64, 67, 71 }, 1.0, 1.0, 48000.0, 64);
+                    os << name << ";" << engine << ";" << names[kind] << ";" << juce::String (rollMs, 0) << ";" << juce::String (service, 1) << ";"
+                       << juce::String (memoryMb(), 0) << ";" << csv (r) << ";" << (r.rmsDb < -90.0 ? "SI" : "no") << "\n";
+                    os.flush();
+                }
+        }
+        else if (layer == "trozo")
+        {
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, 48000.0, 64);
+            proc.prepareToPlay (48000.0, 64);
+            proc.loadSampleNow (file);
+            settle (proc, 120000.0);
+            set (proc, "playMode", (float) P::PlayLoop);
+            set (proc, "loopKind", (float) P::LoopSlice);
+            set (proc, "polyMode", (float) P::Poly);
+            settle (proc, 60000.0);
+            const int slices = (int) proc.getSlices().size();
+            if (slices == 0)
+            {
+                os << name << ";0;0;;;" << juce::String (memoryMb(), 0) << ";;;;;;;;sin trozos\n";
+                continue;
+            }
+            set (proc, "sliceShot", 1.0f);
+            for (int s = 0; s < std::min (8, slices); ++s)
+            {
+                set (proc, "sliceShotPick", (float) (1 + s * std::max (1, slices / 8)));
+                double service = 0.0;
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int w = 0; w < 4000 && proc.shotChosen() == nullptr; ++w)
+                {
+                    const double a = juce::Time::getMillisecondCounterHiRes();
+                    proc.serviceMessageThread();
+                    service = std::max (service, juce::Time::getMillisecondCounterHiRes() - a);
+                    juce::Thread::sleep (2);
+                }
+                const double readyMs = juce::Time::getMillisecondCounterHiRes() - t0;
+                const bool ready = proc.shotChosen() != nullptr;
+                const auto r = play (proc, { 60, 64, 67, 71 }, 0.8, 0.5, 48000.0, 64);
+                os << name << ";" << slices << ";" << proc.shotPick() << ";" << (ready ? juce::String (readyMs, 0) : juce::String ("NO LISTO")) << ";"
+                   << juce::String (service, 1) << ";" << juce::String (memoryMb(), 0) << ";" << csv (r) << ";" << (r.rmsDb < -90.0 ? "SI" : "no") << "\n";
+                os.flush();
+            }
+        }
+        else if (layer == "carga")
+        {
+            for (const double rate : { 44100.0, 48000.0, 88200.0, 96000.0 })
+                for (const int block : { 64, 128, 256 })
+                {
+                    ReanimaProcessor proc;
+                    proc.setPlayConfigDetails (0, 2, rate, block);
+                    proc.prepareToPlay (rate, block);
+                    proc.loadSampleNow (file);
+                    settle (proc, 120000.0);
+                    for (int engine = 0; engine < 6; ++engine)
+                        for (const auto& [notes, voices] : { std::pair<std::vector<int>, int> { { 48, 55, 60, 64 }, 2 },
+                                                             { { 48, 55, 60, 64, 67, 71 }, 2 } })
+                        {
+                            set (proc, "engine", (float) engine);
+                            set (proc, "unison", (float) voices);
+                            settle (proc, 60000.0);
+                            const int fadesBefore = proc.engine.guardFades.load();
+                            const auto r = play (proc, notes, 2.0, 1.0, rate, block);
+                            os << name << ";" << juce::String (rate / 1000.0, 1) << ";" << block << ";" << "ABCDEF"[engine] << ";" << (int) notes.size() << ";"
+                               << (int) notes.size() * voices << ";" << csv (r) << ";" << (proc.engine.guardFades.load() - fadesBefore) << "\n";
+                            os.flush();
+                        }
+                }
+        }
+        os.flush();
+    }
+}
+}
+
+void auditSliceProbe (const juce::StringArray& files)
+{
+    title ("Sonda: Trozo ONE SHOT con loops reales");
+    const double rate = juce::SystemStats::getEnvironmentVariable ("SONDA_RATE", "44100").getDoubleValue();
+    const int block = 256;
+    const auto set = [] (ReanimaProcessor& proc, const char* id, float v)
+    {
+        if (auto* param = proc.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    const auto render = [&] (ReanimaProcessor& proc, int key, double seconds, double hold, float& peakDb, float& rmsDb, double& lastSound)
+    {
+        const int total = (int) (seconds * rate);
+        juce::AudioBuffer<float> b (2, block);
+        double sum = 0.0;
+        float peak = 0.0f;
+        lastSound = 0.0;
+        for (int pos = 0; pos < total; pos += block)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, key, 0.8f), 0);
+            if (pos <= (int) (hold * rate) && pos + block > (int) (hold * rate))
+                midi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+            b.clear();
+            proc.processBlock (b, midi);
+            for (int i = 0; i < block; ++i)
+            {
+                const float x = std::max (std::abs (b.getSample (0, i)), std::abs (b.getSample (1, i)));
+                peak = std::max (peak, x);
+                sum += (double) x * x;
+                if (x > 0.001f)
+                    lastSound = (pos + i) / rate;
+            }
+        }
+        peakDb = juce::Decibels::gainToDecibels (peak, -200.0f);
+        rmsDb = (float) juce::Decibels::gainToDecibels (std::sqrt (sum / total), -200.0);
+    };
+    for (const auto& path : files)
+    {
+        const juce::File file (path);
+        std::printf ("\n   == %s\n", file.getFileName().toRawUTF8());
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, block);
+        proc.prepareToPlay (rate, block);
+        double t0 = juce::Time::getMillisecondCounterHiRes();
+        proc.loadSampleNow (file);
+        for (int k = 0; k < 12000 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (5);
+            proc.serviceMessageThread();
+        }
+        proc.serviceMessageThread();
+        std::printf ("   carga %.0f ms\n", juce::Time::getMillisecondCounterHiRes() - t0);
+        proc.applyFactoryPreset (night::presetNamed ("Fiel al sample"));
+        for (int k = 0; k < 2000 && proc.isLoading(); ++k)
+        {
+            juce::Thread::sleep (5);
+            proc.serviceMessageThread();
+        }
+        set (proc, "playMode", (float) P::PlayLoop);
+        set (proc, "loopKind", (float) P::LoopSlice);
+        set (proc, "polyMode", (float) P::Poly);
+        proc.serviceMessageThread();
+        const auto slices = proc.getSlices();
+        auto data = proc.getSample();
+        if (data == nullptr || slices.empty())
+        {
+            std::printf ("   sin trozos\n");
+            continue;
+        }
+        std::printf ("   %d trozos, %.2f s, motor %d\n", (int) slices.size(), data->length / data->sampleRate, (int) proc.paramValue (P::Engine));
+
+        // each slice's analysis, as the pool makes it (all engines) and as engine A alone would
+        const int length = data->loopInfo.length > 0 ? std::min (data->loopInfo.length, data->length) : data->length;
+        for (int k = 0; k < std::min (4, (int) slices.size()); ++k)
+        {
+            const int from = slices[(size_t) k], to = k + 1 < (int) slices.size() ? slices[(size_t) k + 1] : length;
+            const auto audio = ReanimaProcessor::sliceShotAudio (*data, from, to, proc.paramValue (P::SliceFade));
+            double a = juce::Time::getMillisecondCounterHiRes();
+            auto all = SampleAnalysis::analyse (audio, data->sampleRate, "t", false, true);
+            const double msAll = juce::Time::getMillisecondCounterHiRes() - a;
+            a = juce::Time::getMillisecondCounterHiRes();
+            auto onlyA = SampleAnalysis::analyse (audio, data->sampleRate, "t", false, true, false);
+            const double msA = juce::Time::getMillisecondCounterHiRes() - a;
+            size_t bytes = 0;
+            for (const auto* bed : { &all->bedBright, &all->bedDark })
+                bytes += (size_t) bed->audio.getNumSamples() * (size_t) bed->audio.getNumChannels() * sizeof (float);
+            std::printf ("   trozo %d: %4.0f ms de audio, analisis con camas %5.0f ms, Tal cual (sin camas) %5.0f ms, camas %.0f MB, %s %.1f\n", k + 1,
+                         1000.0 * audio.getNumSamples() / data->sampleRate, msAll, msA, bytes / 1.0e6,
+                         all->pitched ? "nota" : "sin nota", all->rootMidi);
+        }
+
+        set (proc, "sliceShot", 1.0f);
+        set (proc, "sliceShotPick", 1.0f);
+        t0 = juce::Time::getMillisecondCounterHiRes();
+        double worst = 0.0;
+        for (int k = 0; k < 4000 && proc.shotChosen() == nullptr; ++k)
+        {
+            const double a = juce::Time::getMillisecondCounterHiRes();
+            proc.serviceMessageThread();
+            worst = std::max (worst, juce::Time::getMillisecondCounterHiRes() - a);
+            juce::Thread::sleep (5);
+        }
+        std::printf ("   Trozo ONE SHOT encendido: el trozo 1 listo en %.0f ms (ventana parada como mucho %.1f ms)\n",
+                     juce::Time::getMillisecondCounterHiRes() - t0, worst);
+        float peak = 0, rms = 0;
+        double last = 0;
+        const auto shot = proc.shotChosen();
+        const int rootKey = shot != nullptr && shot->pitched ? juce::roundToInt (shot->rootMidi) : 60;
+        render (proc, 60, 3.0, 2.0, peak, rms, last);
+        std::printf ("   Do3 2 s pulsada: pico %.1f dBFS, rms %.1f, suena hasta %.2f s (trozo de %.2f s)\n", peak, rms, last,
+                     shot != nullptr ? shot->length / shot->sampleRate : 0.0);
+
+        // fidelity: Do3 against the slice itself (best gain, best lag within 2 ms)
+        if (shot != nullptr)
+        {
+            for (const auto& kv : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("SONDA_SET", ""), ",", ""))
+                if (kv.contains ("="))
+                    set (proc, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+            {
+                juce::String nonDefault;
+                const auto& defs = P::defs();
+                for (int i = 0; i < P::Count; ++i)
+                    if (std::abs (proc.paramValue (i) - defs[(size_t) i].def) > 1.0e-4f)
+                        nonDefault << defs[(size_t) i].id << "=" << juce::String (proc.paramValue (i), 3) << " ";
+                std::printf ("   fuera de su valor inicial: %s\n   loop detectado A %.1f D %.1f S %.3f R %.1f; trozo A %.1f D %.1f S %.3f R %.1f\n", nonDefault.toRawUTF8(),
+                             data->detected.attack * 1000, data->detected.decay * 1000, data->detected.sustain, data->detected.release * 1000,
+                             shot->detected.attack * 1000, shot->detected.decay * 1000, shot->detected.sustain, shot->detected.release * 1000);
+            }
+            const int n = shot->length + (int) (0.3 * rate);
+            juce::AudioBuffer<float> out (2, n), b (2, block);
+            out.clear();
+            for (int pos = 0; pos < n; pos += block)
+            {
+                juce::MidiBuffer midi;
+                if (pos == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 1.0f), 0);
+                b.clear();
+                proc.processBlock (b, midi);
+                for (int c = 0; c < 2; ++c)
+                    out.copyFrom (c, pos, b, c, 0, std::min (block, n - pos));
+            }
+            const auto& raw = shot->audio;
+            {
+                const auto dir = juce::File::getCurrentWorkingDirectory().getChildFile ("research/auditoria_trozo_latencia_2026-12-13/sonda");
+                dir.createDirectory();
+                for (const auto& [name, buf] : { std::pair<const char*, const juce::AudioBuffer<float>*> { "salida", &out }, { "trozo", &raw } })
+                {
+                    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (dir.getChildFile (file.getFileNameWithoutExtension().substring (0, 20) + "_" + name + ".wav"));
+                    juce::WavAudioFormat wav;
+                    if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                        w->writeFromAudioSampleBuffer (*buf, 0, buf->getNumSamples());
+                }
+            }
+            // the reference: the same slice loaded as a plain ONE SHOT with «Fiel al sample», Do3 the same way
+            const auto dir = juce::File::getCurrentWorkingDirectory().getChildFile ("research/auditoria_trozo_latencia_2026-12-13/sonda");
+            const auto sliceFile = dir.getChildFile (file.getFileNameWithoutExtension().substring (0, 20) + "_trozo.wav");
+            ReanimaProcessor ref;
+            ref.setPlayConfigDetails (0, 2, rate, block);
+            ref.prepareToPlay (rate, block);
+            ref.loadSampleNow (sliceFile);
+            for (int k = 0; k < 6000 && ref.isLoading(); ++k) { juce::Thread::sleep (5); ref.serviceMessageThread(); }
+            ref.applyFactoryPreset (0);
+            for (int k = 0; k < 100; ++k) { juce::Thread::sleep (2); ref.serviceMessageThread(); }
+            juce::AudioBuffer<float> refOut (2, n);
+            refOut.clear();
+            for (int pos = 0; pos < n; pos += block)
+            {
+                juce::MidiBuffer midi;
+                if (pos == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 1.0f), 0);
+                b.clear();
+                ref.processBlock (b, midi);
+                for (int c = 0; c < 2; ++c)
+                    refOut.copyFrom (c, pos, b, c, 0, std::min (block, n - pos));
+            }
+            double diff = 0.0, energy = 0.0, after = 0.0;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i)
+                {
+                    const double d = out.getSample (c, i) - refOut.getSample (c, i);
+                    diff += d * d;
+                    energy += (double) refOut.getSample (c, i) * refOut.getSample (c, i);
+                    if (i > shot->length + proc.getLatencySamples() + (int) (0.02 * rate))
+                        after = std::max (after, (double) std::abs (out.getSample (c, i)));
+                }
+            {
+                double bestDb = 1.0e9; int bestShift = 0;
+                for (int shift = -4000; shift <= 4000; shift += 1)
+                {
+                    double dd = 0, ee = 0;
+                    for (int i = std::max (0, -shift); i < n && i + shift < n; i += 4)
+                    {
+                        const double d = out.getSample (0, i) - refOut.getSample (0, i + shift);
+                        dd += d * d; ee += (double) refOut.getSample (0, i + shift) * refOut.getSample (0, i + shift);
+                    }
+                    const double db = 10.0 * std::log10 (std::max (1.0e-20, dd) / std::max (1.0e-20, ee));
+                    if (db < bestDb) { bestDb = db; bestShift = shift; }
+                }
+                std::printf ("   (alineando: %.1f dB con un desplazamiento de %d muestras; inicio del ONE SHOT normal en %.0f, en el trozo %.0f)\n", bestDb, bestShift,
+                             ref.getSample() != nullptr ? ref.getSample()->onset : -1.0, shot->onset);
+            }
+            std::printf ("   fidelidad Do3: frente al mismo trozo cargado como ONE SHOT normal %.1f dB; tras su final %.1f dBFS\n",
+                         10.0 * std::log10 (std::max (1.0e-20, diff) / std::max (1.0e-20, energy)), juce::Decibels::gainToDecibels ((float) after, -200.0f));
+        }
+
+        // the general die, ten times, with Trozo ONE SHOT on
+        int silent = 0, notReady = 0;
+        double worstRoll = 0.0, worstService = 0.0;
+        for (int r = 0; r < 10; ++r)
+        {
+            const double a = juce::Time::getMillisecondCounterHiRes();
+            proc.rollInBackground (Dice::Global);
+            while ((proc.isRolling() || proc.isLoading()) && juce::Time::getMillisecondCounterHiRes() - a < 120000)
+            {
+                const double b = juce::Time::getMillisecondCounterHiRes();
+                proc.serviceMessageThread();
+                worstService = std::max (worstService, juce::Time::getMillisecondCounterHiRes() - b);
+                juce::Thread::sleep (5);
+            }
+            proc.serviceMessageThread();
+            const double roll = juce::Time::getMillisecondCounterHiRes() - a;
+            worstRoll = std::max (worstRoll, roll);
+            const double b = juce::Time::getMillisecondCounterHiRes();
+            while (proc.shotSounding() == nullptr && juce::Time::getMillisecondCounterHiRes() - b < 20000)
+            {
+                proc.serviceMessageThread();
+                juce::Thread::sleep (5);
+            }
+            const double wait = juce::Time::getMillisecondCounterHiRes() - b;
+            notReady += proc.shotSounding() == nullptr ? 1 : 0;
+            render (proc, 60, 1.5, 1.0, peak, rms, last);
+            silent += peak < -60.0f ? 1 : 0;
+            std::printf ("   dado %2d: tirada %5.0f ms, trozo listo tras %5.0f ms, motor %d, Do3 pico %6.1f dBFS%s\n", r + 1, roll, wait,
+                         (int) proc.paramValue (P::Engine), peak, peak < -60.0f ? "  <- SILENCIO" : "");
+        }
+        std::printf ("   dados: peor tirada %.0f ms, ventana parada como mucho %.1f ms, silencios %d/10, sin trozo %d/10\n",
+                     worstRoll, worstService, silent, notReady);
+    }
+}
+
 void auditDiceThread (const juce::File& sample)
 {
     const auto settle = [] (ReanimaProcessor& p, int ms)
@@ -12592,7 +13693,9 @@ void auditSliceShot()
         {
             const auto y = play (proc, { { key, 0.0, 0.4 } }, 0.6);
             const double want = f * std::exp2 ((key - 60) / 12.0);
-            const double own = amp (y, 0.05, 0.2, want), slicePitch = amp (y, 0.05, 0.2, freqs[3] * std::exp2 ((key - 60) / 12.0));
+            // within the slice as it sounds at that key (Tal cual, 13-12-2026: it ends where it ends; 0.5 s at Do3)
+            const double length = std::min (0.15, 0.8 * 0.5 / std::exp2 ((key - 60) / 12.0));
+            const double own = amp (y, 0.01, length, want), slicePitch = amp (y, 0.01, length, freqs[3] * std::exp2 ((key - 60) / 12.0));
             const bool ok = own > 1.0e-3 && own > 4.0 * slicePitch;
             good += ok ? 1 : 0;
             if (! ok)
@@ -12659,6 +13762,45 @@ void auditSliceShot()
                perEngine);
     }
 
+    // 5a. (13-12-2026, the user) Tal cual: a key held past the slice's end, nothing after it; Sostener: engine A holds
+    // it as before (its beds, made only then)
+    {
+        set (proc, "engine", 0.0f);
+        proc.serviceMessageThread();
+        const auto held = play (proc, { { 60, 0.0, 2.0 } }, 2.2);
+        const double inside = rms (held, 0.05, 0.3), after = rms (held, 0.7, 1.0);
+        check (inside > 1.0e-3 && after < 1.0e-5, "Tal cual: la tecla mantenida 2 s suena el trozo y acaba con el (0,5 s), sin cola",
+               "dentro " + juce::String (toDb (inside), 1) + " dB, despues " + juce::String (toDb (std::max (1.0e-12, after)), 1) + " dB");
+        set (proc, "sliceShotHold", 1.0f);
+        proc.serviceMessageThread();
+        double wait = waitShots (proc);
+        for (int k = 0; k < 2000 && proc.shotChosen() == nullptr; ++k)
+        {
+            juce::Thread::sleep (5);
+            proc.serviceMessageThread();
+            wait += 5.0;
+        }
+        wait += waitShots (proc);
+        const auto shot = proc.shotChosen();
+        const auto sostener = play (proc, { { 60, 0.0, 2.0 } }, 2.2);
+        check (shot != nullptr && shot->bedBright.length > 10000 && rms (sostener, 0.7, 1.0) > 1.0e-4,
+               "Sostener: el motor A sostiene el trozo con sus camas mientras se pulsa (como antes)",
+               "camas " + juce::String (shot != nullptr ? shot->bedBright.length : 0) + " muestras; despues del final " + juce::String (toDb (rms (sostener, 0.7, 1.0)), 1)
+               + " dB; listo en " + juce::String (wait, 0) + " ms");
+        set (proc, "sliceShotHold", 0.0f);
+        proc.serviceMessageThread();
+        double fast = waitShots (proc);
+        for (int k = 0; k < 2000 && proc.shotChosen() == nullptr; ++k)
+        {
+            juce::Thread::sleep (5);
+            proc.serviceMessageThread();
+            fast += 5.0;
+        }
+        fast += waitShots (proc);
+        check (proc.shotChosen() != nullptr && proc.shotChosen()->bedBright.length < 10000 && fast < 1000.0,
+               "Tal cual: las copias se hacen sin camas, en menos de 1 s las tres", juce::String (fast, 0) + " ms");
+    }
+
     // 5b. (Live 13-12-2026) changing engine analyses the sample again (another SampleData, the same audio): the copies
     // stay; changing Fundido makes new ones, and meanwhile the keys still play the slice chosen, never plain Slice
     {
@@ -12672,8 +13814,9 @@ void auditSliceShot()
         }
         play (proc, {}, 0.1);
         proc.serviceMessageThread();
-        check (before != nullptr && proc.shotChosen() == before && proc.shotsAnalysed() >= 1,
-               "Cambiar de motor no rehace los trozos (mismo audio): el trozo elegido sigue listo",
+        // (13-12-2026) engine D needs the sustain sources: the copy is made again with them, the old one playing meanwhile
+        check (before != nullptr && proc.shotChosen() != nullptr && proc.shotChosen()->name == before->name && proc.shotsAnalysed() >= 1,
+               "Cambiar de motor no pierde el trozo elegido (mismo audio): sigue listo, el mismo trozo",
                proc.getSample() != sampleBefore ? "el sample se volvio a analizar (otro objeto)" : "el sample es el mismo objeto");
         set (proc, "engine", 0.0f);
         proc.serviceMessageThread();
@@ -12879,6 +14022,61 @@ void auditSliceShot()
                    + " dB, mando " + juce::String (q.paramValue (P::SliceStart), 0));
     }
 
+}
+
+namespace night
+{
+// Every byte a SampleData holds (its buffers and tables), in MB (14-12-2026: the memory of a Trozo copy).
+double dataMb (const SampleData& d)
+{
+    double bytes = 0.0;
+    for (const auto* b : { &d.audio, &d.loopAudio, &d.early.loop, &d.early.freeze, &d.late.loop, &d.late.freeze, &d.bedBright.audio,
+                           &d.bedDark.audio, &d.attackHigh })
+        bytes += (double) b->getNumChannels() * b->getNumSamples() * 4.0;
+    for (const auto* v : { &d.env, &d.bedQuad, &d.modelTable, &d.colour.db, &d.colourBands, &d.partials.amp, &d.partials.freq,
+                           &d.partials.phase, &d.partials.pan, &d.partials.decayDbPerSec, &d.partials.noise })
+        bytes += (double) v->size() * 4.0;
+    bytes += (double) (d.bedOffsets.size() + d.marks.size()) * 8.0;
+    return bytes / 1048576.0;
+}
+}
+
+namespace night
+{
+// The process's heaps walked (14-12-2026): what is in use and what is freed but kept committed for reuse, in MB.
+struct HeapEntry { void* data; unsigned long size; unsigned char overhead, region; unsigned short flags; unsigned char rest[24]; };
+extern "C" __declspec(dllimport) unsigned long __stdcall GetProcessHeaps (unsigned long, void**);
+extern "C" __declspec(dllimport) int __stdcall HeapWalk (void*, HeapEntry*);
+extern "C" __declspec(dllimport) int __stdcall HeapLock (void*);
+extern "C" __declspec(dllimport) int __stdcall HeapUnlock (void*);
+void heapsMb (double& busy, double& freeKept)
+{
+    busy = freeKept = 0.0;
+    void* heaps[64];
+    const unsigned long n = GetProcessHeaps (64, heaps);
+    for (unsigned long h = 0; h < std::min (n, 64ul); ++h)
+    {
+        HeapLock (heaps[h]);
+        HeapEntry e {};
+        while (HeapWalk (heaps[h], &e))
+        {
+            if (e.flags & 0x0004)
+                busy += e.size;
+            else if ((e.flags & 0x0003) == 0)
+                freeKept += e.size;
+        }
+        HeapUnlock (heaps[h]);
+    }
+    busy /= 1048576.0;
+    freeKept /= 1048576.0;
+}
+}
+
+namespace night
+{
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread();
+extern "C" __declspec(dllimport) int __stdcall SetThreadPriority (void*, int);
+void raiseThisThread() { SetThreadPriority (GetCurrentThread(), 15); }   // THREAD_PRIORITY_TIME_CRITICAL
 }
 
 int main (int argc, char* argv[])
@@ -13956,6 +15154,442 @@ int main (int argc, char* argv[])
         auditErrorLog();
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "analizatrozo")
+    {
+        juce::AudioBuffer<float> raw;
+        double r = 44100.0;
+        SampleAnalysis::loadFile (juce::File (juce::String::fromUTF8 (argv[2])), raw, r);
+        for (int k = 0; k < 40; ++k)
+        {
+            const double a = juce::Time::getMillisecondCounterHiRes();
+            auto d = SampleAnalysis::analyse (raw, r, "t", false, true, false);
+            std::printf ("   %.0f ms\n", juce::Time::getMillisecondCounterHiRes() - a);
+        }
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "fiel")
+    {
+        // a file as a plain ONE SHOT with «Fiel al sample»: Do3 against the file (the reference for Trozo's fidelity)
+        const juce::File file (juce::String::fromUTF8 (argv[2]));
+        juce::AudioBuffer<float> raw;
+        double fileRate = 44100.0;
+        SampleAnalysis::loadFile (file, raw, fileRate);
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, fileRate, 256);
+        proc.prepareToPlay (fileRate, 256);
+        proc.loadSampleNow (file);
+        for (int k = 0; k < 6000 && proc.isLoading(); ++k) { juce::Thread::sleep (5); proc.serviceMessageThread(); }
+        proc.applyFactoryPreset (night::presetNamed ("Fiel al sample"));
+        for (int k = 0; k < 100; ++k) { juce::Thread::sleep (2); proc.serviceMessageThread(); }
+        const auto data = proc.getSample();
+        std::printf ("   nota detectada %.2f (con nota: %s), snapC %.0f\n", data != nullptr ? data->rootMidi : -1.0, data != nullptr && data->pitched ? "si" : "no",
+                     proc.paramValue (P::SnapC));
+        const int n = raw.getNumSamples() + (int) (0.3 * fileRate);
+        juce::AudioBuffer<float> out (2, n), b (2, 256);
+        double best = 1.0e9;
+        int bestKey = 0;
+        for (int key = 24; key <= 108; ++key)
+        {
+            out.clear();
+            for (int pos = 0; pos < n; pos += 256)
+            {
+                juce::MidiBuffer midi;
+                if (pos == 0) midi.addEvent (juce::MidiMessage::noteOn (1, key, 1.0f), 0);
+                if (pos + 256 >= n) midi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+                b.clear();
+                proc.processBlock (b, midi);
+                for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, b, c, 0, std::min (256, n - pos));
+            }
+            for (int pos = 0; pos < (int) (1.0 * fileRate); pos += 256) { juce::MidiBuffer none; b.clear(); proc.processBlock (b, none); }
+            const int lag = proc.getLatencySamples();
+            double ro = 0, rr = 0, oo = 0;
+            for (int i = 0; i + lag < n && i < raw.getNumSamples(); ++i)
+            {
+                const double o = out.getSample (0, i + lag), r = raw.getSample (0, i);
+                ro += o * r; rr += r * r; oo += o * o;
+            }
+            const double g = rr > 0 ? ro / rr : 0.0;
+            const double db = 10.0 * std::log10 (std::max (1.0e-20, oo - 2 * g * ro + g * g * rr) / std::max (1.0e-20, oo));
+            if (key == 60)
+                std::printf ("   Do3: %.1f dB\n", db);
+            if (db < best) { best = db; bestKey = key; }
+        }
+        std::printf ("   ONE SHOT Fiel al sample: la tecla que mejor da el archivo es %d, %.1f dB\n", bestKey, best);
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "quitar")
+    {
+        // a plugin removed while the analysis for all engines runs (14-12-2026): how long the removal waits
+        const juce::File file (juce::String::fromUTF8 (argv[2]));
+        for (int run = 0; run < 3; ++run)
+        {
+            auto proc = std::make_unique<ReanimaProcessor>();
+            proc->setPlayConfigDetails (0, 2, 48000.0, 64);
+            proc->prepareToPlay (48000.0, 64);
+            proc->loadSampleNow (file);
+            night::settle (*proc, 120000.0);
+            juce::Thread::sleep (200 + 300 * run);
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            proc.reset();
+            std::printf ("   quitado en %.0f ms\n", juce::Time::getMillisecondCounterHiRes() - t0);
+        }
+        return 0;
+    }
+    if (argc > 3 && juce::String (argv[1]) == "cargavarias")
+    {
+        // Live opening a set with many instances (14-12-2026: 328 blocks late in 5 s with 16): n processors played block by
+        // block on this thread, raised as an audio thread is, while every one loads its sample at once. Each block over
+        // its time (1.33 ms at 48 kHz / 64) is printed with whether that instance's sample had just arrived.
+        const int n = juce::String (argv[2]).getIntValue();
+        const juce::File file (juce::String::fromUTF8 (argv[3]));
+        const bool alone = argc > 4 && juce::String (argv[4]) == "solo";
+        night::raiseThisThread();
+        std::vector<std::unique_ptr<ReanimaProcessor>> procs;
+        for (int i = 0; i < n; ++i)
+        {
+            procs.push_back (std::make_unique<ReanimaProcessor>());
+            procs.back()->setPlayConfigDetails (0, 2, 48000.0, 64);
+            procs.back()->prepareToPlay (48000.0, 64);
+        }
+        juce::AudioBuffer<float> buf (2, 64);
+        juce::MidiBuffer midi;
+        std::vector<const SampleData*> had ((size_t) n, nullptr);
+        std::vector<double> worst ((size_t) n, 0.0);
+        int late = 0, lateOnArrival = 0, blocks = 0, mostRunning = 0;
+        double lastArrival = 0.0;
+        std::vector<double> firstArrival ((size_t) n, -1.0);
+        if (argc > 5)
+            SampleAnalysis::Turn::setLimitForTest (juce::String (argv[5]).getIntValue());
+        double worstAll = 0.0;
+        const double blockMs = 64.0 / 48.0;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < n; ++i)
+            if (! alone || i == 0)
+                procs[(size_t) i]->loadSample (file);
+        while (juce::Time::getMillisecondCounterHiRes() - t0 < 20000.0)
+        {
+            const double cycle = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < n; ++i)
+            {
+                buf.clear();
+                const double a = juce::Time::getMillisecondCounterHiRes();
+                procs[(size_t) i]->processBlock (buf, midi);
+                const double ms = juce::Time::getMillisecondCounterHiRes() - a;
+                const auto now = procs[(size_t) i]->engineSampleForTest();
+                const bool arrived = now != had[(size_t) i];
+                if (arrived && now != nullptr)
+                {
+                    lastArrival = std::max (lastArrival, a - t0);
+                    if (firstArrival[(size_t) i] < 0.0)
+                        firstArrival[(size_t) i] = a - t0;
+                }
+                had[(size_t) i] = now;
+                mostRunning = std::max (mostRunning, SampleAnalysis::Turn::running());
+                ++blocks;
+                worst[(size_t) i] = std::max (worst[(size_t) i], ms);
+                worstAll = std::max (worstAll, ms);
+                if (ms > blockMs)
+                {
+                    ++late;
+                    lateOnArrival += arrived ? 1 : 0;
+                    if (late <= 40)
+                        std::printf ("   %.0f ms: instancia %d tardo %.2f ms%s\n", a - t0, i + 1, ms, arrived ? " (le acababa de llegar el sample)" : "");
+                }
+            }
+            // keep the pace of a real device: n blocks every 1.33 ms on one core is n times the work, so sleep what is left
+            const double left = blockMs - (juce::Time::getMillisecondCounterHiRes() - cycle);
+            if (left > 0.2)
+                juce::Thread::sleep (0);
+            for (auto& pr : procs)
+                pr->serviceMessageThread();
+        }
+        std::printf ("   %d bloques, %d tarde (%d justo al llegar el sample), el peor %.2f ms\n", blocks, late, lateOnArrival, worstAll);
+        std::sort (firstArrival.begin(), firstArrival.end());
+        std::printf ("   suena (primer sample): la primera instancia a los %.0f ms, la mitad a los %.0f ms, la ultima a los %.0f ms\n",
+                     firstArrival.front(), firstArrival[firstArrival.size() / 2], firstArrival.back());
+        std::printf ("   el ultimo sample llego a los %.0f ms; analisis a la vez como mucho %d (turnos %d)\n", lastArrival, mostRunning,
+                     SampleAnalysis::Turn::limit());
+        return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "basepartes")
+    {
+        // which part of prepareToPlay keeps memory once it is gone (14-12-2026)
+        double busy = 0.0, kept = 0.0;
+        const auto show = [&] (const char* what) { night::heapsMb (busy, kept); std::printf ("   %s: en uso %.1f MB\n", what, busy); };
+        show ("antes");
+        { auto m = std::make_unique<MasterStage>(); m->prepare (48000.0, 64); show ("MasterStage preparado"); }
+        show ("MasterStage quitado");
+        { auto m = std::make_unique<MasterStage>(); m->prepare (48000.0, 64, true); show ("MasterStage directo preparado"); }
+        show ("MasterStage directo quitado");
+        MechanismLibrary::get();
+        show ("grabaciones de Mecanismo decodificadas");
+        { auto e = std::make_unique<SynthEngine>(); show ("SynthEngine creado"); e->prepare (48000.0); show ("SynthEngine preparado"); }
+        show ("SynthEngine quitado");
+        { auto p = std::make_unique<ReanimaProcessor>(); show ("procesador creado"); }
+        show ("procesador quitado");
+        return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "base")
+    {
+        // the memory one plugin leaves in the process before any sample (14-12-2026)
+        std::printf ("   antes: %.1f MB\n", night::memoryMb());
+        for (int run = 0; run < 3; ++run)
+        {
+            auto proc = std::make_unique<ReanimaProcessor>();
+            std::printf ("   creado: %.1f MB\n", night::memoryMb());
+            proc->setPlayConfigDetails (0, 2, 48000.0, 64);
+            proc->prepareToPlay (48000.0, 64);
+            std::printf ("   preparado: %.1f MB\n", night::memoryMb());
+            night::settle (*proc, 30000.0);
+            std::printf ("   asentado: %.1f MB\n", night::memoryMb());
+            double busy = 0.0, kept = 0.0;
+            night::heapsMb (busy, kept);
+            std::printf ("   con plugin, montón: en uso %.1f MB, libre guardado %.1f MB\n", busy, kept);
+            proc.reset();
+            night::heapsMb (busy, kept);
+            std::printf ("   quitado: %.1f MB; montón: en uso %.1f MB, libre guardado %.1f MB\n", night::memoryMb(), busy, kept);
+        }
+        return 0;
+    }
+    if (argc > 3 && juce::String (argv[1]) == "fuga")
+    {
+        // memory left behind (14-12-2026, the night's memory rose within every batch): the process's private memory
+        // after each round, with the plugin removed (fresh) or kept and given a new sample (same), and in Trozo ONE SHOT
+        // through every slice. A leak rises round after round; the allocator's cache levels off.
+        const juce::String how (argv[2]);
+        juce::Array<juce::File> files;
+        for (int i = 3; i < argc; ++i)
+            files.add (juce::File (juce::String::fromUTF8 (argv[i])));
+        const int rounds = std::getenv ("FUGA_VUELTAS") != nullptr ? std::atoi (std::getenv ("FUGA_VUELTAS")) : 12;
+        std::printf ("   antes: %.1f MB\n", night::memoryMb());
+        std::unique_ptr<ReanimaProcessor> kept;
+        for (int round = 0; round < rounds; ++round)
+        {
+            if (kept == nullptr || how != "mismo")
+            {
+                kept = std::make_unique<ReanimaProcessor>();
+                kept->setPlayConfigDetails (0, 2, 48000.0, 64);
+                kept->prepareToPlay (48000.0, 64);
+            }
+            auto& proc = *kept;
+            proc.loadSampleNow (files[round % files.size()]);
+            night::settle (proc, 120000.0);
+            const double loaded = night::memoryMb();
+            if (how != "trozo" && proc.getSample() != nullptr)
+                std::printf ("      %s (%.1f s): %.1f MB\n", proc.getSample()->name.toRawUTF8(), proc.getSample()->length / proc.getSample()->sampleRate,
+                             night::dataMb (*proc.getSample()));
+            if (how == "trozo")
+            {
+                night::set (proc, "playMode", (float) P::PlayLoop);
+                night::settle (proc, 60000.0);
+                const double inLoop = night::memoryMb();
+                night::set (proc, "loopKind", (float) P::LoopSlice);
+                night::settle (proc, 60000.0);
+                const double inSlice = night::memoryMb();
+                night::set (proc, "sliceShot", 1.0f);
+                night::settle (proc, 60000.0);
+                if (round == 0)
+                    std::printf ("      LOOP %.1f MB, Slice %.1f MB, Trozo %.1f MB\n", inLoop, inSlice, night::memoryMb());
+                const int slices = (int) proc.getSlices().size();
+                for (int s = 1; s <= slices; ++s)
+                {
+                    night::set (proc, "sliceShotPick", (float) s);
+                    for (int w = 0; w < 4000 && proc.shotChosen() == nullptr; ++w)
+                    {
+                        proc.serviceMessageThread();
+                        juce::Thread::sleep (2);
+                    }
+                    night::play (proc, { 60, 64 }, 0.2, 0.1, 48000.0, 64);
+                    if (round == 0 && proc.shotChosen() != nullptr)
+                        std::printf ("      trozo %d (%.2f s): copia %.2f MB\n", s, proc.shotChosen()->length / proc.shotChosen()->sampleRate,
+                                     night::dataMb (*proc.shotChosen()));
+                }
+                if (round == 0)
+                    std::printf ("      el loop: %.1f MB\n", night::dataMb (*proc.getSample()));
+                night::settle (proc, 60000.0);
+            }
+            else
+                night::play (proc, { 60, 64, 67 }, 0.5, 0.3, 48000.0, 64);
+            const double played = night::memoryMb();
+            if (how != "mismo")
+                kept.reset();
+            std::printf ("   vuelta %2d: cargado %.1f MB, tocado %.1f MB, %s %.1f MB\n", round + 1, loaded, played,
+                         how != "mismo" ? "quitado" : "sigue", night::memoryMb());
+            std::fflush (stdout);
+        }
+        kept.reset();
+        std::printf ("   al final, sin plugin: %.1f MB\n", night::memoryMb());
+        // what of it is freed memory the heap keeps for reuse: give it back and measure again
+        _heapmin();
+        std::printf ("   devuelto lo libre del montón: %.1f MB\n", night::memoryMb());
+        return 0;
+    }
+    if (argc > 3 && juce::String (argv[1]) == "presetcpu")
+    {
+        // one factory preset on one file, a 4-note chord at 48 kHz / 64, five times (14-12-2026: the night's heaviest)
+        const juce::File file (juce::String::fromUTF8 (argv[2]));
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, 48000.0, 64);
+        proc.prepareToPlay (48000.0, 64);
+        proc.loadSampleNow (file);
+        night::settle (proc, 120000.0);
+        const juce::String which (argv[3]);
+        proc.applyFactoryPreset (which.containsOnly ("0123456789") ? which.getIntValue() : night::presetNamed (juce::String::fromUTF8 (argv[3])));
+        night::settle (proc, 60000.0);
+        for (int run = 0; run < 5; ++run)
+        {
+            const auto r = night::play (proc, { 60, 64, 67, 71 }, 1.0, 1.0, 48000.0, 64);
+            std::printf ("   %s\n", night::csv (r).toRawUTF8());
+        }
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "trozos")
+    {
+        // the slices of a loop and the level of the source under each (14-12-2026: the night's silent slices)
+        const juce::File file (juce::String::fromUTF8 (argv[2]));
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, 48000.0, 64);
+        proc.prepareToPlay (48000.0, 64);
+        proc.loadSampleNow (file);
+        night::settle (proc, 120000.0);
+        night::set (proc, "playMode", (float) P::PlayLoop);
+        night::set (proc, "loopKind", (float) P::LoopSlice);
+        night::settle (proc, 60000.0);
+        const auto points = proc.getSlices();
+        const auto data = proc.getSample();
+        if (data == nullptr) return 1;
+        const int len = data->audio.getNumSamples();
+        for (size_t k = 0; k < points.size(); ++k)
+        {
+            const int a = juce::jlimit (0, len, points[k]), b = juce::jlimit (a, len, k + 1 < points.size() ? points[k + 1] : len);
+            const float peak = b > a ? data->audio.getMagnitude (a, b - a) : 0.0f;
+            std::printf ("   trozo %d: %d-%d (%.3f s), pico de la fuente %.1f dB\n", (int) k + 1, a, b, (b - a) / data->sampleRate,
+                         juce::Decibels::gainToDecibels (peak, -240.0f));
+        }
+        return 0;
+    }
+    if (argc > 6 && juce::String (argv[1]) == "noche")
+    {
+        night::run (argv[2], juce::File (juce::String::fromUTF8 (argv[3])), juce::String (argv[4]).getIntValue(), juce::String (argv[5]).getIntValue(),
+                    juce::File (juce::String::fromUTF8 (argv[6])));
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "duracionab")
+    {
+        renderDurationAB (juce::File (juce::String::fromUTF8 (argv[2])));
+        return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "directobarrido")
+    {
+        // What the limiter adds on the bass's attacks (13-12-2026, the user heard «algo raro en el ataque» with Directo
+        // and the limiter at +12 dB): the energy above 1.5 kHz (the bass has almost none) of the stage's output, in
+        // the worst 20 ms window and overall, against the same signal without limiting (OUTPUT +12, limiter off).
+        const juce::File library ("H:\\Proyectos de IA\\Reanima\\samples_prueba\\all samples");
+        const auto hf = [] (const Audio& y, double rate, double& worst)
+        {
+            juce::dsp::IIR::Filter<float> f1, f2;
+            f1.coefficients = juce::dsp::IIR::Coefficients<float>::makeHighPass (rate, 1500.0);
+            f2.coefficients = juce::dsp::IIR::Coefficients<float>::makeHighPass (rate, 1500.0);
+            const int w = (int) (0.02 * rate);
+            double total = 0.0, all = 0.0, win = 0.0, winAll = 0.0;
+            worst = -200.0;
+            for (int i = 0; i < y.getNumSamples(); ++i)
+            {
+                const float x = y.getSample (0, i);
+                const float h = f2.processSample (f1.processSample (x));
+                total += (double) h * h;
+                all += (double) x * x;
+                win += (double) h * h;
+                winAll += (double) x * x;
+                if ((i + 1) % w == 0)
+                {
+                    if (winAll > 1.0e-4 * w)
+                        worst = std::max (worst, 10.0 * std::log10 (win / winAll + 1.0e-20));
+                    win = winAll = 0.0;
+                }
+            }
+            return 10.0 * std::log10 (total / std::max (1.0e-20, all) + 1.0e-20);
+        };
+        const auto render = [&] (const Audio& in, double rate, bool direct, bool limiter, float look, int parts)
+        {
+            MasterStage::directParts = parts;
+            TruePeakLimiter::directLookaheadMs = look;
+            MasterStage st;
+            st.prepare (rate, 64, direct);
+            MasterStage::Settings s;
+            s.valveOn = true;
+            s.amount = 0.5f;
+            s.outputDb = limiter ? 12.0f : 0.0f;
+            s.limiterOn = limiter;
+            st.setSettings (s);
+            Audio x (2, in.getNumSamples());
+            x.makeCopyOf (in);
+            for (int pos = 0; pos < x.getNumSamples(); pos += 64)
+                st.process (x.getWritePointer (0) + pos, x.getWritePointer (1) + pos, std::min (64, x.getNumSamples() - pos));
+            return x;
+        };
+        for (const char* name : { "120BPM_Funky_Sub_06_Emin.wav", "012_c__Drum_Beat_100bpm_Am_-_80SCYBERPUNK_Zenhiser.wav", "African_Harp_Dmin_Loop_124bpm_11.wav" })
+        {
+            double rate = 0.0;
+            auto in = EditRegion::readFile (library.getChildFile (name), rate);
+            in.setSize (2, std::min (in.getNumSamples(), (int) (10.0 * rate)), true);
+            in.applyGain (0.5f / std::max (1.0e-6f, in.getMagnitude (0, in.getNumSamples())));
+            double w = 0.0;
+            const double clean = hf (render (in, rate, false, false, 0.15f, 3), rate, w);
+            std::printf ("%.12s  sin limitar: agudos %.1f dB (peor %.1f)\n", name, clean, w);
+            const double normal = hf (render (in, rate, false, true, 0.15f, 3), rate, w);
+            std::printf ("   de siempre (1,5 ms): %.1f dB (peor %.1f)\n", normal, w);
+            for (const auto& [look, parts] : { std::pair<float, int> { 0.15f, 3 }, { 0.15f, 1 }, { 0.15f, 2 }, { 0.3f, 3 }, { 0.5f, 3 }, { 0.75f, 3 }, { 1.0f, 3 } })
+            {
+                const double d = hf (render (in, rate, true, true, look, parts), rate, w);
+                MasterStage probe;
+                MasterStage::directParts = parts;
+                TruePeakLimiter::directLookaheadMs = look;
+                probe.prepare (48000.0, 64, true);
+                std::printf ("   directo %s %.2f ms: %.1f dB (peor %.1f), latencia a 48 kHz %.2f ms\n",
+                             parts == 3 ? "todo" : parts == 1 ? "solo IIR" : "solo limitador", look, d, w, 1000.0 * probe.latency() / 48000.0);
+            }
+        }
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "directoab")
+    {
+        renderDirectAB (juce::File (juce::String::fromUTF8 (argv[2])));
+        return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "directo")
+    {
+        auditDirect();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "latenciainfo")
+    {
+        for (const double rate : { 44100.0, 48000.0, 88200.0, 96000.0 })
+            for (const int block : { 64, 128, 256 })
+            {
+                ReanimaProcessor proc;
+                proc.setPlayConfigDetails (0, 2, rate, block);
+                proc.prepareToPlay (rate, block);
+                const int lat = proc.getLatencySamples();
+                std::printf ("   %6.1f kHz, bloque %3d: latencia informada %3d muestras = %.2f ms; bloque = %.2f ms\n", rate / 1000.0, block, lat,
+                             1000.0 * lat / rate, 1000.0 * block / rate);
+            }
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "trozoprueba")
+    {
+        juce::StringArray files;
+        for (int i = 2; i < argc; ++i)
+            files.add (juce::String::fromUTF8 (argv[i]));
+        auditSliceProbe (files);
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "carga")
+    {
+        auditLoad (juce::File (juce::String::fromUTF8 (argv[2])));
+        return 0;
     }
     if (argc > 2 && juce::String (argv[1]) == "x07")
     {

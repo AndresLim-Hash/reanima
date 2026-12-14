@@ -34,6 +34,8 @@ namespace Drone { class Shared; class Stream; }
 class SynthEngine
 {
 public:
+    // The sample the audio thread plays now (tests only, from the thread that calls process).
+    const SampleData* sampleForTest() const noexcept { return sample.get(); }
     static constexpr float minReshapedRelease = 0.06f;  // seconds; below this a sustained sound stops with a knock
 
     // The granular sustain of B and D laid in tune (LoopGrains::inTune, on by default since 23-11); off for A/B renders.
@@ -130,6 +132,12 @@ public:
     // Original (CP9): while on, the notes that start play the sample as it is (engine A, its detected envelope, the
     // default settings, your Volumen), with no filter, Mecanismo, modulation or effects, to compare with your sound.
     std::atomic<bool> listenOriginal { false };
+    // Protección de CPU (13-12-2026, the user's choice): in a host, playing live, a block whose voices took over 60 % of
+    // its time makes the quietest note in Release fade out over 20 ms (two over 85 %), so that the tails that pile up
+    // (a dense engine E under a fast arpeggio with a long Release) do not break the audio. Never a held note; off
+    // offline and in the tests, where nothing changes. guardFades: how many it has faded (for the tests).
+    bool cpuGuard = false;
+    std::atomic<int> guardFades { 0 };
     ParamSnapshot originalParams {};
     std::array<std::vector<float>, 2> originalBuf;      // mixed in after the effects; made in prepare()
     bool originalVoices = false;
@@ -225,6 +233,9 @@ public:
     // ONE SHOT's: PlayMode One shot, and what belongs to the loop's file (EDICIÓN's Final, fades and Bucle) left out;
     // Inicio moves into the slice as much as it was moved past the loop's own start. Returns the slice (or null).
     const SampleData* beginShotBlock (ParamSnapshot& p) noexcept;
+    // The parameters as Trozo ONE SHOT plays `shot` (a plain ONE SHOT of it; Tal cual: its own shape). `start`: Inicio
+    // within it. Also for the dice, which measure the slice that sounds (13-12-2026).
+    static void shotParams (ParamSnapshot& p, const SampleData& shot, float start) noexcept;
     static bool shotWanted (const ParamSnapshot& p) noexcept
     {
         return p[P::SliceShot] > 0.5f && (int) p[P::PlayMode] == P::PlayLoop && (int) p[P::LoopKind] == P::LoopSlice;
@@ -307,6 +318,8 @@ private:
     bool hostPlaying = false;
     double hostPpq = 0.0, transportPpqNow = 0.0;
     Voice* transportVoice = nullptr;
+    double lastLoad = 0.0;          // Protección de CPU: the share of its time the last block took
+    void guardCpu() noexcept;
     int grainBudget = 0;            // LOOP Complex: grains the notes starting in this block may still compute
     int transportNote = 60;
     void manageTransport (const ParamSnapshot& p);

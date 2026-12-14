@@ -32,6 +32,10 @@ struct ReanimaProcessor::DiceJob
     Audio raw;                  // the sample itself, to analyse it for the other engines if it was not yet
     double rawRate = 0.0;
     bool reverse = false;
+    // Trozo ONE SHOT on (13-12-2026): the slice the keys play, measured instead of the loop (before, a roll was matched
+    // to the whole loop and the slice could come out anywhere from -9 to -85 dBFS); its start (Inicio within it)
+    std::shared_ptr<const SampleData> shot;
+    float shotStart = 0.0f;
     Dice::Draw drawn;
     std::atomic<bool> cancel { false };
     const double began = juce::Time::getMillisecondCounterHiRes();
@@ -111,6 +115,13 @@ ReanimaProcessor::~ReanimaProcessor()
     for (auto* param : getParameters())
         param->removeListener (this);
     ++latestLoad;
+    {
+        const juce::ScopedLock lock (upgradeBox->lock);
+        upgradeBox->owner = nullptr;            // an analysis for all engines still running stops at its next stage
+        if (upgradeBox->stop != nullptr)
+            upgradeBox->stop->store (true);
+    }
+    upgrader.removeAllJobs (true, 60000);
     loader.removeAllJobs (true, 60000);
     cancelPendingUpdate();
 }
@@ -189,7 +200,14 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         row.fill (0);
     engine.prepare (sampleRate);
     masterStage.prepare (sampleRate, std::max (64, samplesPerBlock));
-    setLatencySamples (masterStage.latency());          // the output stage's linear-phase oversampling
+    // Modo directo (13-12-2026): its own stage, made ready here (nothing is made on the audio thread); the switch
+    // between the two fades over 10 ms and the host is told the new delay from the message thread (timerCallback)
+    masterDirect.prepare (sampleRate, std::max (64, samplesPerBlock), true);
+    directShown = paramValue (P::MstDirect) > 0.5f;
+    directWanted.store (directShown);
+    directNow = directShown;
+    directFade = 0;
+    setLatencySamples (directShown ? masterDirect.latency() : masterStage.latency());   // the output stage's oversampling
     // K-weighting (ITU-R BS.1770): a shelf for the head, a high-pass for what the ear barely weighs.
     loudnessRate = sampleRate;
     kShelf.set (Dsp::Biquad::HighShelf, sampleRate, 1681.0f, 0.7071f, 4.0f);
@@ -245,6 +263,14 @@ void ReanimaProcessor::timerCallback()
         demoSettled = true;
         if (offerDemo && uiSample == nullptr && rawAudio == nullptr && ! loading.load() && sampleFile == juce::File())
             loadDemo();
+    }
+
+    // Modo directo: the delay the host compensates changes with it (told from here, the message thread)
+    if (const bool direct = paramValue (P::MstDirect) > 0.5f; direct != directShown)
+    {
+        directShown = direct;
+        directWanted.store (direct);
+        setLatencySamples (direct ? masterDirect.latency() : masterStage.latency());
     }
 
     // Creates effect modules for newly chosen rack types (never on the audio thread).
@@ -703,7 +729,7 @@ void ReanimaProcessor::serviceShots()
         }
         juce::String source;
         source << shotPrint << "|" << (paramValue (P::SliceThru) > 0.5f ? 1 : 0)
-               << "|" << juce::String (paramValue (P::SliceFade), 2) << "|";
+               << "|" << juce::String (paramValue (P::SliceFade), 2) << "|" << (paramValue (P::SliceShotHold) > 0.5f ? "S" : "T") << "|";
         for (const int at : slicePoints)
             source << at << ",";
         if (source != shotSource)
@@ -721,9 +747,17 @@ void ReanimaProcessor::serviceShots()
         const juce::ScopedLock lock (shotLock);
         inbox.swap (shotInbox);
     }
+    // a copy made again for engines B, C, D or F (with the sustain sources) takes the place of the one that played
+    // meanwhile; that one is let go once the table no longer has it (below)
+    std::vector<std::shared_ptr<const SampleData>> replaced;
     for (auto& d : inbox)
         if (d.job == shotJob.load() && d.slice >= 0 && (size_t) d.slice < shots.size())
+        {
+            if (shots[(size_t) d.slice] != nullptr)
+                replaced.push_back (std::move (shots[(size_t) d.slice]));
             shots[(size_t) d.slice] = std::move (d.data);
+        }
+    const bool allEngines = needsAllEngines();
 
     const int count = (int) shots.size();
     if (count > 0 && shotModeOn())
@@ -757,20 +791,23 @@ void ReanimaProcessor::serviceShots()
         // the next to analyse, one at a time: the one chosen, then its neighbours
         if (shotRunning.load() == 0)
             for (const int slice : { keep[0], keep[1], keep[2] })
-                if (shots[(size_t) slice] == nullptr)
+                if (shots[(size_t) slice] == nullptr || (allEngines && ! shots[(size_t) slice]->forAllEngines))
                 {
                     const int job = shotJob.load();
                     const int from = slicePoints[(size_t) slice];
                     const int length = std::max (1, data->loopInfo.length > 0 ? std::min (data->loopInfo.length, data->length) : data->length);
                     const int to = slice + 1 < count && paramValue (P::SliceThru) < 0.5f ? slicePoints[(size_t) slice + 1] : length;
                     const double fadeMs = paramValue (P::SliceFade);
+                    const bool hold = paramValue (P::SliceShotHold) > 0.5f;
+                    // the sustain sources of engines B, C, D and F (88 % of a copy's time without beds) only when the
+                    // engine needs them (13-12-2026): engine A and E play without them
                     ++shotRunning;
-                    shotPool.addJob ([this, job, data, slice, from, to, fadeMs]
+                    shotPool.addJob ([this, job, data, slice, from, to, fadeMs, hold, allEngines]
                     {
                         if (shotJob.load() == job)
                         {
                             auto audio = sliceShotAudio (*data, from, to, fadeMs);
-                            auto shot = SampleAnalysis::analyse (audio, data->sampleRate, data->name + P::u8 (" · trozo ") + juce::String (slice + 1), false, true);
+                            auto shot = SampleAnalysis::analyse (audio, data->sampleRate, data->name + P::u8 (" · trozo ") + juce::String (slice + 1), false, allEngines, hold);
                             if (shot != nullptr && shotJob.load() == job)
                             {
                                 const juce::ScopedLock lock (shotLock);
@@ -806,6 +843,13 @@ void ReanimaProcessor::serviceShots()
             ready = shotBridge.get();
         if (engine.shotTable[(size_t) k].load (std::memory_order_relaxed) != ready)
             engine.shotTable[(size_t) k].store (ready, std::memory_order_release);
+    }
+    if (! replaced.empty())
+    {
+        const unsigned generation = engine.shotGeneration.load() + 1;
+        engine.shotGeneration.store (generation, std::memory_order_release);
+        for (auto& old : replaced)
+            shotsRetired.emplace_back (std::move (old), generation);
     }
     // the copies taken out of the table: freed once the audio thread has seen it emptied and no note plays them
     const unsigned seen = engine.shotSeen.load (std::memory_order_acquire);
@@ -1559,6 +1603,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (audioParams[(size_t) P::StepFxOn] > 0.5f)
         stepFxShared.read (engine.stepFxPattern);
     engine.beginShotBlock (audioParams);         // Trozo ONE SHOT: the slice chosen, and the parameters as ONE SHOT's
+    engine.cpuGuard = ! isNonRealtime() && (wrapperType != wrapperType_Undefined || cpuGuardInTests);
     engine.process (buffer, *engineMidi, audioParams, bpm);
     if (isNonRealtime() && engine.rubberWanted.load())
     {
@@ -1573,6 +1618,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     mixPreview (buffer);
     measureOutput (buffer);     // the meter shows the level that enters the output stage (its 0 dB leaves at -4 dBFS)
     masterStage.setSettings (MasterStage::settingsFrom (audioParams.data(), &engine.globalModNow));
+    masterDirect.setSettings (MasterStage::settingsFrom (audioParams.data(), &engine.globalModNow));
     if (! skipMasterStageForTests)
         saturateOutput (buffer);
     // Nothing but numbers to the host (integral audit, 01-12-2026): a sample that is not one (NaN, infinite) can mute
@@ -1594,6 +1640,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             buffer.clear();
             engine.reset();
             masterStage.reset();
+            masterDirect.reset();
             nonFiniteBlocks.fetch_add (1, std::memory_order_relaxed);
             diagnostics->badSamples.fetch_add (1, std::memory_order_relaxed);
         }
@@ -2148,7 +2195,7 @@ bool ReanimaProcessor::previewFile (const juce::File& file)
         {
             juce::AudioFormatManager formats;
             formats.registerBasicFormats();
-            std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+            std::unique_ptr<juce::AudioFormatReader> reader (SampleAnalysis::openReader (formats, file));
             if (reader != nullptr && reader->sampleRate > 0.0 && ! stale())
             {
                 auto clip = std::make_unique<PreviewClip>();
@@ -2243,7 +2290,7 @@ MasterStage::Settings MasterStage::settingsFrom (const float* p, const std::arra
 void ReanimaProcessor::saturateOutput (juce::AudioBuffer<float>& buffer) noexcept
 {
     if (buffer.getNumChannels() >= 2)
-        masterStage.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples());
+        runMaster (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples());
     else if (buffer.getNumChannels() == 1)
     {
         // A mono bus: the same stage on one channel (the other side runs on a copy and is dropped).
@@ -2252,8 +2299,63 @@ void ReanimaProcessor::saturateOutput (juce::AudioBuffer<float>& buffer) noexcep
         {
             const int n = std::min (monoScratchSize, buffer.getNumSamples() - start);
             std::copy (x + start, x + start + n, monoScratch.begin());
-            masterStage.process (x + start, monoScratch.data(), n);
+            runMaster (x + start, monoScratch.data(), n);
         }
+    }
+}
+
+// The output stage in use (Modo directo or not). A switch changes the delay, so the sound has to jump in time: the
+// stage going out fades to silence over 5 ms, the one coming in starts clean and fades in over 5 ms once its delay
+// has passed (a gap of its delay, 0.5 to 3 ms, instead of a click or two copies out of phase).
+void ReanimaProcessor::runMaster (float* l, float* r, int n) noexcept
+{
+    const int fade = std::max (1, (int) std::lround (0.005 * getSampleRate()));
+    const bool want = directWanted.load (std::memory_order_relaxed);
+    if (want != directNow && directFade == 0)
+        directFade = fade;                                  // fading out
+    int start = 0;
+    while (start < n)
+    {
+        auto& stage = directNow ? masterDirect : masterStage;
+        if (directFade == 0)
+        {
+            stage.process (l + start, r + start, n - start);
+            return;
+        }
+        if (directFade > 0)
+        {
+            // the stage going out, down to silence
+            const int count = std::min (n - start, directFade);
+            stage.process (l + start, r + start, count);
+            for (int i = 0; i < count; ++i)
+            {
+                const float g = (float) (directFade - i - 1) / (float) fade;
+                l[start + i] *= g;
+                r[start + i] *= g;
+            }
+            directFade -= count;
+            start += count;
+            if (directFade == 0)
+            {
+                directNow = ! directNow;
+                (directNow ? masterDirect : masterStage).reset();
+                directFadeLength = (directNow ? masterDirect : masterStage).latency();
+                directFade = -(directFadeLength + fade);   // coming in: silent for its delay, then up
+            }
+            continue;
+        }
+        // the stage coming in: its delay in silence, then up over 5 ms
+        const int count = std::min (n - start, -directFade);
+        stage.process (l + start, r + start, count);
+        for (int i = 0; i < count; ++i)
+        {
+            const int done = directFadeLength + fade + directFade + i;      // samples since it came in
+            const float g = juce::jlimit (0.0f, 1.0f, (float) (done - directFadeLength) / (float) fade);
+            l[start + i] *= g;
+            r[start + i] *= g;
+        }
+        directFade += count;
+        start += count;
     }
 }
 
@@ -2454,7 +2556,7 @@ void ReanimaProcessor::startLoad (Load load)
         if (load.id != latestLoad.load())
             return;
 
-        runLoad (load);
+        runLoad (load, [this, id = load.id] { return id != latestLoad.load(); });
 
         const juce::ScopedLock lock (finishedLock);
         finished = std::make_unique<Load> (std::move (load));
@@ -2462,7 +2564,7 @@ void ReanimaProcessor::startLoad (Load load)
     });
 }
 
-void ReanimaProcessor::runLoad (Load& load)
+void ReanimaProcessor::runLoad (Load& load, const std::function<bool()>& giveUp)
 {
     if (load.audio == nullptr)
     {
@@ -2476,6 +2578,10 @@ void ReanimaProcessor::runLoad (Load& load)
         load.audio = std::move (audio);
     }
 
+    // one of the process's turns (SampleAnalysis::Turn): a newer load or the instance going leaves the queue
+    const SampleAnalysis::Turn turn (true, giveUp);
+    if (! turn.granted())
+        return;
     load.data = SampleAnalysis::analyse (*load.audio, load.rate, load.name, load.reverse, load.forAllEngines);
 }
 
@@ -2541,6 +2647,8 @@ void ReanimaProcessor::finishLoad (Load& load)
             setParam (P::SliceBy, (float) P::SliceTransients);
     }
     install (load.data, load.applyDetected, load.sameSound);
+    if (! load.data->forAllEngines)
+        upgradeInBackground (load.data, load.audio, load.rate, load.reverse);
     // A loop the analysis is sure of plays as a loop; in doubt the sample stays a one shot (the choice is the user's).
     if (load.fresh && load.data->loopInfo.likely)
     {
@@ -2587,6 +2695,63 @@ void ReanimaProcessor::finishLoad (Load& load)
         const auto& d = *load.data;
         setParam (P::StartPos, (float) ((d.onset + load.oldStart * (d.usableEnd - d.onset)) / d.length));
     }
+}
+
+void ReanimaProcessor::upgradeInBackground (const std::shared_ptr<SampleData>& analysed, std::shared_ptr<const juce::AudioBuffer<float>> audio,
+                                            double rate, bool reverse)
+{
+    if (audio == nullptr || analysed == nullptr)
+        return;
+    auto stop = std::make_shared<std::atomic<bool>> (false);
+    {
+        const juce::ScopedLock lock (upgradeBox->lock);
+        upgradeBox->owner = this;
+        upgradeBox->ready = nullptr;
+        upgradeBox->forSample = analysed.get();
+        if (upgradeBox->stop != nullptr)
+            upgradeBox->stop->store (true);         // one for an older sample is no longer wanted
+        upgradeBox->stop = stop;
+    }
+    auto box = upgradeBox;
+    const SampleData* forSample = analysed.get();
+    const juce::String name = analysed->name;
+    upgrader.removeAllJobs (false, 0);
+    upgrader.addJob ([box, forSample, audio, rate, reverse, name, stop]
+    {
+        {
+            const juce::ScopedLock lock (box->lock);
+            if (box->owner == nullptr || box->forSample != forSample || stop->load())
+                return;
+        }
+        const SampleAnalysis::Turn turn (false, [&stop] { return stop->load(); });
+        if (! turn.granted())
+            return;
+        SampleAnalysis::cancelFlag = stop.get();
+        auto full = SampleAnalysis::analyse (*audio, rate, name, reverse, true);
+        SampleAnalysis::cancelFlag = nullptr;
+        const juce::ScopedLock lock (box->lock);
+        if (box->owner != nullptr && box->forSample == forSample && full != nullptr)
+        {
+            box->ready = std::move (full);
+            box->owner->triggerAsyncUpdate();
+        }
+    });
+}
+
+// Message thread: the analysis for all engines in place of the one for engine A, if it is still of the sample in use
+// (the same sound: only the other engines' part is new, as when a change of engine asks for it).
+void ReanimaProcessor::installUpgrade()
+{
+    std::shared_ptr<SampleData> full;
+    const SampleData* forSample = nullptr;
+    {
+        const juce::ScopedLock lock (upgradeBox->lock);
+        full = std::move (upgradeBox->ready);
+        forSample = upgradeBox->forSample;
+    }
+    if (full == nullptr || loading.load() || uiSample == nullptr || uiSample.get() != forSample || uiSample->forAllEngines)
+        return;
+    install (full, false, true);
 }
 
 juce::String ReanimaProcessor::takeLoadError()
@@ -2713,7 +2878,7 @@ void ReanimaProcessor::applyDetected (const SampleData& data)
 // Fijar ADSR (closed, the envelope stays too). A project or a preset never comes through here.
 void ReanimaProcessor::startFresh()
 {
-    constexpr int keep[] = { P::Volume, P::Pan, P::MonoOut, P::MonoBass, P::SnapC, P::EnvLock,
+    constexpr int keep[] = { P::Volume, P::Pan, P::MonoOut, P::MonoBass, P::SnapC, P::EnvLock, P::MstDirect,
                              P::PolyMode, P::Glide, P::BendRange, P::AtAmount, P::VibDepth, P::VibRate, P::VelAmp };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
     const bool lockEnvelope = paramValue (P::EnvLock) > 0.5f;
@@ -3300,6 +3465,7 @@ void ReanimaProcessor::handleAsyncUpdate()
     }
     if (done != nullptr)
         finishLoad (*done);
+    installUpgrade();
     finishDice();
     serviceShots();         // a slice of Trozo ONE SHOT analysed: playable at once
     // Deshacer / Rehacer asked for while the analysis ran: now, one after another (each may start another analysis)
@@ -3704,9 +3870,11 @@ void setupWith (Get&& get, Set&& set, Type&& setType, const SampleData* sample, 
                              P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR, P::TransientMs, P::MonoBass,
                              P::PlayMode, P::LoopWarp, P::LoopSync, P::LoopBeats, P::LoopAlgo,
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
-                             P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv, P::SliceShot, P::SliceShotPick,
+                             P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv, P::SliceShot, P::SliceShotPick, P::SliceShotHold,
                              // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
                              P::ExprCC, P::KeySnap,
+                             // how the player plays live (13-12-2026): Modo directo
+                             P::MstDirect,
                              // the key of the song: a preset or the dice play in it (one that names a key still sets it)
                              P::KeySource, P::KeyRoot, P::KeyScale };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
@@ -3878,6 +4046,13 @@ void ReanimaProcessor::fillDiceJob (DiceJob& j, int kind) const
     j.seq = seqPattern();
     j.step = stepFxPattern();
     j.pinned = snapPinned();
+    if (shotModeOn())
+        if (auto copy = shotSounding())
+        {
+            j.shot = std::move (copy);
+            const double loopStart = uiSample != nullptr && uiSample->length > 0 ? uiSample->onset / (double) uiSample->length : 0.0;
+            j.shotStart = (float) juce::jlimit (0.0, 0.99, std::max (0.0, ((double) paramValue (P::StartPos) - loopStart) / std::max (1.0e-6, 1.0 - loopStart)));
+        }
 }
 
 void ReanimaProcessor::workOutDice (DiceJob& j) const
@@ -3894,6 +4069,12 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
     const auto setType = [&set] (int slot, int type) { fxTypeWith (set, slot, type); };
     const auto measure = [this, &j] (float* loudest = nullptr, bool chord = false, float* monoLoss = nullptr)
     {
+        if (j.shot != nullptr)
+        {
+            auto p = j.p;
+            SynthEngine::shotParams (p, *j.shot, j.shotStart);
+            return measureOf (j.shot, p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss);
+        }
         return measureOf (j.sample, j.p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss);
     };
     const bool measured = j.sample != nullptr;
@@ -3922,7 +4103,15 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
             if (r.arp)    { j.seq = r.arpPattern; j.seqSet = true; }
             if (r.stepFx) { j.step = r.stepFxPattern; j.stepSet = true; }
             const int chosen = (int) get (P::Engine);
-            if (! j.sample->forAllEngines && chosen != P::EngineRebuild && chosen != P::EngineGranular)
+            if (j.shot != nullptr && ! j.shot->forAllEngines && chosen != P::EngineRebuild && chosen != P::EngineGranular)
+            {
+                auto full = SampleAnalysis::analyse (j.shot->audio, j.shot->sampleRate, j.shot->name, false, true, get (P::SliceShotHold) > 0.5f);
+                if (full == nullptr)
+                    break;
+                j.shot = std::move (full);
+                setup (r.values, r.fx);
+            }
+            if (j.shot == nullptr && ! j.sample->forAllEngines && chosen != P::EngineRebuild && chosen != P::EngineGranular)
             {
                 auto full = j.raw != nullptr ? SampleAnalysis::analyse (*j.raw, j.rawRate, j.sample->name, j.reverse, true) : nullptr;
                 if (full == nullptr)

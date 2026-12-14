@@ -664,8 +664,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Posición en el estéreo. |
 | (sin nombre) | Graves mono: por debajo de esta frecuencia el sonido sale en mono, para que los graves suenen sólidos y no se cancelen en mono. 0 lo desactiva. |
 | Mono | Mono: suma los dos canales en uno, después de los efectos. Para comprobar cómo suena en mono o centrar el sonido. |
-| 100 % | Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez. |
-| Alt. máx. | Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes. |
+| 100 % | Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez. |
 | chdKeys | Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera. |
 | ◀ | Muestra una octava más grave. Se ilumina si suena una nota a la izquierda, fuera de la vista. |
 | ▶ | Muestra una octava más aguda. Se ilumina si suena una nota a la derecha, fuera de la vista. |

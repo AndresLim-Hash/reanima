@@ -380,6 +380,21 @@ float WaveformView::param (int index) const
             }
             default: break;
         }
+    // Tal cual (13-12-2026): the slice's own shape, as SynthEngine::shotParams plays it (only Release is the knob's)
+    if (shotShown != nullptr && proc.paramValue (P::SliceShotHold) < 0.5f && (int) proc.paramValue (P::EnvMode) != P::EnvSynth)
+    {
+        const auto& own = shotShown->detected;
+        switch (index)
+        {
+            case P::AmpA:        return own.attack * 1000.0f;
+            case P::AmpCurve:    return own.curve;
+            case P::AmpD:        return own.decay * 1000.0f;
+            case P::AmpS:        return own.sustain;
+            case P::AmpFade:     return own.fadeDbPerSec;
+            case P::SustainType: return (float) P::SustainNatural;
+            default: break;
+        }
+    }
     return proc.paramValue (index);
 }
 
@@ -443,7 +458,9 @@ WaveformView::Geometry WaveformView::geometry (bool useFrozenView) const
 // The tab at the top of the start line: the obvious place to grab it.
 juce::Rectangle<float> WaveformView::startTab (const Geometry& g) const
 {
-    return { g.xFor (g.startSeconds) - 1.0f, g.area.getY(), 58.0f, 16.0f };
+    // 13-12-2026: at mid-height, as EDICIÓN draws its INICIO (the top hid the ADSR's attack); its look too.
+    constexpr float tabW = 52.0f, tabH = 16.0f;
+    return { g.xFor (g.startSeconds), g.area.getCentreY() - tabH * 0.5f, tabW, tabH };
 }
 
 juce::Point<float> WaveformView::handlePos (const Geometry& g, int handle) const
@@ -613,8 +630,12 @@ int WaveformView::handleAt (juce::Point<float> p) const
         return -1;
 
     const auto g = geometry (false);
+    // Tal cual: the slice's shape is its own; only Release's handle moves (13-12-2026)
+    const bool ownShape = shotShown != nullptr && proc.paramValue (P::SliceShotHold) < 0.5f && (int) proc.paramValue (P::EnvMode) != P::EnvSynth;
     for (int h = NumHandles - 1; h >= 0; --h)
     {
+        if (ownShape && h != HRelease)
+            continue;
         const auto pos = handlePos (g, h);
         if (g.visible (pos.x) && pos.getDistanceFrom (p) < handleRadius)
             return h;
@@ -1031,12 +1052,14 @@ void WaveformView::paintStart (juce::Graphics& gfx, const SampleData& s, const G
     gfx.setColour (Theme::accent);
     gfx.fillRect (x - 1.0f, area.getY(), 2.0f, area.getHeight());
 
-    // Tab at the top, and the exact place at the bottom.
+    // Tab at mid-height with a dark rim (as EDICIÓN's), and the exact place at the bottom.
     const auto tab = startTab (g);
+    gfx.setColour (Theme::well);
+    gfx.fillRoundedRectangle (tab.expanded (1.0f), 4.0f);
     gfx.setColour (active ? Theme::accent.brighter (0.25f) : Theme::accent);
     gfx.fillRoundedRectangle (tab, 3.0f);
     gfx.setColour (Theme::well);
-    gfx.setFont (Theme::caps (10.0f));
+    gfx.setFont (Theme::caps (9.5f));
     gfx.drawText ("INICIO", tab, juce::Justification::centred);
 
     juce::Path foot;
@@ -1052,7 +1075,7 @@ void WaveformView::paintStart (juce::Graphics& gfx, const SampleData& s, const G
                                                         : (ms > 0.0 ? "+" : "") + juce::String (ms, ms < 100.0 ? 1 : 0) + " ms";
         gfx.setFont (Theme::font (11.0f, true));
         const float w = (float) juce::GlyphArrangement::getStringWidthInt (Theme::font (11.0f, true), text) + 12.0f;
-        const auto bubble = juce::Rectangle<float> (x + 6.0f, tab.getBottom() + 4.0f, w, 16.0f);
+        const auto bubble = juce::Rectangle<float> (x + 6.0f, g.area.getY() + 4.0f, w, 16.0f);       // at the top (the tab is lower)
         gfx.setColour (Theme::panelTop.withAlpha (0.9f));
         gfx.fillRoundedRectangle (bubble, 3.0f);
         gfx.setColour (Theme::accent);
@@ -1405,8 +1428,10 @@ void WaveformView::paint (juce::Graphics& gfx)
 
             gfx.setColour (Theme::accent2.withAlpha (0.8f));
             gfx.setFont (Theme::font (10.0f, true));
+            const bool ownShape = shotShown != nullptr && proc.paramValue (P::SliceShotHold) < 0.5f && ! synthMode;
             gfx.drawText (synthMode ? P::u8 ("RESULTADO · SINTETIZADOR: el sample queda plano y sólo manda tu ADSR")
-                                    : P::u8 ("RESULTADO · REMODELAR: tu ADSR sobre la forma propia del sample"),
+                                    : ownShape ? P::u8 ("TAL CUAL: el trozo con su propia forma; sólo manda el Release")
+                                               : P::u8 ("RESULTADO · REMODELAR: tu ADSR sobre la forma propia del sample"),
                           (int) area.getX() + 4, (int) area.getY() + 2, (int) area.getWidth() - 8, 12, juce::Justification::centredRight);
         }
 

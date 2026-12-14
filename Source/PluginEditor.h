@@ -229,6 +229,9 @@ class ReanimaEditor : public juce::AudioProcessorEditor,
                       private juce::Timer
 {
 public:
+    // Altura máxima (the double click on the window's title bar, the size menu), and back to the size before
+    void toggleFullHeight();
+
     explicit ReanimaEditor (ReanimaProcessor&);
     ~ReanimaEditor() override;
 
@@ -365,9 +368,9 @@ private:
     std::unique_ptr<Choice> engineChoice;
     OutputMeter* meter = nullptr;
     juce::TextButton* sizeButton = nullptr;
-    juce::TextButton* heightButton = nullptr;       // Altura máxima, and back
     float scaleBeforeHeight = 0.0f;
-    void toggleFullHeight();
+    void* hookedWindow = nullptr;                   // the host's window whose title bar gives the full height
+    int hostWindowTicks = 29;
     float fullHeightScale() const;
     juce::TextButton undoButton { "Deshacer" }, redoButton { "Rehacer" }, helpButton { "?" };
     // The keyboard under the window: opened and closed by this button only (13-12-2026, the user: the sampler's keyboard

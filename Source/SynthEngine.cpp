@@ -1653,6 +1653,7 @@ public:
     juce::uint32 getOrder() const noexcept { return order; }
     float getPitch() const noexcept { return pitch; }
     float fadeLevel() const noexcept { return fadeGain; }       // 1 down to 0 while fading out
+    float envelopeNow() const noexcept { return ampLevel; }     // the amp envelope at the end of the last block
     void stopImmediately() noexcept
     {
         active = false;
@@ -5313,6 +5314,30 @@ std::shared_ptr<const SampleData> SynthEngine::setSample (std::shared_ptr<const 
     return newSample;
 }
 
+void SynthEngine::shotParams (ParamSnapshot& p, const SampleData& shot, float start) noexcept
+{
+    p[P::PlayMode] = (float) P::PlayOneShot;
+    p[P::StartPos] = start;
+    p[P::EndPos] = 1.0f;
+    p[P::FadeIn] = 0.0f;
+    p[P::FadeOut] = 0.0f;
+    p[P::LoopOn] = 0.0f;
+    // Tal cual (13-12-2026): each slice keeps its own shape (its detected attack, decay, sustain and fade), so that
+    // engine A plays it as it is, to its end; Release (the knob) still says how a key let go ends it. Before, a
+    // slice took the envelope of the loop (in LOOP, a gate of 1 ms in and 30 ms out) and engine A reshaped it to
+    // that: a slice of a drum loop held for as long as the key, 1.5 dB from itself at best. Sostener: as before.
+    if (p[P::SliceShotHold] < 0.5f && (int) p[P::EnvMode] != P::EnvSynth)
+    {
+        const auto& own = shot.detected;
+        p[P::AmpA] = own.attack * 1000.0f;
+        p[P::AmpCurve] = own.curve;
+        p[P::AmpD] = own.decay * 1000.0f;
+        p[P::AmpS] = own.sustain;
+        p[P::AmpFade] = own.fadeDbPerSec;
+        p[P::SustainType] = (float) P::SustainNatural;
+    }
+}
+
 const SampleData* SynthEngine::beginShotBlock (ParamSnapshot& p) noexcept
 {
     const bool active = shotWanted (p);
@@ -5341,12 +5366,7 @@ const SampleData* SynthEngine::beginShotBlock (ParamSnapshot& p) noexcept
     {
         const double loopStart = sample->length > 0 ? sample->onset / (double) sample->length : 0.0;
         const double moved = std::max (0.0, ((double) p[P::StartPos] - loopStart) / std::max (1.0e-6, 1.0 - loopStart));
-        p[P::PlayMode] = (float) P::PlayOneShot;
-        p[P::StartPos] = (float) juce::jlimit (0.0, 0.99, moved);
-        p[P::EndPos] = 1.0f;
-        p[P::FadeIn] = 0.0f;
-        p[P::FadeOut] = 0.0f;
-        p[P::LoopOn] = 0.0f;
+        shotParams (p, *shotNow, (float) juce::jlimit (0.0, 0.99, moved));
     }
     return shotNow;
 }
@@ -5646,6 +5666,21 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
 
     if (buffer.getNumChannels() < 2)
         return;
+    struct LoadClock
+    {
+        SynthEngine& e;
+        int num;
+        juce::int64 from = juce::Time::getHighResolutionTicks();
+        ~LoadClock()
+        {
+            if (e.cpuGuard && num > 0)
+                e.lastLoad = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - from) * e.sampleRate / num;
+        }
+    } clock { *this, buffer.getNumSamples() };
+    if (cpuGuard)
+        guardCpu();
+    else
+        lastLoad = 0.0;
     takeBeatCuts();
     manageTransport (p);
     grainBudget = 6;
@@ -6379,6 +6414,24 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p
                 v->release();
         }
         heldNotes.clear();
+    }
+}
+
+void SynthEngine::guardCpu() noexcept
+{
+    const int count = lastLoad > 0.85 ? 2 : lastLoad > 0.6 ? 1 : 0;
+    for (int k = 0; k < count; ++k)
+    {
+        Voice* quietest = nullptr;
+        for (auto& v : voices)
+            if (v->isActive() && v->isReleased() && ! v->isFading() && v.get() != transportVoice
+                && (quietest == nullptr || v->envelopeNow() < quietest->envelopeNow()
+                    || (v->envelopeNow() == quietest->envelopeNow() && v->getOrder() < quietest->getOrder())))
+                quietest = v.get();
+        if (quietest == nullptr)
+            return;
+        quietest->fadeOut (0.02f);
+        guardFades.fetch_add (1, std::memory_order_relaxed);
     }
 }
 

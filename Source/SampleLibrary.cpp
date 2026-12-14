@@ -204,7 +204,7 @@ juce::uint64 printOfFile (const juce::File& file)
 {
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (file));
+    std::unique_ptr<juce::AudioFormatReader> r (SampleAnalysis::openReader (formats, file));
     return r != nullptr && r->sampleRate > 0.0 && r->lengthInSamples > 0 ? printOf (*r) : 0;
 }
 
@@ -990,7 +990,7 @@ void Catalogue::run()
 
 void Catalogue::readLight (Entry& e, const juce::File& file)
 {
-    std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (file));
+    std::unique_ptr<juce::AudioFormatReader> r (SampleAnalysis::openReader (formats, file));
     if (r == nullptr || r->sampleRate <= 0.0 || r->lengthInSamples <= 0)
     {
         e.error = u8 ("No se puede leer: formato no admitido o archivo dañado");
@@ -1268,7 +1268,7 @@ bool Catalogue::analyseSome (int index, int count)
             readLight (e, file);
         if (e.stage == 1)
         {
-            std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (file));
+            std::unique_ptr<juce::AudioFormatReader> r (SampleAnalysis::openReader (formats, file));
             if (r != nullptr && r->sampleRate > 0.0 && r->lengthInSamples > 0)
             {
                 const int len = (int) std::min<juce::int64> (r->lengthInSamples, (juce::int64) (listenSeconds * r->sampleRate));

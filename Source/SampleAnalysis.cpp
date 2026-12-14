@@ -1,3 +1,6 @@
+#include <thread>
+#include <condition_variable>
+#include <mutex>
 #include "SampleAnalysis.h"
 #include <complex>
 #include "Reconstruct.h"
@@ -692,9 +695,19 @@ void analysePartials (SampleData& d, const std::vector<float>& mono)
     };
 
     for (int k = 0; k < K; ++k) current[(size_t) k] = chosen[(size_t) k].bin;
-    for (int f = refFrame; f < pm.numFrames; ++f) track (f);
+    // The longest part of the analysis for all engines (2.7 s on a long pad): a cancelled one stops here (analyse
+    // then returns nothing). What is half made is emptied, so that nothing after (splitPartials, tunePartials, still
+    // run on the way out) reads a model that looks whole and is not: a model left as it was crashed splitPartials.
+    const auto stopped = [&pm] (int f)
+    {
+        if ((f & 31) != 0 || SampleAnalysis::cancelFlag == nullptr || ! SampleAnalysis::cancelFlag->load (std::memory_order_relaxed))
+            return false;
+        pm = std::decay_t<decltype (pm)> {};
+        return true;
+    };
+    for (int f = refFrame; f < pm.numFrames; ++f) { if (stopped (f)) return; track (f); }
     for (int k = 0; k < K; ++k) current[(size_t) k] = chosen[(size_t) k].bin;
-    for (int f = refFrame - 1; f >= 0; --f) track (f);
+    for (int f = refFrame - 1; f >= 0; --f) { if (stopped (f)) return; track (f); }
 
     // The partials of a frame cannot hold more power than the sound has there (measured over the same window).
     // Peaks read off a noisy spectrum each take the level of its loudest bin near them, and many of them added up
@@ -1503,12 +1516,90 @@ juce::File audioFileFromText (const juce::String& text)
     return {};
 }
 
+namespace
+{
+// No threads of its own: nothing outlives the instances, which leave the queue before they go.
+struct TurnState
+{
+    std::mutex lock;
+    std::condition_variable changed;
+    int running = 0, urgentWaiting = 0;
+};
+TurnState& turns()
+{
+    static TurnState state;
+    return state;
+}
+}
+
+namespace { std::atomic<int> limitForTest { -1 }; }
+
+int Turn::limit() noexcept
+{
+    // half the machine's threads (8 here, of 16): 16 instances sound 0.8 s later than with no limit (6.3 s against 5.5;
+    // with 4 turns 8.9 s) and the other half is left to the host
+    static const int n = juce::jlimit (2, 8, (int) std::thread::hardware_concurrency() / 2);
+    const int forced = limitForTest.load();
+    return forced < 0 ? n : (forced == 0 ? std::max (2, (int) std::thread::hardware_concurrency()) : forced);
+}
+
+void Turn::setLimitForTest (int n) noexcept { limitForTest = n; }
+
+int Turn::running() noexcept
+{
+    auto& t = turns();
+    const std::lock_guard<std::mutex> lock (t.lock);
+    return t.running;
+}
+
+Turn::Turn (bool urgent, const std::function<bool()>& giveUp)
+{
+    auto& t = turns();
+    std::unique_lock<std::mutex> lock (t.lock);
+    const auto free = [&] { return urgent ? t.running < limit() : t.running < limit() - 1 && t.urgentWaiting == 0; };
+    if (urgent)
+        ++t.urgentWaiting;
+    while (! free())
+    {
+        if (giveUp != nullptr && giveUp())
+            break;
+        t.changed.wait_for (lock, std::chrono::milliseconds (20));
+    }
+    if (urgent)
+        --t.urgentWaiting;
+    held = free();
+    if (held)
+        ++t.running;
+    t.changed.notify_all();
+}
+
+Turn::~Turn()
+{
+    if (! held)
+        return;
+    auto& t = turns();
+    {
+        const std::lock_guard<std::mutex> lock (t.lock);
+        --t.running;
+    }
+    t.changed.notify_all();
+}
+
+std::unique_ptr<juce::AudioFormatReader> openReader (juce::AudioFormatManager& formats, const juce::File& file)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr && file.existsAsFile())
+        if (auto stream = file.createInputStream())
+            reader.reset (formats.createReaderFor (std::move (stream)));
+    return reader;
+}
+
 bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate)
 {
     juce::AudioFormatManager fm;
     fm.registerBasicFormats();
 
-    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+    std::unique_ptr<juce::AudioFormatReader> reader (openReader (fm, file));
     if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0)
         return false;
 
@@ -2494,7 +2585,7 @@ SampleData::LoopInfo analyseLoop (const juce::AudioBuffer<float>& source, double
 }
 
 std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, double sr,
-                                     const juce::String& name, bool reverse, bool forAllEngines)
+                                     const juce::String& name, bool reverse, bool forAllEngines, bool beds)
 {
     auto d = std::make_shared<SampleData>();
     const int n = source.getNumSamples();
@@ -2916,12 +3007,19 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
     for (size_t i = 0; i < d->modelTable.size(); ++i)
         d->modelTable[i] = std::max (1.0e-3f, d->modelAt ((double) i * SampleData::modelHop));
 
+    const auto cancelled = [] { return cancelFlag != nullptr && cancelFlag->load (std::memory_order_relaxed); };
+    if (cancelled())
+        return nullptr;
     if (forAllEngines)
     {
         analysePartials (*d, mono);
+        if (cancelled())
+            return nullptr;
         tunePartials (*d);
         splitPartials (*d);
         colourBands (*d);
+        if (cancelled())
+            return nullptr;
 
         // Sustain sources: at the sustain point (Sostenido) and the last part of the
         // audible sample (Natural, so the original plays almost to the end).
@@ -2930,6 +3028,8 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
         buildSource (*d, d->late, std::max (d->onset, d->usableEnd - lateLen));
         measureColour (*d, mono);
         d->forAllEngines = true;
+        if (cancelled())
+            return nullptr;
     }
 
     measureExcitation (*d, mono);
@@ -2956,7 +3056,16 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
                 y[i] = hp.process (0, y[i]);
         }
     }
-    Reconstruct::buildBeds (*d);
+    // Without beds (Trozo ONE SHOT Tal cual, 13-12-2026): engine A then plays the sound as it is and it ends where it
+    // ends; the beds were most of the time and memory of a slice's copy (1-2 s and 34 MB, whatever its length).
+    if (cancelled())
+        return nullptr;
+    if (beds)
+        Reconstruct::buildBeds (*d);
+    else
+        Reconstruct::silentBeds (*d);
+    if (cancelled())
+        return nullptr;
 
     detectLoop (*d, mono);
     releaseFromHits (*d);

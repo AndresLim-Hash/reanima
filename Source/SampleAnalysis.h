@@ -2,6 +2,8 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <array>
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -294,6 +296,9 @@ void setSustainNoAntiphase (bool on) noexcept;
 
 // Reads an audio file (max 2 channels, max 2 minutes). Returns false on failure.
 bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate);
+// A reader for a file, by its name and, if that fails, by its content: a FLAC saved as .wav (14-12-2026, Kick_04.wav
+// of the library) did not load, because the format was chosen only by the extension.
+std::unique_ptr<juce::AudioFormatReader> openReader (juce::AudioFormatManager& formats, const juce::File& file);
 
 // Only the loop detection of analyse (the same, with a plain envelope): for measuring it over a library.
 SampleData::LoopInfo analyseLoop (const juce::AudioBuffer<float>& source, double sr, const juce::String& name);
@@ -305,10 +310,36 @@ bool isAudioFile (const juce::File& file);
 // A file named by a drag that arrives as text: a path, or a file:// URL (one per line; the first audio file).
 juce::File audioFileFromText (const juce::String& text);
 
+// 14-12-2026: a flag that stops the analysis running on this thread between its stages (nullptr: never). analyse
+// then returns nullptr. For the background analysis for all engines, so that a plugin removed meanwhile does not
+// wait for it to finish; unset, the analysis is the same as ever.
+inline thread_local const std::atomic<bool>* cancelFlag = nullptr;
+
+// A turn to analyse, shared by every instance in the process (14-12-2026). Live opening a set with 16 instances ran 16
+// analyses at once on 16 cores, and Live's own audio threads were held back: Reanima's log counted 328 blocks late in
+// 5 s while the set opened (the instances' own work stayed under 0.4 ms of the 1.33 a block has: ReanimaAudit
+// cargavarias). Loading a sample (urgent) takes one of `limit` turns (half the machine's threads, 2 to 8); the analysis for all engines in the background
+// leaves one turn free for loads and waits while any load waits. `giveUp` is asked every 20 ms while waiting: an
+// instance removed, or a sample no longer wanted, leaves the queue at once (granted() is then false).
+class Turn
+{
+public:
+    Turn (bool urgent, const std::function<bool()>& giveUp);
+    ~Turn();
+    bool granted() const noexcept { return held; }
+    static int limit() noexcept;
+    static int running() noexcept;      // for tests: how many analyses hold a turn now
+    static void setLimitForTest (int n) noexcept;   // for tests: 0 = as many as the machine's threads
+private:
+    bool held = false;
+    Turn (const Turn&) = delete;
+    Turn& operator= (const Turn&) = delete;
+};
+
 // Engine A only needs the landmarks and the beds, a fraction of the work. The models of the
 // other engines are left out when `forAllEngines` is false.
 std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, double sampleRate,
-                                     const juce::String& name, bool reverse, bool forAllEngines = true);
+                                     const juce::String& name, bool reverse, bool forAllEngines = true, bool beds = true);
 
 juce::String midiNoteName (float midi);   // Ableton naming: 60 = C3
 

@@ -50,16 +50,26 @@ public:
     // the true peak within 0.08 dB up to 0.9 of Nyquist (20 kHz at 44.1), 0.16 dB up to 0.95 of it.
     static constexpr int phases = 8, taps = 64;
     static constexpr float margin = 0.9942601f;       // 0.05 dB under the ceiling: what the reading may miss
+    // Modo directo (13-12-2026): 16 taps (8 samples of delay) and a 0.75 ms lookahead (about 1 ms in all), for playing live with the least
+    // delay; it reads the true peak less exactly (the margin below covers it) and its ramp is shorter. Off: as approved.
+    static inline int directTaps = 16;                       // inline: the tests sweep it
+    // 0.75 ms: at 0.15 ms the bass's attacks got 6 dB more highs when limited (the user heard it, 13-12-2026); from
+    // 0.75 ms they are within 0.5 dB of the approved limiter's (ReanimaAudit directobarrido)
+    static inline float directLookaheadMs = 0.75f;        // inline: the tests sweep it
+    static constexpr float directMargin = 0.9885531f;    // 0.1 dB under the ceiling
 
-    void prepare (double sampleRate)
+    void prepare (double sampleRate, bool direct = false)
     {
         rate = sampleRate;
-        look = std::max (8, (int) std::lround (lookaheadMs * 0.001 * sampleRate));
+        tp = direct ? directTaps : taps;
+        run = (tp + 1 + 3) / 4 * 4;
+        safety = direct ? directMargin : margin;
+        look = std::max (direct ? 4 : 8, (int) std::lround ((direct ? directLookaheadMs : lookaheadMs) * 0.001 * sampleRate));
         holdSamples = (int) std::lround (holdMs * 0.001 * sampleRate);
-        delay = taps / 2 + look;
+        delay = tp / 2 + look;
         // The interpolator: a Kaiser-windowed sinc at the host's Nyquist, phases * taps + 1 points (its phase 0 is
         // the sample itself).
-        const int length = phases * taps + 1, centre = phases * taps / 2;
+        const int length = phases * tp + 1, centre = phases * tp / 2;
         std::vector<double> h ((size_t) length);
         const double beta = 10.0, i0b = besselI0 (beta);
         for (int i = 0; i < length; ++i)
@@ -73,10 +83,10 @@ public:
         for (int k = 0; k < phases; ++k)
         {
             coef[(size_t) k].fill (0.0f);
-            for (int j = 0; j <= taps; ++j)
+            for (int j = 0; j <= tp; ++j)
             {
                 const int i = k + phases * j;
-                coef[(size_t) k][(size_t) (taps - j)] = i < length ? (float) h[(size_t) i] : 0.0f;
+                coef[(size_t) k][(size_t) (tp - j)] = i < length ? (float) h[(size_t) i] : 0.0f;
             }
         }
         const int ring = 1;
@@ -129,23 +139,23 @@ public:
             // the true peak around the sample half the interpolator back (taps / 2)
             history[0][(size_t) historyPos] = l[i];
             history[1][(size_t) historyPos] = r[i];
-            history[0][(size_t) (historyPos + taps + 1)] = l[i];
-            history[1][(size_t) (historyPos + taps + 1)] = r[i];
+            history[0][(size_t) (historyPos + tp + 1)] = l[i];
+            history[1][(size_t) (historyPos + tp + 1)] = r[i];
             float peak = 0.0f;
             for (int ch = 0; ch < 2; ++ch)
             {
-                const float* x = history[(size_t) ch].data() + historyPos + 1;     // x[taps] is the newest
-                peak = std::max (peak, std::abs (x[taps / 2]));
+                const float* x = history[(size_t) ch].data() + historyPos + 1;     // x[tp] is the newest
+                peak = std::max (peak, std::abs (x[tp / 2]));
                 for (int k = 1; k < phases; ++k)
-                    peak = std::max (peak, std::abs (dot (coef[(size_t) k].data(), x)));
+                    peak = std::max (peak, std::abs (dot (coef[(size_t) k].data(), x, run)));
             }
-            historyPos = historyPos == taps ? 0 : historyPos + 1;
+            historyPos = historyPos == tp ? 0 : historyPos + 1;
             // a sample's gain covers the stretch on either side of it
             const float around = std::max (peak, lastPeak);
             lastPeak = peak;
 
             // the gain this peak needs, a release that slows while the reduction lasts
-            const float limit = threshold * margin;
+            const float limit = threshold * safety;
             const float need = threshold > 0.0f && around > limit ? limit / around : 1.0f;
             if (need < envelope)
             {
@@ -198,14 +208,14 @@ public:
     }
 
 private:
-    static float dot (const float* c, const float* x) noexcept
+    static float dot (const float* c, const float* x, int count) noexcept
     {
        #if MASTER_SSE
         __m128 a = _mm_setzero_ps(), b = _mm_setzero_ps();
-        for (int j = 0; j < padded; j += 8)
+        for (int j = 0; j < count; j += 8)
         {
             a = _mm_add_ps (a, _mm_mul_ps (_mm_loadu_ps (c + j), _mm_loadu_ps (x + j)));
-            if (j + 4 < padded)
+            if (j + 4 < count)
                 b = _mm_add_ps (b, _mm_mul_ps (_mm_loadu_ps (c + j + 4), _mm_loadu_ps (x + j + 4)));
         }
         a = _mm_add_ps (a, b);
@@ -214,7 +224,7 @@ private:
         return _mm_cvtss_f32 (a);
        #else
         float v = 0.0f;
-        for (int j = 0; j < padded; ++j)
+        for (int j = 0; j < count; ++j)
             v += c[j] * x[j];
         return v;
        #endif
@@ -274,7 +284,8 @@ private:
     };
 
     double rate = 48000.0;
-    int look = 72, delay = 88, ringSize = 1;
+    int look = 72, delay = 88, ringSize = 1, tp = taps, run = (taps + 1 + 3) / 4 * 4;
+    float safety = margin;
     static constexpr int padded = (taps + 1 + 3) / 4 * 4;
     std::array<std::array<float, padded>, phases> coef {};
     std::array<std::array<float, 2 * (taps + 1) + padded>, 2> history {};     // room to read a padded stretch
@@ -326,18 +337,24 @@ public:
 
     // Tests: 1 = 2x, 2 = 4x, 3 = 8x (0: four times, twice at 88.2 kHz and above).
     static inline int oversamplingOrder = 0;
+    // Tests: which parts of Modo directo are used (1: its oversampling, 2: its limiter).
+    static inline int directParts = 3;
     static inline bool maxQuality = false;
 
-    void prepare (double sampleRate, int maxBlock)
+    // direct: Modo directo (13-12-2026), the stage with the least delay for playing live: minimum-phase (IIR)
+    // oversampling instead of linear-phase, and the limiter's short lookahead. Off, as approved.
+    void prepare (double sampleRate, int maxBlock, bool direct = false)
     {
         using OS = juce::dsp::Oversampling<float>;
         rate = sampleRate;
         order = oversamplingOrder > 0 ? oversamplingOrder : (sampleRate < 60000.0 ? 2 : 1);
-        oversampling = std::make_unique<OS> (2, (size_t) order, OS::filterHalfBandFIREquiripple, maxQuality, true);
+        const bool iir = direct && (directParts & 1) != 0;
+        oversampling = std::make_unique<OS> (2, (size_t) order, iir ? OS::filterHalfBandPolyphaseIIR : OS::filterHalfBandFIREquiripple,
+                                             iir ? true : maxQuality, true);
         oversampling->initProcessing ((size_t) chunk);
         oversampling->reset();
         osRate = sampleRate * (double) (1 << order);
-        limiter.prepare (sampleRate);
+        limiter.prepare (sampleRate, direct && (directParts & 2) != 0);
         (void) maxBlock;
         reset();
     }

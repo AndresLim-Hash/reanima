@@ -1415,6 +1415,7 @@ MasterPanel::MasterPanel (ReanimaProcessor& p) : Section ("MASTER", Theme::silve
     add (std::make_unique<Choice> (st, P::MstCircuit, false), 1.2f);     // Suave / Intenso (29-11-2026) / Denso (06-12-2026)
     add (std::make_unique<Choice> (st, P::MstColour, false), 0.8f);      // Denso's colour
     add (std::make_unique<Toggle> (st, P::MstLimiterOn), 1.0f);
+    add (std::make_unique<Toggle> (st, P::MstDirect), 0.8f);             // Modo directo (13-12-2026)
     row();
     meters = &add (std::make_unique<Meters>(), 2.8f);
     add (std::make_unique<Knob> (st, P::MstCeiling), 1.0f);

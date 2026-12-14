@@ -2628,6 +2628,24 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
     const auto clickChd = [&] { chdSwitch->clickAsUser(); wait (200); };
     const auto clickKeys = [&] { keysButton->triggerClick(); wait (300); };
     {
+        // 14-12-2026: enlarged past what the screen holds with the keyboard, closing and opening it shrank the window
+        const bool wasShown = keysButton->getToggleState();
+        if (! wasShown)
+            clickKeys();
+        e->toggleFullHeight(); wait (200);
+        const int w0 = e->getWidth(), h0 = e->getHeight();
+        clickKeys();
+        const int w1 = e->getWidth(), h1 = e->getHeight();
+        clickKeys();
+        const int w2 = e->getWidth(), h2 = e->getHeight();
+        check (std::abs (w1 - w0) <= 2 && std::abs (w2 - w0) <= 2 && std::abs (h2 - h0) <= 2 && h1 < h0,
+               "teclado cerrado y abierto con la ventana ampliada: el mismo tamaño, solo cambia el alto del teclado",
+               juce::String (w0) + "x" + juce::String (h0) + " -> " + juce::String (w1) + "x" + juce::String (h1) + " -> " + juce::String (w2) + "x" + juce::String (h2));
+        e->toggleFullHeight(); wait (200);
+        if (! wasShown)
+            clickKeys();
+    }
+    {
         // a real mouse click through the window (its peer, as Windows sends it): the keyboard button and a tab answer it
         // (13-12-2026: in Live the window seemed not to take clicks; this tells the plugin from the way the clicks came)
         e->addToDesktop (juce::ComponentPeer::windowAppearsOnTaskbar);
@@ -3064,15 +3082,16 @@ int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
     auto* nameButton = find (*e, [&] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText() == wanted; });
     check (nameButton != nullptr, "el preset de fábrica se muestra sin «Fábrica»", wanted);
     check (p.getPresetName() == ReanimaProcessor::factoryPresetName (3), "y por dentro conserva su nombre (favoritos y proyectos anteriores)");
-    // Altura máxima
-    auto* height = dynamic_cast<juce::TextButton*> (find (*e, [] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getTooltip().startsWith (P::u8 ("Altura máxima")); }));
+    // Altura máxima (14-12-2026: no button, the double click on the window's title bar and the size menu)
+    check (find (*e, [] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText().startsWith (P::u8 ("Alt. m")); }) == nullptr,
+           "sin el botón «Alt. máx.»");
     const int w0 = e->getWidth(), h0 = e->getHeight();
-    height->onClick(); wait (200);
+    e->toggleFullHeight(); wait (200);
     const int w1 = e->getWidth(), h1 = e->getHeight();
     const auto room = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds;
     check (h1 >= h0 && (h1 > room.getHeight() - 60 || w1 >= room.getWidth() - 4) && h1 <= room.getHeight() && std::abs ((double) w1 / h1 - (double) w0 / h0) < 0.01,
            "Altura máxima: todo lo alto que cabe, en proporción", juce::String (w1) + " x " + juce::String (h1) + " en " + juce::String (room.getWidth()) + " x " + juce::String (room.getHeight()));
-    height->onClick(); wait (200);
+    e->toggleFullHeight(); wait (200);
     check (std::abs (e->getWidth() - w0) <= 2, "Altura máxima otra vez: el tamaño de antes", juce::String (e->getWidth()));
     // the window given another shape: its sides are a panel's colour
     if (auto* con = e->getConstrainer()) con->setFixedAspectRatio (0.0);

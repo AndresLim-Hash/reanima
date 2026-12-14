@@ -173,6 +173,8 @@ std::array<Def, Count> buildDefs()
 
     b (SliceShot, "sliceShot", "Trozo ONE SHOT", false);
     f (SliceShotPick, "sliceShotPick", "Trozo elegido", 1, 128, 1, 0, "", 1);
+    b (SliceShotHold, "sliceShotHold", "Sostener", false);
+    b (MstDirect, "mstDirect", "Directo", false);
 
     f (FxMainLevel, "fxMainLevel", "Main nivel", 0, 1, 1);
     f (FxBus1Send, "fxBus1Send", "Envío Bus 1", 0, 1, 0);
@@ -327,7 +329,7 @@ static juce::String hostName (int index)
         return "STEP FX " + name;
     if (index >= DroneStretch && index <= DroneCurveOn || index == DroneFollow)
         return "Drone " + name;
-    if (index >= SliceBy && index <= SliceStart || index == SliceThru || index == SliceFade || index == SliceShot || index == SliceShotPick)
+    if (index >= SliceBy && index <= SliceStart || index == SliceThru || index == SliceFade || index == SliceShot || index == SliceShotPick || index == SliceShotHold)
         return "Slice " + name;
     if (index >= LoopSync && index <= LoopAlgo || index == LoopWinLen || index == LoopWinPos || index == LoopBpm)
         return "Loop " + name;
@@ -343,7 +345,7 @@ static juce::String hostName (int index)
         return "Voces " + name;
     if (index == SampleGain || index == StartPos || index == EndPos)
         return "Sample " + name;
-    if (index >= MstValveOn && index <= MstCeiling || index == MstCircuit || index == MstColour)
+    if (index >= MstValveOn && index <= MstCeiling || index == MstCircuit || index == MstColour || index == MstDirect)
         return "Master " + name;
     if (matrixRowOf (index) >= 0)
         return "Mod " + juce::String (1 + matrixRowOf (index)) + " " + name;

@@ -217,8 +217,7 @@ private:
             g.drawRoundedRectangle (r.reduced (1.4f), 2.5f, 1.6f);
             const float d = std::min (r.getWidth() * 0.5f, dotSize);
             const auto dot = juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX(), r.getBottom() - dotBottom - d * 0.5f });
-            g.setColour (ink);
-            g.fillEllipse (dot.expanded (1.5f));
+            // the blue dot alone (14-12-2026: the user did not want its dark ring)
             g.setColour (Theme::accent);
             g.fillEllipse (dot);
         }

@@ -178,6 +178,10 @@ const char* controlHelp (int index)
         case SliceShot:     return "Trozo ONE SHOT: encendido, todas las teclas tocan un solo trozo, el elegido con las flechas, como un one shot "
                                    "propio: cada tecla a su altura, en acordes, con el ADSR y los motores A a F de ONE SHOT. Al soltar la tecla "
                                    "empieza el Release; si el trozo se acaba antes, termina con su Fundido.\nLOOP Slice; el loop no cambia.";
+        case SliceShotHold: return "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, "
+                                   "aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en "
+                                   "milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; "
+                                   "cada trozo tarda 1-2 s en prepararse.";
         case SliceShotPick: return "El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de EDICIÓN). Las flechas "
                                    "lo cambian de uno en uno y dan la vuelta en los extremos; las notas que ya suenan siguen con el suyo.";
 
@@ -412,6 +416,9 @@ const char* controlHelp (int index)
         case MstOutput:     return "Output: ganancia después de la válvula y antes del limitador. 0 dB no cambia nada.";
         case MstLimiterOn:  return "Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, "
                                    "sin recortar. Por debajo del Techo no actúa.";
+        case MstDirect:     return "Directo: para tocar en vivo con el menor retraso. La salida se retrasa 1 ms en vez de 3 ms "
+                                   "(el sobremuestreo pasa a fase mínima y el limitador mira menos por delante). El host compensa el "
+                                   "cambio solo. Apagado, el MASTER de siempre; encendido, compáralo de oído antes de grabar.";
         case MstCeiling:    return "Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming.";
         default:            return "";
     }

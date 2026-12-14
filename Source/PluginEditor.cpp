@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "HostWindow.h"
 #include "SampleBrowser.h"
 #include "SampleLibrary.h"
 #include "CalibrationPanel.h"
@@ -1003,6 +1004,7 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
 
 ReanimaEditor::~ReanimaEditor()
 {
+    HostWindow::unhook (std::exchange (hookedWindow, nullptr));
     frames.reset();         // no live frame while the drawings go
     chdPanel.reset();       // (a key held with the mouse is let go)
     stopTimer();
@@ -1038,14 +1040,10 @@ void ReanimaEditor::buildPages()
     rail.add (make<Toggle> (st, P::MonoOut));
     rail.row (24);
     sizeButton = &rail.add (make<juce::TextButton> ("100 %"));
-    sizeButton->setTooltip (P::u8 ("Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."));
+    sizeButton->setTooltip (P::u8 ("Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de "
+                                   "la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."));
     sizeButton->setColour (juce::TextButton::textColourOffId, Theme::dim);
     sizeButton->onClick = [this] { showSizeMenu(); };
-    rail.row (24);
-    heightButton = &rail.add (make<juce::TextButton> (P::u8 ("Alt. máx.")));
-    heightButton->setTooltip (P::u8 ("Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."));
-    heightButton->setColour (juce::TextButton::textColourOffId, Theme::dim);
-    heightButton->onClick = [this] { toggleFullHeight(); };
 
     buildSamplePage();
     buildEditPage();
@@ -1309,6 +1307,8 @@ void ReanimaEditor::buildSamplePage()
     }
     motor.row (28);
     motor.add (make<Toggle> (st, P::Reverse));
+    // Trozo ONE SHOT: Tal cual (off) or Sostener (on), beside Reverse while it is on (13-12-2026)
+    showOnly (motor, motor.add (make<Toggle> (st, P::SliceShotHold)), [this] { return proc.shotModeOn(); });
     onlyFor (motor.add (make<Toggle> (st, P::Stretch)), { B, C, D });      // C reads it too (30-11-2026: shown there)
     motor.row();
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::Breath)), { A, B, C, D }), sustained);
@@ -1485,18 +1485,25 @@ void ReanimaEditor::buildSamplePage()
     amp.add (std::move (reset));
 
     // In LOOP the envelope is a gate: Ataque and Release are its fades; the rest waits dimmed.
+    // Trozo ONE SHOT Tal cual (13-12-2026): each slice keeps its own shape; only Release acts (the rest waits dimmed)
+    const auto talCual = [this]
+    {
+        return proc.shotModeOn() && proc.paramValue (P::SliceShotHold) < 0.5f && (int) proc.paramValue (P::EnvMode) != P::EnvSynth;
+    };
     amp.row();
     for (const int id : { P::AmpA, P::AmpD, P::AmpS, P::AmpR })
     {
         auto& knob = amp.add (make<Knob> (st, id));
         if (id == P::AmpD || id == P::AmpS)
-            dimUnless (knob, oneShot);
+            dimUnless (knob, [oneShot, talCual] { return oneShot() && ! talCual(); });
+        else if (id == P::AmpA)
+            dimUnless (knob, [talCual] { return ! talCual(); });
     }
     amp.row();
     auto& curve = amp.add (make<Knob> (st, P::AmpCurve));
-    dimUnless (curve, oneShot);
+    dimUnless (curve, [oneShot, talCual] { return oneShot() && ! talCual(); });
     auto& fade = amp.add (make<Knob> (st, P::AmpFade));
-    dimUnless (fade, [this, oneShot] { return oneShot() && (int) proc.paramValue (P::SustainType) != P::SustainHold; });
+    dimUnless (fade, [this, oneShot, talCual] { return oneShot() && ! talCual() && (int) proc.paramValue (P::SustainType) != P::SustainHold; });
     auto& punch = amp.add (make<Knob> (st, P::Punch));
     dimUnless (punch, [this, rebuildEngine, oneShot]
     {
@@ -3655,6 +3662,14 @@ float ReanimaEditor::fullHeightScale() const
         display = displays.getPrimaryDisplay();
     if (display == nullptr)
         return 1.0f;
+    // the host's own window, measured (its title bar and frame as they are on this screen): its inside's pixels
+    // against the editor's size give the room in the editor's units
+    int insideW = 0, insideH = 0, roomW = 0, roomH = 0;
+    if (hookedWindow != nullptr && getWidth() > 0 && getHeight() > 0 && HostWindow::roomFor (hookedWindow, insideW, insideH, roomW, roomH))
+    {
+        const float perUnitW = (float) insideW / (float) getWidth(), perUnitH = (float) insideH / (float) getHeight();
+        return juce::jlimit (minScale, maxScale, std::min ((float) (roomH - 2) / perUnitH / (float) designHeight(), (float) (roomW - 2) / perUnitW / (float) designW));
+    }
     const auto room = display->userBounds;
     return juce::jlimit (minScale, maxScale, std::min ((float) (room.getHeight() - 36) / (float) designHeight(), (float) room.getWidth() / (float) designW));
 }
@@ -3668,6 +3683,13 @@ void ReanimaEditor::toggleFullHeight()
     {
         scaleBeforeHeight = now;
         setScale (full, true);
+        // the window's top where the host left it could put its bottom off the screen: moved up once it has its size
+        if (hookedWindow != nullptr)
+            juce::Timer::callAfterDelay (150, [safe = juce::Component::SafePointer<ReanimaEditor> (this)]
+            {
+                if (safe != nullptr && safe->hookedWindow != nullptr)
+                    HostWindow::keepOnScreen (safe->hookedWindow);
+            });
     }
 }
 
@@ -3741,8 +3763,7 @@ void ReanimaEditor::applySizeLimits()
         c->setFixedAspectRatio ((double) designW / designHeight());
 }
 
-// CHD's keyboard panel opened or closed: the window grows or shrinks by its height at the same scale (or, when the
-// taller window would not fit the screen, at the largest scale that does).
+// CHD's keyboard panel opened or closed: the window grows or shrinks by its height at the same scale.
 void ReanimaEditor::showChdPanel (bool show)
 {
     if (show == chdPanelShown)
@@ -3751,8 +3772,10 @@ void ReanimaEditor::showChdPanel (bool show)
     chdPanel->setVisible (show);
     keysButton.setToggleState (show, juce::dontSendNotification);
     applySizeLimits();
-    const float scale = shownScale > 0.0f ? shownScale : requestedScale;
-    setScale (std::min (scale, screenMaxScale()), false);
+    // the same scale both ways (14-12-2026): the user saw a window enlarged past the screen shrink to fit when the
+    // keyboard came back, and wants the size they chose kept (only the height changes, by the panel's)
+    const float scale = shownScale > 0.0f && std::abs (shownScale - requestedScale) > 0.005f ? shownScale : requestedScale;
+    setScale (scale, false);
     resized();
 }
 
@@ -3761,6 +3784,7 @@ void ReanimaEditor::showSizeMenu()
     juce::PopupMenu menu;
     const float current = shownScale;
     menu.addItem (1, P::u8 ("Ajustar a la pantalla"));
+    menu.addItem (2, P::u8 ("Altura máxima (doble clic en la barra de la ventana)"));
     menu.addSeparator();
     const int sizes[] = { 60, 75, 90, 100, 125, 150, 200 };
     for (const int s : sizes)
@@ -3769,6 +3793,8 @@ void ReanimaEditor::showSizeMenu()
     {
         if (r == 1)
             setScale (screenFitScale(), true);
+        else if (r == 2)
+            toggleFullHeight();
         else if (r > 100)
             setScale ((float) (r - 100) / 100.0f, true);
     });
@@ -4175,6 +4201,24 @@ void ReanimaEditor::timerCallback()
             matchButton.setButtonText (text);
     }
 
+    // the host's window around the editor: its title bar's double click gives the full height (HostWindow), checked
+    // once a second (the host may make the window after the editor, or move the editor to another)
+    if (++hostWindowTicks >= 30)
+    {
+        hostWindowTicks = 0;
+        auto* peer = getPeer();
+        void* top = peer != nullptr ? HostWindow::topLevelOf (peer->getNativeHandle()) : nullptr;
+        if (top != hookedWindow)
+        {
+            HostWindow::unhook (std::exchange (hookedWindow, nullptr));
+            if (top != nullptr)
+                hookedWindow = HostWindow::hook (peer->getNativeHandle(), getWidth(), getHeight(), [safe = juce::Component::SafePointer<ReanimaEditor> (this)]
+                {
+                    // after the click is over: the size is asked for outside the host window's own message
+                    juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->toggleFullHeight(); });
+                });
+        }
+    }
     if (scaleSettleTicks > 0 && --scaleSettleTicks == 0)
         rememberScale (shownScale);     // only written down: the window is already this size
 

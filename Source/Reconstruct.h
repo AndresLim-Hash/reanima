@@ -49,4 +49,7 @@ Region lateRegion (const SampleData& s);
 
 // Fills in the two beds of an analysed sample.
 void buildBeds (SampleData& s);
+// Trozo ONE SHOT Tal cual (13-12-2026): beds of silence (a few thousand samples), so that engine A plays the copy as
+// it is through its usual path and nothing is heard past its end; the real ones took 1-2 s and 34 MB a slice.
+void silentBeds (SampleData& s);
 }

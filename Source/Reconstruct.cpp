@@ -2056,6 +2056,24 @@ static void correlatedOffsets (SampleData& s)
     }
 }
 
+void silentBeds (SampleData& s)
+{
+    const auto early = earlyRegion (s);
+    s.bedStart = early.start;
+    s.bedEnd = early.end;
+    constexpr int length = 4096, pad = SampleData::Bed::pad;
+    for (auto* bed : { &s.bedBright, &s.bedDark })
+    {
+        bed->audio.setSize (2, length + 2 * pad);
+        bed->audio.clear();
+        bed->length = length;
+        bed->origin = 0;
+        bed->coherence = 0.0f;
+    }
+    s.bedOffsets.clear();
+    s.bedQuad.assign ((size_t) length * 4, 0.0f);
+}
+
 void buildBeds (SampleData& s)
 {
     // Round 2: the noise of the settled sound comes from the later region; the beds that move are long enough
