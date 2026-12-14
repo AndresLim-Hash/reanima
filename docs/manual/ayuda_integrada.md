@@ -535,7 +535,6 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | Musical | Cuánto se atreve el dado. Musical: el dado de siempre, variado pero controlado. Cada nivel tiene sus 1000 tiradas sin repetir. Algunas tiradas de pads, teclas y plucks encienden CHD: entonces Do2–La#2 son sus botones y desde Do3 las teclas blancas tocan los acordes de tu tonalidad. |
 | Dado | Dado: un sonido al azar con motores, envolvente, timbre, filtro, macros, matriz, efectos y, en muchas tiradas, ARP · SEQ, STEP FX y CHD; a su izquierda eliges cuánto se atreve (Suave, Musical, Salvaje); se iguala de volumen y se descarta si saldría mudo. No repite ninguna tirada hasta haber salido todas; el preset se llama «Suerte». Respeta tu sample, tu tonalidad, Snap a C y el candado de la envolvente. Deshacer lo recupera. |
 | Snap a C | Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto. |
-| Original | Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto. |
 | (sin nombre) | Cómo rehace Reanima tu sample.<br>A · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.<br>B · Reenvolvente: lo estira con granos para que siga tu envolvente.<br>C · Resíntesis: lo rehace con senos y ruido.<br>D · Híbrido: como B, pero conserva el golpe original.<br>E · Granular: una nube de granos.<br>F · Drone Maker: lo estira hasta mil veces y lo vuelve un drone. |
 | STEP FX | Tres carriles de pasos que mueven efectos a ritmo, antes de MASTER. |
 | STEP FX | Enciende STEP FX: tres carriles de pasos que mueven efectos (filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb) sobre la suma de las voces, después de los FX y antes del MASTER. |
@@ -633,7 +632,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Adaptar: cuánto se funde el gesto con el sample (cae en su primer pico, toma su color y resuena en la nota). A 0, la grabación del gesto tal cual. No actúa con Del sample. |
 | Oír todo | Para juzgar Mecanismo de oído: todo, solo la nota (sin Mecanismo) o solo el golpe (la nota en silencio). No se guarda en el proyecto. |
 | Por golpe | Por golpe: Mecanismo da su golpe de tecla en cada golpe del loop, más fuerte en los fuertes. Apagado, sólo al pulsar y soltar la tecla.<br>En LOOP con Por golpe. |
-| (sin nombre) | Recomendado: Piano (100 %)<br><br>Cuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir. |
+| (sin nombre) | Recomendado: Arco (99 %)<br><br>Cuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir. |
 | On | Enciende o apaga Mecanismo sin tocar sus ajustes, para comparar el sample con y sin su gesto. |
 | Fijar ADSR | Candado cerrado: al cargar otro sample, la envolvente se queda como está. Abierto: toma los valores detectados en el sample nuevo. |
 | (sin nombre) | Remodelar: tu ADSR cambia la forma del sample y conserva su carácter; con los valores detectados suena como el original.<br>Sintetizador: el sample se vuelve un tono continuo y plano y tu ADSR lo modela desde cero, como en un sintetizador clásico.<br>Cambiar de modo no mueve ningún mando. Motores A, B, C y D, en ONE SHOT. |
@@ -893,7 +892,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 |---|---|---|---|---|---|---|
 | 1 |  | Bienvenido a Reanima | Cada sample tiene un alma, y Reanima la trae de vuelta convertida en un instrumento. En un minuto: dónde está cada cosa. Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir. |  |  |  |
 | 2 |  | Presets y dado | 250 presets en 12 categorías y por etiquetas que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar, con su riesgo (Suave, Musical, Salvaje) a la izquierda. |  |  |  |
-| 3 |  | Tu sample | Cargar, el explorador de samples (carpeta), Snap a C y Original para comparar con el sample tal cual. |  |  |  |
+| 3 |  | Tu sample | Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, y Snap a C para afinarlo al Do. |  |  |  |
 | 4 |  | El motor | Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, E · Granular y F · Drone Maker. |  |  |  |
 | 5 |  | SAMPLE | SAMPLE: el motor, el timbre, la envolvente y la voz. Aquí se decide cómo suena. |  |  |  |
 | 6 |  | EDICIÓN | EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original. |  |  |  |

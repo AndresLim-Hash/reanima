@@ -1601,6 +1601,18 @@
       "nombre": "Trozo elegido",
       "opciones": "",
       "ayuda": "El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de EDICIÓN). Las flechas lo cambian de uno en uno y dan la vuelta en los extremos; las notas que ya suenan siguen con el suyo."
+    },
+    {
+      "id": "sliceShotHold",
+      "nombre": "Sostener",
+      "opciones": "",
+      "ayuda": "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; cada trozo tarda 1-2 s en prepararse."
+    },
+    {
+      "id": "mstDirect",
+      "nombre": "Directo",
+      "opciones": "",
+      "ayuda": "Directo: para tocar en vivo con el menor retraso. La salida se retrasa 1 ms en vez de 3 ms (el sobremuestreo pasa a fase mínima y el limitador mira menos por delante). El host compensa el cambio solo. Apagado, el MASTER de siempre; encendido, compáralo de oído antes de grabar."
     }
   ],
   "efectos": [
@@ -2185,7 +2197,7 @@
     {
       "titulo": "Tu sample",
       "lema": "Esto es el alma: el sonido que vas a traer de vuelta.",
-      "texto": "Cargar, el explorador de samples (carpeta), Snap a C y Original para comparar con el sample tal cual.",
+      "texto": "Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, y Snap a C para afinarlo al Do.",
       "nivel": 0,
       "pruebalo": "",
       "resultado": "",
@@ -2614,11 +2626,11 @@
     {
       "titulo": "Orden de los trozos y exportar",
       "lema": "",
-      "texto": "Con LOOP en Slice, la tira muestra qué trozo toca cada tecla. EXPORTAR MIDI crea un clip que toca los trozos en ese orden; EXPORTAR AUDIO graba lo que suena, con todo el proceso.",
+      "texto": "Con LOOP en Slice, la tira muestra qué trozo toca cada tecla. EXPORTAR ▾ lleva lo que suena, con todo el proceso: Remuestrear lo carga como sample nuevo para seguir transformándolo; arrastrado a una pista de audio, te llevas el sonido.",
       "nivel": 2,
-      "pruebalo": "en Slice, arrastra EXPORTAR MIDI a una pista MIDI del DAW.",
-      "resultado": "aparece un clip que toca el loop entero con Reanima.",
-      "para_empezar": "reordena las casillas antes de exportar para un ritmo nuevo."
+      "pruebalo": "abre EXPORTAR ▾ y elige Remuestrear.",
+      "resultado": "lo que sonaba pasa a ser el sample; Deshacer trae el de antes.",
+      "para_empezar": "con Mayúsculas y LOOP en Slice, arrástralo a una pista MIDI: un clip que toca los trozos en el orden de la tira."
     },
     {
       "titulo": "Bucle sin costura",
@@ -3236,10 +3248,6 @@
       "Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto."
     ],
     [
-      "Original",
-      "Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto."
-    ],
-    [
       "",
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
@@ -3382,6 +3390,10 @@
     [
       "Reverse",
       "Toca el sample al revés. Reanima vuelve a analizarlo y pone la envolvente en los valores detectados."
+    ],
+    [
+      "Sostener",
+      "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; cada trozo tarda 1-2 s en prepararse."
     ],
     [
       "Stretch",
@@ -3973,7 +3985,7 @@
     ],
     [
       "",
-      "Recomendado: Arco real (por el nombre: cello, 100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -4201,11 +4213,7 @@
     ],
     [
       "100 %",
-      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
-    ],
-    [
-      "Alt. máx.",
-      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
+      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."
     ],
     [
       "chdKeys",
@@ -4356,10 +4364,6 @@
       "Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto."
     ],
     [
-      "Original",
-      "Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto."
-    ],
-    [
       "",
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
@@ -4485,15 +4489,11 @@
     ],
     [
       "",
-      "Orden de los trozos (LOOP en Slice): cada casilla es una tecla, desde Primera nota, con el número del trozo que toca. Arrastra una casilla a otro sitio para cambiar el orden; doble clic: el orden del archivo. Las teclas, EXPORTAR MIDI y EXPORTAR AUDIO siguen este orden."
+      "Orden de los trozos (LOOP en Slice): cada casilla es una tecla, desde Primera nota, con el número del trozo que toca. Arrastra una casilla a otro sitio para cambiar el orden; doble clic: el orden del archivo. Las teclas y EXPORTAR (el audio y el MIDI de los trozos) siguen este orden."
     ],
     [
-      "EXPORTAR AUDIO",
-      "Graba lo que suena en el plugin, con todo su proceso (motor, envolventes, filtros, efectos, buses, modulación y salida): en Slice, los trozos en el orden de la tira, al tempo del proyecto; en Loop Normal, un loop entero a su tempo; en One shot, la nota con su cola. Elige formato, frecuencia y bits."
-    ],
-    [
-      "EXPORTAR MIDI",
-      "Arrastra este botón a una pista MIDI de Ableton (u otro DAW): crea un clip con una nota por trozo, en su sitio y con su duración, que vuelve a tocar el loop entero. Luego reordena, borra o copia sus notas. Clic: guardarlo como archivo .mid."
+      "EXPORTAR ▾",
+      "Lo que suena en el plugin, con todo su proceso (motor, envolventes, filtros, efectos, STEP FX, modulación y salida): en One shot, la nota con su cola; en Loop, el loop entero; en Slice, los trozos en el orden de la tira. Clic: el menú (Remuestrear, guardar el audio, el MIDI de los trozos). Arrastra el botón a una pista de audio de Live para llevarte el sonido; con Mayúsculas y LOOP en Slice, a una pista MIDI para el clip de los trozos."
     ],
     [
       "Normalizar",
@@ -4641,11 +4641,7 @@
     ],
     [
       "100 %",
-      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
-    ],
-    [
-      "Alt. máx.",
-      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
+      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."
     ],
     [
       "chdKeys",
@@ -4794,10 +4790,6 @@
     [
       "Snap a C",
       "Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto."
-    ],
-    [
-      "Original",
-      "Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto."
     ],
     [
       "",
@@ -5373,11 +5365,7 @@
     ],
     [
       "100 %",
-      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
-    ],
-    [
-      "Alt. máx.",
-      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
+      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."
     ],
     [
       "chdKeys",
@@ -5526,10 +5514,6 @@
     [
       "Snap a C",
       "Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto."
-    ],
-    [
-      "Original",
-      "Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto."
     ],
     [
       "",
@@ -6269,11 +6253,7 @@
     ],
     [
       "100 %",
-      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
-    ],
-    [
-      "Alt. máx.",
-      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
+      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."
     ],
     [
       "chdKeys",
@@ -6422,10 +6402,6 @@
     [
       "Snap a C",
       "Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto."
-    ],
-    [
-      "Original",
-      "Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto."
     ],
     [
       "",
@@ -6897,11 +6873,7 @@
     ],
     [
       "100 %",
-      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
-    ],
-    [
-      "Alt. máx.",
-      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
+      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."
     ],
     [
       "chdKeys",
@@ -7050,10 +7022,6 @@
     [
       "Snap a C",
       "Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto."
-    ],
-    [
-      "Original",
-      "Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto."
     ],
     [
       "",
@@ -7592,6 +7560,10 @@
       "Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, sin recortar. Por debajo del Techo no actúa."
     ],
     [
+      "Directo",
+      "Directo: para tocar en vivo con el menor retraso. La salida se retrasa 1 ms en vez de 3 ms (el sobremuestreo pasa a fase mínima y el limitador mira menos por delante). El host compensa el cambio solo. Apagado, el MASTER de siempre; encendido, compáralo de oído antes de grabar."
+    ],
+    [
       "master-meters",
       "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
@@ -7665,11 +7637,7 @@
     ],
     [
       "100 %",
-      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
-    ],
-    [
-      "Alt. máx.",
-      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
+      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."
     ],
     [
       "chdKeys",
@@ -7818,10 +7786,6 @@
     [
       "Snap a C",
       "Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto."
-    ],
-    [
-      "Original",
-      "Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual (motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Las que ya suenan no cambian. No se guarda con el proyecto."
     ],
     [
       "",
@@ -8073,11 +8037,7 @@
     ],
     [
       "100 %",
-      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha. Se recuerda para la próxima vez."
-    ],
-    [
-      "Alt. máx.",
-      "Altura máxima: la ventana todo lo alta que cabe en la pantalla, con su ancho en proporción. Otra vez: el tamaño de antes."
+      "Tamaño de la ventana. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en la barra de la ventana para ponerla a la altura máxima (otro doble clic: el tamaño de antes). Se recuerda para la próxima vez."
     ],
     [
       "chdKeys",

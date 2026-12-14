@@ -838,13 +838,6 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
                                           "uses el dado o vuelvas a abrir el proyecto."));
     content.addAndMakeVisible (*snapToggle);
 
-    originalButton.setClickingTogglesState (true);
-    originalButton.setColour (juce::TextButton::buttonOnColourId, Theme::good.withAlpha (0.55f));
-    originalButton.setTooltip (P::u8 ("Para comparar: mientras está encendido, las notas que toques suenan como el sample tal cual "
-                                      "(motor A con su envolvente, sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. "
-                                      "Las que ya suenan no cambian. No se guarda con el proyecto."));
-    originalButton.onClick = [this] { proc.engine.listenOriginal.store (originalButton.getToggleState()); };
-    content.addAndMakeVisible (originalButton);
 
     engineChoice = make<Choice> (state, P::Engine, false);
     content.addAndMakeVisible (*engineChoice);
@@ -1216,8 +1209,8 @@ void ReanimaEditor::startWelcome()
                                          "Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir."), {}, 0 },
         { "Presets y dado", P::u8 ("250 presets en 12 categorías y por etiquetas que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar, con su riesgo (Suave, Musical, Salvaje) a la izquierda."),
           fixed (presetCard), 0 },
-        { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), Snap a C y Original para "
-                              "comparar con el sample tal cual."), fixed (sampleCard), 0 },
+        { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, "
+                              "y Snap a C para afinarlo al Do."), fixed (sampleCard), 0 },
         { "El motor", P::u8 ("Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, "
                              "E · Granular y F · Drone Maker."), fixed (engineCard), 0 } };
     // 08-12-2026: the story of the tour, a line for each place (the sample is a soul Reanima brings back to life).
@@ -3908,8 +3901,7 @@ void ReanimaEditor::resized()
     if (browser != nullptr)
         browser->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
     snapToggle->setBounds (card.removeFromRight (78));
-    card.removeFromRight (4);
-    originalButton.setBounds (card.removeFromRight (64).reduced (0, 7));
+    // (14-12-2026) no «Original» button: its room goes to the sample's name and note
     card.reduce (10, -3);
     sampleLabel.setBounds (card.removeFromTop (card.getHeight() / 2 + 2));
     rootLabel.setBounds (card);

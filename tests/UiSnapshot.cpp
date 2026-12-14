@@ -3093,6 +3093,11 @@ int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
                "EDICIÓN: un solo botón EXPORTAR \u25be, sin EXPORTAR AUDIO ni EXPORTAR MIDI",
                menuButton != nullptr ? static_cast<juce::TextButton*> (menuButton)->getButtonText() : juce::String ("no está"));
     }
+    // (14-12-2026) no «Original» button in the sample card
+    {
+        auto* original = find (*e, [] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText() == "Original"; });
+        check (original == nullptr, "Cabecera: sin el botón Original", original != nullptr ? juce::String ("sigue") : juce::String ("quitado"));
+    }
     // Altura máxima (14-12-2026: no button, the double click on the window's title bar and the size menu)
     check (find (*e, [] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText().startsWith (P::u8 ("Alt. m")); }) == nullptr,
            "sin el botón «Alt. máx.»");

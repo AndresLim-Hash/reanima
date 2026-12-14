@@ -40,7 +40,7 @@ DOCUMENTOS = {
     "rapida": ("guia_rapida.html", "Reanima — Guía rápida.pdf", "Reanima · Guía rápida",
                "De un solo sample a un instrumento en diez minutos."),
     "completa": ("guia_completa.html", "Reanima — Guía completa.pdf", "Reanima · Guía completa",
-                 "Todo Reanima 3.3 en tres niveles: Básico, Intermedio y Avanzado."),
+                 "Todo Reanima 3.3.1 en tres niveles: Básico, Intermedio y Avanzado."),
 }
 
 # Recortes: nombre -> (captura, rectángulo en unidades de la ventana, o claves de secciones.json a unir)
@@ -84,7 +84,7 @@ GRUPOS = [
     ("MOTOR y DRONE MAKER · motor F", "turquesa", "droneStretch droneFreeze droneSize droneWidth droneCurveOn droneHarm droneHarmWidth droneTonal droneSpread "
                                                   "droneShift droneFollow droneSub2 droneSub1 droneFifth droneUp1 droneUp2"),
     ("MOTOR · LOOP y Slice", "azul", "playMode loopKind loopWarp loopSync loopBeats loopBpm loopAlgo loopPlay loopWinLen loopWinPos loopHitEnv sliceBy "
-                                     "sliceDivision sliceSensitivity sliceStart sliceThru sliceFade sliceShot sliceShotPick"),
+                                     "sliceDivision sliceSensitivity sliceStart sliceThru sliceFade sliceShot sliceShotPick sliceShotHold"),
     ("TIMBRE", "verde", "velBright bow relDark bits downsample mechType relNoise mechDown mechUp mechAdapt mechOn mechPerHit"),
     ("ENVOLVENTE", "naranja", "envMode envLock ampA ampCurve ampD ampS ampFade ampR velAmp velAttack punch"),
     ("VOZ · AFINACIÓN", "violeta", "polyMode glide transpose fine unison uniDetune uniBlend uniWidth"),
@@ -102,7 +102,7 @@ GRUPOS = [
                        "chdHumanize chdBass chdBassOct chdStrumDir"),
     ("ARPEGIADOR · SECUENCIADOR", "azul", "arpOn arpMode arpStyle seqDir arpRate arpOctaves arpSwing arpGate arpLatch arpSync arpBpm arpDensity"),
     ("FX · cadenas", "azul", "fxMainLevel fxBus1Send fxBus1Level fxBus1ToMain"),
-    ("FX · MASTER", "plata", "mstValveOn mstCircuit mstColour mstAmount mstCharacter mstOutput mstLimiterOn mstCeiling"),
+    ("FX · MASTER", "plata", "mstValveOn mstCircuit mstColour mstAmount mstCharacter mstOutput mstLimiterOn mstCeiling mstDirect"),
     ("STEP FX", "rosa", "stepFxOn stepFxStart stepFxX stepFxY"),
     ("Encendido de las pestañas", "plata", "secFilterMod secMatrix secChdSeq secFx"),
 ]

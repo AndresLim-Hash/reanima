@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Reanima — Guía completa</title>
 <meta name="author" content="Blackpanda">
-<meta name="description" content="Guía completa de Reanima 3.3 en tres niveles: Básico, Intermedio y Avanzado.">
+<meta name="description" content="Guía completa de Reanima 3.3.1 en tres niveles: Básico, Intermedio y Avanzado.">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
   <p class="bajada">Los seis motores, cada control y cada modo, en tres niveles: Básico, Intermedio y Avanzado. Con el flujo de
   señal, la MATRIZ, el warp, el granular, el Drone Maker, la CPU y la latencia.</p>
   <img class="captura" src="capturas/sample_motor_f.png" alt="Reanima con el motor F · Drone Maker">
-  <div class="pie"><span>Versión 3.3</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
+  <div class="pie"><span>Versión 3.3.1</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
 </section>
 
 <nav class="indice">
@@ -107,7 +107,7 @@ completo, con seis maneras de rehacerlo.</p>
     <tr><td class="m">macOS 10.13 o posterior</td><td>VST3 y AU (Apple Silicon e Intel)</td><td>Con el instalador del .dmg</td></tr>
   </tbody>
 </table>
-<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v3.3). Si no, vuelve a escanear los plug-ins
+<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v3.3.1). Si no, vuelve a escanear los plug-ins
 desde las preferencias del DAW. Los presets y patrones que guardes van a <strong>Documentos/Blackpanda/Reanima</strong>.</p>
 <div class="caja limite"><span class="et">Límite</span><p>Reanima trabaja con un sample cada vez: no hay capas por velocidad ni zonas de teclado. Es una decisión de
 diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.</p></div>
@@ -120,7 +120,7 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
   <span class="marca" data-en="sample_motor_a:b:Dado">2</span>
   <span class="marca" data-en="sample_motor_a:b:Cargar">3</span>
   <span class="marca" data-en="sample_motor_a:b:explorar">4</span>
-  <span class="marca" data-en="sample_motor_a:b:Original">5</span>
+  <span class="marca" data-en="sample_motor_a:b:Snap a C">5</span>
   <span class="marca" data-en="sample_motor_a:p:0">6</span>
   <span class="marca" data-en="sample_motor_a:tabs-bar">7</span>
   <span class="marca" data-en="sample_motor_a:b:A">8</span>
@@ -133,7 +133,7 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
   <li><b class="k">2</b>Dado: un sonido al azar.</li>
   <li><b class="k">3</b>Cargar un archivo; a la derecha, su nombre y su nota.</li>
   <li><b class="k">4</b>Explorador de samples.</li>
-  <li><b class="k">5</b>Original (comparar con el sample tal cual) y Snap a C.</li>
+  <li><b class="k">5</b>Snap a C.</li>
   <li><b class="k">6</b>Motor.</li>
   <li><b class="k">7</b>Las siete pestañas. FILTRO · MOD, MATRIZ, CHD · ARP · SEQ, FX y STEP FX llevan su botón de encendido.</li>
   <li><b class="k">8</b>A / B y = nivel.</li>
@@ -213,9 +213,6 @@ esos archivos: abre en «Recientes de Splice», y el botón para cargar el últi
 <h3>Snap a C</h3>
 <p>Afina el sample al Do más cercano a su nota (un La2 sube a Do3), de modo que el teclado quede en tono: Do3 suena en Do. Apagado,
 Do3 toca el sample tal cual, sea cual sea su nota. Es una preferencia tuya: se queda aunque cambies de preset, uses el dado o reabras el proyecto.</p>
-<h3>Original</h3>
-<p>Mientras <span class="ctl">Original</span> está encendido, las notas nuevas suenan como el sample tal cual (motor A con su envolvente detectada,
-sin filtro, Mecanismo, modulación ni efectos), a tu Volumen. Sirve para comparar lo que has hecho con el punto de partida. No se guarda en el proyecto.</p>
 <h3>El sample viaja con el proyecto</h3>
 <p>El proyecto del DAW guarda el sample dentro: se abre igual en otro ordenador aunque el archivo original no esté. Una instancia
 nueva y vacía empieza con un sample de demostración para practicar.</p>

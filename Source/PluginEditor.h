@@ -364,7 +364,6 @@ private:
     // (30-11-2026: its icon on the tab row sat against FX's guide; the user chose the menu).
     std::unique_ptr<class CalibrationPanel> calibration;
     std::unique_ptr<Toggle> snapToggle;
-    juce::TextButton originalButton { "Original" };      // CP9: the notes that start sound as the sample is
     std::unique_ptr<Choice> engineChoice;
     OutputMeter* meter = nullptr;
     juce::TextButton* sizeButton = nullptr;
