@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Reanima — Guía completa</title>
 <meta name="author" content="Blackpanda">
-<meta name="description" content="Guía completa de Reanima 3.2 en tres niveles: Básico, Intermedio y Avanzado.">
+<meta name="description" content="Guía completa de Reanima 3.3 en tres niveles: Básico, Intermedio y Avanzado.">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
   <p class="bajada">Los seis motores, cada control y cada modo, en tres niveles: Básico, Intermedio y Avanzado. Con el flujo de
   señal, la MATRIZ, el warp, el granular, el Drone Maker, la CPU y la latencia.</p>
   <img class="captura" src="capturas/sample_motor_f.png" alt="Reanima con el motor F · Drone Maker">
-  <div class="pie"><span>Versión 3.2</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
+  <div class="pie"><span>Versión 3.3</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
 </section>
 
 <nav class="indice">
@@ -107,7 +107,7 @@ completo, con seis maneras de rehacerlo.</p>
     <tr><td class="m">macOS 10.13 o posterior</td><td>VST3 y AU (Apple Silicon e Intel)</td><td>Con el instalador del .dmg</td></tr>
   </tbody>
 </table>
-<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v3.2). Si no, vuelve a escanear los plug-ins
+<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v3.3). Si no, vuelve a escanear los plug-ins
 desde las preferencias del DAW. Los presets y patrones que guardes van a <strong>Documentos/Blackpanda/Reanima</strong>.</p>
 <div class="caja limite"><span class="et">Límite</span><p>Reanima trabaja con un sample cada vez: no hay capas por velocidad ni zonas de teclado. Es una decisión de
 diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.</p></div>
@@ -532,7 +532,7 @@ más cercano para que no haya clic, y <span class="ctl">Imán</span> (<kbd>G</kb
   <li><span class="tab">RECORTE Y NIVEL</span>: <span class="ctl">Final</span>, fundidos de entrada y salida (motores A a D; en LOOP, INICIO y FINAL son la Ventana y el asa verde su Cruce), <span class="ctl">Ganancia</span> y <span class="ctl">Normalizar</span>.</li>
   <li><span class="tab">BUCLE</span> (motor A): repite una zona mientras sostienes la nota; <span class="ctl">Bucle sin costura</span> escribe su fundido en el audio para que funcione en cualquier motor.</li>
   <li><span class="tab">ENVOLVENTE DE PITCH</span>: el tono arranca desplazado y vuelve (808, toms). Su dibujo sigue la última nota.</li>
-  <li>Con LOOP en Slice, la tira de <strong>orden de los trozos</strong> y los botones <span class="ctl">EXPORTAR MIDI</span> y <span class="ctl">EXPORTAR AUDIO</span> (capítulo <a href="#exportar">Exportar</a>).</li>
+  <li>Con LOOP en Slice, la tira de <strong>orden de los trozos</strong> y el botón <span class="ctl">EXPORTAR ▾</span> (Remuestrear, arrastrar el sonido, guardar audio o MIDI) (capítulo <a href="#exportar">Exportar</a>).</li>
 </ul>
 
 <h2 class="cap" id="filtro"><span class="n">17</span>Filtro y ENV 2</h2>
@@ -930,8 +930,9 @@ Sin señal lateral, el sonido pasa igual.</p>
 <table>
   <thead><tr><th>Botón</th><th>Qué crea</th></tr></thead>
   <tbody>
-    <tr><td class="m">EXPORTAR AUDIO (EDICIÓN)</td><td>Graba lo que suena con todo el proceso (motor, envolventes, filtros, efectos, buses, STEP FX, modulación y salida); la cola incluye lo que siguen sonando los ecos y las reverbs. En Slice, los trozos en el orden de la tira al tempo del proyecto; en Loop Normal, un loop entero a su tempo; en One shot, la nota con su cola. WAV, AIFF o FLAC; 44,1 a 96 kHz; 16, 24 o 32 bits (coma flotante, WAV).</td></tr>
-    <tr><td class="m">EXPORTAR MIDI (EDICIÓN, Slice)</td><td>Arrástralo a una pista MIDI: un clip con una nota por trozo, en su sitio, que vuelve a tocar el loop. Clic: guardarlo como .mid.</td></tr>
+    <tr><td class="m">EXPORTAR ▾ · Remuestrear (EDICIÓN)</td><td>Calcula lo que suena con todo el proceso (motor, envolventes, filtros, efectos, buses, STEP FX, modulación y salida) y lo carga como el sample nuevo, para volver a transformarlo con otro motor, otros efectos u otro dado. Sale al mismo pico que tenía el sample de antes, así que puedes remuestrear una y otra vez sin que pierda nivel. Es un paso del historial: <span class="ctl">Deshacer</span> trae el sample de antes. El sonido remuestreado se guarda dentro del proyecto.</td></tr>
+    <tr><td class="m">EXPORTAR ▾ arrastrado</td><td>Arrastra el botón a una pista de audio de Live: te llevas lo que suena como WAV (24 bits, la frecuencia del proyecto). Con la tecla <strong>Mayúsculas</strong> y LOOP en Slice, a una pista MIDI: un clip con una nota por trozo, en su sitio, que vuelve a tocar el loop en el orden de la tira.</td></tr>
+    <tr><td class="m">EXPORTAR ▾ · Guardar</td><td>«Guardar el audio en un archivo…»: WAV, AIFF o FLAC; 44,1 a 96 kHz; 16, 24 o 32 bits (coma flotante, WAV). «Guardar el MIDI de los trozos…» (LOOP en Slice): el clip como .mid. En One shot se calcula la nota con su cola; en Loop normal, un loop entero a su tempo; en Slice, los trozos en el orden de la tira al tempo del proyecto. La cola incluye lo que siguen sonando ecos y reverbs.</td></tr>
     <tr><td class="m">ARRASTRAR MIDI (ARP · SEQ)</td><td>Un clip con lo que tocaría el patrón desde el compás 1, con el último acorde (Arp) o tecla (Seq) que pulsaste (si no, Do mayor). Dura hasta que los carriles vuelven a coincidir, de 1 a 8 compases.</td></tr>
   </tbody>
 </table>

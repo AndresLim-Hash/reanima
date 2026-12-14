@@ -3082,6 +3082,17 @@ int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
     auto* nameButton = find (*e, [&] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText() == wanted; });
     check (nameButton != nullptr, "el preset de fábrica se muestra sin «Fábrica»", wanted);
     check (p.getPresetName() == ReanimaProcessor::factoryPresetName (3), "y por dentro conserva su nombre (favoritos y proyectos anteriores)");
+    // EXPORTAR ▾ (14-12-2026): one button with the menu in EDICIÓN, the two old ones gone
+    {
+        const auto textIs = [] (const juce::String& t)
+        {
+            return [t] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText() == t; };
+        };
+        auto* menuButton = find (*e, [] (juce::Component& c) { return c.getComponentID() == "export-menu"; });
+        check (menuButton != nullptr && find (*e, textIs ("EXPORTAR AUDIO")) == nullptr && find (*e, textIs ("EXPORTAR MIDI")) == nullptr,
+               "EDICIÓN: un solo botón EXPORTAR \u25be, sin EXPORTAR AUDIO ni EXPORTAR MIDI",
+               menuButton != nullptr ? static_cast<juce::TextButton*> (menuButton)->getButtonText() : juce::String ("no está"));
+    }
     // Altura máxima (14-12-2026: no button, the double click on the window's title bar and the size menu)
     check (find (*e, [] (juce::Component& c) { auto* tb = dynamic_cast<juce::TextButton*> (&c); return tb != nullptr && tb->getButtonText().startsWith (P::u8 ("Alt. m")); }) == nullptr,
            "sin el botón «Alt. máx.»");

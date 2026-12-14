@@ -205,9 +205,12 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     masterDirect.prepare (sampleRate, std::max (64, samplesPerBlock), true);
     directShown = paramValue (P::MstDirect) > 0.5f;
     directWanted.store (directShown);
-    directNow = directShown;
+    masterNow = masterKeyFromParams();
+    for (auto* stage : { &masterStage, &masterDirect })
+        stage->setLayout ({ (masterNow & 2) != 0, (masterNow & 4) != 0 });
     directFade = 0;
-    setLatencySamples (directShown ? masterDirect.latency() : masterStage.latency());   // the output stage's oversampling
+    masterShownKey = masterNow;
+    setLatencySamples (masterLatencyFor (masterNow));   // the output stage's oversampling and lookahead, if in the path
     // K-weighting (ITU-R BS.1770): a shelf for the head, a high-pass for what the ear barely weighs.
     loudnessRate = sampleRate;
     kShelf.set (Dsp::Biquad::HighShelf, sampleRate, 1681.0f, 0.7071f, 4.0f);
@@ -266,11 +269,16 @@ void ReanimaProcessor::timerCallback()
     }
 
     // Modo directo: the delay the host compensates changes with it (told from here, the message thread)
+    // and so does the valve or the limiter switched on or off (14-12-2026: off, they add no delay)
     if (const bool direct = paramValue (P::MstDirect) > 0.5f; direct != directShown)
     {
         directShown = direct;
         directWanted.store (direct);
-        setLatencySamples (direct ? masterDirect.latency() : masterStage.latency());
+    }
+    if (const int key = masterKeyFromParams(); key != masterShownKey)
+    {
+        masterShownKey = key;
+        setLatencySamples (masterLatencyFor (key));
     }
 
     // Creates effect modules for newly chosen rack types (never on the audio thread).
@@ -934,7 +942,8 @@ juce::File ReanimaProcessor::writeSliceMidi() const
 //  - LOOP Normal: one loop held, as long as the loop at the tempo it plays (the host's with Warp and Tempo del
 //    host, else its own);
 //  - ONE SHOT: Do3 held for the sample's length, then its release (up to 4 s).
-bool ReanimaProcessor::renderExport (const juce::File& out, int format, double rate, int bits, juce::String& error) const
+// What EXPORTAR renders (to a file, to drag, or to load as the sample again): what the plug-in plays, offline.
+bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& result, juce::String& error) const
 {
     const auto data = uiSample;
     if (data == nullptr)
@@ -1017,9 +1026,11 @@ bool ReanimaProcessor::renderExport (const juce::File& out, int format, double r
     MasterStage stage;
     stage.prepare (rate, block);
     stage.setSettings (MasterStage::settingsFrom (p.data()));
+    stage.setLayout (MasterStage::layoutFor (stage.settings()));     // the valve and the limiter in the path only if on, as in the plugin
     const int latency = stage.latency();
     const int total = (int) std::ceil (seconds * rate);
-    juce::AudioBuffer<float> result (2, total), buf (2, block);
+    result.setSize (2, total, false, true, false);
+    juce::AudioBuffer<float> buf (2, block);
     result.clear();
     size_t next = 0;
     // The engine runs on the latency of the output stage more, so the file starts with the first sample.
@@ -1048,6 +1059,13 @@ bool ReanimaProcessor::renderExport (const juce::File& out, int format, double r
         }
     }
 
+    return total > 0;
+}
+
+bool ReanimaProcessor::writeAudioFile (const juce::File& out, const juce::AudioBuffer<float>& result, int format, double rate, int bits,
+                                       juce::String& error)
+{
+    const int total = result.getNumSamples();
     std::unique_ptr<juce::AudioFormat> fmt;
     if (format == 1)
         fmt = std::make_unique<juce::AiffAudioFormat>();
@@ -1073,6 +1091,84 @@ bool ReanimaProcessor::renderExport (const juce::File& out, int format, double r
         error = P::u8 ("El formato no admite esos ajustes.");
         return false;
     }
+    return true;
+}
+
+bool ReanimaProcessor::renderExport (const juce::File& out, int format, double rate, int bits, juce::String& error) const
+{
+    juce::AudioBuffer<float> result;
+    return renderSound (rate, result, error) && writeAudioFile (out, result, format, rate, bits, error);
+}
+
+// EXPORTAR dragged: the sound as a WAV (24 bits, the host's rate) in a folder of its own, to drop on an audio track.
+juce::File ReanimaProcessor::renderDragFile (juce::String& error) const
+{
+    const double rate = getSampleRate() > 8000.0 ? getSampleRate() : 48000.0;
+    juce::AudioBuffer<float> result;
+    if (! renderSound (rate, result, error))
+        return {};
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima audio");
+    folder.createDirectory();
+    const auto s = uiSample;
+    const auto name = juce::File::createLegalFileName ((s != nullptr ? s->name : juce::String ("Reanima")) + " (Reanima)");
+    const auto file = folder.getNonexistentChildFile (name, ".wav", false);
+    return writeAudioFile (file, result, 0, rate, 24, error) ? file : juce::File();
+}
+
+// Remuestrear (14-12-2026): what plays, rendered and loaded as the sample, so it can be shaped again. One step of the
+// history: Deshacer brings the sample before back.
+bool ReanimaProcessor::resample (juce::String& error)
+{
+    const double rate = getSampleRate() > 8000.0 ? getSampleRate() : 48000.0;
+    auto audio = std::make_shared<juce::AudioBuffer<float>>();
+    if (! renderSound (rate, *audio, error))
+        return false;
+    const float peak = audio->getMagnitude (0, audio->getNumSamples());
+    if (peak < 1.0e-4f)                 // below -80 dBFS: nothing to bring up
+    {
+        error = P::u8 ("No suena nada que remuestrear.");
+        return false;
+    }
+    // The render already went through Volumen and MASTER (its -4 dB of room); as the new sample it goes through them
+    // again. Brought to the peak the sample before had (0 dBFS at most), remuestrear again and again keeps its level
+    // instead of losing some 10 dB each time (found in Live, 14-12-2026: five times, -92 dB).
+    const float before = rawAudio != nullptr && rawAudio->getNumSamples() > 0 ? rawAudio->getMagnitude (0, rawAudio->getNumSamples()) : 0.0f;
+    const float wanted = juce::jlimit (0.05f, 1.0f, before > 1.0e-5f ? before : juce::Decibels::decibelsToGain (-1.0f));
+    audio->applyGain (wanted / peak);
+    // The silent end off (below -80 dB from the peak, 20 ms kept): otherwise each pass adds the release's empty
+    // tail again (found in Live, 14-12-2026: three passes, 8 s for 0.3 s of sound).
+    {
+        const float floor = wanted * 1.0e-4f;
+        int last = 0;
+        for (int ch = 0; ch < audio->getNumChannels(); ++ch)
+        {
+            const float* x = audio->getReadPointer (ch);
+            for (int i = audio->getNumSamples() - 1; i > last; --i)
+                if (std::abs (x[i]) > floor)
+                {
+                    last = i;
+                    break;
+                }
+        }
+        const int keep = std::min (audio->getNumSamples(), last + 1 + (int) (0.02 * rate));
+        if (keep < audio->getNumSamples())
+            audio->setSize (audio->getNumChannels(), keep, true, true, true);
+    }
+    dropDice();
+    commitHistory (true);
+    Load load;
+    rememberCurrentSample (load);
+    const juce::String base = uiSample != nullptr ? uiSample->name : juce::String ("Reanima");
+    load.name = base.endsWith (P::u8 (" (remuestreado)")) ? base : base + P::u8 (" (remuestreado)");
+    setParam (P::Reverse, 0.0f);            // the render already plays it as it sounded
+    load.reverse = false;
+    load.audio = audio;
+    load.rate = rate;
+    edited = true;                          // no file of its own: the project keeps it
+    sampleFile = juce::File();
+    rawAudio = audio;
+    rawRate = rate;
+    startLoad (std::move (load));
     return true;
 }
 
@@ -2304,19 +2400,22 @@ void ReanimaProcessor::saturateOutput (juce::AudioBuffer<float>& buffer) noexcep
     }
 }
 
-// The output stage in use (Modo directo or not). A switch changes the delay, so the sound has to jump in time: the
+// The output stage in use (Modo directo or not, with or without the valve's oversampling and the limiter's lookahead).
+// A switch changes the delay, so the sound has to jump in time: the
 // stage going out fades to silence over 5 ms, the one coming in starts clean and fades in over 5 ms once its delay
 // has passed (a gap of its delay, 0.5 to 3 ms, instead of a click or two copies out of phase).
 void ReanimaProcessor::runMaster (float* l, float* r, int n) noexcept
 {
     const int fade = std::max (1, (int) std::lround (0.005 * getSampleRate()));
-    const bool want = directWanted.load (std::memory_order_relaxed);
-    if (want != directNow && directFade == 0)
+    // the stage and its parts wanted now, from the settings this block plays with (an offline render follows them too)
+    const auto& wanted = masterStage.settings();
+    const int want = masterKey (directWanted.load (std::memory_order_relaxed), wanted.valveOn, wanted.limiterOn);
+    if (want != masterNow && directFade == 0)
         directFade = fade;                                  // fading out
     int start = 0;
     while (start < n)
     {
-        auto& stage = directNow ? masterDirect : masterStage;
+        auto& stage = (masterNow & 1) != 0 ? masterDirect : masterStage;
         if (directFade == 0)
         {
             stage.process (l + start, r + start, n - start);
@@ -2337,9 +2436,11 @@ void ReanimaProcessor::runMaster (float* l, float* r, int n) noexcept
             start += count;
             if (directFade == 0)
             {
-                directNow = ! directNow;
-                (directNow ? masterDirect : masterStage).reset();
-                directFadeLength = (directNow ? masterDirect : masterStage).latency();
+                masterNow = want;
+                auto& coming = (masterNow & 1) != 0 ? masterDirect : masterStage;
+                coming.reset();
+                coming.setLayout ({ (masterNow & 2) != 0, (masterNow & 4) != 0 });
+                directFadeLength = coming.latency();
                 directFade = -(directFadeLength + fade);   // coming in: silent for its delay, then up
             }
             continue;

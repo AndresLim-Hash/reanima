@@ -131,7 +131,11 @@ public:
     MeterReading takeMeterReading();
     // The MASTER stage's meters (the valve's activity, the true peak out, the limiter's reduction): the editor reads them.
     MasterStage::Telemetry& masterTelemetry() noexcept { return directShown ? masterDirect.telemetry() : masterStage.telemetry(); }
-    int masterLatency (bool direct) const noexcept { return direct ? masterDirect.latency() : masterStage.latency(); }
+    // the delay the output stage has with Modo directo on or off and the valve and the limiter as they are now
+    int masterLatency (bool direct) const
+    {
+        return masterLatencyFor (masterKey (direct, paramValue (P::MstValveOn) > 0.5f, paramValue (P::MstLimiterOn) > 0.5f));
+    }
 
     // Presets: the whole state, sample path included, in a file the user names (message thread).
     static constexpr const char* presetExtension = ".reanimapreset";
@@ -235,6 +239,12 @@ public:
     std::vector<SliceNote> sliceSequence (double& bpm, double& beats) const;
     // EXPORTAR AUDIO: what the plug-in plays, rendered offline (format 0 WAV, 1 AIFF, 2 FLAC; bits 16/24/32).
     bool renderExport (const juce::File& out, int format, double rate, int bits, juce::String& error) const;
+    bool renderSound (double rate, juce::AudioBuffer<float>& result, juce::String& error) const;
+    static bool writeAudioFile (const juce::File& out, const juce::AudioBuffer<float>& audio, int format, double rate, int bits, juce::String& error);
+    // EXPORTAR dragged to a track: a WAV of what plays (empty file: nothing to render)
+    juce::File renderDragFile (juce::String& error) const;
+    // Remuestrear: what plays becomes the sample (one step of the history)
+    bool resample (juce::String& error);
     void setSliceMarks (std::vector<int> marks);
 
     // The sample browser's preview: a file heard as it is (its first 15 s, at -6 dB), mixed into the output
@@ -424,7 +434,16 @@ private:
     // Modo directo (13-12-2026): the second stage, which one the message thread wants, the switch's fade
     MasterStage masterDirect;
     std::atomic<bool> directWanted { false };
-    bool directShown = false, directNow = false;
+    bool directShown = false;
+    // the output stage in the path: 1 Modo directo, 2 the valve's oversampling, 4 the limiter's lookahead (14-12-2026:
+    // off, they add no delay). masterNow: the audio thread's; masterShownKey: the one the host was told.
+    int masterNow = 4, masterShownKey = -1;
+    static int masterKey (bool direct, bool valveOn, bool limiterOn) noexcept { return (direct ? 1 : 0) | (valveOn ? 2 : 0) | (limiterOn ? 4 : 0); }
+    int masterLatencyFor (int key) const noexcept
+    {
+        return ((key & 1) != 0 ? masterDirect : masterStage).latencyFor ({ (key & 2) != 0, (key & 4) != 0 });
+    }
+    int masterKeyFromParams() const { return masterKey (paramValue (P::MstDirect) > 0.5f, paramValue (P::MstValveOn) > 0.5f, paramValue (P::MstLimiterOn) > 0.5f); }
     int directFade = 0, directFadeLength = 1;      // > 0: fading out; < 0: coming in (its delay, then up)
 public:
     static inline bool skipMasterStageForTests = false;     // tests: the signal as it enters the output stage

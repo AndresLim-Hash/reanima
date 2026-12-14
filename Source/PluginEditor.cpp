@@ -1574,14 +1574,14 @@ struct MidiDrag : juce::TextButton
 
 // EDICIÓN: the slices in the order the keys play them (Primera nota upwards), one tile each: drag a tile to
 // another place to change the order; double click: the file's order again. The order is what the keys, the
-// MIDI clip and EXPORTAR AUDIO use.
+// MIDI clip and the exported audio use.
 struct SliceOrderStrip : juce::Component, juce::SettableTooltipClient, juce::Timer
 {
     explicit SliceOrderStrip (ReanimaProcessor& p) : proc (p)
     {
         setTooltip (P::u8 ("Orden de los trozos (LOOP en Slice): cada casilla es una tecla, desde Primera nota, con el número del trozo "
                            "que toca. Arrastra una casilla a otro sitio para cambiar el orden; doble clic: el orden del archivo. "
-                           "Las teclas, EXPORTAR MIDI y EXPORTAR AUDIO siguen este orden."));
+                           "Las teclas y EXPORTAR (el audio y el MIDI de los trozos) siguen este orden."));
         startTimerHz (10);
     }
     void timerCallback() override
@@ -1683,27 +1683,76 @@ struct SliceOrderStrip : juce::Component, juce::SettableTooltipClient, juce::Tim
     int first = 60, from = -1, to = -1;
 };
 
-// EXPORTAR AUDIO: format, rate and bits, then where; what the plug-in plays, rendered offline.
-struct AudioExport : juce::TextButton
+// EXPORTAR ▾ (14-12-2026, the user: the two export buttons said little; one menu, with Remuestrear). A click opens the
+// menu; the button dragged to a track takes the sound along (a WAV of what plays), or with Shift and LOOP in Slice,
+// the MIDI clip of the slices.
+struct ExportMenu : juce::TextButton
 {
-    explicit AudioExport (ReanimaProcessor& p) : juce::TextButton (P::u8 ("EXPORTAR AUDIO")), proc (p)
+    explicit ExportMenu (ReanimaProcessor& p) : juce::TextButton (P::u8 ("EXPORTAR \u25be")), proc (p)
     {
-        setTooltip (P::u8 ("Graba lo que suena en el plugin, con todo su proceso (motor, envolventes, filtros, efectos, buses, "
-                           "modulación y salida): en Slice, los trozos en el orden de la tira, al tempo del proyecto; en Loop "
-                           "Normal, un loop entero a su tempo; en One shot, la nota con su cola. Elige formato, frecuencia y bits."));
+        setComponentID ("export-menu");
+        setTooltip (P::u8 ("Lo que suena en el plugin, con todo su proceso (motor, envolventes, filtros, efectos, STEP FX, modulación "
+                           "y salida): en One shot, la nota con su cola; en Loop, el loop entero; en Slice, los trozos en el orden "
+                           "de la tira. Clic: el menú (Remuestrear, guardar el audio, el MIDI de los trozos). Arrastra el botón a una "
+                           "pista de audio de Live para llevarte el sonido; con Mayúsculas y LOOP en Slice, a una pista MIDI para el clip de los trozos."));
+    }
+    bool slicing() const
+    {
+        return (int) proc.paramValue (P::PlayMode) == P::PlayLoop && (int) proc.paramValue (P::LoopKind) == P::LoopSlice;
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragging || e.getDistanceFromDragStart() < 6)
+            return;
+        juce::String error;
+        const auto file = e.mods.isShiftDown() && slicing() ? proc.writeSliceMidi() : proc.renderDragFile (error);
+        if (! file.existsAsFile())
+            return;
+        dragging = true;
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                                    [safe = juce::Component::SafePointer<ExportMenu> (this)]
+                                                                    { if (safe != nullptr) safe->dragging = false; });
     }
     void clicked() override
     {
-        auto* w = new juce::AlertWindow (P::u8 ("Exportar audio"), P::u8 ("El resultado final, tal como suena."), juce::MessageBoxIconType::NoIcon);
+        if (dragging)
+            return;
+        juce::PopupMenu menu;
+        menu.addSectionHeader (P::u8 ("Lo que suena, con todo su proceso"));
+        menu.addItem (1, P::u8 ("Remuestrear: cargarlo como sample nuevo"), proc.getSample() != nullptr);
+        menu.addItem (2, P::u8 ("Guardar el audio en un archivo\u2026"), proc.getSample() != nullptr);
+        menu.addItem (3, P::u8 ("Guardar el MIDI de los trozos\u2026 (LOOP en Slice)"), slicing());
+        menu.addSeparator();
+        menu.addItem (4, P::u8 ("Arrastra el botón a una pista de audio para llevarte el sonido"), false);
+        juce::Component::SafePointer<ExportMenu> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int r)
+        {
+            if (safe == nullptr)
+                return;
+            if (r == 1)
+            {
+                juce::String error;
+                if (! safe->proc.resample (error))
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Remuestrear"), error);
+            }
+            else if (r == 2)
+                safe->askAudio();
+            else if (r == 3)
+                safe->saveMidi();
+        });
+    }
+    void askAudio()
+    {
+        auto* w = new juce::AlertWindow (P::u8 ("Guardar el audio"), P::u8 ("El resultado final, tal como suena."), juce::MessageBoxIconType::NoIcon);
         w->addComboBox ("format", { "WAV", "AIFF", "FLAC" }, P::u8 ("Formato"));
         w->addComboBox ("rate", { "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" }, P::u8 ("Frecuencia"));
         w->addComboBox ("bits", { "16 bits", "24 bits", "32 bits (coma flotante, WAV)" }, P::u8 ("Profundidad"));
         const double hostRate = proc.getSampleRate();
         w->getComboBoxComponent ("rate")->setSelectedItemIndex (hostRate > 92000.0 ? 3 : hostRate > 60000.0 ? 2 : hostRate > 46000.0 ? 1 : 0);
         w->getComboBoxComponent ("bits")->setSelectedItemIndex (1);
-        w->addButton (P::u8 ("Exportar"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton (P::u8 ("Guardar"), 1, juce::KeyPress (juce::KeyPress::returnKey));
         w->addButton (P::u8 ("Cancelar"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        juce::Component::SafePointer<AudioExport> safe (this);
+        juce::Component::SafePointer<ExportMenu> safe (this);
         w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
         {
             if (result != 1 || safe == nullptr)
@@ -1712,18 +1761,18 @@ struct AudioExport : juce::TextButton
             const double rates[] = { 44100.0, 48000.0, 88200.0, 96000.0 };
             const double rate = rates[juce::jlimit (0, 3, w->getComboBoxComponent ("rate")->getSelectedItemIndex())];
             const int bits = w->getComboBoxComponent ("bits")->getSelectedItemIndex() == 0 ? 16 : w->getComboBoxComponent ("bits")->getSelectedItemIndex() == 1 ? 24 : 32;
-            safe->save (format, rate, bits);
+            safe->saveAudio (format, rate, bits);
         }), true);
     }
-    void save (int format, double rate, int bits)
+    void saveAudio (int format, double rate, int bits)
     {
         const char* ext[] = { ".wav", ".aif", ".flac" };
         const auto s = proc.getSample();
         const auto name = juce::File::createLegalFileName (s != nullptr ? s->name : juce::String ("Reanima")) + " (Reanima)" + ext[format];
-        chooser = std::make_unique<juce::FileChooser> (P::u8 ("Exportar audio"),
+        chooser = std::make_unique<juce::FileChooser> (P::u8 ("Guardar el audio"),
                                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name),
                                                        juce::String ("*") + ext[format]);
-        juce::Component::SafePointer<AudioExport> safe (this);
+        juce::Component::SafePointer<ExportMenu> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
                               [safe, format, rate, bits, e = juce::String (ext[format])] (const juce::FileChooser& fc)
                               {
@@ -1732,10 +1781,26 @@ struct AudioExport : juce::TextButton
                                   juce::String error;
                                   const auto target = fc.getResult().withFileExtension (e);
                                   if (! safe->proc.renderExport (target, format, rate, bits, error))
-                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Exportar audio"), error);
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Guardar el audio"), error);
+                              });
+    }
+    void saveMidi()
+    {
+        const auto file = proc.writeSliceMidi();
+        if (! file.existsAsFile())
+            return;
+        chooser = std::make_unique<juce::FileChooser> (P::u8 ("Guardar el clip MIDI"),
+                                                       juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (file.getFileName()), "*.mid");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [file] (const juce::FileChooser& fc)
+                              {
+                                  const auto target = fc.getResult();
+                                  if (target != juce::File())
+                                      file.copyFileTo (target.withFileExtension ("mid"));
                               });
     }
     ReanimaProcessor& proc;
+    bool dragging = false;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 } // namespace
@@ -1759,26 +1824,18 @@ void ReanimaEditor::buildEditPage()
     editPage.addAndMakeVisible (*editToolbar);
     editToolbar->setBounds (margin, gap, pageWidth, toolbarHeight);
 
-    // The order of the slices and the two exports, under the waveform.
+    // The order of the slices and EXPORTAR, under the waveform.
     {
         constexpr int buttonWidth = 150;
-        const int y = viewY + viewHeight + 6, stripWidth = pageWidth - 2 * (buttonWidth + gap);
+        const int y = viewY + viewHeight + 6, stripWidth = pageWidth - (buttonWidth + gap);
         auto strip = std::make_unique<SliceOrderStrip> (proc);
         strip->setBounds (margin, y, stripWidth, stripHeight);
         editPage.addAndMakeVisible (*strip);
-        auto audio = std::make_unique<AudioExport> (proc);
-        audio->setBounds (margin + stripWidth + gap, y, buttonWidth, stripHeight);
-        editPage.addAndMakeVisible (*audio);
-        auto midi = std::make_unique<MidiDrag> ("EXPORTAR MIDI",
-                                                "Arrastra este botón a una pista MIDI de Ableton (u otro DAW): crea un clip con una nota por trozo, "
-                                                "en su sitio y con su duración, que vuelve a tocar el loop entero. Luego reordena, borra o copia sus "
-                                                "notas. Clic: guardarlo como archivo .mid.",
-                                                [this] { return proc.writeSliceMidi(); });
-        midi->setBounds (margin + stripWidth + buttonWidth + 2 * gap, y, buttonWidth, stripHeight);
-        editPage.addAndMakeVisible (*midi);
+        auto exporting = std::make_unique<ExportMenu> (proc);
+        exporting->setBounds (margin + stripWidth + gap, y, buttonWidth, stripHeight);
+        editPage.addAndMakeVisible (*exporting);
         editExtras.push_back (std::move (strip));
-        editExtras.push_back (std::move (audio));
-        editExtras.push_back (std::move (midi));
+        editExtras.push_back (std::move (exporting));
     }
 
     constexpr int trimWidth = 410, loopWidth = 330;

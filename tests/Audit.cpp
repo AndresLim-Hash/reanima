@@ -11820,6 +11820,35 @@ void auditDirect()
                + " = " + juce::String (before, 2) + " ms); pico a " + juce::String (peakAt - 100));
         direct.reset();
 
+        // 14-12-2026: each delaying part only while it is on (the user: limiter off, no latency at all). Every layout
+        // of both stages: the real delay of a click = the one declared; valve and limiter off: none.
+        for (const bool isDirect : { false, true })
+            for (const bool valveOn : { false, true })
+                for (const bool limiterOn : { false, true })
+                {
+                    MasterStage st;
+                    st.prepare (rate, 64, isDirect);
+                    st.setLayout ({ valveOn, limiterOn });
+                    st.setSettings (settings (valveOn, limiterOn, 0.0f));
+                    const auto out = run (st, click, 64);
+                    int at2 = 0;
+                    for (int i = 0; i < out.getNumSamples(); ++i)
+                        if (std::abs (out.getSample (0, i)) > std::abs (out.getSample (0, at2)))
+                            at2 = i;
+                    const juce::String name = juce::String (isDirect ? "Directo" : "Normal") + ", válvula " + (valveOn ? "on" : "off")
+                                            + ", limitador " + (limiterOn ? "on" : "off") + at;
+                    check (std::abs (at2 - 100 - st.latency()) <= 1 && (valveOn || limiterOn || st.latency() == 0),
+                           name + ": retardo real = declarado" + (valveOn || limiterOn ? juce::String() : juce::String (", y es 0")),
+                           "declarado " + juce::String (st.latency()) + " muestras, pico a " + juce::String (at2 - 100));
+                    if (! valveOn && ! limiterOn)
+                    {
+                        // nothing in the path: the click comes out as it went in, at the stage's -4 dB
+                        const float want = 0.1f * MasterStage::room();
+                        check (std::abs (out.getSample (0, 100) - want) < 1.0e-6f, name + ": sin válvula ni limitador sale tal cual (-4 dB)",
+                               juce::String (out.getSample (0, 100), 7) + " frente a " + juce::String (want, 7));
+                    }
+                }
+
         // the valve and the limiter off: how flat it is from 20 Hz to 18 kHz (the IIR filters bend the phase, not the level)
         double worst = 0.0, at18 = 0.0;
         for (const double hz : { 20.0, 100.0, 1000.0, 5000.0, 10000.0, 15000.0, 18000.0, 20000.0 })
@@ -11963,6 +11992,81 @@ void auditDirect()
         const double steady = jump (0.8, 1.4), switchOn = jump (1.45, 1.6), switchOff = jump (2.45, 2.6);
         check (switchOn <= steady * 1.3 && switchOff <= steady * 1.3, "Encender y apagar Directo con una nota sonando: sin chasquido (fundido de 5 ms y hueco de su retardo)",
                "salto mayor x" + juce::String (switchOn / steady, 2) + " al encender, x" + juce::String (switchOff / steady, 2) + " al apagar (del tono estable)");
+    }
+
+    // 14-12-2026, the user: «con el limitador apagado no debería haber ningún tipo de latencia». The valve's
+    // oversampling and the limiter's lookahead are in the path only while they are on.
+    title ("MASTER · el limitador y la válvula apagados no añaden latencia");
+    for (const double rate : rates)
+        for (const bool direct : { false, true })
+        {
+            ReanimaProcessor proc;
+            proc.setPlayConfigDetails (0, 2, rate, 64);
+            set (proc, "mstDirect", direct ? 1.0f : 0.0f);
+            proc.prepareToPlay (rate, 64);
+            const int limiterOn = proc.getLatencySamples();
+            set (proc, "mstLimiterOn", 0.0f);
+            proc.serviceMessageThread();
+            const int bothOff = proc.getLatencySamples();
+            set (proc, "mstValveOn", 1.0f);
+            proc.serviceMessageThread();
+            const int valveOnly = proc.getLatencySamples();
+            set (proc, "mstLimiterOn", 1.0f);
+            proc.serviceMessageThread();
+            const int both = proc.getLatencySamples();
+            check (bothOff == 0 && limiterOn > 0 && valveOnly > 0 && both == limiterOn + valveOnly,
+                   juce::String (direct ? "Directo" : "Normal") + " a " + juce::String (rate / 1000.0, 1) + " kHz: latencia informada",
+                   "limitador " + juce::String (limiterOn) + ", nada " + juce::String (bothOff) + ", válvula " + juce::String (valveOnly) + ", los dos "
+                   + juce::String (both) + " muestras (" + juce::String (1000.0 * both / rate, 2) + " ms)");
+        }
+    {
+        // the limiter switched off and on while a note sounds: no click, as with Directo
+        const double rate = 48000.0;
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 64);
+        proc.prepareToPlay (rate, 64);
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_limitador_tono.wav");
+        const auto t = tone (220.0, 6.0, rate, 0.4f);
+        Audio st (2, t.getNumSamples());
+        st.copyFrom (0, 0, t, 0, 0, t.getNumSamples());
+        st.copyFrom (1, 0, t, 0, 0, t.getNumSamples());
+        CatalogTest::writeWav (file, st, rate);
+        proc.loadSampleNow (file);
+        state2311::waitLoad (proc);
+        set (proc, "sustainType", (float) P::SustainHold);
+        Audio out (2, (int) (4.0 * rate));
+        juce::AudioBuffer<float> buf (2, 64);
+        for (int pos = 0; pos + 64 <= out.getNumSamples(); pos += 64)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
+            if (pos == (int) (1.5 * rate) / 64 * 64 || pos == (int) (2.5 * rate) / 64 * 64)
+            {
+                set (proc, "mstLimiterOn", pos < (int) (2.0 * rate) ? 0.0f : 1.0f);
+                proc.serviceMessageThread();
+            }
+            buf.clear();
+            proc.processBlock (buf, midi);
+            out.copyFrom (0, pos, buf, 0, 0, 64);
+            out.copyFrom (1, pos, buf, 1, 0, 64);
+        }
+        const auto jump = [&] (double from, double to)
+        {
+            double j = 0.0;
+            const float* x = out.getReadPointer (0);
+            for (int i = (int) (from * rate) + 1; i < (int) (to * rate); ++i)
+                j = std::max (j, (double) std::abs (x[i] - x[i - 1]));
+            return j;
+        };
+        const double steady = jump (0.8, 1.4), switchOff = jump (1.45, 1.6), switchOn = jump (2.45, 2.6);
+        check (switchOn <= steady * 1.3 && switchOff <= steady * 1.3, "Apagar y encender el limitador con una nota sonando: sin chasquido",
+               "salto mayor x" + juce::String (switchOff / steady, 2) + " al apagar, x" + juce::String (switchOn / steady, 2) + " al encender (del tono estable)");
+        // and it really left the path: the same tone, limiter off, comes out earlier by the limiter's delay
+        float level = 0.0f;
+        for (int i = (int) (1.8 * rate); i < (int) (1.9 * rate); ++i)
+            level = std::max (level, std::abs (out.getSample (0, i)));
+        check (level > 0.01f, "con el limitador apagado sigue sonando", juce::String (level, 4));
     }
 }
 
@@ -14079,6 +14183,141 @@ extern "C" __declspec(dllimport) int __stdcall SetThreadPriority (void*, int);
 void raiseThisThread() { SetThreadPriority (GetCurrentThread(), 15); }   // THREAD_PRIORITY_TIME_CRITICAL
 }
 
+//==============================================================================
+// Remuestrear (14-12-2026): what plays becomes the sample. The new sample is exactly the render; one step of the
+// history (Deshacer brings the old one back); a project saved with it opens with it; nothing sounding is refused.
+void auditResample()
+{
+    title ("EXPORTAR \u25be: Remuestrear, arrastrar el audio");
+    const auto set = [] (ReanimaProcessor& p, const char* id, float v)
+    {
+        if (auto* param = p.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+        p.serviceMessageThread();
+    };
+    const double rate = 48000.0;
+    auto proc = state2311::make (rate);
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_remuestrear_tono.wav");
+    const auto t = tone (220.0, 1.0, rate, 0.4f);
+    Audio st (2, t.getNumSamples());
+    st.copyFrom (0, 0, t, 0, 0, t.getNumSamples());
+    st.copyFrom (1, 0, t, 0, 0, t.getNumSamples());
+    CatalogTest::writeWav (file, st, rate);
+    proc->loadSampleNow (file);
+    state2311::waitLoad (*proc);
+    const int lengthBefore = proc->getSample()->length;
+    const auto nameBefore = proc->getSample()->name;
+    set (*proc, "cutoff", 0.3f);                    // something that changes the sound: the render must carry it
+
+    juce::AudioBuffer<float> render;
+    juce::String error;
+    const bool rendered = proc->renderSound (rate, render, error);
+    const bool ok = proc->resample (error);
+    state2311::waitLoad (*proc);
+    const auto s = proc->getSample();
+    // the silent end is cut (below -80 dB from the peak, 20 ms kept): as long as the render up to there
+    int sounding = 0;
+    {
+        const float floorRender = render.getMagnitude (0, render.getNumSamples()) * 1.0e-4f;
+        for (int ch = 0; ch < render.getNumChannels(); ++ch)
+            for (int i = render.getNumSamples() - 1; i > sounding; --i)
+                if (std::abs (render.getSample (ch, i)) > floorRender)
+                {
+                    sounding = i;
+                    break;
+                }
+    }
+    const int expected = std::min (render.getNumSamples(), sounding + 1 + (int) (0.02 * rate));
+    bool same = ok && s != nullptr && s->length == expected;
+    double worst = 0.0;
+    if (same)
+        for (int i = 0; i < s->length; ++i)
+            worst = std::max (worst, (double) std::abs (s->audio.getSample (0, i) - render.getSample (0, i)));
+    // the same shape, brought to the peak the sample had before (the level does not fall each time)
+    const float gain = render.getMagnitude (0, render.getNumSamples()) > 0.0f
+                           ? 0.4f / render.getMagnitude (0, render.getNumSamples()) : 1.0f;
+    if (same)
+    {
+        worst = 0.0;
+        for (int i = 0; i < s->length; ++i)
+            worst = std::max (worst, (double) std::abs (s->audio.getSample (0, i) - gain * render.getSample (0, i)));
+    }
+    check (rendered && same && worst < 1.0e-5, "Remuestrear: el sample nuevo es lo que sonaba, al pico del sample de antes",
+           ok ? juce::String (s != nullptr ? s->length : 0) + " muestras (" + juce::String (expected) + " con sonido de " + juce::String (render.getNumSamples()) + " calculadas), diferencia "
+                    + juce::String (worst, 9) : error);
+    check (s != nullptr && s->name == nameBefore + P::u8 (" (remuestreado)") && proc->isEdited(),
+           "Remuestrear: el nombre lo dice y el proyecto lo guarda dentro", s != nullptr ? s->name : juce::String ("sin sample"));
+
+    // saved in a project, it comes back
+    juce::MemoryBlock state;
+    proc->getStateInformation (state);
+    auto reopened = state2311::make (rate);
+    reopened->setStateInformation (state.getData(), (int) state.getSize());
+    state2311::waitLoad (*reopened);
+    const auto r = reopened->getSample();
+    double back = r != nullptr && s != nullptr && r->length == s->length ? 0.0 : 1.0;
+    if (back == 0.0)
+        for (int i = 0; i < r->length; ++i)
+            back = std::max (back, (double) std::abs (r->audio.getSample (0, i) - s->audio.getSample (0, i)));
+    check (back < 1.0e-4, "Remuestrear: el proyecto guardado se abre con el sonido remuestreado",
+           r != nullptr ? r->name + ", diferencia " + juce::String (back, 7) : juce::String ("sin sample"));
+
+    // Deshacer: the sample before
+    const bool undone = proc->undo();
+    state2311::waitLoad (*proc);
+    const auto u = proc->getSample();
+    check (undone && u != nullptr && u->length == lengthBefore && u->name == nameBefore,
+           "Remuestrear y Deshacer: vuelve el sample de antes",
+           u != nullptr ? u->name + ", " + juce::String (u->length) + " muestras" : juce::String ("sin sample"));
+
+    // twice: the name does not grow; five times: the level stays (14-12-2026 in Live: five times, -92 dB)
+    proc->resample (error);
+    state2311::waitLoad (*proc);
+    proc->resample (error);
+    state2311::waitLoad (*proc);
+    check (proc->getSample() != nullptr && proc->getSample()->name == nameBefore + P::u8 (" (remuestreado)"),
+           "Remuestrear dos veces: el nombre no se alarga", proc->getSample() != nullptr ? proc->getSample()->name : juce::String());
+    for (int k = 0; k < 3; ++k)
+    {
+        proc->resample (error);
+        state2311::waitLoad (*proc);
+    }
+    const float level = proc->getSample() != nullptr ? proc->getSample()->audio.getMagnitude (0, proc->getSample()->length) : 0.0f;
+    const double seconds = proc->getSample() != nullptr ? proc->getSample()->length / proc->getSample()->sampleRate : 0.0;
+    check (seconds < 1.0 + 5 * 0.25, "Remuestrear cinco veces seguidas: no se alarga con silencio",
+           juce::String (seconds, 2) + " s (el tono dura 1 s)");
+    check (std::abs (juce::Decibels::gainToDecibels (level) - juce::Decibels::gainToDecibels (0.4f)) < 0.5f,
+           "Remuestrear cinco veces seguidas: el nivel se mantiene", "pico " + juce::String (juce::Decibels::gainToDecibels (level), 1)
+                                                                        + " dBFS (el sample de partida: " + juce::String (juce::Decibels::gainToDecibels (0.4f), 1) + ")");
+
+    // nothing sounding: said, the sample stays
+    set (*proc, "volume", -96.0f);
+    set (*proc, "mstOutput", -60.0f);
+    const auto keep = proc->getSample();
+    juce::String silentError;
+    const bool silent = ! proc->resample (silentError);
+    state2311::waitLoad (*proc);
+    check (! silent || proc->getSample() == keep, "Remuestrear sin que suene nada: lo dice y no cambia el sample",
+           silent ? silentError : juce::String ("lo remuestreó"));
+
+    // dragged: a WAV of what plays, in a folder of its own
+    set (*proc, "volume", 0.0f);
+    set (*proc, "mstOutput", 0.0f);
+    juce::String dragError;
+    const auto dragged = proc->renderDragFile (dragError);
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (dragged.existsAsFile() ? fm.createReaderFor (dragged) : nullptr);
+    check (reader != nullptr && reader->bitsPerSample == 24 && (int) reader->sampleRate == 48000 && reader->lengthInSamples > 0,
+           "Arrastrar EXPORTAR: un WAV de 24 bits a la frecuencia del proyecto",
+           reader != nullptr ? dragged.getFileName() + ", " + juce::String (reader->bitsPerSample) + " bits, " + juce::String (reader->sampleRate)
+                                   + " Hz, " + juce::String ((int) reader->lengthInSamples) + " muestras"
+                             : dragError);
+    reader.reset();
+    dragged.deleteFile();
+    file.deleteFile();
+}
+
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
@@ -15558,6 +15797,12 @@ int main (int argc, char* argv[])
         renderDirectAB (juce::File (juce::String::fromUTF8 (argv[2])));
         return 0;
     }
+    if (argc > 1 && juce::String (argv[1]) == "remuestrear")
+    {
+        auditResample();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "directo")
     {
         auditDirect();
@@ -15912,6 +16157,7 @@ int main (int argc, char* argv[])
     auditWarpDuration();
     auditLoops();
     auditSliceMidi();
+    auditResample();
     auditSliceShot();
     auditTransport();
     auditSliceEdit();

@@ -308,12 +308,12 @@ void editPage (Writer& w)
            "cada nota cae de tono al principio, como un bombo 808.",
            "+12 st y unos 120 ms.");
     w.add ("Orden de los trozos y exportar",
-           "Con LOOP en Slice, la tira muestra qué trozo toca cada tecla. EXPORTAR MIDI crea un clip que toca los trozos en ese orden; "
-           "EXPORTAR AUDIO graba lo que suena, con todo el proceso.",
-           w.buttons ({ "EXPORTAR AUDIO", "EXPORTAR MIDI" }),
-           "en Slice, arrastra EXPORTAR MIDI a una pista MIDI del DAW.",
-           "aparece un clip que toca el loop entero con Reanima.",
-           "reordena las casillas antes de exportar para un ritmo nuevo.");
+           "Con LOOP en Slice, la tira muestra qué trozo toca cada tecla. EXPORTAR \u25be lleva lo que suena, con todo el proceso: "
+           "Remuestrear lo carga como sample nuevo para seguir transformándolo; arrastrado a una pista de audio, te llevas el sonido.",
+           w.button ("EXPORTAR \u25be"),
+           "abre EXPORTAR \u25be y elige Remuestrear.",
+           "lo que sonaba pasa a ser el sample; Deshacer trae el de antes.",
+           "con Mayúsculas y LOOP en Slice, arrástralo a una pista MIDI: un clip que toca los trozos en el orden de la tira.");
 
     w.level = 3;
     w.add ("Bucle sin costura",

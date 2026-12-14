@@ -28,16 +28,16 @@
 // signal itself goes through untouched. AMOUNT is the drive d; CHARACTER moves b, the colour of the residual
 // and, towards BODY, a low shelf before the curve (undone after it) so that the lows drive it more. The level
 // is compensated: the fundamental of a tone at the meter's -6 dB comes out as loud at every setting.
-// ON/BYPASS crossfades inside the oversampled domain over 30 ms; off, the signal goes through the same filters
-// (so its delay is always the same and the clean path is exactly the old one).
+// ON/BYPASS crossfades inside the oversampled domain over 30 ms. Off (14-12-2026), the oversampling leaves the path
+// and its delay with it (before, the signal went through the same filters to keep the delay the same).
 //
 // OUTPUT: a gain after the valve and before the limiter. It never changes what the valve does.
 //
 // The limiter (TruePeakLimiter below): true peaks read at eight points between the samples, a 1.5 ms lookahead
 // (the gain reaches what a peak needs before the peak arrives, as a smooth ramp: never a hard clip) and a
 // release that is quicker after a single hit and slower while the reduction lasts (no pumping). Under the
-// ceiling its gain is exactly 1: the signal comes out bit for bit, only delayed. Its delay is always there
-// (on or off) and is reported to the host with the valve's.
+// ceiling its gain is exactly 1: the signal comes out bit for bit, only delayed. Its delay is there only while it
+// is on (14-12-2026; before, on or off), and is reported to the host with the valve's.
 //
 // Before (until 0.9.5) the stage was a fixed knee from -4 to -1 dBFS right after Volumen: each dB the meter
 // went over 0 became distortion (THD -59 dB at +1 dB, -18 dB at +6 dB, a near hard clip above), and a guard
@@ -369,10 +369,27 @@ public:
         primed = false;
     }
 
-    int latency() const noexcept
+    // Which delaying parts are in the path (14-12-2026, the user: «con el limitador apagado no debería haber ningún
+    // tipo de latencia»). Before, the oversampling and the limiter's lookahead were always there, so the delay was the
+    // same on or off. Now the oversampling is there only with the valve on and the lookahead only with the limiter on:
+    // both off, nothing is delayed. Changing them changes the delay, so it is changed only between two fades (the
+    // processor's runMaster), never while sound goes through.
+    struct Layout
     {
-        return (oversampling != nullptr ? (int) std::lround (oversampling->getLatencyInSamples()) : 0) + limiter.latency();
+        bool oversample = true, limit = true;
+        bool operator== (const Layout& o) const noexcept { return oversample == o.oversample && limit == o.limit; }
+    };
+    static Layout layoutFor (const Settings& s) noexcept { return { s.valveOn, s.limiterOn }; }
+    void setLayout (Layout l) noexcept { layout = l; }
+    const Settings& settings() const noexcept { return target; }
+    Layout getLayout() const noexcept { return layout; }
+
+    int latencyFor (Layout l) const noexcept
+    {
+        return (l.oversample && oversampling != nullptr ? (int) std::lround (oversampling->getLatencyInSamples()) : 0)
+             + (l.limit ? limiter.latency() : 0);
     }
+    int latency() const noexcept { return latencyFor (layout); }
 
     void setSettings (const Settings& s) noexcept { target = s; }
     Telemetry& telemetry() noexcept { return meters; }
@@ -409,8 +426,16 @@ public:
                 l[i] *= g;
                 r[i] *= g;
             }
-            const float mixTarget = target.valveOn ? 1.0f : 0.0f;
-            if (mix > 0.0f || mixTarget > 0.0f)
+            const float mixTarget = target.valveOn && layout.oversample ? 1.0f : 0.0f;
+            if (! layout.oversample)
+            {
+                // no valve in the path: no filters, no delay
+                for (auto& c : valve)
+                    c = {};
+                mix = 0.0f;
+                denseMix = target.dense ? 1.0f : 0.0f;
+            }
+            else if (mix > 0.0f || mixTarget > 0.0f)
             {
                 float* channels[] = { l + start, r + start };
                 juce::dsp::AudioBlock<float> io (channels, 2, (size_t) count);
@@ -568,8 +593,17 @@ public:
                 }
                 outGain = gainTo;
             }
-            const float threshold = target.limiterOn ? juce::Decibels::decibelsToGain (juce::jlimit (-12.0f, -0.1f, target.ceilingDb)) : 0.0f;
-            smallest = std::min (smallest, limiter.process (l + start, r + start, count, threshold, outPeak));
+            if (layout.limit)
+            {
+                const float threshold = target.limiterOn ? juce::Decibels::decibelsToGain (juce::jlimit (-12.0f, -0.1f, target.ceilingDb)) : 0.0f;
+                smallest = std::min (smallest, limiter.process (l + start, r + start, count, threshold, outPeak));
+            }
+            else
+            {
+                // no limiter in the path: no lookahead; the meter reads the sample peak
+                for (int i = start; i < start + count; ++i)
+                    outPeak = std::max (outPeak, std::max (std::abs (l[i]), std::abs (r[i])));
+            }
         }
         if (inPeak > meters.inPeak.load (std::memory_order_relaxed))
             meters.inPeak.store (inPeak, std::memory_order_relaxed);
@@ -858,6 +892,7 @@ private:
 
     static constexpr int chunk = 32;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
+    Layout layout;
     TruePeakLimiter limiter;
     std::array<ValveState, 2> valve {};
     Settings target, current;

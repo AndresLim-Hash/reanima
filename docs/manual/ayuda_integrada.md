@@ -13,7 +13,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 
 ## 1. Tooltips de los parámetros
 
-267 parámetros (las ranuras de efecto se documentan aparte).
+269 parámetros (las ranuras de efecto se documentan aparte).
 
 | id | Nombre | Opciones | Tooltip |
 |---|---|---|---|
@@ -284,6 +284,8 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `m16Amt` | Cantidad |  | Cantidad: cuánto mueve y en qué sentido, de -100 % a +100 %. A 0 no hace nada. |
 | `sliceShot` | Trozo ONE SHOT |  | Trozo ONE SHOT: encendido, todas las teclas tocan un solo trozo, el elegido con las flechas, como un one shot propio: cada tecla a su altura, en acordes, con el ADSR y los motores A a F de ONE SHOT. Al soltar la tecla empieza el Release; si el trozo se acaba antes, termina con su Fundido.<br>LOOP Slice; el loop no cambia. |
 | `sliceShotPick` | Trozo elegido |  | El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de EDICIÓN). Las flechas lo cambian de uno en uno y dan la vuelta en los extremos; las notas que ya suenan siguen con el suyo. |
+| `sliceShotHold` | Sostener |  | Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en milisegundos.<br>Encendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; cada trozo tarda 1-2 s en prepararse. |
+| `mstDirect` | Directo |  | Directo: para tocar en vivo con el menor retraso. La salida se retrasa 1 ms en vez de 3 ms (el sobremuestreo pasa a fase mínima y el limitador mira menos por delante). El host compensa el cambio solo. Apagado, el MASTER de siempre; encendido, compáralo de oído antes de grabar. |
 
 ## 2. Tooltips de los efectos
 
@@ -562,6 +564,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | slice-shot-prev | Trozo anterior (desde el primero, el último). |
 | slice-shot-next | Trozo siguiente (desde el último, el primero). |
 | Reverse | Toca el sample al revés. Reanima vuelve a analizarlo y pone la envolvente en los valores detectados. |
+| Sostener | Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en milisegundos.<br>Encendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; cada trozo tarda 1-2 s en prepararse. |
 | Stretch | Estira o encoge el sample para que el ataque y el decay duren lo que marcan Ataque y Decay, sin cambiar la afinación. Apagado, la envolvente sólo cambia el volumen. Sólo se nota si tu envolvente es distinta de la detectada.<br>Motores B, C y D. |
 | (sin nombre) | Un vaivén lento de volumen y afinación en la nota mantenida, como el arco o el aliento de un músico.<br>Motores A, B, C y D, con Sustain Sostenido o Modo ADSR Sintetizador. |
 | (sin nombre) | Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.<br>Motores A, B, C y D. |
@@ -630,7 +633,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Adaptar: cuánto se funde el gesto con el sample (cae en su primer pico, toma su color y resuena en la nota). A 0, la grabación del gesto tal cual. No actúa con Del sample. |
 | Oír todo | Para juzgar Mecanismo de oído: todo, solo la nota (sin Mecanismo) o solo el golpe (la nota en silencio). No se guarda en el proyecto. |
 | Por golpe | Por golpe: Mecanismo da su golpe de tecla en cada golpe del loop, más fuerte en los fuertes. Apagado, sólo al pulsar y soltar la tecla.<br>En LOOP con Por golpe. |
-| (sin nombre) | Recomendado: Arco real (por el nombre: cello, 100 %)<br><br>Cuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir. |
+| (sin nombre) | Recomendado: Piano (100 %)<br><br>Cuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir. |
 | On | Enciende o apaga Mecanismo sin tocar sus ajustes, para comparar el sample con y sin su gesto. |
 | Fijar ADSR | Candado cerrado: al cargar otro sample, la envolvente se queda como está. Abierto: toma los valores detectados en el sample nuevo. |
 | (sin nombre) | Remodelar: tu ADSR cambia la forma del sample y conserva su carácter; con los valores detectados suena como el original.<br>Sintetizador: el sample se vuelve un tono continuo y plano y tu ADSR lo modela desde cero, como en un sintetizador clásico.<br>Cambiar de modo no mueve ningún mando. Motores A, B, C y D, en ONE SHOT. |
@@ -709,9 +712,8 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | Cruces por cero | Ajusta los bordes de la selección y el punto de pegado al cruce por cero más cercano, para que los cortes no hagan clic. |
 | Imán | Ajuste a la rejilla (tecla G): los bordes de la selección y las líneas van a la rejilla al arrastrarlos, con precisión de una muestra. Con tempo, la rejilla son los tiempos del loop (o el tempo del proyecto); sin tempo, segundos y milisegundos. Con Alt, libres. Con el imán no se mueven al cruce por cero. |
 | Auto ▾ | Rejilla del imán. La resolución de la rejilla: Auto (según el zoom) o fija, de 4 compases a 1/64 y tresillos. |
-| (sin nombre) | Orden de los trozos (LOOP en Slice): cada casilla es una tecla, desde Primera nota, con el número del trozo que toca. Arrastra una casilla a otro sitio para cambiar el orden; doble clic: el orden del archivo. Las teclas, EXPORTAR MIDI y EXPORTAR AUDIO siguen este orden. |
-| EXPORTAR AUDIO | Graba lo que suena en el plugin, con todo su proceso (motor, envolventes, filtros, efectos, buses, modulación y salida): en Slice, los trozos en el orden de la tira, al tempo del proyecto; en Loop Normal, un loop entero a su tempo; en One shot, la nota con su cola. Elige formato, frecuencia y bits. |
-| EXPORTAR MIDI | Arrastra este botón a una pista MIDI de Ableton (u otro DAW): crea un clip con una nota por trozo, en su sitio y con su duración, que vuelve a tocar el loop entero. Luego reordena, borra o copia sus notas. Clic: guardarlo como archivo .mid. |
+| (sin nombre) | Orden de los trozos (LOOP en Slice): cada casilla es una tecla, desde Primera nota, con el número del trozo que toca. Arrastra una casilla a otro sitio para cambiar el orden; doble clic: el orden del archivo. Las teclas y EXPORTAR (el audio y el MIDI de los trozos) siguen este orden. |
+| EXPORTAR ▾ | Lo que suena en el plugin, con todo su proceso (motor, envolventes, filtros, efectos, STEP FX, modulación y salida): en One shot, la nota con su cola; en Loop, el loop entero; en Slice, los trozos en el orden de la tira. Clic: el menú (Remuestrear, guardar el audio, el MIDI de los trozos). Arrastra el botón a una pista de audio de Live para llevarte el sonido; con Mayúsculas y LOOP en Slice, a una pista MIDI para el clip de los trozos. |
 | Normalizar | Normalizar: sube o baja el sample para que su pico llegue a 0 dB. |
 | (sin nombre) | Final: dónde termina el sample (la línea FINAL de EDICIÓN). En el motor A, si tu envolvente pide más, Reanima sigue el sonido desde ahí; en B y D con Sostenido, su fuente de sostenido toma el relevo antes del Final.<br>Motores A, B, C y D (en LOOP, FINAL es el final de la Ventana). |
 | (sin nombre) | Fundido entrada: fundido al empezar la nota, desde el Inicio. Quita el clic de empezar en mitad de un sonido.<br>Motores A, B, C y D. |
@@ -865,6 +867,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. Denso: dos etapas en serie y una vía saturada en paralelo (con Color): pegado y lleno, entre los dos. |
 | (sin nombre) | Color de Denso: qué parte del sonido satura su vía paralela. Graves: el bajo engorda. Plano: todo. Agudos: brillo y aire arriba. Sólo actúa con el circuito Denso. |
 | Limitador | Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, sin recortar. Por debajo del Techo no actúa. |
+| Directo | Directo: para tocar en vivo con el menor retraso. La salida se retrasa 1 ms en vez de 3 ms (el sobremuestreo pasa a fase mínima y el limitador mira menos por delante). El host compensa el cambio solo. Apagado, el MASTER de siempre; encendido, compáralo de oído antes de grabar. |
 | master-meters | Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).<br>Salida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.<br>Reducción: cuánto baja el limitador ahora.<br>CLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes. |
 | (sin nombre) | Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming. |
 | (sin nombre) | Presets de STEP FX: elige uno y STEP FX se enciende con sus tres carriles. Inicio se queda como lo tengas. |
@@ -952,7 +955,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | 5 | Práctica | Fundidos y nivel de la selección | A diferencia de los mandos de RECORTE Y NIVEL, estas herramientas escriben el cambio en el audio de la selección. | selecciona el final del sonido y pulsa Fundido ↘. | la cola se apaga suave en vez de cortarse. | fundidos cortos en los cortes, largos en las colas. |
 | 6 | Práctica | Bucle | Repite una zona del sample mientras sostienes la nota, como un sampler clásico (motor A). | enciende On, mantén una nota y mueve Fin bucle. | la nota se mantiene repitiendo la zona entre las dos líneas verdes. | una zona estable del sonido y Cruce de 30 a 60 ms. |
 | 7 | Práctica | Envolvente de pitch | Desplaza el tono al empezar la nota y lo devuelve a su sitio: la base de un 808 o de un tom. | pon Pitch env. en +12 st y toca una nota grave. | cada nota cae de tono al principio, como un bombo 808. | +12 st y unos 120 ms. |
-| 8 | Práctica | Orden de los trozos y exportar | Con LOOP en Slice, la tira muestra qué trozo toca cada tecla. EXPORTAR MIDI crea un clip que toca los trozos en ese orden; EXPORTAR AUDIO graba lo que suena, con todo el proceso. | en Slice, arrastra EXPORTAR MIDI a una pista MIDI del DAW. | aparece un clip que toca el loop entero con Reanima. | reordena las casillas antes de exportar para un ritmo nuevo. |
+| 8 | Práctica | Orden de los trozos y exportar | Con LOOP en Slice, la tira muestra qué trozo toca cada tecla. EXPORTAR ▾ lleva lo que suena, con todo el proceso: Remuestrear lo carga como sample nuevo para seguir transformándolo; arrastrado a una pista de audio, te llevas el sonido. | abre EXPORTAR ▾ y elige Remuestrear. | lo que sonaba pasa a ser el sample; Deshacer trae el de antes. | con Mayúsculas y LOOP en Slice, arrástralo a una pista MIDI: un clip que toca los trozos en el orden de la tira. |
 | 9 | Avanzado | Bucle sin costura | Escribe en el audio el fundido cruzado del bucle, para que el salto no se oiga en ningún motor. | con el bucle activo, púlsalo y escucha una nota larga. | el punto de repetición deja de notarse. | ajusta antes Inicio bucle y Fin bucle a una zona estable. |
 | 10 | Avanzado | Cruces por cero | Mueve los bordes de la selección al cruce por cero más cercano, para que los cortes no hagan clic. | selecciona una zona y púlsalo antes de Borrar o Cortar. | los bordes se desplazan un poco y el corte suena limpio. |  |
 | 11 | Avanzado | Compara con A/B | A y B guardan dos ajustes. Con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen. | pulsa B, cambia algo y alterna entre A y B. | oyes los dos ajustes al mismo volumen. | deja = nivel encendido. |
