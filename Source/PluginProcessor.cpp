@@ -290,6 +290,7 @@ void ReanimaProcessor::timerCallback()
     commitHistory();
     updateSlices();
     serviceShots();
+    serviceShotEnvelope();
     serviceRubber();
     serviceKey();
 
@@ -2958,6 +2959,7 @@ void ReanimaProcessor::setParam (int index, float value)
 {
     if (auto* param = apvts.getParameter (P::defs()[(size_t) index].id))
     {
+        const juce::ScopedValueSetter<bool> self (selfWriting, true);
         param->beginChangeGesture();
         param->setValueNotifyingHost (param->convertTo0to1 (value));
         param->endChangeGesture();
@@ -2999,6 +3001,9 @@ void ReanimaProcessor::startFresh()
     knownEnvMode = (int) paramValue (P::EnvMode);
     knownPlayMode = (int) paramValue (P::PlayMode);
     apvts.state.setProperty ("presetName", juce::String(), nullptr);
+    apvts.state.removeProperty ("loopEnvelope", nullptr);     // a new sample: no envelope of the old one comes back
+    apvts.state.removeProperty ("shotEnvelope", nullptr);
+    shotEnvOf = nullptr;
 }
 
 // A loop is gated: it starts at once and stops in 30 ms (Ataque and Release are its fades in LOOP).
@@ -3016,8 +3021,143 @@ void ReanimaProcessor::setDroneCurve (int point, float db) noexcept
 
 void ReanimaProcessor::resetEnvelopeToDetected()
 {
+    // Trozo ONE SHOT: back to Tal cual, the slice's own shape (one step with the knobs)
+    if (shotModeOn())
+    {
+        setParam (P::SliceShotHold, 0.0f);
+        if (auto copy = shotSounding(); copy != nullptr && paramValue (P::EnvLock) < 0.5f)
+        {
+            const auto& d = copy->detected;
+            const std::array<float, 5> own { d.attack * 1000.0f, d.curve, d.decay * 1000.0f, d.sustain, d.fadeDbPerSec };
+            constexpr int ids[] = { P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade };
+            for (size_t i = 0; i < own.size(); ++i)
+                setParam (ids[i], own[i]);
+            shotEnvOf = copy.get();
+            shotEnvWritten = envelopeNow();
+        }
+        else
+            shotEnvOf = nullptr;
+        return;
+    }
     if (uiSample != nullptr)
         applyDetected (*uiSample);
+}
+
+namespace
+{
+constexpr int shotEnvIds[] = { P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade };
+
+juce::String envelopeText (const std::array<float, 5>& v)
+{
+    juce::StringArray parts;
+    for (const float x : v)
+        parts.add (juce::String (x, 6));
+    return parts.joinIntoString (",");
+}
+
+bool envelopeFromText (const juce::String& text, std::array<float, 5>& v)
+{
+    juce::StringArray parts;
+    parts.addTokens (text, ",", {});
+    if (parts.size() != 5)
+        return false;
+    for (size_t i = 0; i < v.size(); ++i)
+        v[i] = parts[(int) i].getFloatValue();
+    return true;
+}
+}
+
+std::array<float, 5> ReanimaProcessor::envelopeNow() const
+{
+    std::array<float, 5> v {};
+    for (size_t i = 0; i < v.size(); ++i)
+        v[i] = paramValue (shotEnvIds[i]);
+    return v;
+}
+
+// Changes nobody made by hand: they move the history's starting point instead of becoming a step of their own (called
+// only with no step pending, so nothing of the user's is folded in).
+void ReanimaProcessor::writeQuietly (const std::array<float, 5>& values)
+{
+    for (size_t i = 0; i < values.size(); ++i)
+        if (auto* param = apvts.getParameter (P::defs()[(size_t) shotEnvIds[i]].id))
+            param->setValueNotifyingHost (param->convertTo0to1 (values[i]));
+    snapshot (committed);
+}
+
+// Message thread (the timer). Tal cual plays each slice with its own shape; the knobs show that shape, so moving one is
+// a reshape: Sostener comes on (the slice gets engine A's beds, 1-2 s in the background) and the knobs act as in ONE
+// SHOT. The envelope the loop had is kept in the project ("loopEnvelope") and comes back when Trozo is left; a reshape
+// made with Sostener ("shotEnvelope") comes back when it is entered again.
+void ReanimaProcessor::serviceShotEnvelope()
+{
+    if (restoring || presetLoading || loading.load())
+        return;
+    auto& st = apvts.state;
+    const bool quiet = gestures.load() == 0 && ! touched.load();
+    const bool hold = paramValue (P::SliceShotHold) > 0.5f;
+    const bool talCual = ! hold && (int) paramValue (P::EnvMode) != P::EnvSynth;
+    if (! shotModeOn())
+    {
+        shotEnvOf = nullptr;
+        if (gestures.load() == 0)
+            envelopeByHand = false;
+        std::array<float, 5> loop {};
+        if (quiet && envelopeFromText (st.getProperty ("loopEnvelope").toString(), loop))
+        {
+            if (hold)
+                st.setProperty ("shotEnvelope", envelopeText (envelopeNow()), nullptr);
+            else
+                st.removeProperty ("shotEnvelope", nullptr);
+            st.removeProperty ("loopEnvelope", nullptr);
+            writeQuietly (loop);
+        }
+        return;
+    }
+    if (! st.hasProperty ("loopEnvelope"))
+    {
+        if (! quiet)
+            return;
+        st.setProperty ("loopEnvelope", envelopeText (envelopeNow()), nullptr);
+        std::array<float, 5> reshaped {};
+        if (! talCual && envelopeFromText (st.getProperty ("shotEnvelope").toString(), reshaped))
+            writeQuietly (reshaped);
+    }
+    if (! talCual)
+    {
+        shotEnvOf = nullptr;
+        if (gestures.load() == 0)
+            envelopeByHand = false;
+        return;
+    }
+    if (shotEnvOf != nullptr)
+    {
+        const auto now = envelopeNow();
+        bool moved = false;
+        for (size_t i = 0; i < now.size(); ++i)
+            moved = moved || std::abs (now[i] - shotEnvWritten[i]) > 1.0e-4f * std::max (1.0f, std::abs (shotEnvWritten[i]));
+        if (moved && envelopeByHand.load())
+        {
+            envelopeByHand = false;
+            setParam (P::SliceShotHold, 1.0f);      // in the same step as the knob that moved
+            shotEnvOf = nullptr;
+            return;
+        }
+        if (moved && gestures.load() == 0)
+            shotEnvOf = nullptr;                    // the dice, Deshacer, a preset: the slice's shape is shown again
+    }
+    if (gestures.load() == 0)
+        envelopeByHand = false;
+    const auto copy = shotSounding();
+    if (copy == nullptr || copy.get() == shotEnvOf || ! quiet)
+        return;
+    if (paramValue (P::EnvLock) < 0.5f)
+    {
+        const auto& d = copy->detected;
+        writeQuietly ({ d.attack * 1000.0f, d.curve, d.decay * 1000.0f, d.sustain, d.fadeDbPerSec });
+    }
+    shotEnvOf = copy.get();
+    shotEnvWritten = envelopeNow();     // as the parameters hold them (their ranges)
 }
 
 //==============================================================================
@@ -3291,10 +3431,15 @@ void ReanimaProcessor::applyProps (const Props& p)
     updateSlices();
 }
 
-void ReanimaProcessor::parameterGestureChanged (int, bool starting)
+void ReanimaProcessor::parameterGestureChanged (int index, bool starting)
 {
     if (restoring)
         return;
+    if (starting && ! selfWriting)
+        if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[index]))
+            for (const int id : { P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade })
+                if (param->paramID == P::defs()[(size_t) id].id)
+                    envelopeByHand = true;
     gestures += starting ? 1 : -1;
     if (gestures.load() < 0)
         gestures = 0;

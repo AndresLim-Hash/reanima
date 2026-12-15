@@ -1606,7 +1606,7 @@
       "id": "sliceShotHold",
       "nombre": "Sostener",
       "opciones": "",
-      "ayuda": "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; cada trozo tarda 1-2 s en prepararse."
+      "ayuda": "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los mandos del ADSR muestran esa forma, y los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas y tu ADSR lo remodela, como en ONE SHOT; cada trozo tarda 1-2 s en prepararse. Se enciende solo al mover Ataque, Decay, Sustain, Curva o Fundido; Detectado vuelve a Tal cual."
     },
     {
       "id": "mstDirect",
@@ -3393,7 +3393,7 @@
     ],
     [
       "Sostener",
-      "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; cada trozo tarda 1-2 s en prepararse."
+      "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los mandos del ADSR muestran esa forma, y los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas y tu ADSR lo remodela, como en ONE SHOT; cada trozo tarda 1-2 s en prepararse. Se enciende solo al mover Ataque, Decay, Sustain, Curva o Fundido; Detectado vuelve a Tal cual."
     ],
     [
       "Stretch",

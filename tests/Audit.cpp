@@ -13599,6 +13599,208 @@ void auditPhase2()
 }
 
 
+// Trozo ONE SHOT, Remodelar al tocar (15-12-2026): in Tal cual the envelope knobs show the slice's own shape; moving one
+// by hand turns Sostener on, so the slice is reshaped (held past its end) as in ONE SHOT; the loop's envelope comes back.
+void auditShotReshape()
+{
+    title ("TROZO ONE SHOT: los mandos de ENVOLVENTE remodelan el trozo (Remodelar al tocar)");
+    const double rate = 48000.0;
+    constexpr int slices = 8;
+    const int seg = (int) (0.5 * rate), n = slices * seg;
+    Audio loop (2, n);
+    for (int k = 0; k < slices; ++k)
+        for (int i = 0; i < seg; ++i)
+        {
+            const double t = i / rate;
+            const float v = (float) (0.5 * std::exp (-t / (0.05 + 0.04 * k)) * std::sin (2.0 * juce::MathConstants<double>::pi * (220.0 + 40.0 * k) * t + 0.7));
+            loop.setSample (0, k * seg + i, v);
+            loop.setSample (1, k * seg + i, v);
+        }
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Trozos remodelar 120bpm.wav");
+    file.deleteFile();
+    {
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+        juce::WavAudioFormat wav;
+        if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+            w->writeFromAudioSampleBuffer (loop, 0, n);
+    }
+    const auto set = [] (ReanimaProcessor& proc, const char* id, float v)
+    {
+        if (auto* param = proc.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    const auto byHand = [] (ReanimaProcessor& proc, const char* id, float v)
+    {
+        if (auto* param = proc.apvts.getParameter (id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+            param->endChangeGesture();
+        }
+    };
+    const auto get = [] (ReanimaProcessor& proc, int id) { return proc.paramValue (id); };
+    const auto settle = [] (ReanimaProcessor& proc)
+    {
+        for (int k = 0; k < 4; ++k)
+        {
+            juce::Thread::sleep (100);
+            proc.serviceMessageThread();
+        }
+    };
+    const auto waitShots = [] (ReanimaProcessor& proc)
+    {
+        for (int k = 0; k < 6000 && (proc.shotsBusy() || proc.shotsAnalysed() < 3); ++k)
+        {
+            juce::Thread::sleep (5);
+            proc.serviceMessageThread();
+        }
+        proc.serviceMessageThread();
+    };
+    const auto play = [&] (ReanimaProcessor& proc, double hold, double total)
+    {
+        const int length = (int) (total * rate), block = 256;
+        Audio out (2, length), buf (2, block);
+        out.clear();
+        for (int pos = 0; pos < length; pos += block)
+        {
+            const int k = std::min (block, length - pos);
+            juce::MidiBuffer midi;
+            if (pos == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+            const int off = (int) (hold * rate);
+            if (off >= pos && off < pos + k)
+                midi.addEvent (juce::MidiMessage::noteOff (1, 60), off - pos);
+            buf.clear();
+            Audio view (buf.getArrayOfWritePointers(), 2, k);
+            proc.processBlock (view, midi);
+            out.copyFrom (0, pos, buf, 0, 0, k);
+        }
+        return out;
+    };
+    const auto rmsDb = [&] (const Audio& y, double from, double len)
+    {
+        double e = 0.0;
+        const int a = (int) (from * rate), b = std::min (y.getNumSamples(), (int) ((from + len) * rate));
+        for (int i = a; i < b; ++i)
+            e += (double) y.getSample (0, i) * y.getSample (0, i);
+        return 10.0 * std::log10 (e / std::max (1, b - a) + 1.0e-20);
+    };
+    const int env[] = { P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade };
+    const auto shapeIs = [&] (ReanimaProcessor& proc, const SampleData* copy)
+    {
+        if (copy == nullptr)
+            return false;
+        const auto& d = copy->detected;
+        const float want[] = { d.attack * 1000.0f, d.curve, d.decay * 1000.0f, d.sustain, d.fadeDbPerSec };
+        bool same = true;
+        for (int i = 0; i < 5; ++i)
+        {
+            auto* param = proc.apvts.getParameter (P::defs()[(size_t) env[i]].id);
+            const float clamped = param->convertFrom0to1 (param->convertTo0to1 (want[i]));
+            same = same && std::abs (get (proc, env[i]) - clamped) <= 1.0e-3f * std::max (1.0f, std::abs (clamped));
+        }
+        return same;
+    };
+    const auto envText = [&] (ReanimaProcessor& proc)
+    {
+        juce::String t;
+        for (const int id : env)
+            t << juce::String (get (proc, id), 3) << " ";
+        return t;
+    };
+
+    ReanimaProcessor proc;
+    proc.setPlayConfigDetails (0, 2, rate, 256);
+    proc.prepareToPlay (rate, 256);
+    proc.loadSampleNow (file);
+    for (int k = 0; k < 6000 && proc.isLoading(); ++k)
+    {
+        juce::Thread::sleep (10);
+        proc.serviceMessageThread();
+    }
+    proc.serviceMessageThread();
+    for (const auto& [id, v] : { std::pair<const char*, float> { "playMode", (float) P::PlayLoop }, { "loopKind", (float) P::LoopSlice },
+                                 { "sliceBy", (float) P::SliceGrid }, { "sliceDivision", 2.0f }, { "polyMode", (float) P::Poly },
+                                 { "glide", 0.0f }, { "ampR", 40.0f }, { "sliceShotPick", 2.0f } })
+        set (proc, id, v);
+    settle (proc);
+    float loopEnv[5];
+    for (int i = 0; i < 5; ++i)
+        loopEnv[i] = get (proc, env[i]);
+
+    proc.setShotOn (true);
+    proc.serviceMessageThread();
+    waitShots (proc);
+    settle (proc);
+    check (get (proc, P::SliceShotHold) < 0.5f && shapeIs (proc, proc.shotSounding().get()),
+           "Tal cual: los mandos ADSR muestran la forma del propio trozo", envText (proc));
+    const bool stepBefore = proc.canUndo();
+    const auto asIs = play (proc, 2.0, 2.5);
+
+    // by hand: Sustain up and Fundido off (the slice decays in about 0.15 s): Sostener comes on, one step with the knobs
+    byHand (proc, "ampS", 1.0f);
+    proc.serviceMessageThread();
+    byHand (proc, "ampFade", 0.0f);
+    proc.serviceMessageThread();
+    check (get (proc, P::SliceShotHold) > 0.5f, "Mover Sustain a mano enciende Sostener");
+    settle (proc);
+    waitShots (proc);
+    settle (proc);
+    const auto reshaped = play (proc, 2.0, 2.5);
+    const double heldAsIs = rmsDb (asIs, 1.2, 0.6), heldNow = rmsDb (reshaped, 1.2, 0.6);
+    check (heldNow > -40.0 && heldNow > heldAsIs + 30.0, "Remodelado: con Sustain arriba y sin Fundido el trozo se sostiene mientras pulsas (ya no solo resta)",
+           "1,2-1,8 s: " + juce::String (heldNow, 1) + " dB, Tal cual " + juce::String (heldAsIs, 1) + " dB");
+    check (proc.undo() && get (proc, P::SliceShotHold) < 0.5f && get (proc, P::AmpS) < 0.999f,
+           "Deshacer quita a la vez los mandos y Sostener (un solo paso)", stepBefore ? "" : "sin pasos antes");
+    settle (proc);
+    check (get (proc, P::SliceShotHold) < 0.5f && shapeIs (proc, proc.shotSounding().get()), "Tras deshacer sigue en Tal cual con la forma del trozo", envText (proc));
+
+    // the plug-in's own changes (here, the host without a gesture) do not turn Sostener on: the slice's shape comes back
+    set (proc, "ampD", 5.0f);
+    settle (proc);
+    check (get (proc, P::SliceShotHold) < 0.5f && shapeIs (proc, proc.shotSounding().get()),
+           "Un cambio que no es a mano (automatizacion, dado) no enciende Sostener", envText (proc));
+
+    // the arrows: the knobs follow the new slice
+    proc.stepShot (1);
+    proc.serviceMessageThread();
+    waitShots (proc);
+    settle (proc);
+    check (proc.shotPick() == 3 && get (proc, P::SliceShotHold) < 0.5f && shapeIs (proc, proc.shotSounding().get()),
+           "Las flechas: los mandos pasan a la forma del trozo nuevo", envText (proc));
+
+    // Detectado after a reshape: back to Tal cual
+    byHand (proc, "ampA", 80.0f);
+    proc.serviceMessageThread();
+    settle (proc);
+    waitShots (proc);
+    proc.resetEnvelopeToDetected();
+    settle (proc);
+    waitShots (proc);
+    settle (proc);
+    check (get (proc, P::SliceShotHold) < 0.5f && shapeIs (proc, proc.shotSounding().get()), "Detectado vuelve a Tal cual con la forma del trozo",
+           envText (proc));
+
+    // leave Trozo: the loop's envelope comes back; a reshape comes back when it is entered again
+    byHand (proc, "ampS", 0.8f);
+    proc.serviceMessageThread();
+    settle (proc);
+    const float reshapedS = get (proc, P::AmpS);
+    proc.setShotOn (false);
+    settle (proc);
+    bool loopBack = true;
+    for (int i = 0; i < 5; ++i)
+        loopBack = loopBack && std::abs (get (proc, env[i]) - loopEnv[i]) <= 1.0e-3f * std::max (1.0f, std::abs (loopEnv[i]));
+    check (loopBack && ! proc.apvts.state.hasProperty ("loopEnvelope"), "Al salir de Trozo vuelve la envolvente del loop", envText (proc));
+    proc.setShotOn (true);
+    proc.serviceMessageThread();
+    waitShots (proc);
+    settle (proc);
+    check (get (proc, P::SliceShotHold) > 0.5f && std::abs (get (proc, P::AmpS) - reshapedS) < 1.0e-3f,
+           "Al volver a Trozo con Sostener vuelve tu remodelado", envText (proc));
+    file.deleteFile();
+}
+
 // Trozo ONE SHOT (13-12-2026): a slice of a loop chosen with the arrows, played as a one shot of its own on every key.
 void auditSliceShot()
 {
@@ -13876,6 +14078,9 @@ void auditSliceShot()
         check (inside > 1.0e-3 && after < 1.0e-5, "Tal cual: la tecla mantenida 2 s suena el trozo y acaba con el (0,5 s), sin cola",
                "dentro " + juce::String (toDb (inside), 1) + " dB, despues " + juce::String (toDb (std::max (1.0e-12, after)), 1) + " dB");
         set (proc, "sliceShotHold", 1.0f);
+        // (15-12-2026) the knobs now start at the slice's own shape, which Sostener plays as it is: a sustain to hold
+        set (proc, "ampS", 1.0f);
+        set (proc, "ampFade", 0.0f);
         proc.serviceMessageThread();
         double wait = waitShots (proc);
         for (int k = 0; k < 2000 && proc.shotChosen() == nullptr; ++k)
@@ -15379,6 +15584,7 @@ int main (int argc, char* argv[])
     if (argc > 1 && juce::String (argv[1]) == "trozo")
     {
         auditSliceShot();
+        auditShotReshape();
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
@@ -16159,6 +16365,7 @@ int main (int argc, char* argv[])
     auditSliceMidi();
     auditResample();
     auditSliceShot();
+    auditShotReshape();
     auditTransport();
     auditSliceEdit();
     auditHitEdits();

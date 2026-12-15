@@ -658,6 +658,15 @@ private:
     // Trozo ONE SHOT's copies (see shotModeOn): by slice (the file's order); retired ones wait, with the generation they
     // left the engine's table at, until no note plays them. The inbox gets each analysis as it ends.
     void serviceShots();
+    // Trozo ONE SHOT Tal cual (15-12-2026): the envelope knobs show the slice's own shape, and moving one turns Sostener
+    // on, so that the slice is reshaped as in ONE SHOT; the loop's own envelope comes back when the mode is left.
+    void serviceShotEnvelope();
+    void writeQuietly (const std::array<float, 5>& values);
+    std::array<float, 5> envelopeNow() const;
+    const SampleData* shotEnvOf = nullptr;          // the copy whose shape the knobs show
+    std::array<float, 5> shotEnvWritten {};
+    std::atomic<bool> envelopeByHand { false };     // a knob of the envelope taken by hand (the editor, or the host)
+    bool selfWriting = false;                        // setParam: the plug-in's own changes (dice, Detectado...)
     void retireShots (bool bridge = false);
     struct ShotDone { int job = 0, slice = 0; std::shared_ptr<SampleData> data; };
     juce::CriticalSection shotLock;

@@ -179,9 +179,10 @@ const char* controlHelp (int index)
                                    "propio: cada tecla a su altura, en acordes, con el ADSR y los motores A a F de ONE SHOT. Al soltar la tecla "
                                    "empieza el Release; si el trozo se acaba antes, termina con su Fundido.\nLOOP Slice; el loop no cambia.";
         case SliceShotHold: return "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, "
-                                   "aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los trozos están listos en "
-                                   "milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas, con tu ADSR; "
-                                   "cada trozo tarda 1-2 s en prepararse.";
+                                   "aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los mandos del ADSR muestran "
+                                   "esa forma, y los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su "
+                                   "cama mientras pulsas y tu ADSR lo remodela, como en ONE SHOT; cada trozo tarda 1-2 s en prepararse. Se "
+                                   "enciende solo al mover Ataque, Decay, Sustain, Curva o Fundido; Detectado vuelve a Tal cual.";
         case SliceShotPick: return "El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de EDICIÓN). Las flechas "
                                    "lo cambian de uno en uno y dan la vuelta en los extremos; las notas que ya suenan siguen con el suyo.";
 

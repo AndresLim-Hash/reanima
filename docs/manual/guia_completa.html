@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Reanima — Guía completa</title>
 <meta name="author" content="Blackpanda">
-<meta name="description" content="Guía completa de Reanima 3.3.1 en tres niveles: Básico, Intermedio y Avanzado.">
+<meta name="description" content="Guía completa de Reanima 3.4 en tres niveles: Básico, Intermedio y Avanzado.">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
   <p class="bajada">Los seis motores, cada control y cada modo, en tres niveles: Básico, Intermedio y Avanzado. Con el flujo de
   señal, la MATRIZ, el warp, el granular, el Drone Maker, la CPU y la latencia.</p>
   <img class="captura" src="capturas/sample_motor_f.png" alt="Reanima con el motor F · Drone Maker">
-  <div class="pie"><span>Versión 3.3.1</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
+  <div class="pie"><span>Versión 3.4</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
 </section>
 
 <nav class="indice">
@@ -107,7 +107,7 @@ completo, con seis maneras de rehacerlo.</p>
     <tr><td class="m">macOS 10.13 o posterior</td><td>VST3 y AU (Apple Silicon e Intel)</td><td>Con el instalador del .dmg</td></tr>
   </tbody>
 </table>
-<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v3.3.1). Si no, vuelve a escanear los plug-ins
+<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v3.4). Si no, vuelve a escanear los plug-ins
 desde las preferencias del DAW. Los presets y patrones que guardes van a <strong>Documentos/Blackpanda/Reanima</strong>.</p>
 <div class="caja limite"><span class="et">Límite</span><p>Reanima trabaja con un sample cada vez: no hay capas por velocidad ni zonas de teclado. Es una decisión de
 diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.</p></div>
@@ -724,6 +724,11 @@ Las flechas pasan al trozo anterior o siguiente en el orden de las teclas y dan 
 con «TROZO 3 / 16». Al soltar la tecla empieza el Release; si el trozo se acaba antes, termina con su <span class="ctl">Fundido</span>.
 Cada trozo se prepara en segundo plano (alrededor de un segundo); mientras, el botón lleva «…» y suena el anterior. El loop no cambia, y
 al salir de Slice el modo queda en pausa hasta que vuelvas.</p>
+<p>De serie el trozo suena «Tal cual» (<span class="ctl">Sostener</span> apagado): con su propia forma, y los mandos de ENVOLVENTE la muestran. Mueve Ataque,
+Decay, Sustain, Curva o Fundido y se enciende <span class="ctl">Sostener</span>: el motor A prepara la cama del trozo (uno o dos segundos;
+mientras, suena como estaba) y tu ADSR lo remodela como en ONE SHOT, también más allá de su final. Para alargarlo, sube el Sustain y baja
+el Fundido. <span class="ctl">Detectado</span> vuelve a Tal cual. Al salir del modo Trozo, el loop recupera su envolvente, y tu remodelado
+vuelve cuando entras otra vez.</p>
 <h3>Calidad del estiramiento</h3>
 <table>
   <thead><tr><th>Calidad</th><th>Para</th></tr></thead>

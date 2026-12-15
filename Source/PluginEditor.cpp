@@ -1478,25 +1478,19 @@ void ReanimaEditor::buildSamplePage()
     amp.add (std::move (reset));
 
     // In LOOP the envelope is a gate: Ataque and Release are its fades; the rest waits dimmed.
-    // Trozo ONE SHOT Tal cual (13-12-2026): each slice keeps its own shape; only Release acts (the rest waits dimmed)
-    const auto talCual = [this]
-    {
-        return proc.shotModeOn() && proc.paramValue (P::SliceShotHold) < 0.5f && (int) proc.paramValue (P::EnvMode) != P::EnvSynth;
-    };
+    // Trozo ONE SHOT Tal cual (15-12-2026): the knobs show the slice's own shape, and moving one reshapes it (Sostener)
     amp.row();
     for (const int id : { P::AmpA, P::AmpD, P::AmpS, P::AmpR })
     {
         auto& knob = amp.add (make<Knob> (st, id));
         if (id == P::AmpD || id == P::AmpS)
-            dimUnless (knob, [oneShot, talCual] { return oneShot() && ! talCual(); });
-        else if (id == P::AmpA)
-            dimUnless (knob, [talCual] { return ! talCual(); });
+            dimUnless (knob, oneShot);
     }
     amp.row();
     auto& curve = amp.add (make<Knob> (st, P::AmpCurve));
-    dimUnless (curve, [oneShot, talCual] { return oneShot() && ! talCual(); });
+    dimUnless (curve, oneShot);
     auto& fade = amp.add (make<Knob> (st, P::AmpFade));
-    dimUnless (fade, [this, oneShot, talCual] { return oneShot() && ! talCual() && (int) proc.paramValue (P::SustainType) != P::SustainHold; });
+    dimUnless (fade, [this, oneShot] { return oneShot() && (int) proc.paramValue (P::SustainType) != P::SustainHold; });
     auto& punch = amp.add (make<Knob> (st, P::Punch));
     dimUnless (punch, [this, rebuildEngine, oneShot]
     {
