@@ -12,6 +12,9 @@ Dónde se instala (para todos los usuarios del Mac):
   VST3: /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3
   CLAP: /Library/Audio/Plug-Ins/CLAP/Blackpanda/Reanima.clap (FL Studio, Bitwig, REAPER...)
   AU:   /Library/Audio/Plug-Ins/Components/Reanima.component
+  Aplicación (sin DAW): /Aplicaciones/Blackpanda/Reanima/Reanima.app
+    Para tocarlo con un teclado MIDI sin abrir un DAW. La primera vez, si macOS no la deja abrir: clic derecho > Abrir.
+    Elige la salida de audio y el teclado MIDI en su botón «Options», arriba a la izquierda.
 
   Manuales: /Aplicaciones/Blackpanda/Reanima/Manual (Guía rápida y Guía completa en PDF)
   REANIMA Link: tu User Library de Ableton > Presets > MIDI Effects > Max MIDI Effect

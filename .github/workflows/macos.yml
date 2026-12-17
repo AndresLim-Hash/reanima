@@ -16,8 +16,8 @@ jobs:
       - name: Configure
         run: cmake -S . -B build-mac -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
 
-      - name: Build VST3, CLAP and AU
-        run: cmake --build build-mac --config Release --target Reanima_VST3 Reanima_CLAP Reanima_AU -- -quiet
+      - name: Build VST3, CLAP, AU and the standalone app
+        run: cmake --build build-mac --config Release --target Reanima_VST3 Reanima_CLAP Reanima_AU Reanima_Standalone -- -quiet
 
       - name: Check the Audio Unit and the architectures
         run: |
@@ -34,7 +34,9 @@ jobs:
           cp -R build-mac/Reanima_artefacts/Release/VST3/Reanima.vst3 out/
           cp -R build-mac/Reanima_artefacts/Release/CLAP/Reanima.clap out/
           cp -R build-mac/Reanima_artefacts/Release/AU/Reanima.component out/
-          codesign --force --deep --sign - out/Reanima.vst3 out/Reanima.clap out/Reanima.component
+          cp -R build-mac/Reanima_artefacts/Release/Standalone/Reanima.app out/
+          codesign --force --deep --sign - out/Reanima.vst3 out/Reanima.clap out/Reanima.component out/Reanima.app
+          lipo -info out/Reanima.app/Contents/MacOS/Reanima
           cp COMPILAR_EN_MAC.md LICENSE.md LICENCIAS_TERCEROS.md out/ 2>/dev/null || true
           cp install_mac.command out/ && chmod +x out/install_mac.command
           cd out && zip -qry ../Reanima-macOS.zip .
@@ -65,6 +67,10 @@ jobs:
           echo "usuario de la consola: $(stat -f%Su /dev/console)"
           ls -la "$HOME/Music/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect/REANIMA Link.amxd"
           ls -la /Applications/Blackpanda/Reanima/Manual/*.pdf
+          # the standalone app (17-12-2026): installed, signed, universal, and it starts (killed after 8 s)
+          codesign --verify --deep --strict /Applications/Blackpanda/Reanima/Reanima.app && echo "app firmada"
+          lipo -info /Applications/Blackpanda/Reanima/Reanima.app/Contents/MacOS/Reanima
+          (/Applications/Blackpanda/Reanima/Reanima.app/Contents/MacOS/Reanima & p=$!; sleep 8; if kill -0 $p 2>/dev/null; then echo "la app arranca"; kill $p; else echo "la app se cerró sola"; wait $p; echo "salida $?"; fi)
 
       - uses: actions/upload-artifact@v4
         with:
