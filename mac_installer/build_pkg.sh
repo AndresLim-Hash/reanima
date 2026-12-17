@@ -14,14 +14,15 @@ W="$(mktemp -d)"
 
 L="$W/link/Library/Application Support/Blackpanda/Reanima/REANIMA Link"
 M="$W/manual/Applications/Blackpanda/Reanima/Manual"
-mkdir -p "$W/vst3/Library/Audio/Plug-Ins/VST3/Blackpanda" "$W/au/Library/Audio/Plug-Ins/Components" "$L" "$M" "$W/res"
+mkdir -p "$W/vst3/Library/Audio/Plug-Ins/VST3/Blackpanda" "$W/clap/Library/Audio/Plug-Ins/CLAP/Blackpanda" "$W/au/Library/Audio/Plug-Ins/Components" "$L" "$M" "$W/res"
 cp -R "$SRC/Reanima.vst3" "$W/vst3/Library/Audio/Plug-Ins/VST3/Blackpanda/"
+cp -R "$SRC/Reanima.clap" "$W/clap/Library/Audio/Plug-Ins/CLAP/Blackpanda/"
 cp -R "$SRC/Reanima.component" "$W/au/Library/Audio/Plug-Ins/Components/"
 cp "link/REANIMA Link.amxd" link/LEEME.md "$L/"
 cp docs/manual/*.pdf "$M/"
 
 # Without this, Installer "relocates" a bundle to wherever an older copy with the same ID lives instead of the folder above.
-for k in vst3 au; do
+for k in vst3 clap au; do
     pkgbuild --analyze --root "$W/$k" "$W/$k.plist"
     i=0
     # BundleIsVersionChecked NO: 1.0 (the first beta, 17-12-2026) must replace the 3.x test builds, whose numbers are higher.
@@ -31,6 +32,7 @@ done
 
 chmod +x "$HERE/scripts/postinstall" "$HERE/scripts_link/postinstall"
 pkgbuild --root "$W/vst3" --component-plist "$W/vst3.plist" --identifier com.blackpanda.reanima.vst3 --version "$VER" --install-location / "$W/ReanimaVST3.pkg"
+pkgbuild --root "$W/clap" --component-plist "$W/clap.plist" --identifier com.blackpanda.reanima.clap --version "$VER" --install-location / "$W/ReanimaCLAP.pkg"
 pkgbuild --root "$W/au" --component-plist "$W/au.plist" --identifier com.blackpanda.reanima.au --version "$VER" --install-location / --scripts "$HERE/scripts" "$W/ReanimaAU.pkg"
 pkgbuild --root "$W/link" --identifier com.blackpanda.reanima.link --version "$VER" --install-location / --scripts "$HERE/scripts_link" "$W/ReanimaLink.pkg"
 pkgbuild --root "$W/manual" --identifier com.blackpanda.reanima.manual --version "$VER" --install-location / "$W/ReanimaManual.pkg"

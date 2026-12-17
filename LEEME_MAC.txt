@@ -10,6 +10,7 @@ INSTALAR
 
 Dónde se instala (para todos los usuarios del Mac):
   VST3: /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3
+  CLAP: /Library/Audio/Plug-Ins/CLAP/Blackpanda/Reanima.clap (FL Studio, Bitwig, REAPER...)
   AU:   /Library/Audio/Plug-Ins/Components/Reanima.component
 
   Manuales: /Aplicaciones/Blackpanda/Reanima/Manual (Guía rápida y Guía completa en PDF)

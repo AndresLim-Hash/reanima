@@ -15,6 +15,9 @@ else()
 endif()
 
 add_subdirectory(external/JUCE)
+# CLAP (17-12-2026, for FL Studio, Bitwig, REAPER...): the community adapter, free-audio/clap-juce-extensions 6bde108 (MIT),
+# with clap 29ffcc2 and clap-helpers a61bcdf; JUCE has no CLAP of its own.
+add_subdirectory(external/clap-juce-extensions EXCLUDE_FROM_ALL)
 
 # Pitch and time apart (Warp): Signalsmith Stretch and Signalsmith Linear, MIT, header-only.
 add_library(signalsmith_stretch INTERFACE)
@@ -130,6 +133,10 @@ target_link_libraries(Reanima
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+clap_juce_extensions_plugin(TARGET Reanima
+    CLAP_ID "com.blackpanda.reanima"
+    CLAP_FEATURES instrument synthesizer sampler stereo)
 
 # Offline checks of the analysis and engine (no GUI, no DAW needed).
 juce_add_console_app(ReanimaTests PRODUCT_NAME "ReanimaTests")

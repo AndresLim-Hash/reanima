@@ -12,12 +12,16 @@
     </allowed-os-versions>
     <choices-outline>
         <line choice="vst3"/>
+        <line choice="clap"/>
         <line choice="au"/>
         <line choice="link"/>
         <line choice="manual"/>
     </choices-outline>
     <choice id="vst3" title="Reanima VST3" description="Para Ableton Live, Cubase, Bitwig, REAPER, Studio One... Se instala en /Library/Audio/Plug-Ins/VST3/Blackpanda.">
         <pkg-ref id="com.blackpanda.reanima.vst3"/>
+    </choice>
+    <choice id="clap" title="Reanima CLAP" description="Para FL Studio, Bitwig, REAPER y otros DAW con CLAP. Se instala en /Library/Audio/Plug-Ins/CLAP/Blackpanda.">
+        <pkg-ref id="com.blackpanda.reanima.clap"/>
     </choice>
     <choice id="au" title="Reanima Audio Unit" description="Para Logic Pro, GarageBand y Ableton Live (AU). Se instala en /Library/Audio/Plug-Ins/Components.">
         <pkg-ref id="com.blackpanda.reanima.au"/>
@@ -29,6 +33,7 @@
         <pkg-ref id="com.blackpanda.reanima.manual"/>
     </choice>
     <pkg-ref id="com.blackpanda.reanima.vst3" version="1.0" onConclusion="none">ReanimaVST3.pkg</pkg-ref>
+    <pkg-ref id="com.blackpanda.reanima.clap" version="1.0" onConclusion="none">ReanimaCLAP.pkg</pkg-ref>
     <pkg-ref id="com.blackpanda.reanima.au" version="1.0" onConclusion="none">ReanimaAU.pkg</pkg-ref>
     <pkg-ref id="com.blackpanda.reanima.link" version="1.0" onConclusion="none">ReanimaLink.pkg</pkg-ref>
     <pkg-ref id="com.blackpanda.reanima.manual" version="1.0" onConclusion="none">ReanimaManual.pkg</pkg-ref>

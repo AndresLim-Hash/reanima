@@ -16,8 +16,8 @@ jobs:
       - name: Configure
         run: cmake -S . -B build-mac -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
 
-      - name: Build VST3 and AU
-        run: cmake --build build-mac --config Release --target Reanima_VST3 Reanima_AU -- -quiet
+      - name: Build VST3, CLAP and AU
+        run: cmake --build build-mac --config Release --target Reanima_VST3 Reanima_CLAP Reanima_AU -- -quiet
 
       - name: Check the Audio Unit and the architectures
         run: |
@@ -32,8 +32,9 @@ jobs:
         run: |
           mkdir -p out
           cp -R build-mac/Reanima_artefacts/Release/VST3/Reanima.vst3 out/
+          cp -R build-mac/Reanima_artefacts/Release/CLAP/Reanima.clap out/
           cp -R build-mac/Reanima_artefacts/Release/AU/Reanima.component out/
-          codesign --force --deep --sign - out/Reanima.vst3 out/Reanima.component
+          codesign --force --deep --sign - out/Reanima.vst3 out/Reanima.clap out/Reanima.component
           cp COMPILAR_EN_MAC.md LICENSE.md LICENCIAS_TERCEROS.md out/ 2>/dev/null || true
           cp install_mac.command out/ && chmod +x out/install_mac.command
           cd out && zip -qry ../Reanima-macOS.zip .
@@ -55,7 +56,8 @@ jobs:
           sudo installer -pkg "/tmp/rdmg/Instalar Reanima.pkg" -target / -verboseR
           hdiutil detach /tmp/rdmg
           ls -la /Library/Audio/Plug-Ins/VST3/Blackpanda /Library/Audio/Plug-Ins/Components | grep -i reanima
-          codesign --verify --deep --strict /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3 /Library/Audio/Plug-Ins/Components/Reanima.component && echo "firmas OK"
+          codesign --verify --deep --strict /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3 /Library/Audio/Plug-Ins/CLAP/Blackpanda/Reanima.clap /Library/Audio/Plug-Ins/Components/Reanima.component && echo "firmas OK"
+          lipo -info /Library/Audio/Plug-Ins/CLAP/Blackpanda/Reanima.clap/Contents/MacOS/Reanima
           lipo -info /Library/Audio/Plug-Ins/Components/Reanima.component/Contents/MacOS/Reanima
           auval -v aumu Rnm1 Bpnd | tail -3
           # REANIMA Link: in Application Support and in the logged-in user's Ableton User Library.
