@@ -4250,6 +4250,16 @@ int checkNueva (const juce::File& out, const juce::File& sampleFile)
         nu.setEditing (true);
         shoot ("texto_nueva_sonido_editar_slice");
         nu.setEditing (false);
+        // 17-12-2026: the longest choices of the row (Rejilla, 1 compás) and LOOP Normal's own row
+        set (P::SliceBy, (float) P::SliceGrid);
+        set (P::SliceDivision, 0.0f);
+        wait (300);
+        shoot ("texto_nueva_sonido_slice_compas");
+        set (P::SliceBy, 0.0f);
+        set (P::SliceDivision, 3.0f);
+        set (P::LoopKind, 0.0f);
+        wait (300);
+        shoot ("texto_nueva_sonido_loop");
         set (P::PlayMode, (float) P::PlayOneShot);
         p.setFxSlotType (0, Fx::EQ);
         nu.setPage (NuevaUi::Efectos);

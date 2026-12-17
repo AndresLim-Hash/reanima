@@ -410,7 +410,7 @@ public:
         setRepaintsOnMouseActivity (true);
         setTooltip (P::u8 ("Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; "
                            "doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: "
-                           "Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."));
+                           "Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."));
         attachment.sendInitialUpdate();
     }
 
@@ -512,7 +512,7 @@ public:
     {
         auto& st = proc.apvts;
         valve.setClickingTogglesState (true);
-        valve.setTooltip (Help::forParam (P::MstValveOn) + P::u8 (" La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."));
+        valve.setTooltip (Help::forParam (P::MstValveOn) + P::u8 (" La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."));
         attachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (st, P::defs()[(size_t) P::MstValveOn].id, valve));
         addAndMakeVisible (valve);
         amountBar.onShow = [this] { update (lastOpen); };

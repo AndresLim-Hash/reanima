@@ -226,7 +226,7 @@ void samplePage (Writer& w)
     w.level = 3;
     w.add ("Motores B y D: la parte sostenida",
            "Con Sustain Sostenido, B y D pasan del sample a una parte que lo mantiene vivo: Loop, Granular o Freeze. "
-           "Fundido gran. y Mezcla gran. deciden cómo entra; Movimiento le da el color cambiante del sample.",
+           "Fundido y Mezcla deciden cómo entra; Movimiento le da el color cambiante del sample.",
            either (w.param (P::SustainMode), w.section ("MOTOR")),
            "con el motor B y Sostenido, mantén una nota y cambia entre Loop, Granular y Freeze.",
            "la cola sostenida cambia de carácter: estable, granulada o congelada.",
@@ -769,7 +769,7 @@ void salidaPage (Writer& w)
     w.view = {};
     w.add ("Stereo Width y su barra",
            "Stereo Width abre o cierra el estéreo sin tocar el centro: 100 % es el sonido tal cual, 0 % mono, hasta 150 % más ancho. La barra "
-           "de fase, bajo Graves mono y Mono, mide lo que dejan los tres: a la derecha en verde, seguro en mono; cerca del centro en ámbar, "
+           "de fase, bajo los tres (Width, Graves mono y Mono), mide lo que dejan: a la derecha en verde, seguro en mono; cerca del centro en ámbar, "
            "muy abierto; a la izquierda en rojo, se cancela al sumar a mono.",
            either (w.param (P::Width), w.section ("SALIDA")),
            "con Voces a 5 y Detune alto, sube Stereo Width a 140 % y mira la barra.",

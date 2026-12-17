@@ -142,7 +142,7 @@ const char* controlHelp (int index)
                                    "Slice: el loop cortado en trozos; cada tecla desde Primera nota toca uno, a su velocidad original.";
         case LoopWarp:      return "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. "
                                    "Apagado, como un sampler clásico: más agudo, más rápido.";
-        case LoopSync:      return "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\n"
+        case LoopSync:      return "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\n"
                                    "Con Warp encendido.";
         case LoopBeats:     return "Duración musical del loop. Auto usa la detectada (por el nombre, la duración o el ritmo). "
                                    "Corrígela si el loop va al doble o a la mitad de tempo.";
@@ -189,7 +189,7 @@ const char* controlHelp (int index)
         // TIMBRE
         case VelBright:     return "Brillo (fuerza → brillo): cuanto más suave tocas, más oscura suena la nota, como en un instrumento real. "
                                    "A 0, todas igual de brillantes.";
-        case Bow:           return "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. "
+        case Bow:           return "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. "
                                    "En el motor A actúa cuando alargas el Ataque bastante más que el del sample.";
         case RelDark:       return "Apagado: los agudos se apagan antes que los graves, como en una cuerda o un piano, al soltar la tecla y mientras la nota cae.";
         case RelNoise:      return "Mecanismo: volumen del gesto de un instrumento real que acompaña a la nota (elige el tipo en el menú del título TIMBRE): "
@@ -225,7 +225,7 @@ const char* controlHelp (int index)
         case AmpR:          return "Release: tiempo que tarda la nota en apagarse al soltar la tecla. En el motor A, con la envolvente cambiada, "
                                    "nunca baja de 60 ms para que el final no golpee.";
         case VelAmp:        return "Vel → Amp: cuánto cambia el volumen con la fuerza de la nota. A 0, todas suenan igual de fuertes.";
-        case VelAttack:     return "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). "
+        case VelAttack:     return "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). "
                                    "Para cuerdas y vientos que entran despacio. A 0 no cambia nada.";
         case Punch:         return "Golpe: si pones un Ataque más rápido que el del sample, crea la pegada que le falta con los agudos del propio sonido.\n"
                                    "Motor A, con un Ataque más corto que el detectado.";

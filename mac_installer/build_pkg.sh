@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the macOS installer (Reanima-3.5.pkg): the standard Installer window with welcome, licence,
+# Builds the macOS installer (Reanima-1.0.pkg): the standard Installer window with welcome, licence,
 # a choice of VST3 / Audio Unit / REANIMA Link, an admin password prompt and a progress bar.
 # Installs for every user of the Mac, where commercial plugins go:
 #   /Library/Audio/Plug-Ins/VST3/Blackpanda/Reanima.vst3   and   /Library/Audio/Plug-Ins/Components/Reanima.component
@@ -8,7 +8,7 @@
 # The PDF manuals go to /Applications/Blackpanda/Reanima/Manual, where Finder shows them.
 # Usage (from the repository root, after building):  sh mac_installer/build_pkg.sh <folder with Reanima.vst3 and Reanima.component> <output.pkg>
 set -e
-SRC="$1"; OUT="$2"; VER="3.5"
+SRC="$1"; OUT="$2"; VER="1.0"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d)"
 
@@ -24,7 +24,9 @@ cp docs/manual/*.pdf "$M/"
 for k in vst3 au; do
     pkgbuild --analyze --root "$W/$k" "$W/$k.plist"
     i=0
-    while plutil -replace $i.BundleIsRelocatable -bool NO "$W/$k.plist" 2>/dev/null; do i=$((i+1)); done
+    # BundleIsVersionChecked NO: 1.0 (the first beta, 17-12-2026) must replace the 3.x test builds, whose numbers are higher.
+    while plutil -replace $i.BundleIsRelocatable -bool NO "$W/$k.plist" 2>/dev/null; do
+        plutil -replace $i.BundleIsVersionChecked -bool NO "$W/$k.plist"; i=$((i+1)); done
 done
 
 chmod +x "$HERE/scripts/postinstall" "$HERE/scripts_link/postinstall"

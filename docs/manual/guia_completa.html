@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Reanima — Guía completa</title>
 <meta name="author" content="Blackpanda">
-<meta name="description" content="Guía completa de Reanima 3.4 en tres niveles: Básico, Intermedio y Avanzado.">
+<meta name="description" content="Guía completa de Reanima 1.0 beta en tres niveles: Básico, Intermedio y Avanzado.">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
   <p class="bajada">Los seis motores, cada control y cada modo, en tres niveles: Básico, Intermedio y Avanzado. Con el flujo de
   señal, la MATRIZ, el warp, el granular, el Drone Maker, la CPU y la latencia.</p>
   <img class="captura" src="capturas/sample_motor_f.png" alt="Reanima con el motor F · Drone Maker">
-  <div class="pie"><span>Versión 3.4</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
+  <div class="pie"><span>Versión 1.0 beta</span><span>Para empezar en diez minutos: Reanima — Guía rápida</span></div>
 </section>
 
 <nav class="indice">
@@ -107,7 +107,7 @@ completo, con seis maneras de rehacerlo.</p>
     <tr><td class="m">macOS 10.13 o posterior</td><td>VST3 y AU (Apple Silicon e Intel)</td><td>Con el instalador del .dmg</td></tr>
   </tbody>
 </table>
-<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v3.4). Si no, vuelve a escanear los plug-ins
+<p>Tras instalar, abre el DAW: en la cabecera del plugin debe aparecer la versión (v1.0 beta). Si no, vuelve a escanear los plug-ins
 desde las preferencias del DAW. Los presets y patrones que guardes van a <strong>Documentos/Blackpanda/Reanima</strong>.</p>
 <div class="caja limite"><span class="et">Límite</span><p>Reanima trabaja con un sample cada vez: no hay capas por velocidad ni zonas de teclado. Es una decisión de
 diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.</p></div>
@@ -224,7 +224,7 @@ nueva y vacía empieza con un sample de demostración para practicar.</p>
 <table>
   <thead><tr><th>Gesto</th><th>Qué hace</th><th>Dónde se ajusta</th></tr></thead>
   <tbody>
-    <tr><td>Fuerza (velocidad)</td><td>Volumen (<span class="ctl">Vel → Amp</span>), brillo (<span class="ctl">Brillo</span>) y, si quieres, la lentitud del ataque (<span class="ctl">Vel → Ataque</span>).</td><td>ENVOLVENTE, TIMBRE</td></tr>
+    <tr><td>Fuerza (velocidad)</td><td>Volumen (<span class="ctl">Vel → Amp</span>), brillo (<span class="ctl">Brillo</span>) y, si quieres, la lentitud del ataque (<span class="ctl">Vel → Atq</span>).</td><td>ENVOLVENTE, TIMBRE</td></tr>
     <tr><td>Rueda de pitch</td><td>Sube o baja el tono hasta <span class="ctl">Bend</span> semitonos.</td><td>MOVIMIENTO › EXPRESIÓN MIDI</td></tr>
     <tr><td>Rueda de modulación</td><td>Vibrato (<span class="ctl">Vibrato</span>, <span class="ctl">Vel. vibrato</span>) y fuente Mod Wheel de la MATRIZ.</td><td>EXPRESIÓN MIDI, MATRIZ</td></tr>
     <tr><td>Presión (aftertouch)</td><td>Abre el brillo, sube el volumen y añade vibrato (<span class="ctl">Aftertouch</span>).</td><td>EXPRESIÓN MIDI</td></tr>
@@ -248,7 +248,7 @@ su motor y las nuevas usan el elegido.</p>
     <tr><td>Reverse</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td></tr>
     <tr><td>Respiración · Variación · Inicio · Textura</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Stretch · Aplanar</td><td class="no">—</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
-    <tr><td>Modo sustain · Grano · Spray · Deriva · Fundido gran. · Mezcla gran. · Movimiento</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Modo sustain · Grano · Spray · Deriva · Fundido · Mezcla · Movimiento</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Gan. trans.</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Transitorio · Parciales · Ruido (C)</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Posición</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="si">●</td></tr>
@@ -282,7 +282,7 @@ su grado sube para que se lea.</p>
 <ul>
   <li><span class="ctl">Curva</span>: la forma del ataque (rápido al principio o lento que acelera).</li>
   <li><span class="ctl">Caída sus.</span>: con Sustain Natural, cuántos dB por segundo cae el sustain mientras mantienes la tecla.</li>
-  <li><span class="ctl">Vel → Amp</span> y <span class="ctl">Vel → Ataque</span>: la fuerza cambia el volumen y la lentitud del ataque.</li>
+  <li><span class="ctl">Vel → Amp</span> y <span class="ctl">Vel → Atq</span>: la fuerza cambia el volumen y la lentitud del ataque.</li>
   <li><span class="ctl">Modo ADSR</span> y <span class="ctl">Golpe</span>: se explican en <a href="#remodelar">Sustain y Modo ADSR</a> y en <a href="#motor-a">Motor A</a>.</li>
 </ul>
 <div class="caja atencion"><span class="et">En LOOP</span><p>Con la reproducción en LOOP, la envolvente actúa como una puerta: Ataque y Release son sus fundidos y el resto queda atenuado,
@@ -387,7 +387,7 @@ los agudos del propio sonido.</p>
   <li><span class="ctl">Golpe</span> sólo actúa con un Ataque más corto que el detectado.</li>
   <li>En el editor (<span class="tab">Editar</span>), <span class="ctl">Final</span>, los fundidos y el <span class="tab">BUCLE</span> (On, Inicio bucle, Fin bucle, Cruce) actúan con los motores A, B, C y D; en E y F se atenúan (mandan su Posición). En LOOP, INICIO y FINAL son la Ventana.</li>
   <li><span class="ctl">Release</span>: si has cambiado la envolvente, nunca baja de 60 ms, para que el final no golpee.</li>
-  <li><span class="ctl">Arco/aliento</span> (TIMBRE) sólo actúa si alargas el Ataque bastante más que el del sample.</li>
+  <li><span class="ctl">Gesto</span> (TIMBRE) sólo actúa si alargas el Ataque bastante más que el del sample.</li>
   <li>En la MATRIZ, los destinos Spray, Grano y Transitorio no le afectan.</li>
 </ul>
 <div class="caja consejo"><span class="et">Cuándo usarlo</span><p>Pianos, plucks, percusión, voces y cualquier sonido que deba seguir sonando a sí mismo.
@@ -409,9 +409,9 @@ volumen del sample antes de aplicar tu envolvente (a 100 % queda plano). Los dos
 <table>
   <thead><tr><th>Modo sustain</th><th>Cómo suena</th><th>Mandos que le afectan</th></tr></thead>
   <tbody>
-    <tr><td class="m">Loop</td><td>Un bucle sin costuras de una zona estable del sample.</td><td>Fundido gran., Mezcla gran., Movimiento</td></tr>
+    <tr><td class="m">Loop</td><td>Un bucle sin costuras de una zona estable del sample.</td><td>Fundido, Mezcla, Movimiento</td></tr>
     <tr><td class="m">Granular</td><td>Granos que se mueven: más vivo.</td><td>Grano, Spray, Deriva, y los anteriores</td></tr>
-    <tr><td class="m">Freeze</td><td>Un instante congelado que respira.</td><td>Fundido gran., Mezcla gran., Movimiento</td></tr>
+    <tr><td class="m">Freeze</td><td>Un instante congelado que respira.</td><td>Fundido, Mezcla, Movimiento</td></tr>
   </tbody>
 </table>
 <p><span class="ctl">Movimiento</span> hace que la parte sostenida cambie de color como lo hacía el sample en ese momento (un piano que se
@@ -419,7 +419,7 @@ oscurece, una cuerda que se abre). Sólo cambia el timbre, nunca el volumen.</p>
 <h3>El golpe del motor D</h3>
 <p>D mezcla al principio de la nota el golpe original del sample. <span class="ctl">Gan. trans.</span> sube o baja ese golpe.</p>
 <div class="caja atencion"><span class="et">Natural frente a Sostenido</span><p>Con Sustain Natural (el valor de serie), la nota de B y D cae como el sample y nunca entra en la parte sostenida:
-Modo sustain aparece atenuado y Spray, Deriva, Fundido gran., Mezcla gran. y Movimiento apenas cambian el sonido. Para oírlos, pon Sustain en Sostenido.</p></div>
+Modo sustain aparece atenuado y Spray, Deriva, Fundido, Mezcla y Movimiento apenas cambian el sonido. Para oírlos, pon Sustain en Sostenido.</p></div>
 <div class="caja consejo"><span class="et">Cuándo usarlos</span><p>B para pads y notas largas desde sonidos cortos; D para pianos, guitarras y percusión afinada
 que deben sostenerse sin perder el ataque.</p></div>
 
@@ -468,16 +468,16 @@ nota se sostiene plana, como un órgano con el timbre del piano.</p></div>
   <li>Si al cargar el sample Reanima ve que es un acorde o no tiene un tono estable, Tonos usaría mal el tono: entonces toca Textura y el
       menú lo indica como «Tonos → Textura».</li>
   <li>En el motor E, Warp sólo decide algo mientras la nube avanza (Deriva distinta de 0); con la nube quieta aparece atenuado.</li>
-  <li>Desde la versión 2.1, Tonos es más limpio al subir de tono en los motores B a F. En el motor A se conserva el Tonos anterior.</li>
+  <li>Tonos es más limpio al subir de tono en los motores B a F; el motor A conserva su Tonos propio.</li>
 </ul>
 
 <h2 class="cap" id="timbre"><span class="n">14</span>TIMBRE y Mecanismo</h2>
 <p class="entradilla">Lo que hace que un sample responda como un instrumento: más oscuro tocando suave, agudos que se apagan antes y el gesto de tocar.</p>
 <figure><img src="capturas/recortes/timbre.png" alt="Panel TIMBRE" class="oscura" style="width:55%"></figure>
-<h3>Brillo, Arco/aliento y Apagado</h3>
+<h3>Brillo, Gesto y Apagado</h3>
 <ul>
   <li><span class="ctl">Brillo</span>: tocar suave oscurece la nota.</li>
-  <li><span class="ctl">Arco/aliento</span>: un ataque lento empieza oscuro y se abre, como un arco o un soplo.</li>
+  <li><span class="ctl">Gesto</span>: un ataque lento empieza oscuro y se abre, como un arco o un soplo.</li>
   <li><span class="ctl">Apagado</span>: los agudos se apagan antes que los graves, al soltar y mientras la nota cae.</li>
   <li><span class="ctl">Bits</span> y <span class="ctl">Muestreo</span>: color lo-fi de sampler antiguo.</li>
 </ul>
@@ -649,7 +649,7 @@ todos sus mandos sobre la página (<kbd>Esc</kbd>, «✕ cerrar» o un clic fuer
   <li><strong>Válvula</strong> (apagada de serie; clic en su dibujo la enciende). <span class="ctl">Circuito</span>: Suave (discreta), Intenso (más armónicos y densidad,
       respeta los ataques) o Denso (dos etapas en serie y una vía saturada en paralelo: pegado y lleno). Con Denso, <span class="ctl">Color</span> elige qué
       satura esa vía: Graves, Plano o Agudos. <span class="ctl">Amount</span> cuánta (22 % de serie; en SALIDA, la franja bajo «Válvula»); <span class="ctl">Character</span> su color (Transparent, Warm, Body), con el mismo volumen.
-      El filamento muestra Amount; el halo, lo que está haciendo de verdad. Su color dice el circuito: <strong>Suave turquesa</strong>,
+      El filamento muestra Amount; el halo, lo que está haciendo de verdad. Su color dice el circuito: <strong>Suave fucsia</strong>,
       <strong>Intenso ámbar</strong>, <strong>Denso verde</strong> (tenue con la válvula apagada). Sólo es el dibujo: el sonido no cambia por el color.</li>
   <li><span class="ctl">Output</span>: ganancia antes del limitador.</li>
   <li><strong>Limitador</strong>, con tres estados en un solo parámetro: <strong>True Peak</strong> (de serie; nada pasa del <span class="ctl">Techo</span>,

@@ -21,3 +21,8 @@ Familia
 Teclado
 TECLADO
 Panorama
+Gesto
+Fundido
+Mezcla
+Vel → Atq
+Tempo DAW

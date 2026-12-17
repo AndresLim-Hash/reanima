@@ -118,7 +118,7 @@
       "id": "bow",
       "nombre": "Arco/aliento",
       "opciones": "",
-      "ayuda": "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "ayuda": "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     },
     {
       "id": "relDark",
@@ -976,7 +976,7 @@
       "id": "loopSync",
       "nombre": "Tempo del host",
       "opciones": "",
-      "ayuda": "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "ayuda": "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     },
     {
       "id": "loopBeats",
@@ -1216,7 +1216,7 @@
       "id": "velAttack",
       "nombre": "Vel → Ataque",
       "opciones": "",
-      "ayuda": "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "ayuda": "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     },
     {
       "id": "grainSync",
@@ -1234,7 +1234,7 @@
       "id": "mstAmount",
       "nombre": "Amount",
       "opciones": "",
-      "ayuda": "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "ayuda": "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     },
     {
       "id": "mstCharacter",
@@ -2591,7 +2591,7 @@
     {
       "titulo": "Motores B y D: la parte sostenida",
       "lema": "",
-      "texto": "Con Sustain Sostenido, B y D pasan del sample a una parte que lo mantiene vivo: Loop, Granular o Freeze. Fundido gran. y Mezcla gran. deciden cómo entra; Movimiento le da el color cambiante del sample.",
+      "texto": "Con Sustain Sostenido, B y D pasan del sample a una parte que lo mantiene vivo: Loop, Granular o Freeze. Fundido y Mezcla deciden cómo entra; Movimiento le da el color cambiante del sample.",
       "nivel": 3,
       "pruebalo": "con el motor B y Sostenido, mantén una nota y cambia entre Loop, Granular y Freeze.",
       "resultado": "la cola sostenida cambia de carácter: estable, granulada o congelada.",
@@ -3211,16 +3211,16 @@
     {
       "titulo": "La válvula",
       "lema": "",
-      "texto": "Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, más densa; Denso, pegado y lleno, con su Color. El halo del dibujo muestra lo que está haciendo.",
+      "texto": "Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, más densa; Denso, pegado y lleno, con su Color. El halo del dibujo muestra lo que está haciendo. En SALIDA, la franja de color bajo «Válvula» es su Amount: arrástrala; doble clic, 22 %.",
       "nivel": 2,
-      "pruebalo": "haz clic en la válvula y sube Amount al 60 %.",
+      "pruebalo": "haz clic en la válvula y arrastra su franja (o Amount) hasta el 60 %.",
       "resultado": "el sonido gana cuerpo y calor; el filamento se calienta.",
-      "para_empezar": "Suave, Character Warm, Amount 30-40 %."
+      "para_empezar": "Suave, Character Warm, Amount 20-40 %."
     },
     {
       "titulo": "Stereo Width y su barra",
       "lema": "",
-      "texto": "Stereo Width abre o cierra el estéreo sin tocar el centro: 100 % es el sonido tal cual, 0 % mono, hasta 150 % más ancho. La barra de fase, bajo Graves mono y Mono, mide lo que dejan los tres: a la derecha en verde, seguro en mono; cerca del centro en ámbar, muy abierto; a la izquierda en rojo, se cancela al sumar a mono.",
+      "texto": "Stereo Width abre o cierra el estéreo sin tocar el centro: 100 % es el sonido tal cual, 0 % mono, hasta 150 % más ancho. La barra de fase, bajo los tres (Width, Graves mono y Mono), mide lo que dejan: a la derecha en verde, seguro en mono; cerca del centro en ámbar, muy abierto; a la izquierda en rojo, se cancela al sumar a mono.",
       "nivel": 2,
       "pruebalo": "con Voces a 5 y Detune alto, sube Stereo Width a 140 % y mira la barra.",
       "resultado": "el sonido se abre a los lados y la barra se acerca al centro; si se va a la izquierda, bájalo.",
@@ -3652,52 +3652,52 @@
       "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\nMotor E; en B y D, con Modo sustain Granular."
     ],
     [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
       "Coherente",
       "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
     ],
     [
       "",
@@ -3832,8 +3832,8 @@
       "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido."
     ],
     [
-      "Tempo del host",
-      "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "Tempo DAW",
+      "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     ],
     [
       "Play",
@@ -3917,11 +3917,11 @@
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
@@ -4081,11 +4081,11 @@
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
@@ -6101,15 +6101,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -6437,11 +6437,11 @@
     ],
     [
       "Válvula",
-      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."
+      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."
     ],
     [
       "valve-amount",
-      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."
+      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."
     ],
     [
       "LIMITER",
@@ -6473,15 +6473,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -7048,52 +7048,52 @@
       "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\nMotor E; en B y D, con Modo sustain Granular."
     ],
     [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
       "Coherente",
       "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
     ],
     [
       "",
@@ -7228,8 +7228,8 @@
       "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido."
     ],
     [
-      "Tempo del host",
-      "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "Tempo DAW",
+      "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     ],
     [
       "Play",
@@ -7313,11 +7313,11 @@
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
@@ -7477,11 +7477,11 @@
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
@@ -9497,15 +9497,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -9833,11 +9833,11 @@
     ],
     [
       "Válvula",
-      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."
+      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."
     ],
     [
       "valve-amount",
-      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."
+      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."
     ],
     [
       "LIMITER",
@@ -9869,15 +9869,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -10444,52 +10444,52 @@
       "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\nMotor E; en B y D, con Modo sustain Granular."
     ],
     [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
       "Coherente",
       "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
     ],
     [
       "",
@@ -10624,8 +10624,8 @@
       "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido."
     ],
     [
-      "Tempo del host",
-      "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "Tempo DAW",
+      "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     ],
     [
       "Play",
@@ -10709,11 +10709,11 @@
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
@@ -10873,11 +10873,11 @@
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
@@ -12893,15 +12893,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -13229,11 +13229,11 @@
     ],
     [
       "Válvula",
-      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."
+      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."
     ],
     [
       "valve-amount",
-      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."
+      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."
     ],
     [
       "LIMITER",
@@ -13265,15 +13265,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -13840,52 +13840,52 @@
       "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\nMotor E; en B y D, con Modo sustain Granular."
     ],
     [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
       "Coherente",
       "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
     ],
     [
       "",
@@ -14020,8 +14020,8 @@
       "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido."
     ],
     [
-      "Tempo del host",
-      "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "Tempo DAW",
+      "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     ],
     [
       "Play",
@@ -14105,11 +14105,11 @@
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
@@ -14269,11 +14269,11 @@
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
@@ -16289,15 +16289,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -16625,11 +16625,11 @@
     ],
     [
       "Válvula",
-      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."
+      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."
     ],
     [
       "valve-amount",
-      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."
+      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."
     ],
     [
       "LIMITER",
@@ -16661,15 +16661,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -17236,52 +17236,52 @@
       "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\nMotor E; en B y D, con Modo sustain Granular."
     ],
     [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
       "Coherente",
       "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
     ],
     [
       "",
@@ -17416,8 +17416,8 @@
       "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido."
     ],
     [
-      "Tempo del host",
-      "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "Tempo DAW",
+      "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     ],
     [
       "Play",
@@ -17501,11 +17501,11 @@
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
@@ -17665,11 +17665,11 @@
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
@@ -19685,15 +19685,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -20021,11 +20021,11 @@
     ],
     [
       "Válvula",
-      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."
+      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."
     ],
     [
       "valve-amount",
-      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."
+      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."
     ],
     [
       "LIMITER",
@@ -20057,15 +20057,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -20632,52 +20632,52 @@
       "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\nMotor E; en B y D, con Modo sustain Granular."
     ],
     [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
       "Coherente",
       "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
     ],
     [
       "",
@@ -20812,8 +20812,8 @@
       "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido."
     ],
     [
-      "Tempo del host",
-      "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "Tempo DAW",
+      "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     ],
     [
       "Play",
@@ -20897,11 +20897,11 @@
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
@@ -21061,11 +21061,11 @@
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
@@ -23081,15 +23081,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -23417,11 +23417,11 @@
     ],
     [
       "Válvula",
-      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."
+      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."
     ],
     [
       "valve-amount",
-      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."
+      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."
     ],
     [
       "LIMITER",
@@ -23453,15 +23453,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -24028,52 +24028,52 @@
       "Cuánto se dispersan los granos alrededor de su posición. Más Spray, sonido más difuso.\nMotor E; en B y D, con Modo sustain Granular."
     ],
     [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Al revés: qué parte de los granos suena al revés.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
+      "",
+      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
+    ],
+    [
       "Coherente",
       "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. Libre: según la Densidad, con algo de azar.\nMotor E."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "A qué velocidad y en qué sentido avanzan los granos mientras suena la nota: a 0 se quedan quietos (congelado), a +100 % avanzan como el sample, en negativo retroceden.\nMotor E; en B y D, con Modo sustain Granular."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Pitch aleat.: cada grano se desafina al azar hasta estos semitonos, arriba o abajo. Da brillo y movimiento.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Al revés: qué parte de los granos suena al revés.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
-    ],
-    [
-      "",
-      "Ancho granos: cuánto se reparten los granos por el estéreo.\nMotor E."
     ],
     [
       "",
@@ -24208,8 +24208,8 @@
       "Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido."
     ],
     [
-      "Tempo del host",
-      "Tempo del host: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
+      "Tempo DAW",
+      "Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.\nCon Warp encendido."
     ],
     [
       "Play",
@@ -24293,11 +24293,11 @@
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
-      "Arco/aliento: cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
+      "Gesto (arco o aliento): cuanto más lento es el Ataque, más oscura empieza la nota y se abre al llegar arriba, como un arco o un soplo. En el motor A actúa cuando alargas el Ataque bastante más que el del sample."
     ],
     [
       "",
@@ -24457,11 +24457,11 @@
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
-      "Vel → Ataque: cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
+      "Vel → Atq (velocidad al ataque): cuanto más suave tocas, más tarda la nota en subir (hasta cuatro veces el Ataque). Para cuerdas y vientos que entran despacio. A 0 no cambia nada."
     ],
     [
       "",
@@ -26477,15 +26477,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
@@ -26813,11 +26813,11 @@
     ],
     [
       "Válvula",
-      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde."
+      "Enciende la válvula de MASTER (también con clic en su dibujo). Entra y sale con un fundido de 30 ms, sin clics; apagada, el sonido pasa limpio. La franja de abajo es su Amount (arrástrala); su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde."
     ],
     [
       "valve-amount",
-      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde; tenue con la válvula apagada."
+      "Amount de la válvula, de 0 a 100 %: arrastra a lo largo de la franja (con Mayús, fino), o usa la rueda; doble clic la deja en 22 %. Es el mismo mando que Amount en el panel de MASTER. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde; tenue con la válvula apagada."
     ],
     [
       "LIMITER",
@@ -26849,15 +26849,15 @@
     ],
     [
       "master-valve",
-      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
+      "La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay halo. Apagada, todo queda frío."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",
-      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido."
+      "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %)."
     ],
     [
       "",

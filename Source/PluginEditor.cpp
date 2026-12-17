@@ -93,7 +93,14 @@ void HeaderBar::drawBrand (juce::Graphics& g)
     g.setFont (Theme::font (10.0f, true).withExtraKerningFactor (0.1f));
     // the version as it is called (09-12-2026): 3.0, not 3.0.0 (a patch number shows only when it is not 0)
     static const juce::String version = [] { juce::String v (JucePlugin_VersionString); return v.endsWith (".0") && v.retainCharacters (".").length() == 2 ? v.dropLastCharacters (2) : v; }();
-    g.drawFittedText (P::u8 ("BLACKPANDA  ·  v") + version, 14, 35, 180, 14, juce::Justification::centredLeft, 1, 0.7f);
+    // 17-12-2026, the user: this is the first real beta, so «v1.0 beta» when it fits at full size before the preset card
+    // (x 150), plain «v1.0» otherwise; the text is never shrunk.
+    const auto font = g.getCurrentFont();
+    const auto withBeta = P::u8 ("BLACKPANDA  ·  v") + version + " beta";
+    const int room = 150 - 14 - 6;
+    const auto text = juce::GlyphArrangement::getStringWidthInt (font, withBeta) <= room ? withBeta
+                                                                                      : P::u8 ("BLACKPANDA  ·  v") + version;
+    g.drawText (text, 14, 35, room, 14, juce::Justification::centredLeft, false);
 }
 
 //==============================================================================
@@ -1239,8 +1246,9 @@ void ReanimaEditor::buildSamplePage()
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::Spray)), { B, D }), [sustained, granularSustain] { return sustained() && granularSustain(); });
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::GranSpeed)), { B, D }), [sustained, granularSustain] { return sustained() && granularSustain(); });
     onlyFor (motor.add (make<Knob> (st, P::Flatten)), { B, C, D });
-    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainFade)), { B, D }), sustained);
-    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainBlend)), { B, D }), sustained);
+    // on screen «Fundido» and «Mezcla», in the grain row (17-12-2026, the user: «Fundido gran.» and «Mezcla gran.» did not fit)
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainFade, juce::String ("Fundido"))), { B, D }), sustained);
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainBlend, juce::String ("Mezcla"))), { B, D }), sustained);
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::SustainMotion)), { B, D }),
                [this] { return (int) proc.paramValue (P::SustainType) == P::SustainHold; });
     onlyFor (motor.add (make<Knob> (st, P::Partials)), { C });
@@ -1251,11 +1259,13 @@ void ReanimaEditor::buildSamplePage()
     onlyFor (motor.add (make<Knob> (st, P::GrainPos)), { E, F });
     for (const int id : { P::GrainMs, P::GrainDensity, P::Spray })
         onlyFor (motor.add (make<Knob> (st, id)), { E });
-    onlyFor (motor.add (make<Toggle> (st, P::GrainCoherent), 1.0f, 28), { E });
-    onlyFor (motor.add (make<Choice> (st, P::GrainSync), 0.8f), { E });
+    // Ritmo beside Densidad, Coherente at the end of the next row: on one row with the four knobs neither fitted its text
+    // («Cohere…», Ritmo empty; 17-12-2026)
+    onlyFor (motor.add (make<Choice> (st, P::GrainSync), 1.25f), { E });
     motor.row();
     for (const int id : { P::GranSpeed, P::GrainPitch, P::GrainReverse, P::GrainWidth })
         onlyFor (motor.add (make<Knob> (st, id)), { E });
+    onlyFor (motor.add (make<Toggle> (st, P::GrainCoherent), 1.25f, 28), { E });
 
     // Engine F: how the sample is read. Its spectrum has a panel of its own, beside the waveform.
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::DroneStretch)), { F }), [this] { return proc.paramValue (P::DroneFreeze) < 0.5f; });
@@ -1277,13 +1287,15 @@ void ReanimaEditor::buildSamplePage()
     dimUnless (onlyFor (motor.add (make<Choice> (st, P::SliceDivision)), { slicePanel }),
                [this] { return (int) proc.paramValue (P::SliceBy) == P::SliceGrid; });
     {
-        auto& strip = motor.add (std::make_unique<SliceShotStrip> (proc), 0.8f);
+        auto& strip = motor.add (std::make_unique<SliceShotStrip> (proc), 1.0f);
         shotStrips.push_back (&strip);
         onlyFor (strip, { slicePanel });
     }
+    // two per line (17-12-2026): four in a row cut «Transitorios», «1 compás», «Completo», «16 compases», «Rubber Band»…
+    motor.setRowWrap (motor.numRows() - 1, 2);
     motor.row (28);
     onlyFor (motor.add (make<Toggle> (st, P::LoopWarp, "Warp")), { loopPanel });
-    dimUnless (onlyFor (motor.add (make<Toggle> (st, P::LoopSync, "Tempo del host")), { loopPanel }), warping);
+    dimUnless (onlyFor (motor.add (make<Toggle> (st, P::LoopSync, "Tempo DAW")), { loopPanel }), warping);     // «Tempo del host» did not fit (17-12-2026)
     onlyFor (motor.add (make<Toggle> (st, P::LoopPlay, "Play")), { loopPanel });
     onlyFor (motor.add (make<Toggle> (st, P::SliceThru, "Thru")), { slicePanel });
     onlyFor (motor.add (make<Toggle> (st, P::LoopHitEnv, "Por golpe")), { loopPanel, slicePanel });
@@ -1335,7 +1347,8 @@ void ReanimaEditor::buildSamplePage()
     timbre.row();
     timbreKnob (P::VelBright, "Brillo");
     // In engine A the attack is the only thing that darkens: a slowed one.
-    dimUnless (timbreKnob (P::Bow), [this]
+    // on screen «Gesto» (17-12-2026, the user: «Arco/aliento» did not fit); the parameter keeps its name
+    dimUnless (timbreKnob (P::Bow, "Gesto"), [this]
     {
         const auto sample = proc.getSample();
         // In a loop with Por golpe it darkens each hit's Ataque (Trozo ONE SHOT plays as a one shot).
@@ -1358,7 +1371,7 @@ void ReanimaEditor::buildSamplePage()
     dimUnless (timbreKnob (P::MechAdapt), [this, mechanismOn] { return mechanismOn() && (int) proc.paramValue (P::MechType) != Mechanism::FromSample; });
     timbre.row (22);
     // Listening apart, to judge Mecanismo by ear: everything, the note alone, the strike alone. Not saved.
-    listenButton = &timbre.add (std::make_unique<juce::TextButton> (P::u8 ("Oír todo")), 0.42f);
+    listenButton = &timbre.add (std::make_unique<juce::TextButton> (P::u8 ("Oír todo")), 0.5f);
     listenButton->setComponentID ("listen");
     listenButton->setTooltip (P::u8 ("Para juzgar Mecanismo de oído: todo, solo la nota (sin Mecanismo) o solo el golpe "
                                      "(la nota en silencio). No se guarda en el proyecto."));
@@ -1378,7 +1391,7 @@ void ReanimaEditor::buildSamplePage()
         listenButton->setColour (juce::TextButton::buttonOnColourId, Theme::good.withAlpha (0.55f));
     }
     // Mecanismo por golpe: lit only where it acts (a loop with Por golpe, Mecanismo on).
-    dimUnless (timbre.add (make<Toggle> (st, P::MechPerHit, "Por golpe"), 0.42f), [this, mechanismOn]
+    dimUnless (timbre.add (make<Toggle> (st, P::MechPerHit, "Por golpe"), 0.5f), [this, mechanismOn]
     {
         return mechanismOn() && (int) proc.paramValue (P::PlayMode) == P::PlayLoop && proc.paramValue (P::LoopHitEnv) > 0.5f;
     });
@@ -1419,7 +1432,7 @@ void ReanimaEditor::buildSamplePage()
         return oneShot() && rebuildEngine() && sample != nullptr && proc.paramValue (P::AmpA) * 0.001f < sample->detected.attack;
     });
     amp.add (make<Knob> (st, P::VelAmp));
-    amp.add (make<Knob> (st, P::VelAttack));
+    amp.add (make<Knob> (st, P::VelAttack, P::u8 ("Vel → Atq")));     // «Vel → Ataque» did not fit (17-12-2026)
 
     auto& voice = addSection (samplePage, P::u8 ("VOZ · AFINACIÓN"), {}, Theme::violet);
     voicePanel = &voice;

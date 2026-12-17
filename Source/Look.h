@@ -23,11 +23,12 @@ const juce::Colour pink      { 0xffff86b4 };
 const juce::Colour silver    { 0xffc3cddd };
 const juce::Colour warning   { 0xffffd257 };
 const juce::Colour danger    { 0xffff4d4d };
-// MASTER's valve, one colour per circuit (16-12-2026, the user's choice): Suave turquoise, Intenso amber, Denso green.
+// MASTER's valve, one colour per circuit (16-12-2026, the user's choice): Suave fuchsia (turquoise until 17-12-2026), Intenso amber,
+// Denso green.
 // Only what is drawn: the circuit's sound is the same whatever its colour.
 inline juce::Colour circuitColour (int circuit) noexcept
 {
-    return circuit <= 0 ? juce::Colour (0xff4fd8c4) : circuit == 1 ? juce::Colour (0xffffb347) : juce::Colour (0xff7be08a);
+    return circuit <= 0 ? juce::Colour (0xffff4fd8) : circuit == 1 ? juce::Colour (0xffffb347) : juce::Colour (0xff7be08a);
 }
 
 // The window's scale (set by the editor). Text never goes under 8 px on the screen: below about 9 px Segoe UI,
@@ -279,6 +280,12 @@ public:
     void drawTabAreaBehindFrontButton (juce::TabbedButtonBar&, juce::Graphics&, int, int) override {}
 
     juce::Font getComboBoxFont (juce::ComboBox&) override { return Theme::font (13.0f); }
+    // the text up to the arrow (drawn 8-16 px from the right), not JUCE's 30 px (17-12-2026: «Transitorios», «Libre» were cut)
+    void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override
+    {
+        label.setBounds (1, 1, box.getWidth() - 20, box.getHeight() - 2);
+        label.setFont (getComboBoxFont (box));
+    }
     juce::Font getPopupMenuFont() override { return Theme::font (14.0f); }
 
     juce::Rectangle<int> getTooltipBounds (const juce::String& text, juce::Point<int> pos, juce::Rectangle<int> parent) override

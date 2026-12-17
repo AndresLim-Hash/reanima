@@ -1102,14 +1102,14 @@ MechanismAdvice::~MechanismAdvice() = default;
 
 void MechanismAdvice::resized()
 {
-    onOff.setBounds (getLocalBounds().removeFromRight (52).reduced (0, 1));
+    onOff.setBounds (getLocalBounds().removeFromRight (44).reduced (0, 1));
 }
 
 void MechanismAdvice::paint (juce::Graphics& g)
 {
     g.setColour (warning ? Theme::warning : Theme::dim);
     // One line if it fits, else two (it shares its row with Oír todo and Por golpe); the whole text in the tooltip.
-    const auto room = getLocalBounds().withTrimmedRight (58);
+    const auto room = getLocalBounds().withTrimmedRight (50);
     const bool fits = juce::GlyphArrangement::getStringWidthInt (Theme::font (11.5f), text) <= room.getWidth();
     if (fits)
     {
@@ -1213,7 +1213,7 @@ public:
     {
         setComponentID ("master-valve");
         setTooltip (P::u8 ("La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): "
-                           "más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, "
+                           "más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave fucsia, "
                            "Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que "
                            "la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay "
                            "halo. Apagada, todo queda frío."));
@@ -1224,7 +1224,7 @@ public:
     // it does not change; the halo is the circuit's activity now (what it adds to the sound, 0-1).
     void setGlow (float activity, float amount, bool on)
     {
-        // the circuit's colour (16-12-2026): Suave turquoise, Intenso amber, Denso green; cold and faint when off
+        // the circuit's colour (16-12-2026): Suave fuchsia, Intenso amber, Denso green; cold and faint when off
         const int nowCircuit = juce::jlimit (0, 2, juce::roundToInt (proc.paramValue (P::MstCircuit)));
         if (nowCircuit != circuit)
         {
