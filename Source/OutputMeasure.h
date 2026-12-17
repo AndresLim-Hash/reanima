@@ -1,0 +1,159 @@
+#pragma once
+#include <juce_core/juce_core.h>
+#include <array>
+#include <cmath>
+
+// What the SALIDA meter reads (17-12-2026): the plugin's final output, after MASTER (valve, Output, limiter) and the
+// preview, the samples the host receives. Per channel, for each block:
+//  - the true peak: the samples and three points between each two (4x oversampling, as ITU-R BS.1770-4 annex 2
+//    asks), with a Kaiser-windowed sinc of 16 taps per phase (8 samples of delay; a meter needs no alignment), and
+//    where the size turns down a parabola through the three points around it (4x alone misses up to 0.2 dB at a
+//    quarter of the rate, more near Nyquist). Sines of 100 Hz to 0.8 of Nyquist read within 0.1 dB (ReanimaAudit
+//    vumetro); never under the sample peak (the sample itself is one of the points);
+//  - the sum of squares (the RMS bar);
+//  - the sum of squares of the K-weighted signal (BS.1770's two filters, their coefficients worked out for the
+//    host's rate as in its annex), which the meter turns into loudness in LUFS.
+// Audio thread only, no allocation after prepare.
+class OutputMeasure
+{
+public:
+    static constexpr int phases = 4, taps = 16;
+
+    void prepare (double sampleRate)
+    {
+        rate = sampleRate;
+        // The interpolator: phases * taps + 1 points, its centre the sample itself.
+        const int length = phases * taps + 1, centre = phases * taps / 2;
+        const double beta = 8.0, i0b = besselI0 (beta);
+        std::array<double, phases * taps + 1> h {};
+        for (int i = 0; i < length; ++i)
+        {
+            const double t = (double) (i - centre) / phases;
+            const double sinc = t == 0.0 ? 1.0 : std::sin (juce::MathConstants<double>::pi * t) / (juce::MathConstants<double>::pi * t);
+            const double w = (double) (i - centre) / centre;
+            h[(size_t) i] = sinc * besselI0 (beta * std::sqrt (std::max (0.0, 1.0 - w * w))) / i0b;
+        }
+        // phase k (1..3): the point k/4 of a sample after the history's centre, taps in the order of the history
+        for (int k = 0; k < phases; ++k)
+            for (int j = 0; j < taps; ++j)
+            {
+                // window[j] lies (taps / 2 - 1 - j) + k / phases samples before the point
+                const int i = centre + phases * (taps / 2 - 1 - j) + k;
+                coef[(size_t) k][(size_t) j] = i >= 0 && i < length ? (float) h[(size_t) i] : 0.0f;
+            }
+
+        // K-weighting (BS.1770-4): a high shelf of about +4 dB above 1.5 kHz, then a high pass at 38 Hz.
+        {
+            const double f0 = 1681.974450955533, gain = 3.999843853973347, q = 0.7071752369554196;
+            const double k = std::tan (juce::MathConstants<double>::pi * f0 / rate);
+            const double vh = std::pow (10.0, gain / 20.0), vb = std::pow (vh, 0.4996667741545416);
+            const double a0 = 1.0 + k / q + k * k;
+            shelf = { (vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0,
+                      2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0 };
+        }
+        {
+            const double f0 = 38.13547087602444, q = 0.5003270373238773;
+            const double k = std::tan (juce::MathConstants<double>::pi * f0 / rate);
+            const double a0 = 1.0 + k / q + k * k;
+            highPass = { 1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0 };
+        }
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        for (auto& c : channels)
+            c = {};
+    }
+
+    struct Result { float truePeak = 0.0f; double squares = 0.0, kSquares = 0.0; };
+
+    Result process (int channel, const float* x, int n) noexcept
+    {
+        Result r;
+        auto& c = channels[(size_t) (channel & 1)];
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = x[i];
+            // the history, newest last (twice over, so that a window of taps is always contiguous)
+            c.history[(size_t) c.pos] = c.history[(size_t) (c.pos + taps)] = v;
+            c.pos = (c.pos + 1) % taps;
+            const float* window = c.history.data() + c.pos;
+            // the four points of this sample, in time order (the sample at the centre first); where the size of
+            // the signal turns down, a parabola through the three points around the turn finds the top between them
+            for (int k = 0; k < phases; ++k)
+            {
+                float point;
+                if (k == 0)
+                    point = std::abs (window[taps / 2 - 1]);
+                else
+                {
+                    const float* h = coef[(size_t) k].data();
+                    float s = 0.0f;
+                    for (int j = 0; j < taps; ++j)
+                        s += h[j] * window[j];
+                    point = std::abs (s);
+                }
+                const float a = c.before2, b = c.before1;
+                if (b >= a && b >= point && b > 0.0f)
+                {
+                    const float curve = a - 2.0f * b + point;
+                    const float top = curve < 0.0f ? b - 0.125f * (a - point) * (a - point) / curve : b;
+                    r.truePeak = std::max (r.truePeak, std::min (top, b * 1.06f));     // (never more than 0.5 dB over the point)
+                }
+                r.truePeak = std::max (r.truePeak, point);
+                c.before2 = b;
+                c.before1 = point;
+            }
+            r.squares += (double) v * v;
+            const double y1 = biquad (shelf, c.shelfState, (double) v);
+            const double y2 = biquad (highPass, c.highPassState, y1);
+            r.kSquares += y2 * y2;
+        }
+        for (auto* s : { &c.shelfState, &c.highPassState })      // silence: zero, never tiny numbers that crawl
+            for (auto& v : *s)
+                if (std::abs (v) < 1.0e-25)
+                    v = 0.0;
+        return r;
+    }
+
+    double sampleRate() const noexcept { return rate; }
+
+    // Loudness of a mean square (summed over the channels, each with weight 1): LUFS
+    static float lufs (double meanSquareSum) noexcept
+    {
+        return meanSquareSum > 1.0e-12 ? (float) (-0.691 + 10.0 * std::log10 (meanSquareSum)) : -120.0f;
+    }
+
+private:
+    struct Coefficients { double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0; };
+    static double biquad (const Coefficients& f, std::array<double, 2>& z, double x) noexcept
+    {
+        const double y = f.b0 * x + z[0];
+        z[0] = f.b1 * x - f.a1 * y + z[1];
+        z[1] = f.b2 * x - f.a2 * y;
+        return y;
+    }
+    static double besselI0 (double x)
+    {
+        double sum = 1.0, term = 1.0;
+        for (int k = 1; k < 50; ++k)
+        {
+            term *= (x / (2.0 * k)) * (x / (2.0 * k));
+            sum += term;
+        }
+        return sum;
+    }
+
+    struct Channel
+    {
+        std::array<float, taps * 2> history {};
+        int pos = 0;
+        float before2 = 0.0f, before1 = 0.0f;       // the last two points (their size)
+        std::array<double, 2> shelfState {}, highPassState {};
+    };
+    double rate = 48000.0;
+    std::array<std::array<float, taps>, phases> coef {};
+    Coefficients shelf, highPass;
+    std::array<Channel, 2> channels {};
+};

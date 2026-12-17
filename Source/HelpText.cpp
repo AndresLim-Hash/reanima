@@ -241,7 +241,7 @@ const char* controlHelp (int index)
 
         // SALIDA
         case Volume:        return "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. "
-                                   "El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar.";
+                                   "El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar.";
         case Width:         return "Stereo Width: abre o cierra el estéreo sin tocar el centro (Mid/Side). 100 %: el sonido tal cual, sin "
                                    "ningún cambio. 0 %: mono. Más de 100 %: más ancho, hasta 150 %. La suma en mono no cambia nunca. Va antes "
                                    "de Graves mono, que deja el bajo en mono por ancho que sea. La barra de fase, bajo Mono, mide la "

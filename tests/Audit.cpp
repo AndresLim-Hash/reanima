@@ -7664,7 +7664,8 @@ struct MasterRun
     int clicks = 0;
 };
 
-Audio writeAndPlay (const Audio& source, double rate, double sampleRate, float volumeDb, const juce::String& name, double& meterPeak)
+Audio writeAndPlay (const Audio& source, double rate, double sampleRate, float volumeDb, const juce::String& name, double& meterPeak,
+                   double* outputMeter = nullptr, const std::vector<std::pair<const char*, float>>& extra = {})
 {
     const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_master_" + name + ".wav");
     if (! file.existsAsFile())
@@ -7687,8 +7688,13 @@ Audio writeAndPlay (const Audio& source, double rate, double sampleRate, float v
     for (const auto& [id, v] : { std::pair<const char*, float> { "volume", volumeDb }, { "monoBass", 0.0f }, { "envLock", 1.0f } })
         if (auto* param = proc.apvts.getParameter (id))
             param->setValueNotifyingHost (param->convertTo0to1 (v));
+    for (const auto& [id, v] : extra)
+        if (auto* param = proc.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
     proc.serviceMessageThread();
     proc.takeMeterReading();
+    if (outputMeter != nullptr)
+        *outputMeter = 0.0;
     const int total = (int) (std::min (2.0, source.getNumSamples() / sampleRate) * rate);
     Audio out (2, total), block (2, 64);
     meterPeak = 0.0;
@@ -7704,7 +7710,9 @@ Audio writeAndPlay (const Audio& source, double rate, double sampleRate, float v
         out.copyFrom (0, pos, view, 0, 0, n);
         out.copyFrom (1, pos, view, 1, 0, n);
         const auto m = proc.takeMeterReading();
-        meterPeak = std::max (meterPeak, (double) std::max (m.peak[0], m.peak[1]));
+        meterPeak = std::max (meterPeak, (double) m.inputPeak);       // what enters MASTER (the meter reads what leaves, 17-12-2026)
+        if (outputMeter != nullptr)
+            *outputMeter = std::max (*outputMeter, (double) std::max (m.peak[0], m.peak[1]));
     }
     return out;
 }
@@ -7904,6 +7912,87 @@ void bandLimit (Audio& a, double fraction)
                     v += h[(size_t) (k + half)] * x[(size_t) (n - k)];
             a.setSample (ch, n, (float) v);
         }
+    }
+}
+
+//==============================================================================
+// The SALIDA meter (17-12-2026): it reads what leaves (after MASTER). Its true peak against the exact peak of sines
+// (their amplitude) up to 0.8 of Nyquist, never under the sample peak; its loudness against BS.1770's reference
+// (a 997 Hz sine at 0 dBFS in one channel reads -3.01 LUFS) at three rates; and through the processor, with the
+// limiter on and the sound driven into it: the meter reads the true peak of the output (a 16x reference), under the
+// ceiling, while what enters MASTER is several dB higher.
+void auditOutputMeter()
+{
+    title ("Vúmetro SALIDA: lee la salida final (pico real y LUFS)");
+    {
+        const double rate = 48000.0;
+        double worst = 0.0, worstHz = 0.0;
+        bool neverUnder = true;
+        for (const double hz : { 100.0, 1000.0, 5000.0, 10000.0, 12000.0, 15000.0, 17000.0, 19000.0 })
+            for (int p = 0; p < 8; ++p)
+            {
+                OutputMeasure m;
+                m.prepare (rate);
+                std::vector<float> x ((size_t) rate / 2);
+                const double phase = p * 0.37;
+                float samplePeak = 0.0f;
+                for (size_t i = 0; i < x.size(); ++i)
+                {
+                    x[i] = (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * hz * (double) i / rate + phase));
+                    if (i > 64)
+                        samplePeak = std::max (samplePeak, std::abs (x[i]));
+                }
+                m.process (0, x.data(), 64);        // the interpolator filled
+                const auto r = m.process (0, x.data() + 64, (int) x.size() - 64);
+                const double err = std::abs (juce::Decibels::gainToDecibels ((double) r.truePeak / 0.5));
+                if (err > worst)
+                {
+                    worst = err;
+                    worstHz = hz;
+                }
+                neverUnder = neverUnder && r.truePeak >= samplePeak;
+            }
+        check (worst < 0.1 && neverUnder, "Pico real (4x): senos de 100 Hz a 19 kHz a 48 kHz, error < 0.1 dB, nunca por debajo del pico de muestra",
+               "peor " + juce::String (worst, 3) + " dB a " + juce::String (worstHz, 0) + " Hz");
+    }
+    {
+        juce::String got;
+        bool ok = true;
+        for (const double rate : { 44100.0, 48000.0, 96000.0 })
+        {
+            OutputMeasure m;
+            m.prepare (rate);
+            std::vector<float> x ((size_t) (rate * 3));
+            for (size_t i = 0; i < x.size(); ++i)
+                x[i] = (float) std::sin (2.0 * juce::MathConstants<double>::pi * 997.0 * (double) i / rate);
+            m.process (0, x.data(), (int) rate);        // the filters settled
+            const auto r = m.process (0, x.data() + (int) rate, (int) (2 * rate));
+            const float lufs = OutputMeasure::lufs (r.kSquares / (2 * rate));
+            ok = ok && std::abs (lufs + 3.01f) < 0.05f;
+            got << juce::String (lufs, 2) << " ";
+        }
+        check (ok, "LUFS: un seno de 997 Hz a 0 dBFS en un canal da -3.01 LUFS (BS.1770) a 44.1, 48 y 96 kHz", got + "LUFS");
+    }
+    {
+        // a loud saw with fast attacks into the limiter (on, its ceiling -1 dBTP), Volumen +6 dB
+        const double rate = 48000.0;
+        Audio source (2, (int) rate);
+        for (int i = 0; i < source.getNumSamples(); ++i)
+        {
+            const double t = i / rate, ph = std::fmod (t * 110.0, 1.0);
+            const float v = (float) (0.9 * (2.0 * ph - 1.0) * (std::fmod (t, 0.25) < 0.12 ? 1.0 : 0.3));
+            source.setSample (0, i, v);
+            source.setSample (1, i, v * 0.8f);
+        }
+        double inPeak = 0.0, meter = 0.0;
+        const auto y = writeAndPlay (source, rate, rate, 6.0f, "vumetro", inPeak, &meter,
+                                     { { "mstLimiter", 1.0f }, { "mstCeiling", -1.0f } });
+        const double reference = truePeakStrict (y);
+        const double diff = toDb (meter) - toDb (reference);
+        check (std::abs (diff) < 0.15 && toDb (meter) < -0.85 && toDb (inPeak) > toDb (meter) + 2.0,
+               "Con el limitador actuando, el vúmetro lee el pico real de la salida (bajo el techo -1 dBTP), no lo que entra en MASTER",
+               "vúmetro " + juce::String (toDb (meter), 2) + " dBTP, salida real " + juce::String (toDb (reference), 2) + " dBTP, entra en MASTER "
+                   + juce::String (toDb (inPeak), 2) + " dBFS");
     }
 }
 
@@ -15986,6 +16075,12 @@ int main (int argc, char* argv[])
         return 0;
     }
 
+    if (argc > 1 && juce::String (argv[1]) == "vumetro")
+    {
+        auditOutputMeter();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "master")
     {
         auditMaster();
@@ -16870,6 +16965,7 @@ int main (int argc, char* argv[])
     auditArp();
     auditRubber();
     auditMaster();
+    auditOutputMeter();
     auditStereoWidth();
     auditAudit18();
     auditParameters();

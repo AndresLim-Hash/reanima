@@ -1,4 +1,5 @@
 #pragma once
+#include <deque>
 
 #include <juce_dsp/juce_dsp.h>
 #include "PluginProcessor.h"
@@ -26,8 +27,15 @@ private:
     std::vector<float> last;
 };
 
-// Stereo output meter: the solid bar has VU ballistics, the pale bar above it is the
-// instantaneous peak, the line holds the last peak. Clicking clears the clip lights.
+// The SALIDA meter (17-12-2026, rebuilt): what really leaves the plugin, after MASTER (valve, Output, limiter), in
+// dBFS, as a mastering meter shows it:
+//  - the pale bar: the TRUE PEAK (4x, ITU-R BS.1770), digital peak meter ballistics (IEC 60268-18: instant rise,
+//    a fall of 20 dB in 1.7 s); the line over it holds the highest for 2 s, then falls;
+//  - the solid bar: the RMS over the last 300 ms (a real window, not a filter);
+//  - the light on top: an OVER, a true peak above 0 dBFS (10 s after the last one, or a click);
+//  - under the bars: the highest true peak since the last click (dBTP) and the short-term loudness (LUFS, the
+//    last 3 s, K-weighted as BS.1770 / EBU R128).
+// The scale gives the top more room (from -12 dB up, half the height), where a master is judged.
 class OutputMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -37,27 +45,35 @@ public:
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    float vuDb (int channel) const { return levels[(size_t) channel].vu; }
-    float peakDb (int channel) const { return levels[(size_t) channel].peak; }
+    float vuDb (int channel) const { return levels[(size_t) channel].vu; }          // the RMS bar (300 ms)
+    float peakDb (int channel) const { return levels[(size_t) channel].peak; }      // the true peak bar
+    float holdDb (int channel) const { return levels[(size_t) channel].hold; }
     bool clipLit (int channel) const { return levels[(size_t) channel].clipped; }
-    static constexpr double clipHoldMs = 10000.0;     // CLIP stays lit this long after the last peak (29-11-2026)
+    float maxTruePeakDb() const { return highest; }
+    float shortTermLufs() const { return shortTerm; }       // the last 3 s
+    float momentaryLufs() const { return momentary; }       // the last 400 ms
+    static constexpr double clipHoldMs = 10000.0;     // OVER stays lit this long after the last one (29-11-2026)
 
 private:
     struct Level
     {
-        float rms = 0.0f, vu = minDb, peak = minDb, hold = minDb, holdSeconds = 0.0f;
+        float vu = minDb, peak = minDb, hold = minDb, holdSeconds = 0.0f;
         bool clipped = false;
-        double clipAt = -1.0e12;        // when it last reached 0 dBFS (ms): CLIP stays lit 10 s after the last one
+        double clipAt = -1.0e12;        // when it last went over 0 dBFS (ms): the light stays lit 10 s after the last one
     };
+    struct Slice { std::array<double, 2> squares {}; double kSquares = 0.0; int samples = 0; };
 
-    static constexpr float minDb = -60.0f, maxDb = 6.0f;
+    static constexpr float minDb = -60.0f, maxDb = 3.0f;
 
     juce::Rectangle<float> barArea (int channel) const;
     float yFor (float db) const;
+    double meanOver (double seconds, int channel) const;      // channel -1: the K-weighted sum of both
 
     std::array<Level, 2> levels;
-    float highest = minDb;
-    double lastUpdate = 0.0;
+    std::deque<Slice> recent;           // the readings of the last 3 s, newest first
+    double rate = 48000.0;
+    float highest = -200.0f, shortTerm = -120.0f, momentary = -120.0f;
+    double lastUpdate = 0.0, lastReadingAt = 0.0;
     juce::String drawnState;
 };
 

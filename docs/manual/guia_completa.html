@@ -669,8 +669,11 @@ Para mover el sonido de lado a lado, usa el carril <span class="ctl">Panorama</s
 <strong>correlación</strong> de lo que dejan los tres juntos (y MASTER): crece desde el centro. A la derecha en <strong>verde</strong>, los lados van
 juntos (+1 es mono): seguro al sumar a mono. Cerca del centro en <strong>ámbar</strong>, lados muy distintos: estéreo muy abierto. A la izquierda en
 <strong>rojo</strong>, los lados van en contra: al sumar a mono se cancela parte del sonido. En silencio se apaga.</p>
-<div class="caja atencion"><span class="et">El medidor de SALIDA</span><p>Su 0 dB sale a -4 dBFS. Por encima, el limitador empieza a bajar los picos: si el medidor vive en rojo,
-baja el Volumen o los efectos en vez de dejar que el limitador trabaje siempre.</p></div>
+<div class="caja atencion"><span class="et">El medidor de SALIDA</span><p>Mide lo que sale de verdad de Reanima, después de MASTER (válvula, Output y limitador): la señal que recibe tu DAW, en dBFS.
+La barra clara es el pico real (true peak, entre muestras incluido, como pide la norma BS.1770) y su línea guarda el más alto 2 s; cae 20 dB en 1,7 s, como un medidor
+de pico digital (IEC 60268-18). La barra sólida es el nivel RMS de los últimos 300 ms. El piloto de arriba se enciende si un pico pasa de 0 dBFS.
+Debajo, el pico real más alto (dBTP; clic para ponerlo a cero) y la sonoridad de los últimos 3 s en LUFS (EBU R128). La escala da más sitio a la parte de arriba:
+de -12 dB a +3 ocupa la mitad. Con el limitador puesto, el pico no pasa del Techo: si vive pegado a él, el limitador trabaja siempre; baja el Volumen o los efectos.</p></div>
 
 <h2 class="cap" id="stepfx"><span class="n">21</span>STEP FX</h2>
 <p class="entradilla">Tres carriles de pasos que mueven efectos a ritmo sobre todo lo que suena, después de FX y antes de MASTER.</p>
@@ -1017,7 +1020,7 @@ True Peak y la válvula encendidos:</p>
     <tr><td>Tonos suena como Textura</td><td>El menú dice «Tonos → Textura»: el sample es un acorde o no tiene tono estable.</td></tr>
     <tr><td>El loop va al doble o a la mitad de tempo</td><td>Corrige Duración o BPM original.</td></tr>
     <tr><td>Sin sonido con la rueda abajo</td><td>CC de expresión en CC1: la rueda es la expresión. Súbela o vuelve a CC11.</td></tr>
-    <tr><td>El medidor de SALIDA está en rojo</td><td>Baja Volumen o los efectos; el limitador ya está bajando los picos.</td></tr>
+    <tr><td>El medidor de SALIDA está pegado al Techo o en rojo</td><td>Baja Volumen o los efectos; el limitador ya está bajando los picos (en rojo: el limitador está apagado y la salida pasa de 0 dBFS).</td></tr>
     <tr><td>No puedo arrastrar desde la pestaña Splice de Live</td><td>Límite de Live: usa el explorador de Reanima (Recientes de Splice).</td></tr>
     <tr><td>Una LFO no hace nada</td><td>Hay que conectarla en la MATRIZ o arrastrarla sobre un mando.</td></tr>
     <tr><td>«Analizando…» en la cabecera</td><td>El análisis para B, C y D sigue en segundo plano; A ya suena. Espera unos segundos.</td></tr>

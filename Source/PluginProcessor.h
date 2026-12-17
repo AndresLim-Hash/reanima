@@ -4,6 +4,7 @@
 #include "Params.h"
 #include "SampleAnalysis.h"
 #include "MasterStage.h"
+#include "OutputMeasure.h"
 #include "SynthEngine.h"
 #include "HitEdits.h"
 #include "KeyDetect.h"
@@ -99,7 +100,11 @@ public:
     void noteUserChange() noexcept;     // for changes made without a parameter gesture (a step of the history)
 
     // What the output did since the last call, for the meter.
-    struct MeterReading { std::array<float, 2> peak {}, meanSquare {}; };
+    // 17-12-2026: measured on the final output (after MASTER: what the host receives). peak: the true peak (4x, as
+    // BS.1770); meanSquare: of the signal; kMeanSquare: of the K-weighted signal (loudness); samples and rate: how
+    // much the reading covers (the meter's loudness windows).
+    struct MeterReading { std::array<float, 2> peak {}, meanSquare {}, kMeanSquare {}; int samples = 0; double rate = 48000.0;
+                          float inputPeak = 0.0f; };     // inputPeak: the sample peak that enters MASTER (the tests' drive)
 
     // The calibration of the MIDI keyboard (KeyboardCalibration.h): this computer's, read when the instance is made,
     // set from its panel. The last velocity and pressure the keyboard sent, as it sent them, for the panel (and the
@@ -640,7 +645,9 @@ private:
     void updateSlices();
     int knownEnvMode = P::EnvReshape;   // to tell a switch of the ADSR mode from a restored state
 
-    std::array<std::atomic<float>, 2> meterPeak {}, meterSquares {};
+    std::array<std::atomic<float>, 2> meterPeak {}, meterSquares {}, meterKSquares {};
+    std::atomic<float> meterInPeak { 0.0f };
+    OutputMeasure outputMeasure;        // audio thread: the SALIDA meter's true peak and K-weighting (17-12-2026)
     std::atomic<int> meterSamples { 0 };
 
     // Low priority: the analysis and the encoding always give way to the audio and to the host.

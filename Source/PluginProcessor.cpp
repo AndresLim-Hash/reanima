@@ -251,6 +251,7 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         row.fill (0);
     engine.prepare (sampleRate);
     masterStage.prepare (sampleRate, std::max (64, samplesPerBlock));
+    outputMeasure.prepare (sampleRate);
     // Modo directo (13-12-2026): its own stage, made ready here (nothing is made on the audio thread); the switch
     // between the two fades over 10 ms and the host is told the new delay from the message thread (timerCallback)
     masterDirect.prepare (sampleRate, std::max (64, samplesPerBlock), true);
@@ -1763,7 +1764,13 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         serviceRubber();
     }
     mixPreview (buffer);
-    measureOutput (buffer);     // the meter shows the level that enters the output stage (its 0 dB leaves at -4 dBFS)
+    {
+        float in = 0.0f;        // what enters MASTER, for the tests (the meter reads what leaves)
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            in = std::max (in, buffer.getMagnitude (ch, 0, buffer.getNumSamples()));
+        if (in > meterInPeak.load (std::memory_order_relaxed))
+            meterInPeak.store (in, std::memory_order_relaxed);
+    }
     masterStage.setSettings (MasterStage::settingsFrom (audioParams.data(), &engine.globalModNow));
     masterDirect.setSettings (MasterStage::settingsFrom (audioParams.data(), &engine.globalModNow));
     if (! skipMasterStageForTests)
@@ -1792,6 +1799,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             diagnostics->badSamples.fetch_add (1, std::memory_order_relaxed);
         }
     }
+    measureOutput (buffer);     // 17-12-2026: the meter reads what leaves (after MASTER), no longer what enters it
     measureCorrelation (buffer);
     audioSamplesDone.fetch_add (buffer.getNumSamples(), std::memory_order_release);
 }
@@ -2565,17 +2573,26 @@ void ReanimaProcessor::measureOutput (const juce::AudioBuffer<float>& buffer) no
     const int n = buffer.getNumSamples();
     const bool sum = meterSamples.load (std::memory_order_relaxed) < maxSamples;
 
-    for (int ch = 0; ch < std::min (2, buffer.getNumChannels()); ++ch)
+    // a mono output shows its one channel on both bars
+    for (int ch = 0; ch < 2 && buffer.getNumChannels() > 0; ++ch)
     {
-        const float peak = buffer.getMagnitude (ch, 0, n);
-        if (peak > meterPeak[(size_t) ch].load (std::memory_order_relaxed))
-            meterPeak[(size_t) ch].store (peak, std::memory_order_relaxed);
-
+        const float* x = buffer.getReadPointer (std::min (ch, buffer.getNumChannels() - 1));
+        float peak;
         if (sum)
         {
-            const float rms = buffer.getRMSLevel (ch, 0, n);
-            meterSquares[(size_t) ch].fetch_add (rms * rms * (float) n, std::memory_order_relaxed);
+            // the editor reads: the true peak and the sums (about 100 multiply-adds a sample and channel)
+            const auto r = outputMeasure.process (ch, x, n);
+            peak = r.truePeak;
+            meterSquares[(size_t) ch].fetch_add ((float) r.squares, std::memory_order_relaxed);
+            meterKSquares[(size_t) ch].fetch_add ((float) r.kSquares, std::memory_order_relaxed);
         }
+        else
+        {
+            peak = juce::FloatVectorOperations::findMaximum (x, n);     // nobody reads: the sample peak, cheaply
+            peak = std::max (peak, -juce::FloatVectorOperations::findMinimum (x, n));
+        }
+        if (peak > meterPeak[(size_t) ch].load (std::memory_order_relaxed))
+            meterPeak[(size_t) ch].store (peak, std::memory_order_relaxed);
     }
 
     if (sum)
@@ -2589,9 +2606,13 @@ ReanimaProcessor::MeterReading ReanimaProcessor::takeMeterReading()
     for (size_t ch = 0; ch < 2; ++ch)
     {
         reading.peak[ch] = meterPeak[ch].exchange (0.0f);
-        const float squares = meterSquares[ch].exchange (0.0f);
+        const float squares = meterSquares[ch].exchange (0.0f), kSquares = meterKSquares[ch].exchange (0.0f);
         reading.meanSquare[ch] = n > 0 ? squares / (float) n : 0.0f;
+        reading.kMeanSquare[ch] = n > 0 ? kSquares / (float) n : 0.0f;
     }
+    reading.samples = n;
+    reading.inputPeak = meterInPeak.exchange (0.0f);
+    reading.rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     return reading;
 }
 

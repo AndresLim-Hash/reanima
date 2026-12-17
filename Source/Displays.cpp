@@ -53,24 +53,51 @@ void ParamView::update()
 //==============================================================================
 OutputMeter::OutputMeter()
 {
-    setTooltip (P::u8 ("Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si "
-                       "nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio "
-                       "(VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo "
-                       "10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."));
+    setTooltip (P::u8 ("Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, "
+                       "la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma "
+                       "BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. "
+                       "El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. "
+                       "Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). "
+                       "Clic: pone a cero el pico más alto y apaga los pilotos."));
     setOpaque (false);
 }
 
 juce::Rectangle<float> OutputMeter::barArea (int channel) const
 {
-    constexpr float barWidth = 15.0f, top = 13.0f, bottom = 20.0f;
+    constexpr float barWidth = 15.0f, top = 13.0f, bottom = 36.0f;
     const float x = channel == 0 ? 0.0f : (float) getWidth() - barWidth;
     return { x, top, barWidth, (float) getHeight() - top - bottom };
 }
 
+// The scale: from -12 dB to +3 the upper half of the bar, -30 to -12 the next 30 %, -60 to -30 the lowest 20 %
 float OutputMeter::yFor (float db) const
 {
     const auto bar = barArea (0);
-    return bar.getBottom() - (juce::jlimit (minDb, maxDb, db) - minDb) / (maxDb - minDb) * bar.getHeight();
+    db = juce::jlimit (minDb, maxDb, db);
+    float f;
+    if (db >= -12.0f)
+        f = 0.5f + 0.5f * (db + 12.0f) / (maxDb + 12.0f);
+    else if (db >= -30.0f)
+        f = 0.2f + 0.3f * (db + 30.0f) / 18.0f;
+    else
+        f = 0.2f * (db - minDb) / (-30.0f - minDb);
+    return bar.getBottom() - f * bar.getHeight();
+}
+
+double OutputMeter::meanOver (double seconds, int channel) const
+{
+    const double wanted = seconds * rate;
+    double sum = 0.0, count = 0.0;
+    for (const auto& s : recent)
+    {
+        if (count >= wanted)
+            break;
+        // the oldest slice counts only for the part that falls inside the window
+        const double part = std::min ((double) s.samples, wanted - count) / std::max (1, s.samples);
+        sum += part * (channel < 0 ? s.kSquares : s.squares[(size_t) channel]);
+        count += part * s.samples;
+    }
+    return count > 0.0 ? sum / count : 0.0;
 }
 
 void OutputMeter::update (const ReanimaProcessor::MeterReading& reading)
@@ -78,24 +105,48 @@ void OutputMeter::update (const ReanimaProcessor::MeterReading& reading)
     const double now = juce::Time::getMillisecondCounterHiRes();
     const float seconds = juce::jlimit (0.0f, 0.1f, (float) (now - lastUpdate) * 0.001f);
     lastUpdate = now;
+    rate = reading.rate > 0.0 ? reading.rate : 48000.0;
 
-    // A VU meter reaches 99 % of a step in 300 ms.
-    constexpr float vuTime = 0.065f, fallDbPerSecond = 26.0f, holdTime = 1.5f;
-    const float vuStep = 1.0f - std::exp (-seconds / vuTime);
+    // the readings of the last 3 s: the windows of the RMS (300 ms) and of the loudness (400 ms, 3 s)
+    if (reading.samples > 0)
+    {
+        Slice s;
+        s.samples = reading.samples;
+        for (size_t ch = 0; ch < 2; ++ch)
+            s.squares[ch] = (double) reading.meanSquare[ch] * reading.samples;
+        s.kSquares = ((double) reading.kMeanSquare[0] + (double) reading.kMeanSquare[1]) * reading.samples;
+        recent.push_front (s);
+        double kept = 0.0;
+        for (size_t i = 0; i < recent.size(); ++i)
+            if ((kept += recent[i].samples) >= 3.0 * rate)
+            {
+                recent.resize (i + 1);
+                break;
+            }
+    }
+    else if (seconds > 0.0f && ! recent.empty() && now - lastReadingAt > 250.0)
+    {
+        recent.clear();         // the host stopped calling the plugin: nothing leaves
+    }
+    if (reading.samples > 0)
+        lastReadingAt = now;
+    shortTerm = OutputMeasure::lufs (meanOver (3.0, -1));
+    momentary = OutputMeasure::lufs (meanOver (0.4, -1));
 
+    // IEC 60268-18: a fall of 20 dB in 1.7 s; the highest held 2 s
+    constexpr float fallDbPerSecond = 20.0f / 1.7f, holdTime = 2.0f;
     juce::String state;
     for (size_t ch = 0; ch < 2; ++ch)
     {
         auto& c = levels[ch];
-        const float peak = juce::Decibels::gainToDecibels (reading.peak[ch], minDb);
+        const float peak = juce::Decibels::gainToDecibels (reading.peak[ch], -200.0f);
 
-        c.rms += (std::sqrt (reading.meanSquare[ch]) - c.rms) * vuStep;
-        c.vu = juce::Decibels::gainToDecibels (c.rms, minDb);
-        c.peak = std::max (peak, c.peak - fallDbPerSecond * seconds);
+        c.vu = juce::Decibels::gainToDecibels ((float) std::sqrt (meanOver (0.3, (int) ch)), minDb);
+        c.peak = std::max (std::max (peak, minDb), c.peak - fallDbPerSecond * seconds);
 
         if (peak >= c.hold)
         {
-            c.hold = peak;
+            c.hold = std::max (peak, minDb);
             c.holdSeconds = 0.0f;
         }
         else if ((c.holdSeconds += seconds) > holdTime)
@@ -103,18 +154,19 @@ void OutputMeter::update (const ReanimaProcessor::MeterReading& reading)
             c.hold = std::max (minDb, c.hold - fallDbPerSecond * seconds);
         }
 
-        // CLIP: lit by a peak at 0 dBFS, kept 10 s after the last one (each new one starts the 10 s again), then out
-        // by itself; a click still puts it out at once. Only what is drawn: the sound is not touched.
+        // OVER: a true peak at or above 0 dBFS, kept 10 s after the last one (each new one starts the 10 s again),
+        // then out by itself; a click puts it out at once. Only what is drawn: the sound is not touched.
         if (reading.peak[ch] >= 1.0f)
             c.clipAt = now;
         c.clipped = now - c.clipAt < clipHoldMs;
-        highest = std::max (highest, peak);
+        if (reading.samples > 0 || reading.peak[ch] > 0.0f)
+            highest = std::max (highest, peak);
 
         state << juce::roundToInt (yFor (c.vu)) << " " << juce::roundToInt (yFor (c.peak)) << " "
               << juce::roundToInt (yFor (c.hold)) << " " << (int) c.clipped << " ";
     }
 
-    state << juce::roundToInt (highest * 10.0f);
+    state << juce::roundToInt (highest * 10.0f) << " " << juce::roundToInt (shortTerm * 10.0f);
     if (state != drawnState)
     {
         drawnState = state;
@@ -124,7 +176,7 @@ void OutputMeter::update (const ReanimaProcessor::MeterReading& reading)
 
 void OutputMeter::mouseDown (const juce::MouseEvent&)
 {
-    highest = minDb;
+    highest = -200.0f;
     for (auto& c : levels)
     {
         c.clipped = false;
@@ -138,11 +190,13 @@ void OutputMeter::paint (juce::Graphics& g)
 {
     const auto top = barArea (0).getY(), bottom = barArea (0).getBottom();
 
+    // green up to -12 dBFS, yellow to -6, amber to -1, red from 0
     juce::ColourGradient colours (Theme::good, 0.0f, bottom, Theme::danger, 0.0f, top, false);
     const auto stop = [&] (float db, juce::Colour c) { colours.addColour ((double) ((yFor (db) - bottom) / (top - bottom)), c); };
     stop (-12.0f, Theme::good);
-    stop (-4.0f, Theme::warning);
-    stop (-0.1f, Theme::accent2);
+    stop (-6.0f, Theme::warning);
+    stop (-1.0f, Theme::accent2);
+    stop (-0.05f, Theme::accent2);
     stop (0.0f, Theme::danger);
 
     for (int ch = 0; ch < 2; ++ch)
@@ -154,15 +208,19 @@ void OutputMeter::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bar, 2.5f);
 
         g.setGradientFill (colours);
-        g.setOpacity (0.3f);
+        g.setOpacity (0.42f);
         g.fillRect (bar.withTop (yFor (c.peak)));
         g.setOpacity (1.0f);
         g.fillRect (bar.withTop (yFor (c.vu)));
 
-        // The segments of the bar.
+        // the segments of the bar
         g.setColour (Theme::well);
         for (float y = bar.getBottom() - 3.0f; y > bar.getY(); y -= 4.0f)
             g.fillRect (bar.getX(), y, bar.getWidth(), 1.0f);
+
+        // 0 dBFS across the bar
+        g.setColour (Theme::text.withAlpha (0.55f));
+        g.fillRect (bar.getX(), yFor (0.0f), bar.getWidth(), 1.0f);
 
         if (c.hold > minDb)
         {
@@ -176,17 +234,22 @@ void OutputMeter::paint (juce::Graphics& g)
 
     g.setFont (Theme::font (10.5f));
     const float left = barArea (0).getRight(), width = barArea (1).getX() - left;
-    for (const int db : { 6, 0, -6, -12, -18, -24, -36, -48, -60 })
+    for (const int db : { 3, 0, -3, -6, -9, -12, -18, -24, -30, -60 })
     {
         g.setColour (db == 0 ? Theme::text : Theme::dim);
         g.drawText ((db > 0 ? "+" : "") + juce::String (db), juce::Rectangle<float> (left, yFor ((float) db) - 6.0f, width, 12.0f),
                     juce::Justification::centred);
     }
 
-    g.setColour (highest >= 0.0f ? Theme::danger : Theme::text);
+    // the highest true peak, and the loudness of the last 3 s
+    auto text = getLocalBounds().removeFromBottom (34);
+    g.setColour (highest > 0.0f ? Theme::danger : Theme::text);
     g.setFont (Theme::font (12.5f, true));
-    g.drawText (highest <= minDb ? P::u8 ("-∞ dB") : juce::String (highest, 1) + " dB",
-                getLocalBounds().removeFromBottom (17), juce::Justification::centred);
+    g.drawText (highest <= -100.0f ? P::u8 ("-∞ dBTP") : juce::String (highest, 1) + " dBTP", text.removeFromTop (17),
+                juce::Justification::centred);
+    g.setColour (Theme::text);
+    g.setFont (Theme::font (12.0f));
+    g.drawText (shortTerm <= -70.0f ? P::u8 ("-∞ LUFS") : juce::String (shortTerm, 1) + " LUFS", text, juce::Justification::centred);
 }
 
 //==============================================================================
@@ -1369,7 +1432,7 @@ public:
     Meters()
     {
         setComponentID ("master-meters");
-        setTooltip (P::u8 ("Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\n"
+        setTooltip (P::u8 ("Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\n"
                            "Salida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\n"
                            "Reducción: cuánto baja el limitador ahora.\n"
                            "CLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."));

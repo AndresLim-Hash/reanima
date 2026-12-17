@@ -745,7 +745,7 @@ void salidaPage (Writer& w)
            "Debajo, el resumen de MASTER y el tamaño de la ventana.",
            w.section ("SALIDA"),
            "toca fuerte y mira el medidor.",
-           "la barra sube con lo que suena; si se enciende arriba, baja Volumen.",
+           "el medidor marca lo que sale de verdad (pico real y LUFS); si vive pegado al Techo, baja Volumen.",
            "Volumen empieza en -6 dB: deja margen.");
     w.view = "master";
     w.add ("MASTER",

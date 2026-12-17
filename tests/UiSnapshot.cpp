@@ -283,6 +283,7 @@ void checkMeter (ReanimaProcessor& proc, juce::AudioProcessorEditor& editor)
 
     juce::AudioBuffer<float> buffer (2, 512);
     float peak = 0.0f;
+    double squares = 0.0;
     proc.takeMeterReading();
     for (int b = 0; b < 40; ++b)
     {
@@ -291,13 +292,18 @@ void checkMeter (ReanimaProcessor& proc, juce::AudioProcessorEditor& editor)
             midi.addEvent (juce::MidiMessage::noteOn (1, 57, 1.0f), 0);
         proc.processBlock (buffer, midi);
         peak = std::max (peak, buffer.getMagnitude (0, 0, 512));     // left channel only
+        for (int i = 0; i < 512; ++i)
+            squares += (double) buffer.getSample (0, i) * buffer.getSample (0, i);
     }
 
     const auto reading = proc.takeMeterReading();
-    // The meter reads the signal before the output stage; under its 0 dB the stage is clean and gives it out
-    // 4 dB lower (MasterStage::knee), with the room for the 6 dB of drive.
-    check (std::abs (reading.peak[0] * MasterStage::knee() - peak) < 0.02f * peak, "el vúmetro lee el nivel antes de la etapa de salida (la parte limpia sale 4 dB más abajo)",
-           juce::String (reading.peak[0], 4) + " x " + juce::String (MasterStage::knee(), 3) + " / " + juce::String (peak, 4));
+    // 17-12-2026: the meter reads what leaves (after MASTER): its true peak is the output's sample peak or a little
+    // more (between the samples), and its mean square is the output's.
+    const double rms = std::sqrt (squares / (40 * 512));
+    check (reading.peak[0] >= peak * 0.9999f && reading.peak[0] <= peak * 1.12f
+               && std::abs (std::sqrt (reading.meanSquare[0]) - rms) < 0.01 * rms && reading.samples == 40 * 512,
+           "el vúmetro lee lo que sale (después de MASTER): pico real y RMS de la salida",
+           juce::String (reading.peak[0], 4) + " / " + juce::String (peak, 4) + ", RMS " + juce::String (std::sqrt (reading.meanSquare[0]), 4) + " / " + juce::String (rms, 4));
     check (reading.meanSquare[0] > 0.0f && std::sqrt (reading.meanSquare[0]) <= reading.peak[0], "el nivel medio está por debajo del pico");
     check (proc.takeMeterReading().peak[0] == 0.0f, "una lectura vacía la medida");
 
@@ -5671,6 +5677,41 @@ int main (int argc, char* argv[])
                "Vúmetro SALIDA: CLIP por canal, 10 s desde el último pico (un pico nuevo los reinicia), se apaga solo; clic lo apaga",
                juce::String ((int) litLeftOnly) + juce::String ((int) stillLit) + juce::String ((int) renewed) + juce::String ((int) outAfter)
                    + juce::String ((int) underIgnored) + juce::String ((int) clicked));
+    }
+    {
+        // 17-12-2026: the meter's readings. A steady sine (peak 0.5, RMS 0.354, its K-weighted mean square 0.146 a
+        // channel) for 3.5 s in blocks of 1600 samples (30 ms at 48 kHz): RMS -9.0 dB, true peak -6.0 dB, short-term
+        // and momentary loudness -0.691 + 10 log10 (2 x 0.146) = -6.04 LUFS, the highest -6.0 dBTP. Then silence:
+        // the peak falls 20 dB in 1.7 s (IEC 60268-18), its line stays 2 s, the RMS drops within 300 ms.
+        OutputMeter m;
+        m.setSize (70, 215);
+        const auto feed = [&m] (float peak, float square, float kSquare, double seconds)
+        {
+            const double end = juce::Time::getMillisecondCounterHiRes() + seconds * 1000.0;
+            do
+            {
+                ReanimaProcessor::MeterReading r;
+                r.peak = { peak, peak };
+                r.meanSquare = { square, square };
+                r.kMeanSquare = { kSquare, kSquare };
+                r.samples = 1600;
+                r.rate = 48000.0;
+                m.update (r);
+                juce::Thread::sleep (30);
+            } while (juce::Time::getMillisecondCounterHiRes() < end);
+        };
+        feed (0.5f, 0.125f, 0.146f, 3.5);
+        const float rms = m.vuDb (0), peak = m.peakDb (0), st = m.shortTermLufs(), mo = m.momentaryLufs(), top = m.maxTruePeakDb();
+        const float expected = -0.691f + 10.0f * std::log10 (2.0f * 0.146f);
+        const bool steady = std::abs (rms + 9.03f) < 0.1f && std::abs (peak + 6.02f) < 0.1f && std::abs (st - expected) < 0.1f
+                            && std::abs (mo - expected) < 0.1f && std::abs (top + 6.02f) < 0.05f;
+        feed (0.0f, 0.0f, 0.0f, 1.0);
+        const float fallen = m.peakDb (0), held = m.holdDb (0), rmsAfter = m.vuDb (0);
+        const bool falls = fallen < -6.02f - 9.0f && fallen > -6.02f - 15.0f && std::abs (held + 6.02f) < 0.1f && rmsAfter <= -59.0f;
+        check (steady && falls, "Vúmetro SALIDA: RMS 300 ms, pico real, LUFS de 3 s y 400 ms, caída IEC de 20 dB en 1.7 s, línea 2 s",
+               "RMS " + juce::String (rms, 2) + ", pico " + juce::String (peak, 2) + ", LUFS " + juce::String (st, 2) + " / " + juce::String (mo, 2)
+                   + " (esperado " + juce::String (expected, 2) + "), máx " + juce::String (top, 2) + "; tras 1 s de silencio pico " + juce::String (fallen, 1)
+                   + ", línea " + juce::String (held, 1) + ", RMS " + juce::String (rmsAfter, 1));
     }
     {
         // 29-11-2026: the browser's list of sources painted its empty rows from past the end of the list (Ableton hung
