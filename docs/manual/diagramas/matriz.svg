@@ -18,13 +18,13 @@
     <text class="t" x="22" y="144">Macro 1 · 2 · 3 · 4</text>
     <text class="t" x="22" y="164">Aleatorio (uno por nota)</text>
     <text class="t" x="22" y="184">Sidechain (otra pista)</text>
-    <text class="s" x="22" y="212">Se arrastran desde el título de</text>
-    <text class="s" x="22" y="224">LFO 1-3, ENV 2 y MACROS, o desde</text>
-    <text class="s" x="22" y="236">la fila de fuentes de la pestaña</text>
-    <text class="s" x="22" y="248">MATRIZ, y se sueltan sobre un mando.</text>
+    <text class="s" x="22" y="212">Se arrastran desde las fichas de</text>
+    <text class="s" x="22" y="224">fuente de la MATRIZ (o el título del</text>
+    <text class="s" x="22" y="236">bloque LFO, ENV 2 y MACROS) y se</text>
+    <text class="s" x="22" y="248">sueltan sobre un mando.</text>
   </g>
 
-  <text class="h" x="244" y="16">8 FILAS</text>
+  <text class="h" x="244" y="16">16 FILAS</text>
   <g>
     <rect x="244" y="24" width="210" height="256" rx="6" fill="#f4f6f9" stroke="#7be08a" stroke-width="1.4"/>
     <text class="s" x="256" y="42">Fuente → Destino · Cantidad (-100 a +100 %)</text>
@@ -47,7 +47,7 @@
     <text class="t" x="510" y="44">Tono · ±24 st</text>
     <text class="t" x="510" y="62">Tono fino · ±100 cents</text>
     <text class="t" x="510" y="80">Volumen · ±24 dB</text>
-    <text class="t" x="510" y="98">Pan</text>
+    <text class="t" x="510" y="98">Ancho granos · Estéreo (F)</text>
     <text class="t" x="510" y="116">Frecuencia filtro · ±60 st</text>
     <text class="t" x="510" y="134">Resonancia · Morph filtro</text>
     <text class="t" x="510" y="152">Drive filtro · ±24 dB</text>

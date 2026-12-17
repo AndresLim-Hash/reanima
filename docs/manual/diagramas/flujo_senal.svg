@@ -52,14 +52,14 @@
   <rect class="c" x="302" y="258" width="122" height="54" rx="6"/><rect x="302" y="258" width="4" height="54" rx="2" fill="#ff86b4"/>
   <text class="t" x="314" y="277">STEP FX</text><text class="s" x="314" y="292">tres carriles de pasos</text><text class="s" x="314" y="303">que mueven efectos</text>
   <rect class="c" x="438" y="258" width="104" height="54" rx="6"/><rect x="438" y="258" width="4" height="54" rx="2" fill="#c3cddd"/>
-  <text class="t" x="450" y="277">Mono</text><text class="s" x="450" y="292">y Graves mono</text><text class="s" x="450" y="303">(SALIDA)</text>
+  <text class="t" x="450" y="277">Mono · Width</text><text class="s" x="450" y="292">y Graves mono</text><text class="s" x="450" y="303">(SALIDA, en orden)</text>
   <rect class="c" x="556" y="258" width="134" height="54" rx="6"/><rect x="556" y="258" width="4" height="54" rx="2" fill="#c3cddd"/>
-  <text class="t" x="568" y="277">Volumen · Pan</text><text class="s" x="568" y="292">SALIDA; luego = nivel</text><text class="s" x="568" y="303">y el medidor de SALIDA</text>
+  <text class="t" x="568" y="277">Volumen</text><text class="s" x="568" y="292">SALIDA, con su medidor</text><text class="s" x="568" y="303">antes de MASTER</text>
   <path class="l" d="M114,285 H126"/><path class="l" d="M288,285 H300"/><path class="l" d="M424,285 H436"/><path class="l" d="M542,285 H554"/>
   <path class="l" d="M623,312 V334 H40 V350"/>
 
   <!-- fila 4: MASTER -->
-  <text class="g" x="50" y="348">4 · MASTER (pestaña FX)</text>
+  <text class="g" x="50" y="348">4 · MASTER (en SALIDA)</text>
   <rect class="c" x="10" y="356" width="140" height="62" rx="6"/><rect x="10" y="356" width="4" height="62" rx="2" fill="#c3cddd"/>
   <text class="t" x="22" y="375">-4 dB de margen</text><text class="s" x="22" y="390">0 dB del medidor de</text><text class="s" x="22" y="401">SALIDA = -4 dBFS</text>
   <rect class="c" x="168" y="356" width="170" height="62" rx="6"/><rect x="168" y="356" width="4" height="62" rx="2" fill="#ff9a3c"/>
@@ -67,6 +67,6 @@
   <rect class="c" x="356" y="356" width="100" height="62" rx="6"/><rect x="356" y="356" width="4" height="62" rx="2" fill="#c3cddd"/>
   <text class="t" x="368" y="375">Output</text><text class="s" x="368" y="390">-24 a +12 dB</text>
   <rect class="c" x="474" y="356" width="216" height="62" rx="6"/><rect x="474" y="356" width="4" height="62" rx="2" fill="#c3cddd"/>
-  <text class="t" x="486" y="375">Limitador True Peak</text><text class="s" x="486" y="390">mira 1,5 ms por delante; nada pasa</text><text class="s" x="486" y="401">del Techo (-1 dBTP de serie) → salida</text>
+  <text class="t" x="486" y="375">LIMITER (True Peak)</text><text class="s" x="486" y="390">mira 1,5 ms por delante; nada pasa</text><text class="s" x="486" y="401">del Techo (-1 dBTP de serie) → salida</text>
   <path class="l" d="M150,387 H166"/><path class="l" d="M338,387 H354"/><path class="l" d="M456,387 H472"/>
 </svg>

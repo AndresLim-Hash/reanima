@@ -24,7 +24,7 @@ enum Id : int
     AmpA, AmpCurve, AmpD, AmpS, AmpFade, AmpR, VelAmp,
 
     // Voicing
-    PolyMode, Glide, Unison, UniDetune, UniBlend, UniWidth, Volume, Pan, MonoOut, EnvLock, EnvMode, Punch, AtAmount, VibDepth, VibRate, BendRange,
+    PolyMode, Glide, Unison, UniDetune, UniBlend, UniWidth, Volume, Width, MonoOut, EnvLock, EnvMode, Punch, AtAmount, VibDepth, VibRate, BendRange,
     GrainPos, GrainDensity, GrainPitch, GrainReverse, GrainWidth, GrainMix,
     EndPos, FadeIn, FadeOut, LoopOn, LoopStart, LoopEnd, LoopXfade, SampleGain, Normalize, PitchEnvAmt, PitchEnvTime,
     MechType, MechAdapt, MechDown, MechUp, MechOn, WarpMode,
@@ -97,7 +97,10 @@ enum Id : int
     // MASTER (24-11-2026): the valve (on, how much, its character), the gain after it, and the true peak limiter at
     // the very end (on, its ceiling). Off by default, the limiter on at -1 dBTP: older projects sound as before
     // wherever the old stage was clean.
-    MstValveOn, MstAmount, MstCharacter, MstOutput, MstLimiterOn, MstCeiling,
+    // 16-12-2026: MstLimiter, one choice instead of "Limitador" and "Directo" (they could not both be meant): Apagado,
+    // True Peak (the approved stage, 1.5 ms lookahead) or Directo (the whole stage with the least delay, for playing live:
+    // the limiter's 0.75 ms lookahead and the valve's minimum-phase oversampling). Old projects are converted on load.
+    MstValveOn, MstAmount, MstCharacter, MstOutput, MstLimiter, MstCeiling,
     // 29-11-2026: the notes played straight to the engine moved to the key (off: as played); the controller the
     // expression pedal sends; the valve's circuit (Suave: the one of 24-11, Intenso: a denser one).
     KeySnap, ExprCC, MstCircuit,
@@ -129,8 +132,6 @@ enum Id : int
     // 13-12-2026: Trozo ONE SHOT's Sostener: off (Tal cual, the default), a slice ends where it ends, as a sampler plays
     // it (its copy has no beds: ready in milliseconds); on, engine A holds it past its end with its beds, as before.
     SliceShotHold,
-    // 13-12-2026: MASTER's Modo directo, the output stage with the least delay for playing live (off: as approved).
-    MstDirect,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase
@@ -193,7 +194,9 @@ enum ModSource
 
 enum ModDest
 {
-    DstNone, DstPitch, DstVolume, DstPan, DstCutoff, DstRes, DstDrive, DstMorph,
+    // (16-12-2026: "Pan", each note's pan, went away with the output's Pan: STEP FX's Panorama does it now. Old rows
+    // to it are emptied on load and the later destinations moved down one.)
+    DstNone, DstPitch, DstVolume, DstCutoff, DstRes, DstDrive, DstMorph,
     DstStart, DstSpray, DstGrain, DstDetune, DstLfo1Rate, DstLfo2Rate, DstTransient, DstBow, DstBreath, DstFine,
     DstXyX, DstXyY,     // 07-12-2026: STEP FX's XY pad (after the voices: the newest note's modulation, or the sources that need none)
     // 13-12-2026. In each voice: the filter's Dry/Wet and Env 2 amount, LFO 3's speed, engine E's grains (density, random
@@ -206,6 +209,10 @@ enum ModDest
     DstMstAmount, DstMstCharacter,
     NumDests
 };
+
+// MstLimiter's choices (16-12-2026).
+enum LimiterMode { LimiterOff, LimiterTruePeak, LimiterDirect };
+inline int limiterModeOf (float value) noexcept { return value < 0.5f ? LimiterOff : value < 1.5f ? LimiterTruePeak : LimiterDirect; }
 
 struct Def
 {

@@ -455,11 +455,20 @@ void Graphics::drawMultiLineText (const String& text, const int startX,
                                                                      (float) baselineY));
 }
 
+#if REANIMA_TEXT_PROBE
+// Reanima's test build only: every text drawn, with its box, to find texts cut, squeezed or too small (16-12-2026).
+void (*reanimaTextProbe) (const String&, const Font&, Rectangle<float>, int maxLines, float minScale, bool fitted, float pixelScale) = nullptr;
+#endif
+
 void Graphics::drawText (const String& text, Rectangle<float> area,
                          Justification justificationType, bool useEllipsesIfTooBig) const
 {
     if (text.isEmpty() || ! context.clipRegionIntersects (area.getSmallestIntegerContainer()))
         return;
+   #if REANIMA_TEXT_PROBE
+    if (reanimaTextProbe != nullptr)
+        reanimaTextProbe (text, context.getFont(), area, 1, 1.0f, false, context.getPhysicalPixelScaleFactor());
+   #endif
 
     struct ArrangementArgs
     {
@@ -519,6 +528,10 @@ void Graphics::drawFittedText (const String& text, Rectangle<int> area,
 {
     if (text.isEmpty() || area.isEmpty() || ! context.clipRegionIntersects (area))
         return;
+   #if REANIMA_TEXT_PROBE
+    if (reanimaTextProbe != nullptr)
+        reanimaTextProbe (text, context.getFont(), area.toFloat(), maximumNumberOfLines, minimumHorizontalScale, true, context.getPhysicalPixelScaleFactor());
+   #endif
 
     struct ArrangementArgs
     {

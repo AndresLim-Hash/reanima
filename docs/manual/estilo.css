@@ -20,7 +20,7 @@
   size: A4;
   margin: 19mm 17mm 20mm 17mm;
   @bottom-center { content: counter(page); font: 600 8.5pt "Segoe UI", sans-serif; color: #5b6475; }
-  @bottom-right { content: "Blackpanda · Reanima 3.0"; font: 7pt "Segoe UI", sans-serif; color: #a3abb9; }
+  @bottom-right { content: "Blackpanda · Reanima 3.4"; font: 7pt "Segoe UI", sans-serif; color: #a3abb9; }
 }
 @page portada { margin: 0; @bottom-center { content: none } @bottom-right { content: none } }
 @page oscura  { margin: 0; @bottom-center { content: none } @bottom-right { content: none } }
@@ -134,6 +134,7 @@ figure svg { display: block; width: 100%; height: auto; }
 figcaption { font-size: 8pt; color: var(--ink-soft); margin-top: 1.4mm; }
 figcaption b { color: var(--ink); }
 .anotada { position: relative; }
+.anotada .lienzo { position: relative; line-height: 0; }
 .anotada .marca { position: absolute; width: 5.6mm; height: 5.6mm; margin: -2.8mm 0 0 -2.8mm; border-radius: 50%; background: var(--azul);
   color: #07121a; font-weight: 800; font-size: 8pt; text-align: center; line-height: 5.6mm; box-shadow: 0 0 0 1.5px #07121a; }
 .leyenda { columns: 2; column-gap: 7mm; font-size: 8.6pt; margin: 0 0 3mm; padding: 0; list-style: none; }

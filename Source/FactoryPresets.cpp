@@ -262,8 +262,8 @@ const std::vector<Preset>& presets()
           { { Engine, EngineGranular }, { GrainPos, 0.1f }, { GrainMs, 15.0f }, { GrainDensity, 150.0f }, { Spray, 0.3f }, { GrainWidth, 1.0f },
             { AmpA, 1.0f }, { AmpS, 0.0f }, { AmpD, 250.0f }, { AmpR, 80.0f }, { FltOn, 1.0f }, { FltType, HP }, { FltFreq, 3500.0f },
             { Lfo1Sync, 1.0f }, { Lfo1Div, 2.0f }, { Lfo1Shape, SampleHold }, { M1Src, SrcLfo1 }, { M1Dst, DstSpray }, { M1Amt, 0.6f },
-            { M2Src, SrcRandom }, { M2Dst, DstPan }, { M2Amt, 0.5f }, { SampleGain, 9.0f } },
-          {}, { { main1, Fx::Delay, 0.3f, { { 0, 1 }, { 3, 1 }, { 4, 1 }, { 6, 0.3f }, { 7, 1 }, { 8, 8000 } } } } },
+            { SampleGain, 9.0f } },
+          {}, { { main1, Fx::Delay, 0.3f, { { 0, 1 }, { 3, 1 }, { 4, 1 }, { 6, 0.3f }, { 7, 1 }, { 8, 8000 } } } }, nullptr, "Paneo disperso" },
 
 
         { "Latido de tráiler", "Rítmico", "Un golpe grave que cae de tono, con un eco oscuro en negras y una sala enorme, los dos en paralelo.",
@@ -321,9 +321,8 @@ const std::vector<Preset>& presets()
             { AmpD, 2000.0f }, { AmpS, 0.9f }, { AmpR, 3000.0f }, { Unison, 3.0f }, { UniDetune, 12.0f }, { UniWidth, 0.9f },
             { FltOn, 1.0f }, { FltType, LP }, { FltSlope, 0.0f }, { FltFreq, 1200.0f }, { FltRes, 0.2f },
             { Lfo2Rate, 0.08f }, { Lfo2Shape, 1.0f }, { Lfo2Retrig, 0.0f }, { Lfo3Rate, 0.13f }, { Lfo3Retrig, 0.0f },
-            { M1Src, SrcLfo2 }, { M1Dst, DstCutoff }, { M1Amt, 0.35f }, { M2Src, SrcLfo3 }, { M2Dst, DstPan }, { M2Amt, 0.3f },
-            { SampleGain, -0.9f } },
-          { { Fx::Reverb, 0.4f } } },
+            { M1Src, SrcLfo2 }, { M1Dst, DstCutoff }, { M1Amt, 0.35f }, { SampleGain, -0.9f } },
+          { { Fx::Reverb, 0.4f } }, {}, nullptr, "Respiro estéreo" },
 
         { "Nube granular", "Atmósfera", "El sample deshecho en una nube de granos que deriva despacio: texturas y ambientes.",
           "Texturas, transiciones suaves, ambientes.",
@@ -439,8 +438,8 @@ const std::vector<Preset>& presets()
           "Fills, diseño sonoro, ritmos rotos.",
           { { Engine, EngineGranular }, { GrainPos, 0.2f }, { GrainMs, 30.0f }, { GrainDensity, 40.0f }, { Spray, 0.9f },
             { GrainPitch, 7.0f }, { GrainReverse, 0.4f }, { GrainWidth, 1.0f }, { AmpA, 5.0f }, { AmpS, 1.0f }, { AmpR, 600.0f },
-            { Bits, 12.0f }, { M1Src, SrcRandom }, { M1Dst, DstPan }, { M1Amt, 0.6f }, { SampleGain, 4.3f } },
-          { { Fx::Delay, 0.3f } } },
+            { Bits, 12.0f }, { SampleGain, 4.3f } },
+          { { Fx::Delay, 0.3f } }, {}, nullptr, "Paneo al azar rápido" },
         { "Al revés", "Experimental", "El sample tocado del final al principio, con una cola de eco y reverb: crece hacia la nota.",
           "Transiciones, efectos psicodélicos, swells.",
           { { Engine, EngineRebuild }, { Reverse, 1.0f }, { AmpR, 800.0f }, { SampleGain, 5.8f } },

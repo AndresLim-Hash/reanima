@@ -16,8 +16,15 @@ public:
     ~FxPage() override;
 
     void resized() override;
+    void moved() override;
 
     void select (int slot);
+    // The Nueva's FX page (16-12-2026): the chains side by side over the whole width, the one with the selected effect
+    // wider and its editor open inside the slot, under the slot's line; MASTER is not here (it is by SALIDA).
+    void setInline (bool on);
+    bool isInline() const noexcept { return inlineMode; }
+    // Inside the Nueva, the place it gave: the Clásica's tabs still own this page and lay it out when they resize
+    void setInlineBounds (juce::Rectangle<int> area);
     int getSelected() const noexcept { return selected; }
     ReanimaProcessor& getProcessor() noexcept { return proc; }
 
@@ -27,6 +34,9 @@ private:
 
     void timerCallback() override;
     void rebuildEditor();
+    void layoutInline();
+    bool inlineMode = false;
+    juce::Rectangle<int> inlineArea;
 
     ReanimaProcessor& proc;
     std::array<std::unique_ptr<Section>, 3> chains;

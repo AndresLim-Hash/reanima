@@ -1,8 +1,9 @@
 #include "TabGuides.h"
 
-// The guides of the tabs (30-11-2026 review). Each step teaches by doing: a sentence or two on what the thing is for
+// The guides of the pages (30-11-2026 review; 16-12-2026 one per page of the Nueva: SONIDO, MOVIMIENTO, GENERADOR, FX
+// and SALIDA with MASTER). Each step teaches by doing: a sentence or two on what the thing is for
 // (not a repeat of its tooltip, which says what each control does), then "Pruébalo" (one action), "Resultado" (what
-// you will hear or see) and, when it helps, "Para empezar" (a good first setting). Three levels per tab: 1 Fundamentos,
+// you will hear or see) and, when it helps, "Para empezar" (a good first setting). Three levels per page: 1 Fundamentos,
 // 2 Aplicación práctica, 3 Avanzado. The manuals (docs/manual) follow the same order; docs/manual/ayuda_integrada.md
 // lists every step (docs/manual/extraer_ayuda.py).
 namespace TabGuides
@@ -66,12 +67,14 @@ Pick both (Pick a, Pick b)
     return { unite ({ a.target, b.target }), join ({ a.focus, b.focus }) };
 }
 
-// Writes the steps of one tab, level after level.
+// Writes the steps of one page. A page puts together what were two tabs (SONIDO: SAMPLE and EDICIÓN...): each part
+// writes its levels, and the steps are then ordered by level (stable: each part's order is kept).
 struct Writer
 {
     const Targets& t;
     const int tab;
     int level = 1;
+    juce::String view;                  // what the next steps open on the page (Step::view)
     std::vector<Step> steps;
 
     // Things by key, their panels, and the things outlined inside (not when a thing is the panel itself).
@@ -134,6 +137,7 @@ struct Writer
         step.focus = std::move (pick.focus);
         step.expect = P::u8 (expect);
         step.motto = std::exchange (nextMotto, {});
+        step.view = view;
         steps.push_back (std::move (step));
     }
     // The line of the story for the next step (08-12-2026): the sample is a soul Reanima brings back to life.
@@ -265,8 +269,9 @@ void editPage (Writer& w)
 {
     w.level = 1;
     w.motto ("Preparar el cuerpo: lo que sobra se queda en la tumba.");
-    w.add ("La vista de edición",
-           "Aquí se edita el audio del sample, sin tocar nunca el archivo original. La rueda acerca y aleja; con Mayús se desplaza.",
+    w.add ("El editor del sample",
+           "Editar, a la izquierda de la onda, la convierte en el editor: aquí se edita el audio del sample, sin tocar nunca el archivo original. "
+           "La rueda acerca y aleja; con Mayús se desplaza. Otro clic en Editar vuelve a la onda.",
            w.area ("editView"),
            "arrastra sobre el principio del sonido.",
            "queda una zona seleccionada, lista para recortar, borrar o copiar.",
@@ -327,12 +332,6 @@ void editPage (Writer& w)
            w.button ("Cruces por cero"),
            "selecciona una zona y púlsalo antes de Borrar o Cortar.",
            "los bordes se desplazan un poco y el corte suena limpio.");
-    w.add ("Compara con A/B",
-           "A y B guardan dos ajustes. Con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen.",
-           w.area ("ab"),
-           "pulsa B, cambia algo y alterna entre A y B.",
-           "oyes los dos ajustes al mismo volumen.",
-           "deja = nivel encendido.");
 }
 
 //==============================================================================
@@ -358,11 +357,14 @@ void filterPage (Writer& w)
            "baja el Sustain de ENV 2 y sube Env 2 → en el filtro.",
            "cada nota abre el filtro y lo vuelve a cerrar.",
            "Ataque corto, Decay de unos 300 ms y Sustain bajo.");
+    w.view = "lfo1";
     w.add ("LFO",
-           "Tres osciladores lentos que mueven lo que conectes. Solos no hacen nada: hay que conectarlos.",
-           both (w.section ("LFO 1"), both (w.section ("LFO 2"), w.section ("LFO 3"))),
-           "arrastra la etiqueta LFO 1 de su título sobre el mando Frecuencia del filtro.",
+           "Tres osciladores lentos que mueven lo que conectes. Solos no hacen nada: hay que conectarlos. Las pestañas 1 · 2 · 3 eligen cuál ves; "
+           "un punto marca los que ya mueven algo.",
+           w.section ("LFO 1"),
+           "arrastra la ficha LFO 1 de la MATRIZ sobre el mando Frecuencia del FILTRO.",
            "los mandos que puede mover se marcan en verde; al soltar, el filtro se mueve solo y la conexión aparece en la MATRIZ.");
+    w.view = {};
 
     w.level = 2;
     w.add ("Keytrack",
@@ -408,34 +410,37 @@ void filterPage (Writer& w)
            w.param (P::FltMix),
            "con un Highpass alto, baja Dry/Wet al 50 %.",
            "vuelve el cuerpo del sonido sin perder el brillo añadido.");
+    w.view = "lfo1";
     w.add ("LFO Deriva",
            "La forma Deriva es un movimiento lento y aleatorio, distinto en cada nota, como la afinación de un instrumento real o un analógico.",
            w.section ("LFO 1"),
            "pon LFO 1 en Deriva a 0,5 Hz y conéctalo en la MATRIZ a Tono fino con poca Cantidad.",
            "las notas mantenidas se mueven muy poco y suenan menos estáticas.");
+    w.view = {};
 }
 
 //==============================================================================
 void matrixPage (Writer& w)
 {
     const int row1 = P::M1Src, row2 = P::M1Src + P::slotStride, row3 = P::slotBase (2);
+    const auto rowOr = [&w] (std::vector<int> params) { return either (w.params (params), w.section ("MATRIZ")); };
 
     w.level = 1;
     w.motto ("Su respiración: lo que se mueve y lo que mueve.");
     w.add ("La matriz",
-           "Dieciséis conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. "
-           "También se crean arrastrando una fuente sobre un mando.",
-           w.section ("MATRIZ DE MODULACIÓN"),
-           "", "", "rellena las filas de arriba abajo.");
+           "Hasta dieciséis conexiones entre algo que se mueve (Fuente) y algo que quieres mover (Destino), con su Cantidad. "
+           "Enseña las que están en uso y una fila libre; arriba, todas las fuentes, para arrastrarlas sobre un mando.",
+           w.section ("MATRIZ"),
+           "", "", "rellena la fila libre; al usarla aparece otra.");
     w.add ("Fuente",
            "Lo que mueve: los LFO y envolventes, tu forma de tocar (Velocidad, Nota, ruedas, presión, Expresión), las macros, "
            "un valor al azar por nota u otra pista (Sidechain).",
-           w.param (row1),
-           "elige LFO 1 en la primera fila.",
+           rowOr ({ row1 }),
+           "elige LFO 1 en la fila libre.",
            "la fila queda lista; falta decir qué mueve.");
     w.add ("Destino y Cantidad",
            "El destino es el parámetro que se mueve; la Cantidad, cuánto y en qué sentido.",
-           w.params ({ row1 + 1, row1 + 2 }),
+           rowOr ({ row1 + 1, row1 + 2 }),
            "elige Tono y sube la Cantidad al 2 %.",
            "la nota vibra al ritmo del LFO 1: un vibrato.",
            "cantidades pequeñas: un 2 % de Tono ya es medio semitono.");
@@ -443,41 +448,44 @@ void matrixPage (Writer& w)
     w.level = 2;
     w.add ("Receta: wah",
            "Env 2 → Frecuencia filtro: cada nota abre el filtro y se cierra. Necesita el filtro encendido.",
-           w.params ({ row2, row2 + 1, row2 + 2 }),
-           "fila 2: Env 2, Frecuencia filtro, Cantidad 30 %.",
+           rowOr ({ row2, row2 + 1, row2 + 2 }),
+           "en la fila libre: Env 2, Frecuencia filtro, Cantidad 30 %.",
            "cada nota hace «uau».",
            "filtro Lowpass con la Frecuencia baja.");
     w.add ("Receta: dinámica",
            "Velocidad → Frecuencia filtro: tocar fuerte abre el sonido.",
-           w.params ({ row3, row3 + 1, row3 + 2 }),
-           "fila 3: Velocidad, Frecuencia filtro, Cantidad 25 %.",
+           rowOr ({ row3, row3 + 1, row3 + 2 }),
+           "en la fila libre: Velocidad, Frecuencia filtro, Cantidad 25 %.",
            "las notas fuertes suenan más brillantes que las suaves.");
     w.add ("Clic derecho",
            "Un clic derecho en un mando enseña sus conexiones (con su cantidad y Quitar); en una fila, su cantidad y Quitar.",
-           w.section ("MATRIZ DE MODULACIÓN"),
-           "haz clic derecho en el mando Frecuencia de FILTRO · MOD.",
+           w.section ("MATRIZ"),
+           "haz clic derecho en el mando Frecuencia del FILTRO.",
            "aparece la lista de lo que lo mueve.");
 
     w.level = 3;
     w.add ("Un macro, varios destinos",
            "La misma fuente en varias filas mueve varias cosas a la vez: un gesto, un cambio grande y controlado.",
-           w.section ("MATRIZ DE MODULACIÓN"),
+           w.section ("MATRIZ"),
            "pon Macro 1 en dos filas: Frecuencia filtro (+) y Volumen (-).",
            "Macro 1 abre el filtro sin que el sonido suba de volumen.");
+    w.view = "sidechain";
     w.add ("Sidechain",
-           "Otra pista del DAW mueve el sonido. Elige la pista en el panel de entrada lateral del DAW; Respuesta decide qué escucha de ella.",
+           "Otra pista del DAW mueve el sonido. Elige la pista en el panel de entrada lateral del DAW; el ⚙ junto a la ficha Sidechain de la MATRIZ "
+           "abre sus ajustes, y Respuesta decide qué escucha de ella.",
            w.section ("SIDECHAIN"),
            "pon Sidechain → Volumen con Cantidad -50 % y un bombo en la entrada lateral.",
            "el sonido baja con cada golpe de bombo (bombeo).",
            "Respuesta en Graves para seguir un bombo.");
+    w.view = {};
     w.add ("Aleatorio y Expresión",
            "Aleatorio da un valor nuevo en cada nota; Expresión sigue a tu pedal (o a lo que elijas en CC de expresión).",
-           w.param (row1),
-           "pon Aleatorio → Pan con Cantidad 30 %.",
-           "cada nota sale en un sitio distinto del estéreo.");
+           rowOr ({ row1 }),
+           "pon Aleatorio → Corte con Cantidad 30 %.",
+           "cada nota sale con un brillo distinto.");
     w.add ("Modular la modulación",
            "Una fila puede cambiar la velocidad de los LFO 1 y 2.",
-           w.param (row1 + 1),
+           rowOr ({ row1 + 1 }),
            "Mod Wheel → Vel. LFO 1, con LFO 1 → Tono en otra fila.",
            "el vibrato se acelera al subir la rueda.");
 }
@@ -494,17 +502,10 @@ void fxPage (Writer& w)
            chains,
            "", "", "empieza poniendo efectos sólo en MAIN.");
     w.add ("Elige un efecto",
-           "Cada ranura tiene un menú de efectos, un On y una barra Mix. Al pulsarla, sus mandos aparecen debajo.",
+           "Cada ranura tiene un menú de efectos, un On y una barra Mix. Al pulsarla, sus mandos se abren dentro de la ranura.",
            w.id ("fxslot:0"),
            "elige Reverb en la primera ranura de MAIN.",
-           "el sonido gana espacio y abajo aparecen los mandos de la reverb.");
-    w.motto ("El despertar: el último paso antes de que vuelva a la vida.");
-    w.add ("MASTER",
-           "Lo último por lo que pasa todo: una válvula opcional, Output y un limitador que impide que nada pase del Techo.",
-           w.section ("MASTER"),
-           "toca un acorde fuerte y mira el medidor REDUCCIÓN.",
-           "si el sonido llega al Techo, la barra muestra cuánto lo baja el limitador.",
-           "Limitador encendido y Techo a -1 dBTP.");
+           "el sonido gana espacio y la ranura enseña los mandos de la reverb.");
 
     w.level = 2;
     w.add ("Buses en paralelo",
@@ -519,12 +520,6 @@ void fxPage (Writer& w)
            "arrastra la ranura 2 por su asa ⋮⋮ encima de la 1.",
            "los efectos cambian de orden y el sonido cambia con ellos.",
            "Distorsión → EQ → Compresor → Delay → Reverb.");
-    w.add ("La válvula",
-           "Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, más densa; Denso, pegado y lleno, con su Color. El halo del dibujo muestra lo que está haciendo.",
-           w.section ("MASTER"),
-           "haz clic en la válvula y sube Amount al 60 %.",
-           "el sonido gana cuerpo y calor; el filamento se calienta.",
-           "Suave, Character Warm, Amount 30-40 %.");
     w.add ("El dado de FX",
            "Crea una cadena nueva en MAIN y los buses, con sus ajustes, envíos y orden; a veces Libre, con hasta seis efectos. "
            "Su nivel no pasa del sonido sin efectos y Deshacer la recupera.",
@@ -556,8 +551,8 @@ void fxPage (Writer& w)
            "tus notas toman el color de la voz.",
            "Color con Profundidad 50-70 %; Bandas 16.");
     w.add ("Sin exceso",
-           "Cada efecto suma volumen y quita claridad. Compara con A/B y = nivel: si el sonido con efectos sólo gana por sonar más fuerte, sobra algo.",
-           both (chains, w.area ("ab")),
+           "Cada efecto suma volumen y quita claridad. Apágalos de uno en uno a volumen parecido: si el sonido con efectos sólo gana por sonar más fuerte, sobra algo.",
+           chains,
            "apaga un efecto con On.",
            "si no lo echas de menos, quítalo.");
 }
@@ -573,11 +568,11 @@ void arpPage (Writer& w)
            either (w.section ("DETECCIÓN"), w.section ("TONALIDAD")),
            "", "", "mira qué dice de tu sample.");
     w.add ("De dónde sale",
-           "Puedes elegirla a mano o dejar que Reanima la estime del sample, de lo que tocas o de otra pista.",
+           "Puedes elegirla en MANUAL o dejar que Reanima la estime del sample, de lo que tocas o de otra pista.",
            w.param (P::KeySource),
            "elige Sample con un sample cuyo nombre diga su tonalidad (por ejemplo «_Cm»).",
            "la tonalidad en uso pasa a la del nombre del archivo.",
-           "sin tonalidad en el nombre, mejor A mano.");
+           "sin tonalidad en el nombre, mejor MANUAL.");
     w.add ("Acordes con una tecla",
            "Con CHD encendido, cada tecla toca un acorde de la tonalidad en uso. DETECCIÓN dice qué tocas y qué acorde genera.",
            w.param (P::ChdOn),
@@ -616,7 +611,7 @@ void arpPage (Writer& w)
     w.add ("Ajustar a la escala",
            "Con el ARP · SEQ apagado, corrige las notas que tocas a la escala en uso.",
            w.param (P::KeySnap),
-           "con Do mayor a mano, enciéndelo y toca las teclas negras.",
+           "con Do mayor en MANUAL, enciéndelo y toca las teclas negras.",
            "suenan como las blancas más cercanas: no hay notas fuera de la escala.");
     w.add ("Receta: la tonalidad de tu canción",
            "Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa.",
@@ -674,7 +669,7 @@ void stepFxPage (Writer& w)
     w.level = 1;
     w.motto ("Su pulso: el ritmo al que late.");
     w.add ("STEP FX",
-           "Tres carriles de pasos que mueven efectos sobre todo lo que suena, después de FX y antes de MASTER. "
+           "Bajo las cadenas, tres carriles de pasos que mueven efectos sobre todo lo que suena, después de FX y antes de MASTER. "
            "Al encenderlo no cambia nada: los carriles empiezan en neutro.",
            w.param (P::StepFxOn),
            "enciende STEP FX, pulsa Generar y mantén un acorde.",
@@ -740,6 +735,71 @@ void stepFxPage (Writer& w)
            "pon el filtro en 16 pasos y Volumen en 12.",
            "la combinación cambia en cada compás y vuelve a coincidir a los tres.");
 }
+//==============================================================================
+void salidaPage (Writer& w)
+{
+    w.level = 1;
+    w.motto ("El despertar: el último paso antes de que vuelva a la vida.");
+    w.add ("SALIDA",
+           "La columna de la derecha, siempre a la vista: el volumen final de Reanima con su medidor, Stereo Width, Graves mono y Mono, con la barra de fase bajo los tres. "
+           "Debajo, el resumen de MASTER y el tamaño de la ventana.",
+           w.section ("SALIDA"),
+           "toca fuerte y mira el medidor.",
+           "la barra sube con lo que suena; si se enciende arriba, baja Volumen.",
+           "Volumen empieza en -6 dB: deja margen.");
+    w.view = "master";
+    w.add ("MASTER",
+           "Lo último por lo que pasa todo: una válvula opcional, Output y un limitador que impide que nada pase del Techo. "
+           "El engranaje junto a MASTER abre todos sus mandos sobre la página; el engranaje, Esc o un clic fuera lo cierran.",
+           w.section ("MASTER"),
+           "toca un acorde fuerte y mira el medidor REDUCCIÓN.",
+           "si el sonido llega al Techo, la barra muestra cuánto lo baja el limitador.",
+           "LIMITER encendido y Techo a -1 dBTP.");
+    w.view = {};
+
+    w.level = 2;
+    w.view = "master";
+    w.add ("La válvula",
+           "Añade armónicos y cuerpo a todo el sonido. Suave es discreta; Intenso, más densa; Denso, pegado y lleno, con su Color. El halo del dibujo muestra lo que está haciendo. "
+           "En SALIDA, la franja de color bajo «Válvula» es su Amount: arrástrala; doble clic, 22 %.",
+           either (w.id ("master-valve"), w.section ("MASTER")),
+           "haz clic en la válvula y arrastra su franja (o Amount) hasta el 60 %.",
+           "el sonido gana cuerpo y calor; el filamento se calienta.",
+           "Suave, Character Warm, Amount 20-40 %.");
+    w.view = {};
+    w.add ("Stereo Width y su barra",
+           "Stereo Width abre o cierra el estéreo sin tocar el centro: 100 % es el sonido tal cual, 0 % mono, hasta 150 % más ancho. La barra "
+           "de fase, bajo Graves mono y Mono, mide lo que dejan los tres: a la derecha en verde, seguro en mono; cerca del centro en ámbar, "
+           "muy abierto; a la izquierda en rojo, se cancela al sumar a mono.",
+           either (w.param (P::Width), w.section ("SALIDA")),
+           "con Voces a 5 y Detune alto, sube Stereo Width a 140 % y mira la barra.",
+           "el sonido se abre a los lados y la barra se acerca al centro; si se va a la izquierda, bájalo.",
+           "100 %: el sonido tal cual. Más de 120 %, comprueba en mono.");
+    w.add ("Graves mono y Mono",
+           "Graves mono junta en el centro los graves por debajo de su frecuencia, para que el bajo no baile en estéreo; Mono suma todo en una sola señal.",
+           w.params ({ P::MonoBass, P::MonoOut }),
+           "con Voces a 5 y Detune alto, sube Graves mono a 150 Hz.",
+           "los graves quedan firmes en el centro y los agudos siguen anchos.",
+           "120-200 Hz para bajos y pads.");
+
+    w.level = 3;
+    w.view = "master";
+    w.add ("LIMITER o DIRECT",
+           "El limitador tiene dos modos que se excluyen: LIMITER (True Peak, mira 1,5 ms por delante) o DIRECT, todo el MASTER rápido "
+           "para tocar en vivo (cerca de 1 ms de retardo). Pulsa el encendido otra vez para dejarlo sin limitador: con la válvula también "
+           "apagada, MASTER no añade retardo.",
+           either (w.param (P::MstLimiter), w.section ("MASTER")),
+           "enciende DIRECT y toca: LIMITER se apaga solo.",
+           "lo que tocas responde antes; el Techo se sigue respetando.",
+           "LIMITER para exportar; DIRECT para tocar.");
+    w.view = {};
+    w.add ("El tamaño de la ventana",
+           "El porcentaje de abajo cambia el tamaño, del 80 % al 200 %. También puedes arrastrar la esquina inferior derecha, o hacer doble clic en "
+           "la barra de la ventana para ponerla a la altura máxima. Se recuerda para la próxima vez.",
+           w.section ("SALIDA"),
+           "elige 125 % en el menú del porcentaje.",
+           "la ventana crece y todo se ve más grande, sin cambiar de sitio.");
+}
 } // namespace
 
 Area Targets::area (const juce::String& name) const
@@ -750,27 +810,33 @@ Area Targets::area (const juce::String& name) const
     return [] { return juce::Rectangle<int>(); };
 }
 
-juce::String tabName (int tab)
+juce::String tabName (int page)
 {
-    const char* names[] { "SAMPLE", "EDICIÓN", "FILTRO · MOD", "MATRIZ", "CHD · ARP · SEQ", "FX", "STEP FX" };
-    static_assert (std::size (names) == (size_t) numTabs, "a name for each tab");
-    return P::u8 (names[juce::jlimit (0, numTabs - 1, tab)]);
+    const char* names[] { "SONIDO", "MOVIMIENTO", "GENERADOR", "FX", "SALIDA Y MASTER" };
+    static_assert (std::size (names) == (size_t) numPages, "a name for each page");
+    return P::u8 (names[juce::jlimit (0, numPages - 1, page)]);
 }
 
-std::vector<GuideOverlay::Step> forTab (int tab, const Targets& targets)
+std::vector<GuideOverlay::Step> forTab (int page, const Targets& targets)
 {
-    Writer w { targets, tab };
-    switch (tab)
+    // the Nueva's page each guide shows (SALIDA and MASTER are on all of them)
+    const int shown[] { 0, 1, 2, 3, -1 };
+    static_assert (std::size (shown) == (size_t) numPages, "a page for each guide");
+    Writer w { targets, shown[juce::jlimit (0, numPages - 1, page)] };
+    switch (page)
     {
-        case TabSample: samplePage (w); break;
-        case TabEdit:   editPage (w); break;
-        case TabFilter: filterPage (w); break;
-        case TabMatrix: matrixPage (w); break;
-        case TabArp:    arpPage (w); break;
-        case TabFx:     fxPage (w); break;
-        case TabStepFx: stepFxPage (w); break;
+        case PageSonido:
+            samplePage (w);
+            w.view = "editar";
+            editPage (w);
+            break;
+        case PageMovimiento: filterPage (w); matrixPage (w); break;
+        case PageGenerador:  arpPage (w); break;
+        case PageFx:         fxPage (w); stepFxPage (w); break;
+        case PageSalida:     salidaPage (w); break;
         default: break;
     }
+    std::stable_sort (w.steps.begin(), w.steps.end(), [] (const Step& a, const Step& b) { return a.level < b.level; });
     return std::move (w.steps);
 }
 } // namespace TabGuides

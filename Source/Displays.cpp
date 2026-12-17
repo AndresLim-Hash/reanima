@@ -53,7 +53,7 @@ void ParamView::update()
 //==============================================================================
 OutputMeter::OutputMeter()
 {
-    setTooltip (P::u8 ("Nivel que entra en la etapa MASTER (válvula, Output y limitador, en la pestaña FX). Su 0 dB sale a -4 dBFS si "
+    setTooltip (P::u8 ("Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si "
                        "nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio "
                        "(VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo "
                        "10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."));
@@ -174,7 +174,7 @@ void OutputMeter::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bar.getX(), 2.0f, bar.getWidth(), 7.0f, 2.0f);
     }
 
-    g.setFont (Theme::font (10.0f));
+    g.setFont (Theme::font (10.5f));
     const float left = barArea (0).getRight(), width = barArea (1).getX() - left;
     for (const int db : { 6, 0, -6, -12, -18, -24, -36, -48, -60 })
     {
@@ -253,7 +253,7 @@ void FilterCurve::paint (juce::Graphics& g)
     const auto xFor = [&] (double hz) { return area.getX() + (float) (std::log (hz / 20.0) / std::log (1000.0)) * area.getWidth(); };
     const auto yFor = [&] (float db) { return area.getY() + (topDb - juce::jlimit (bottomDb, topDb, db)) / (topDb - bottomDb) * area.getHeight(); };
 
-    g.setFont (Theme::font (10.0f));
+    g.setFont (Theme::font (10.5f));
     for (const double hz : { 100.0, 1000.0, 10000.0 })
     {
         g.setColour (Theme::panelEdge.withAlpha (0.7f));
@@ -327,7 +327,7 @@ void EnvelopeShape::paint (juce::Graphics& g)
     // the costliest part of the drawing)
     if (dotOn && lit >= 0)
     {
-        g.setFont (Theme::font (10.0f, true));
+        g.setFont (Theme::font (11.0f, true));
         g.setColour (colour.brighter (0.4f));
         g.drawText (stageLetter (lit), letterArea (l, lit), juce::Justification::centred, false);
     }
@@ -443,7 +443,7 @@ void EnvelopeShape::paintStill (juce::Graphics& g)
     for (const auto point : { juce::Point<float> (l.xPeak, area.getY()), { l.xSustain, l.ySustain }, { l.xRelease, l.ySustain } })
         g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (point));
     // A D S R under the curve, dim (the live frame lights the newest note's stage over its letter)
-    g.setFont (Theme::font (10.0f, true));
+    g.setFont (Theme::font (11.0f, true));
     g.setColour (Theme::dim.withAlpha (0.8f));
     for (int s = 0; s < 4; ++s)
         g.drawText (stageLetter (s), letterArea (l, s), juce::Justification::centred, false);
@@ -568,7 +568,7 @@ void DroneCurveView::paint (juce::Graphics& g)
     const auto r = plot();
     const bool on = value (P::DroneCurveOn) > 0.5f;
 
-    g.setFont (Theme::font (10.0f));
+    g.setFont (Theme::font (10.5f));
     for (const float hz : { 100.0f, 1000.0f, 10000.0f })
     {
         g.setColour (Theme::panelEdge);
@@ -871,8 +871,26 @@ void MatrixRow::mouseDown (const juce::MouseEvent& e)
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
 }
 
+bool MatrixRow::inUse() const
+{
+    return value (base) > 0.5f || value (base + 1) > 0.5f;
+}
+
 void MatrixRow::resized()
 {
+    if (compact)
+    {
+        auto r = getLocalBounds().reduced (6, 3);
+        auto top = r.removeFromTop (r.getHeight() / 2);
+        top.removeFromLeft (24);
+        const int box = (top.getWidth() - 26) / 2;
+        source.setBounds (top.removeFromLeft (box));
+        top.removeFromLeft (26);
+        destination.setBounds (top);
+        r.removeFromLeft (24);
+        amount.setBounds (r);
+        return;
+    }
     auto r = getLocalBounds().reduced (margin, 0);
     r.removeFromLeft (numberWidth);
     source.setBounds (r.removeFromLeft (boxWidth));
@@ -894,9 +912,13 @@ void MatrixRow::paint (juce::Graphics& g)
 
     g.setColour (connected ? Theme::good : Theme::dim);
     g.setFont (Theme::font (14.0f, true));
-    g.drawText (juce::String (slot + 1), margin, 0, numberWidth - 8, getHeight(), juce::Justification::centred);
+    if (compact)
+        g.drawText (juce::String (slot + 1), 2, source.getY(), 26, source.getHeight(), juce::Justification::centred);
+    else
+        g.drawText (juce::String (slot + 1), margin, 0, numberWidth - 8, getHeight(), juce::Justification::centred);
 
-    const float x = (float) (margin + numberWidth + boxWidth) + (float) arrowWidth * 0.5f, y = (float) getHeight() * 0.5f;
+    const float x = compact ? (float) (source.getRight() + 13) : (float) (margin + numberWidth + boxWidth) + (float) arrowWidth * 0.5f;
+    const float y = compact ? (float) source.getBounds().getCentreY() : (float) getHeight() * 0.5f;
     juce::Path arrow;
     arrow.addArrow ({ x - 11.0f, y, x + 11.0f, y }, 1.5f, 9.0f, 7.0f);
     g.fillPath (arrow);
@@ -981,7 +1003,7 @@ void ExpressionMeters::paint (juce::Graphics& g)
     {
         const auto area = bounds.reduced (6.0f, 4.0f);
         const float w = area.getWidth() / 4.0f;
-        return juce::Rectangle<float> (area.getX() + w * (float) i, area.getY(), w, area.getHeight()).reduced (3.0f, 0.0f);
+        return juce::Rectangle<float> (area.getX() + w * (float) i, area.getY(), w, area.getHeight()).reduced (1.0f, 0.0f);
     };
     // the frame, the names and the empty tracks do not move
     still.paint (g, getLocalBounds(), [&] (juce::Graphics& sg)
@@ -991,8 +1013,10 @@ void ExpressionMeters::paint (juce::Graphics& g)
         {
             auto col = column (i);
             sg.setColour (Theme::dim);
-            sg.setFont (Theme::caps (10.0f));
-            sg.drawFittedText (labels[i], col.removeFromTop (13.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
+            sg.setFont (Theme::caps (10.5f));
+            // (the name may take a little of the gap beside its lane)
+            sg.drawFittedText (labels[i], col.removeFromTop (13.0f).expanded (4.0f, 0.0f).getIntersection (bounds.reduced (2.0f, 0.0f)).toNearestInt(),
+                               juce::Justification::centred, 1, 0.8f);
             sg.setColour (Theme::panelEdge);
             sg.fillRoundedRectangle (col.removeFromTop (6.0f).reduced (0.0f, 0.5f), 2.0f);
         }
@@ -1004,7 +1028,7 @@ void ExpressionMeters::paint (juce::Graphics& g)
         juce::String (juce::roundToInt (values[2] * 100.0f)) + " %",
         sounding ? P::u8 ("±") + juce::String (depth[3] * 0.5f, 2) + " st" : P::u8 ("—") };
 
-    g.setFont (Theme::font (10.0f));
+    g.setFont (Theme::font (10.5f));
     for (int i = 0; i < 4; ++i)
     {
         auto col = column (i);
@@ -1033,11 +1057,13 @@ void ExpressionMeters::paint (juce::Graphics& g)
             textShown[(size_t) i] = texts[i];
             textLayer[(size_t) i].invalidate();
         }
-        const auto box = col.toNearestInt();
+        // the value may use a little of the gap beside its track (16-12-2026: «±0.00 st» whole at 80 %); its neighbours'
+        // values are short
+        const auto box = col.expanded (5.0f, 0.0f).getIntersection (bounds.reduced (3.0f, 0.0f)).toNearestInt();
         textLayer[(size_t) i].paint (g, box, [&] (juce::Graphics& tg)
         {
             tg.setColour (Theme::text.withAlpha (0.8f));
-            tg.setFont (Theme::font (10.0f));
+            tg.setFont (Theme::font (10.5f));
             tg.drawFittedText (texts[i], box.withZeroOrigin(), juce::Justification::centred, 1, 0.8f);
         });
     }
@@ -1051,7 +1077,7 @@ void MatrixTitles::paint (juce::Graphics& g)
     constexpr int third = second + MatrixRow::boxWidth + 24;
 
     g.setColour (Theme::dim);
-    g.setFont (Theme::caps (10.5f));
+    g.setFont (Theme::caps (11.0f));
     g.drawText ("FUENTE", left + 2, 0, 200, getHeight(), juce::Justification::centredLeft);
     g.drawText ("DESTINO", second + 2, 0, 200, getHeight(), juce::Justification::centredLeft);
     g.drawText ("CANTIDAD", third, 0, 200, getHeight(), juce::Justification::centredLeft);
@@ -1085,8 +1111,34 @@ void MechanismAdvice::paint (juce::Graphics& g)
     // One line if it fits, else two (it shares its row with Oír todo and Por golpe); the whole text in the tooltip.
     const auto room = getLocalBounds().withTrimmedRight (58);
     const bool fits = juce::GlyphArrangement::getStringWidthInt (Theme::font (11.5f), text) <= room.getWidth();
-    g.setFont (Theme::font (fits ? 11.5f : 10.5f));
-    g.drawFittedText (text, room, juce::Justification::centredLeft, fits ? 1 : 2, 0.9f);
+    if (fits)
+    {
+        g.setFont (Theme::font (11.5f));
+        g.drawFittedText (text, room, juce::Justification::centredLeft, 1, 0.9f);
+        return;
+    }
+    // two lines, each at its full size (16-12-2026: JUCE's two lines shrank the letters to the height; at 80 % under
+    // 9.5 px): broken at the space that leaves the longer line shortest
+    const auto font = Theme::font (10.5f);
+    g.setFont (font);
+    int best = -1;
+    float bestWidth = 1.0e9f;
+    for (int i = text.indexOfChar (' '); i > 0; i = text.indexOfChar (i + 1, ' '))
+    {
+        const float w = std::max (juce::GlyphArrangement::getStringWidth (font, text.substring (0, i)),
+                                  juce::GlyphArrangement::getStringWidth (font, text.substring (i + 1)));
+        if (w < bestWidth)
+            bestWidth = w, best = i;
+    }
+    auto top = room;
+    const auto bottom = top.removeFromBottom (room.getHeight() / 2);
+    if (best < 0)
+        g.drawFittedText (text, room, juce::Justification::centredLeft, 1, 0.9f);
+    else
+    {
+        g.drawText (text.substring (0, best), top, juce::Justification::bottomLeft, true);
+        g.drawText (text.substring (best + 1), bottom, juce::Justification::topLeft, true);
+    }
 }
 
 // The menu shows the new text of the chosen item only when the choice changes.
@@ -1151,7 +1203,6 @@ void MechanismAdvice::update()
 // MASTER: the valve, its controls, the limiter and their meters.
 namespace
 {
-const juce::Colour amber { 0xffffb347 };
 float gainDb (float g, float floor = -100.0f) { return juce::Decibels::gainToDecibels (g, floor); }
 }
 
@@ -1162,7 +1213,8 @@ public:
     {
         setComponentID ("master-valve");
         setTooltip (P::u8 ("La válvula: clic para encenderla o apagarla. El filamento muestra la intensidad elegida (Amount): "
-                           "más caliente y más naranja cuanto más alta, al rojo vivo al 100 %. El halo de alrededor muestra lo que "
+                           "más caliente y más intensa cuanto más alta, casi blanca al 100 %. Su color dice el circuito: Suave turquesa, "
+                           "Intenso ámbar, Denso verde (apagada, el color queda tenue). El halo de alrededor muestra lo que "
                            "la válvula está haciendo ahora (los armónicos que añade de verdad): sin nada que la atraviese, no hay "
                            "halo. Apagada, todo queda frío."));
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -1172,6 +1224,13 @@ public:
     // it does not change; the halo is the circuit's activity now (what it adds to the sound, 0-1).
     void setGlow (float activity, float amount, bool on)
     {
+        // the circuit's colour (16-12-2026): Suave turquoise, Intenso amber, Denso green; cold and faint when off
+        const int nowCircuit = juce::jlimit (0, 2, juce::roundToInt (proc.paramValue (P::MstCircuit)));
+        if (nowCircuit != circuit)
+        {
+            circuit = nowCircuit;
+            drawn = -1;
+        }
         // the halo comes up in about 60 ms and dies away in about 400 ms; the filament follows Amount in about 150 ms
         const float k = activity > glow ? 0.45f : 0.08f;
         glow += (activity - glow) * k;
@@ -1207,13 +1266,17 @@ public:
         const auto glass = tube.withTrimmedBottom (baseH - 2.0f);
         const auto base = tube.withTop (tube.getBottom() - baseH).reduced (w * 0.06f, 0.0f);
         const float heat = lit ? juce::jlimit (0.0f, 1.0f, glow) : 0.0f;         // the activity: the halo
+        // the circuit's colour and the two it goes to: deeper for the halo's edge and the hot wire, paler for the white heat
+        const auto tone = Theme::circuitColour (circuit);
+        const auto deep = tone.withMultipliedSaturation (1.15f).darker (0.25f);
+        const auto pale = tone.interpolatedWith (juce::Colours::white, 0.6f);
         const float hotness = lit ? juce::jlimit (0.0f, 1.0f, core) : 0.0f;      // the intensity chosen: the filament
 
         // the halo behind the glass: what the circuit is doing now
         if (heat > 0.01f)
         {
             const auto c = glass.getCentre().translated (0.0f, glass.getHeight() * 0.08f);
-            juce::ColourGradient halo (amber.withAlpha (0.8f * heat), c.x, c.y, amber.withAlpha (0.0f), c.x + w * 1.2f, c.y, true);
+            juce::ColourGradient halo (tone.withAlpha (0.8f * heat), c.x, c.y, tone.withAlpha (0.0f), c.x + w * 1.2f, c.y, true);
             g.setGradientFill (halo);
             g.fillEllipse (juce::Rectangle<float> (w * 2.4f, glass.getHeight() * 1.15f).withCentre (c));
         }
@@ -1239,8 +1302,8 @@ public:
             const juce::Graphics::ScopedSaveState saved (g);
             g.reduceClipRegion (envelope);
             const auto c = inner.getCentre();
-            const auto warm = juce::Colour (0xffff9a2e).interpolatedWith (juce::Colour (0xffffd890), light * light);
-            juce::ColourGradient fill (warm.withAlpha (0.92f * light), c.x, c.y, juce::Colour (0xffff6a10).withAlpha (0.16f * light), c.x, glass.getBottom(), true);
+            const auto warm = tone.interpolatedWith (pale, light * light);
+            juce::ColourGradient fill (warm.withAlpha (0.92f * light), c.x, c.y, deep.withAlpha (0.16f * light), c.x, glass.getBottom(), true);
             fill.addColour (0.45, warm.withAlpha (0.55f * light));
             g.setGradientFill (fill);
             g.fillRect (glass);
@@ -1255,18 +1318,19 @@ public:
             const float y = grid.getY() + grid.getHeight() * (float) i / 8.0f;
             g.drawLine (grid.getX(), y, grid.getRight(), y, 0.8f);
         }
-        // the filament: dull at a low Amount, amber in the middle, orange going white at its core at 100 %
+        // the filament: dull at a low Amount, the circuit's colour in the middle, deeper going white at its core at 100 %
         const float fx = inner.getCentreX();
-        const auto cold = juce::Colour (0xff5a4a3c);
-        const auto orange = juce::Colour (0xffff8a1e), whiteHot = juce::Colour (0xffffe7b8);
-        const auto hot = hotness < 0.6f ? cold.interpolatedWith (amber, 0.3f + hotness / 0.6f * 0.7f)
-                                        : amber.interpolatedWith (orange, (hotness - 0.6f) / 0.4f);
+        // cold, the wire keeps a faint trace of the circuit's colour: which one is chosen, without looking lit
+        const auto cold = juce::Colour (0xff4a4f57).interpolatedWith (tone, 0.35f);
+        const auto orange = deep, whiteHot = pale;
+        const auto hot = hotness < 0.6f ? cold.interpolatedWith (tone, 0.3f + hotness / 0.6f * 0.7f)
+                                        : tone.interpolatedWith (orange, (hotness - 0.6f) / 0.4f);
         if (lit && hotness > 0.01f)
         {
             // its own glow, around the wire: steady, as hot as Amount says
             g.setColour (orange.withAlpha (0.25f + 0.5f * hotness));
             g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 3.0f + 10.0f * hotness);
-            g.setColour (amber.withAlpha (0.35f + 0.45f * hotness));
+            g.setColour (tone.withAlpha (0.35f + 0.45f * hotness));
             g.drawLine (fx, inner.getY(), fx, inner.getBottom(), 2.0f + 4.0f * hotness);
         }
         g.setColour (lit ? hot : cold);
@@ -1295,7 +1359,7 @@ public:
 private:
     ReanimaProcessor& proc;
     float glow = 0.0f, core = 0.0f;
-    int drawn = -1;
+    int drawn = -1, circuit = 0;
     bool lit = false;
 };
 
@@ -1357,7 +1421,7 @@ public:
         {
             auto r = band.withY (band.getY() + rowH * (float) i).withHeight (rowH);
             g.setColour (Theme::dim);
-            g.setFont (Theme::caps (9.5f));
+            g.setFont (Theme::caps (10.5f));
             g.drawText (name, r.removeFromLeft (labelW), juce::Justification::centredLeft);
             g.setColour (Theme::text);
             g.setFont (Theme::font (11.0f));
@@ -1414,17 +1478,29 @@ MasterPanel::MasterPanel (ReanimaProcessor& p) : Section ("MASTER", Theme::silve
     add (std::make_unique<Toggle> (st, P::MstValveOn), 0.8f);
     add (std::make_unique<Choice> (st, P::MstCircuit, false), 1.2f);     // Suave / Intenso (29-11-2026) / Denso (06-12-2026)
     add (std::make_unique<Choice> (st, P::MstColour, false), 0.8f);      // Denso's colour
-    add (std::make_unique<Toggle> (st, P::MstLimiterOn), 1.0f);
-    add (std::make_unique<Toggle> (st, P::MstDirect), 0.8f);             // Modo directo (13-12-2026)
+    // the limiter: True Peak or Directo, one or the other or none (16-12-2026)
+    add (std::make_unique<LimiterModeButton> (st, P::LimiterTruePeak, "LIMITER"), 1.0f);       // (names: 17-12-2026)
+    add (std::make_unique<LimiterModeButton> (st, P::LimiterDirect, "DIRECT"), 0.8f);
     row();
     meters = &add (std::make_unique<Meters>(), 2.8f);
     add (std::make_unique<Knob> (st, P::MstCeiling), 1.0f);
+    panels().push_back (this);
     startTimerHz (30);
 }
 
 MasterPanel::~MasterPanel()
 {
     stopTimer();
+    auto& all = panels();
+    all.erase (std::remove (all.begin(), all.end(), this), all.end());
+}
+
+// 16-12-2026: the Clásica's MASTER and the Nueva's: the readings are taken by the one on screen (a reading is taken
+// once). With none on screen, any of them takes them as before, so they never pile up.
+std::vector<MasterPanel*>& MasterPanel::panels()
+{
+    static std::vector<MasterPanel*> all;
+    return all;
 }
 
 float MasterPanel::filamentGlow() const noexcept { return valve->glowNow(); }
@@ -1434,6 +1510,10 @@ float MasterPanel::outputShown() const noexcept { return meters->outputDb(); }
 
 void MasterPanel::timerCallback()
 {
+    if (! isShowing())
+        for (auto* other : panels())
+            if (other != this && &other->proc == &proc && other->isShowing())
+                return;
     auto& t = proc.masterTelemetry();
     // read and start again (the audio thread only raises them)
     const float in = t.inPeak.exchange (0.0f), out = t.outPeak.exchange (0.0f), reduction = t.reduction.exchange (1.0f);
@@ -1449,5 +1529,5 @@ void MasterPanel::timerCallback()
         heat = juce::jlimit (0.0f, 1.0f, (addedDb + 66.0f) / 48.0f);
     }
     valve->setGlow (on ? heat : 0.0f, proc.paramValue (P::MstAmount) / 100.0f, on);
-    meters->update (in, out, reduction, proc.paramValue (P::MstCeiling), proc.paramValue (P::MstLimiterOn) > 0.5f);
+    meters->update (in, out, reduction, proc.paramValue (P::MstCeiling), proc.limiterMode() != P::LimiterOff);
 }

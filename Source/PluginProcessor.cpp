@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include <utility>
+#include <mutex>
 #include <tuple>
 #include "SampleLibrary.h"
 #include <numeric>
@@ -14,8 +15,10 @@
 
 namespace
 {
-constexpr int currentStateVersion = 6;      // 2: "Inicio" is a fraction of the whole file; 3: engines renamed; 4: Soplo;
-                                            // 5: the attack of a swelling note ends where it settles
+constexpr int currentStateVersion = 7;      // 2: "Inicio" is a fraction of the whole file; 3: engines renamed; 4: Soplo;
+                                            // 5: the attack of a swelling note ends where it settles;
+                                            // 7 (16-12-2026): Stereo Width instead of Pan, one MASTER limiter choice,
+                                            // no "Pan" destination in the matrix
 }
 
 // A roll of the dice being worked out (see workOutDice).
@@ -54,10 +57,43 @@ KeyboardCalibration::Settings ReanimaProcessor::savedKeyboardCalibration()
     return KeyboardCalibration::Settings::fromString (file.getValue ("keyboardCalibration"));
 }
 
+namespace
+{
+// 17-12-2026: the tables built once (factory presets, STEP FX and ARP presets, the parameters) are written as long
+// lists, and building one keeps a lot of the stack for a moment (the factory list ~240 KB, the ARP one ~110 KB in a
+// release build). Built on the host's thread, that adds to whatever the host already uses there: a host that makes
+// the plugin on a thread with a small stack (512 KB is the default for a secondary thread on macOS) could run out.
+// So they are built here, the first time a Reanima is made, on a thread of their own with 8 MB of stack, and the
+// host's thread only waits for it (a few milliseconds, once per process). The tables are the same.
+void buildTablesOnTheirOwnStack()
+{
+    static std::once_flag once;
+    std::call_once (once, []
+    {
+        struct Builder : juce::Thread
+        {
+            Builder() : juce::Thread ("Reanima tables", 8 * 1024 * 1024) {}
+            void run() override
+            {
+                (void) P::defs();
+                (void) Factory::presets();
+                (void) PatternPresets::stepFx();
+                (void) PatternPresets::arp();
+            }
+        } builder;
+        if (builder.startThread())
+            builder.waitForThreadToExit (-1);
+        else
+            builder.run();          // no thread to be had: built here, as before
+    });
+}
+}
+
 ReanimaProcessor::ReanimaProcessor()
     : AudioProcessor (buses()),
       apvts (*this, nullptr, "REANIMA", P::createLayout())
 {
+    buildTablesOnTheirOwnStack();
     if (wrapperType != wrapperType_Undefined || Diagnostics::enabledForTests())
     {
         monitor = std::make_unique<juce::SharedResourcePointer<Diagnostics::Monitor>>();
@@ -203,7 +239,7 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     // Modo directo (13-12-2026): its own stage, made ready here (nothing is made on the audio thread); the switch
     // between the two fades over 10 ms and the host is told the new delay from the message thread (timerCallback)
     masterDirect.prepare (sampleRate, std::max (64, samplesPerBlock), true);
-    directShown = paramValue (P::MstDirect) > 0.5f;
+    directShown = limiterMode() == P::LimiterDirect;
     directWanted.store (directShown);
     masterNow = masterKeyFromParams();
     for (auto* stage : { &masterStage, &masterDirect })
@@ -211,12 +247,6 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     directFade = 0;
     masterShownKey = masterNow;
     setLatencySamples (masterLatencyFor (masterNow));   // the output stage's oversampling and lookahead, if in the path
-    // K-weighting (ITU-R BS.1770): a shelf for the head, a high-pass for what the ear barely weighs.
-    loudnessRate = sampleRate;
-    kShelf.set (Dsp::Biquad::HighShelf, sampleRate, 1681.0f, 0.7071f, 4.0f);
-    kHighPass.set (Dsp::Biquad::HighPass, sampleRate, 38.0f, 0.5f);
-    kShelf.reset();
-    kHighPass.reset();
     ParamSnapshot p;
     snapshot (p);
     secFilterGain = p[(size_t) P::SecFilterMod] > 0.5f ? 1.0f : 0.0f;
@@ -270,7 +300,7 @@ void ReanimaProcessor::timerCallback()
 
     // Modo directo: the delay the host compensates changes with it (told from here, the message thread)
     // and so does the valve or the limiter switched on or off (14-12-2026: off, they add no delay)
-    if (const bool direct = paramValue (P::MstDirect) > 0.5f; direct != directShown)
+    if (const bool direct = limiterMode() == P::LimiterDirect; direct != directShown)
     {
         directShown = direct;
         directWanted.store (direct);
@@ -437,7 +467,7 @@ double ReanimaProcessor::loopBeatsNow() const
 //    30 ms apart (two hits closer than that are one: a flam, a hit and its echo);
 //  - Rejilla: the bar divided as División says, from the loop's length in beats (a bar of 4); each line moves
 //    back to a hit that begins up to 12 ms before it, so that no slice starts after its hit's attack;
-//  - A mano: the markers the user placed (saved with the project).
+//  - MANUAL: the markers the user placed (saved with the project).
 // Always from the start, at most 128 (a key each from Primera nota).
 void ReanimaProcessor::updateSlices()
 {
@@ -1711,7 +1741,6 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             juce::Thread::sleep (5);
         serviceRubber();
     }
-    matchLoudness (buffer);
     mixPreview (buffer);
     measureOutput (buffer);     // the meter shows the level that enters the output stage (its 0 dB leaves at -4 dBFS)
     masterStage.setSettings (MasterStage::settingsFrom (audioParams.data(), &engine.globalModNow));
@@ -1742,7 +1771,51 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             diagnostics->badSamples.fetch_add (1, std::memory_order_relaxed);
         }
     }
+    measureCorrelation (buffer);
     audioSamplesDone.fetch_add (buffer.getNumSamples(), std::memory_order_release);
+}
+
+// The correlation of what leaves the plugin (16-12-2026, the bar under STEREO WIDTH): the mean of L*L, R*R and L*R,
+// each block's folded into a running mean of about 300 ms (three multiply-adds a sample, no allocation, no lock).
+// The editor reads the three and works out L*R / sqrt (L*L * R*R) (correlationNow).
+void ReanimaProcessor::measureCorrelation (const juce::AudioBuffer<float>& buffer) noexcept
+{
+    const int n = buffer.getNumSamples();
+    if (n <= 0 || buffer.getNumChannels() < 2)
+        return;
+    const float* l = buffer.getReadPointer (0);
+    const float* r = buffer.getReadPointer (1);
+    double ll = 0.0, rr = 0.0, lr = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        ll += (double) l[i] * l[i];
+        rr += (double) r[i] * r[i];
+        lr += (double) l[i] * r[i];
+    }
+    const double keep = std::exp (-(double) n / (0.3 * std::max (1.0, getSampleRate())));
+    corrMean[0] = keep * corrMean[0] + (1.0 - keep) * ll / n;
+    corrMean[1] = keep * corrMean[1] + (1.0 - keep) * rr / n;
+    corrMean[2] = keep * corrMean[2] + (1.0 - keep) * lr / n;
+    for (int k = 0; k < 3; ++k)
+    {
+        if (std::abs (corrMean[(size_t) k]) < 1.0e-30)       // a long silence: zero, never tiny numbers that crawl
+            corrMean[(size_t) k] = 0.0;
+        corrShared[(size_t) k].store ((float) corrMean[(size_t) k], std::memory_order_relaxed);
+    }
+}
+
+ReanimaProcessor::Correlation ReanimaProcessor::correlationNow() const noexcept
+{
+    const float ll = corrShared[0].load (std::memory_order_relaxed), rr = corrShared[1].load (std::memory_order_relaxed),
+                lr = corrShared[2].load (std::memory_order_relaxed);
+    Correlation c;
+    c.levelDb = juce::Decibels::gainToDecibels (std::sqrt (0.5f * (ll + rr)), -120.0f);
+    c.active = c.levelDb > -60.0f;                  // under -60 dBFS: silence, the bar goes out instead of reading 0
+    // one side alone: 0, as correlation meters read it (the sides have nothing in common; summed to mono it does not
+    // cancel, it is only one-sided)
+    const float both = ll * rr;
+    c.value = both > 1.0e-20f ? juce::jlimit (-1.0f, 1.0f, lr / std::sqrt (both)) : 0.0f;
+    return c;
 }
 
 void ReanimaProcessor::serviceKey()
@@ -2378,7 +2451,7 @@ MasterStage::Settings MasterStage::settingsFrom (const float* p, const std::arra
     s.dense = p[P::MstCircuit] > 1.5f;
     s.colour = juce::jlimit (0, 2, (int) std::lround (p[P::MstColour]));
     s.outputDb = p[P::MstOutput];
-    s.limiterOn = p[P::MstLimiterOn] > 0.5f;
+    s.limiterOn = P::limiterModeOf (p[P::MstLimiter]) != P::LimiterOff;     // Directo too: its own short limiter
     s.ceilingDb = p[P::MstCeiling];
     return s;
 }
@@ -2459,82 +2532,6 @@ void ReanimaProcessor::runMaster (float* l, float* r, int n) noexcept
         directFade += count;
         start += count;
     }
-}
-
-// A/B at the same loudness: the loudness of what each setting plays is followed (K-weighted mean
-// square over a few seconds, only while something sounds), and the louder one is turned down to
-// the other's. Never up: matching never takes the output nearer to clipping.
-void ReanimaProcessor::matchLoudness (juce::AudioBuffer<float>& buffer) noexcept
-{
-    const int n = buffer.getNumSamples();
-    if (n == 0 || buffer.getNumChannels() < 2)
-        return;
-
-    double sum = 0.0;
-    for (int i = 0; i < n; ++i)
-    {
-        const float l = kHighPass.process (0, kShelf.process (0, buffer.getSample (0, i)));
-        const float r = kHighPass.process (1, kShelf.process (1, buffer.getSample (1, i)));
-        sum += (double) l * l + (double) r * r;
-    }
-    const float meanSquare = (float) (sum / n);
-    const int slot = audioSlot.load (std::memory_order_relaxed);
-    if (meanSquare > 1.0e-7f)                       // -70 dB: silence does not count
-    {
-        auto& loudness = slotLoudness[(size_t) slot];
-        const float old = loudness.load (std::memory_order_relaxed);
-        const float a = 1.0f - std::exp (-(float) n / (3.0f * (float) loudnessRate));
-        loudness.store (old <= 0.0f ? meanSquare : old + (meanSquare - old) * a, std::memory_order_relaxed);
-    }
-
-    float target = 1.0f;
-    const float mine = slotLoudness[(size_t) slot].load (std::memory_order_relaxed);
-    const float other = slotLoudness[(size_t) (1 - slot)].load (std::memory_order_relaxed);
-    if (matchLevels.load (std::memory_order_relaxed) && mine > 0.0f && other > 0.0f)
-        target = std::min (1.0f, std::sqrt (other / mine));
-    matchGain.store (target, std::memory_order_relaxed);
-
-    if (target != 1.0f || appliedMatch != 1.0f)
-    {
-        buffer.applyGainRamp (0, 0, n, appliedMatch, target);
-        buffer.applyGainRamp (1, 0, n, appliedMatch, target);
-    }
-    appliedMatch = target;
-}
-
-void ReanimaProcessor::compareSelect (int slot)
-{
-    slot = juce::jlimit (0, 1, slot);
-    dropDice();
-    commitHistory();
-    ParamSnapshot now;
-    snapshot (now);
-    const auto curve = currentCurve();
-
-    if (! slotsUsed)
-    {
-        slots = { now, now };
-        slotCurves = { curve, curve };
-        slotLoudness[0].store (0.0f);
-        slotLoudness[1].store (0.0f);
-        slotsUsed = true;
-    }
-    if (slot == activeSlot)
-        return;
-
-    // What was done in this setting stays in it; the other comes back as one step of the history.
-    slots[(size_t) activeSlot] = now;
-    slotCurves[(size_t) activeSlot] = curve;
-    Step step;
-    step.before = now;
-    step.after = slots[(size_t) slot];
-    step.curveBefore = curve;
-    step.curveAfter = slotCurves[(size_t) slot];
-    pushStep (step);
-    restore (history.back(), true);
-
-    activeSlot = slot;
-    audioSlot.store (slot);
 }
 
 void ReanimaProcessor::measureOutput (const juce::AudioBuffer<float>& buffer) noexcept
@@ -2872,8 +2869,6 @@ void ReanimaProcessor::keepLingering()
 void ReanimaProcessor::install (std::shared_ptr<SampleData> data, bool applyDetectedValues, bool sameSound)
 {
     uiSample = data;
-    slotLoudness[0].store (0.0f);
-    slotLoudness[1].store (0.0f);
 
     {
         const juce::SpinLock::ScopedLockType lock (swapLock);
@@ -2981,7 +2976,7 @@ void ReanimaProcessor::applyDetected (const SampleData& data)
 // Fijar ADSR (closed, the envelope stays too). A project or a preset never comes through here.
 void ReanimaProcessor::startFresh()
 {
-    constexpr int keep[] = { P::Volume, P::Pan, P::MonoOut, P::MonoBass, P::SnapC, P::EnvLock, P::MstDirect,
+    constexpr int keep[] = { P::Volume, P::Width, P::MonoOut, P::MonoBass, P::SnapC, P::EnvLock,
                              P::PolyMode, P::Glide, P::BendRange, P::AtAmount, P::VibDepth, P::VibRate, P::VelAmp };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
     const bool lockEnvelope = paramValue (P::EnvLock) > 0.5f;
@@ -2990,9 +2985,14 @@ void ReanimaProcessor::startFresh()
         return std::find (std::begin (keep), std::end (keep), i) != std::end (keep)
             || (lockEnvelope && std::find (std::begin (envelope), std::end (envelope), i) != std::end (envelope));
     };
+    // the limiter back on, as Directo if it was (how the player plays live; before 16-12-2026, Directo was kept and
+    // Limitador went back on)
+    const bool direct = limiterMode() == P::LimiterDirect;
     for (int i = 0; i < P::FxSlotBase; ++i)
         if (! kept (i) && i != P::Reverse)          // Reverse is already off (loadSample): a change would reload
             setParam (i, P::defs()[(size_t) i].def);
+    if (direct)
+        setParam (P::MstLimiter, (float) P::LimiterDirect);
     for (int slot = 0; slot < P::numFxSlots; ++slot)
         if (paramValue (P::fxType (slot)) > 0.5f)
             setFxSlotType (slot, Fx::Empty);
@@ -4112,15 +4112,13 @@ void setupWith (Get&& get, Set&& set, Type&& setType, const SampleData* sample, 
                 const std::vector<Factory::Setting>& values, const std::vector<std::pair<int, float>>& effects,
                 const std::vector<Factory::FxSetting>& fx, bool keepEnvelope)
 {
-    constexpr int keep[] = { P::StartPos, P::EndPos, P::LoopStart, P::LoopEnd, P::Volume, P::Pan, P::MonoOut, P::EnvLock,
+    constexpr int keep[] = { P::StartPos, P::EndPos, P::LoopStart, P::LoopEnd, P::Volume, P::Width, P::MonoOut, P::EnvLock,
                              P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR, P::TransientMs, P::MonoBass,
                              P::PlayMode, P::LoopWarp, P::LoopSync, P::LoopBeats, P::LoopAlgo,
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
                              P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv, P::SliceShot, P::SliceShotPick, P::SliceShotHold,
                              // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
                              P::ExprCC, P::KeySnap,
-                             // how the player plays live (13-12-2026): Modo directo
-                             P::MstDirect,
                              // the key of the song: a preset or the dice play in it (one that names a key still sets it)
                              P::KeySource, P::KeyRoot, P::KeyScale };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
@@ -4130,9 +4128,14 @@ void setupWith (Get&& get, Set&& set, Type&& setType, const SampleData* sample, 
             || (keepEnvelope && std::find (std::begin (envelope), std::end (envelope), i) != std::end (envelope));
     };
 
+    // how the player plays live (13-12-2026): Directo stays; otherwise the limiter goes back on (16-12-2026: one
+    // choice now, as the two switches did before)
+    const bool direct = P::limiterModeOf (get (P::MstLimiter)) == P::LimiterDirect;
     for (int i = 0; i < P::FxSlotBase; ++i)
         if (! kept (i))
             set (i, P::defs()[(size_t) i].def);
+    if (direct)
+        set (P::MstLimiter, (float) P::LimiterDirect);
     if (sample != nullptr && ! keepEnvelope)
         detectedWith (set, *sample);
 
@@ -4662,6 +4665,55 @@ void ReanimaProcessor::finishDice()
     startNextDice();
 }
 
+// Up to version 6 (16-12-2026): the output's Pan (now Stereo Width; a pan has no faithful width, so it is dropped and the
+// sound comes centred at 100 %, the sound as it is), MASTER's two switches Limitador and Directo (now one choice:
+// Limitador on is True Peak, both on is Directo, Directo alone or both off is Apagado: no limiter, as they played),
+// and the matrix's "Pan" destination (each note's pan: those rows are emptied, the destinations after it move down one).
+void ReanimaProcessor::upgradeToVersion7 (juce::ValueTree& state)
+{
+    const auto valueOf = [&] (const char* id, float otherwise)
+    {
+        const auto child = state.getChildWithProperty ("id", id);
+        return child.isValid() ? (float) child.getProperty ("value") : otherwise;
+    };
+    const bool limiterOn = valueOf ("mstLimiterOn", 1.0f) > 0.5f, directOn = valueOf ("mstDirect", 0.0f) > 0.5f;
+    const int mode = ! limiterOn ? P::LimiterOff : directOn ? P::LimiterDirect : P::LimiterTruePeak;
+    for (const auto* old : { "pan", "mstLimiterOn", "mstDirect" })
+        for (auto child = state.getChildWithProperty ("id", old); child.isValid(); child = state.getChildWithProperty ("id", old))
+            state.removeChild (child, nullptr);
+    auto limiter = state.getChildWithProperty ("id", P::defs()[P::MstLimiter].id);
+    if (! limiter.isValid())
+    {
+        limiter = juce::ValueTree ("PARAM");
+        limiter.setProperty ("id", P::defs()[P::MstLimiter].id, nullptr);
+        state.appendChild (limiter, nullptr);
+    }
+    limiter.setProperty ("value", (float) mode, nullptr);
+    // STEREO WIDTH at 100 % (the sound as it is), written: a parameter missing from a state keeps the instance's value
+    auto width = state.getChildWithProperty ("id", P::defs()[P::Width].id);
+    if (! width.isValid())
+    {
+        width = juce::ValueTree ("PARAM");
+        width.setProperty ("id", P::defs()[P::Width].id, nullptr);
+        state.appendChild (width, nullptr);
+    }
+    width.setProperty ("value", 100.0f, nullptr);
+    constexpr int oldPan = 3;
+    for (int row = 0; row < P::numSlots; ++row)
+        if (auto dest = state.getChildWithProperty ("id", P::defs()[(size_t) (P::slotBase (row) + 1)].id); dest.isValid())
+        {
+            const int d = juce::roundToInt ((float) dest.getProperty ("value"));
+            if (d == oldPan)
+            {
+                dest.setProperty ("value", (float) P::DstNone, nullptr);
+                if (auto amount = state.getChildWithProperty ("id", P::defs()[(size_t) (P::slotBase (row) + 2)].id); amount.isValid())
+                    amount.setProperty ("value", 0.0f, nullptr);
+            }
+            else if (d > oldPan)
+                dest.setProperty ("value", (float) (d - 1), nullptr);
+        }
+}
+
 void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     const Diagnostics::Operation operation ("Abrir un proyecto o preset");
@@ -4709,6 +4761,8 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (version < 6)
         if (auto density = state.getChildWithProperty ("id", P::defs()[P::ArpDensity].id); density.isValid())
             density.setProperty ("value", 0.0f, nullptr);
+    if (version < 7)
+        upgradeToVersion7 (state);
     apvts.replaceState (state);
     // STEP FX's lanes for the audio thread now (an offline render may start before the timer runs), templates too
     stepFxText = apvts.state.getProperty ("stepFxPattern").toString();

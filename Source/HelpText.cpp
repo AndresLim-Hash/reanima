@@ -157,7 +157,7 @@ const char* controlHelp (int index)
                                    "Apagado, suena mientras mantienes una tecla.\n"
                                    "LOOP Normal.";
         case LoopWinLen:    return "Ventana: toca sólo una parte del loop, de 1/32 a 4 compases, en bucle y a tempo. Completo: el loop entero. "
-                                   "Arrastra la ventana sobre la forma de onda para moverla; en EDICIÓN, sus bordes son INICIO y FINAL.\n"
+                                   "Arrastra la ventana sobre la forma de onda para moverla; en el editor (Editar, en SONIDO), sus bordes son INICIO y FINAL.\n"
                                    "LOOP Normal.";
         case LoopWinPos:    return "Dónde empieza la Ventana, en tiempos desde el principio del loop. Al arrastrarla se pega a semicorcheas (Alt: libre).\n"
                                    "LOOP Normal, con una Ventana elegida.";
@@ -166,7 +166,7 @@ const char* controlHelp (int index)
         case SliceBy:       return "Cortes: dónde se corta el loop en Slice.\n"
                                    "Transitorios: en cada golpe detectado (Sensibilidad decide cuántos).\n"
                                    "Rejilla: en partes iguales (División).\n"
-                                   "A mano: tus marcadores (doble clic en la onda añade o quita; arrastra para mover).";
+                                   "MANUAL: tus marcadores (doble clic en la onda añade o quita; arrastra para mover).";
         case SliceDivision: return "Tamaño de cada trozo con Cortes en Rejilla: 1/16 da cuatro trozos por tiempo. Cada corte se adelanta al golpe más cercano "
                                    "para no partir un ataque.";
         case SliceSensitivity: return "Más alto corta también en los golpes suaves (más trozos); más bajo, sólo en los fuertes.\n"
@@ -183,7 +183,7 @@ const char* controlHelp (int index)
                                    "esa forma, y los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su "
                                    "cama mientras pulsas y tu ADSR lo remodela, como en ONE SHOT; cada trozo tarda 1-2 s en prepararse. Se "
                                    "enciende solo al mover Ataque, Decay, Sustain, Curva o Fundido; Detectado vuelve a Tal cual.";
-        case SliceShotPick: return "El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de EDICIÓN). Las flechas "
+        case SliceShotPick: return "El trozo que tocan todas las teclas con Trozo ONE SHOT, en el orden de las teclas (el de la tira del editor). Las flechas "
                                    "lo cambian de uno en uno y dan la vuelta en los extremos; las notas que ya suenan siguen con el suyo.";
 
         // TIMBRE
@@ -240,15 +240,18 @@ const char* controlHelp (int index)
         case UniWidth:      return "Ancho: separación estéreo de las Voces.\nCon Voces por encima de 1.";
 
         // SALIDA
-        case Volume:        return "Volumen general, después de los efectos y antes de MASTER (pestaña FX). Empieza en -6 dB para dejar sitio a acordes y efectos. "
+        case Volume:        return "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. "
                                    "El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar.";
-        case Pan:           return "Posición en el estéreo.";
+        case Width:         return "Stereo Width: abre o cierra el estéreo sin tocar el centro (Mid/Side). 100 %: el sonido tal cual, sin "
+                                   "ningún cambio. 0 %: mono. Más de 100 %: más ancho, hasta 150 %. La suma en mono no cambia nunca. Va antes "
+                                   "de Graves mono, que deja el bajo en mono por ancho que sea. La barra de fase, bajo Mono, mide la "
+                                   "correlación de la salida: verde a la derecha, seguro en mono; rojo a la izquierda, se cancela al sumar a mono.";
         case MonoBass:      return "Graves mono: por debajo de esta frecuencia el sonido sale en mono, para que los graves suenen sólidos y no se cancelen en mono. "
                                    "0 lo desactiva.";
         case MonoOut:       return "Mono: suma los dos canales en uno, después de los efectos. Para comprobar cómo suena en mono o centrar el sonido.";
 
         // EDICIÓN
-        case EndPos:        return "Final: dónde termina el sample (la línea FINAL de EDICIÓN). En el motor A, si tu envolvente pide más, Reanima sigue "
+        case EndPos:        return "Final: dónde termina el sample (la línea FINAL del editor). En el motor A, si tu envolvente pide más, Reanima sigue "
                                    "el sonido desde ahí; en B y D con Sostenido, su fuente de sostenido toma el relevo antes del Final.\n"
                                    "Motores A, B, C y D (en LOOP, FINAL es el final de la Ventana).";
         case FadeIn:        return "Fundido entrada: fundido al empezar la nota, desde el Inicio. Quita el clic de empezar en mitad de un sonido.\nMotores A, B, C y D.";
@@ -260,7 +263,7 @@ const char* controlHelp (int index)
         case LoopEnd:       return "Fin bucle: dónde termina la zona que se repite, dentro de INICIO y FINAL. También se arrastra la línea verde de la forma de onda.\n"
                                    "Motores A, B, C y D, con Bucle On.";
         case LoopXfade:     return "Cruce: fundido entre el final y el principio del bucle, para que el salto no se oiga. De 30 a 60 ms suele bastar. "
-                                   "En LOOP, el cruce de la Ventana al volver de FINAL a INICIO (el asa verde antes de FINAL en EDICIÓN).\n"
+                                   "En LOOP, el cruce de la Ventana al volver de FINAL a INICIO (el asa verde antes de FINAL en el editor).\n"
                                    "Motor A con Bucle On (en B, C y D lo funden sus granos), y LOOP Normal con Ventana.";
         case SampleGain:    return "Ganancia: volumen del sample antes de todo lo demás.";
         case Normalize:     return "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.";
@@ -314,14 +317,14 @@ const char* controlHelp (int index)
 
         // TONALIDAD
         case KeySource:     return "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\n"
-                                   "A mano: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. "
+                                   "MANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. "
                                    "Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\n"
-                                   "Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a mano.\n"
+                                   "Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\n"
                                    "Con SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live.";
-        case KeyRoot:       return "Tónica de la tonalidad.\nCon Tonalidad de: A mano.";
+        case KeyRoot:       return "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL.";
         case KeyScale:      return "Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, "
                                    "escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.\n"
-                                   "Con Tonalidad de: A mano (las estimadas son mayor o menor).";
+                                   "Con Tonalidad de: MANUAL (las estimadas son mayor o menor).";
         case KeySnap:       return "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. "
                                    "Para improvisar sin notas falsas.\n"
                                    "Con CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\n"
@@ -396,30 +399,29 @@ const char* controlHelp (int index)
                                    "sobre la suma de las voces, después de los FX y antes del MASTER.";
         case StepFxStart:   return "Desde dónde cuentan los pasos. Transporte: los compases de la canción (con el DAW parado, como Libre). "
                                    "Cada nota: vuelven al primer paso con cada nota que tocas. Libre: un reloj propio que no se reinicia.";
-        case SecFilterMod:  return "Enciende o apaga la pestaña FILTRO · MOD entera: apagada, el filtro no actúa y ENV 2, los LFO y las macros "
-                                   "no modulan nada. Sale y entra con un fundido corto, sin clics.";
-        case SecChdSeq:     return "Enciende o apaga la pestaña CHD · ARP · SEQ entera: apagada, CHD y el arpegiador o secuenciador no actúan "
+        case SecFilterMod:  return "Enciende o apaga MOVIMIENTO (el interruptor de su pestaña): apagado, el filtro no actúa y ENV 2, los LFO y las macros "
+                                   "no modulan nada; la MATRIZ tiene su propio interruptor. Sale y entra con un fundido corto, sin clics.";
+        case SecChdSeq:     return "Enciende o apaga GENERADOR (el interruptor de su pestaña): apagado, CHD y el arpegiador o secuenciador no actúan "
                                    "y las teclas suenan tal cual (sus propios botones no cambian). El teclado bajo la ventana no depende de él: "
-                                   "lo abre y lo cierra el botón del teclado de la cabecera.";
+                                   "lo abre y lo cierra el botón del teclado, junto a Deshacer.";
         case SecMatrix:     return "Enciende o apaga la MATRIZ entera: apagada, ninguna fila modula nada. Sale y entra con un fundido corto, sin clics.";
         case StepFxX:       return "El pad XY de STEP FX, de izquierda a derecha: mueve los dos destinos que elijas para X "
                                    "(la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX).";
         case StepFxY:       return "El pad XY de STEP FX, de abajo arriba: mueve los dos destinos que elijas para Y "
                                    "(la Profundidad, el Deslizar o el Swing de un carril, o la Mezcla de todo STEP FX).";
-        case SecFx:         return "Enciende o apaga la pestaña FX entera (cadena Main y los dos buses): apagada, el sonido pasa limpio al STEP FX y al MASTER. "
+        case SecFx:         return "Enciende o apaga FX (el interruptor de su pestaña: la cadena Main y los dos buses): apagado, el sonido pasa limpio al STEP FX y al MASTER. "
                                    "Cruza con un fundido corto, sin clics.";
         case MstColour:     return "Color de Denso: qué parte del sonido satura su vía paralela. Graves: el bajo engorda. Plano: todo. "
                                    "Agudos: brillo y aire arriba. Sólo actúa con el circuito Denso.";
         case MstAmount:     return "Amount: cuánta válvula (armónicos, cuerpo, picos redondeados). Hasta un tercio es sutil; al máximo se nota sin llegar a distorsión dura. "
-                                   "Actúa más cuanto más alto entra el sonido.";
+                                   "Actúa más cuanto más alto entra el sonido. En SALIDA es la franja de color bajo «Válvula» (doble clic: 22 %).";
         case MstCharacter:  return "Character: el color de la válvula, con el mismo volumen. Transparent: limpia. Warm: cálida y redonda. "
                                    "Body: además empuja los graves, más cuerpo abajo.";
         case MstOutput:     return "Output: ganancia después de la válvula y antes del limitador. 0 dB no cambia nada.";
-        case MstLimiterOn:  return "Limitador: ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el volumen con suavidad, "
-                                   "sin recortar. Por debajo del Techo no actúa.";
-        case MstDirect:     return "Directo: para tocar en vivo con el menor retraso. La salida se retrasa 1 ms en vez de 3 ms "
-                                   "(el sobremuestreo pasa a fase mínima y el limitador mira menos por delante). El host compensa el "
-                                   "cambio solo. Apagado, el MASTER de siempre; encendido, compáralo de oído antes de grabar.";
+        case MstLimiter:    return "Limitador: Apagado, LIMITER (True Peak) o DIRECT (uno u otro, nunca los dos). LIMITER: ningún pico, tampoco "
+                                   "entre muestras, pasa del Techo; mira 1,5 ms por delante y baja el volumen con suavidad. DIRECT: todo "
+                                   "el MASTER rápido para tocar en vivo, la salida se retrasa cerca de 1 ms en vez de 3 ms (el limitador "
+                                   "mira 0,75 ms por delante y la válvula pasa a fase mínima). El host compensa el cambio solo.";
         case MstCeiling:    return "Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming.";
         default:            return "";
     }
@@ -444,7 +446,7 @@ const char* matrixHelp (int part)
     switch (part)
     {
         case 0:  return "Fuente: lo que mueve. LFO 1-3, Env 2, Env Amp, Velocidad, Nota, Mod Wheel, Aftertouch, Macro 1-4, Aleatorio (un valor por nota), "
-                        "Sidechain (otra pista, ajustes a la derecha) o Expresión (el pedal).";
+                        "Sidechain (otra pista; sus ajustes, en el ⚙ junto a su ficha) o Expresión (el pedal).";
         case 1:  return "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. "
                         "Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, "
                         "Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, "

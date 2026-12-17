@@ -9,7 +9,7 @@ namespace
 constexpr const char* lfoDivs = "1/32|1/16T|1/16|1/8T|1/8|1/4T|1/4|1/2|1 comp|2 comp|4 comp";
 constexpr const char* lfoShapes = "Seno|Triángulo|Sierra ↑|Sierra ↓|Cuadrada|S&H|Deriva";
 constexpr const char* sources = "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión";
-constexpr const char* dests = "—|Tono|Volumen|Pan|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character";
+constexpr const char* dests = "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character";
 
 using K = Def::Kind;
 
@@ -66,7 +66,8 @@ std::array<Def, Count> buildDefs()
     f (UniBlend, "uniBlend", "Blend", 0, 1, 0.5f);
     f (UniWidth, "uniWidth", "Ancho", 0, 1, 0.8f);
     f (Volume, "volume", "Volumen", -60, 12, -6, -6, "dB");     // room for chords and effects
-    f (Pan, "pan", "Pan", -1, 1, 0);
+    // 16-12-2026: STEREO WIDTH instead of Pan (Mid/Side: 0 % mono, 100 % the sound as it is, 150 % the sides one and a half)
+    f (Width, "stereoWidth", "Stereo Width", 0, 150, 100, 0, "%", 1);
     b (MonoOut, "monoOut", "Mono", false);
     b (EnvLock, "envLock", "Fijar ADSR", false);
     c (EnvMode, "envMode", "Modo ADSR", "Remodelar el sample|Sintetizador");
@@ -174,7 +175,6 @@ std::array<Def, Count> buildDefs()
     b (SliceShot, "sliceShot", "Trozo ONE SHOT", false);
     f (SliceShotPick, "sliceShotPick", "Trozo elegido", 1, 128, 1, 0, "", 1);
     b (SliceShotHold, "sliceShotHold", "Sostener", false);
-    b (MstDirect, "mstDirect", "Directo", false);
 
     f (FxMainLevel, "fxMainLevel", "Main nivel", 0, 1, 1);
     f (FxBus1Send, "fxBus1Send", "Envío Bus 1", 0, 1, 0);
@@ -193,7 +193,7 @@ std::array<Def, Count> buildDefs()
     c (LoopAlgo, "loopAlgo", "Calidad", "Auto|Beats|Complex|Complex Pro|Rubber Band");
     c (LoopKind, "loopKind", "Modo loop", "Normal|Slice");
     f (LoopBpm, "loopBpm", "BPM original", 0, 250, 0, 0, "", 0.01f);
-    c (SliceBy, "sliceBy", "Cortes", "Transitorios|Rejilla|A mano");
+    c (SliceBy, "sliceBy", "Cortes", "Transitorios|Rejilla|MANUAL");
     c (SliceDivision, "sliceDivision", "División", "1 compás|1/2|1/4|1/8|1/16|1/32", 3);
     f (SliceSensitivity, "sliceSensitivity", "Sensibilidad", 0, 1, 0.5f);
     f (SliceStart, "sliceStart", "Primera nota", 24, 96, 60, 0, "", 1);
@@ -204,7 +204,7 @@ std::array<Def, Count> buildDefs()
     b (MechPerHit, "mechPerHit", "Mecanismo por golpe", false);
     c (LoopWinLen, "loopWinLen", "Ventana", "Completo|4 comp.|2 comp.|1 comp.|1/2|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16|1/16T|1/32");
     f (LoopWinPos, "loopWinPos", "Posición", 0, 64, 0, 0, "tiempos");
-    c (KeySource, "keySource", "Tonalidad de", "A mano|Sample|MIDI|Audio externo");
+    c (KeySource, "keySource", "Tonalidad de", "MANUAL|Sample|MIDI|Audio externo");
     c (KeyRoot, "keyRoot", "Tónica", "Do|Do#|Re|Re#|Mi|Fa|Fa#|Sol|Sol#|La|La#|Si");
     c (KeyScale, "keyScale", "Escala", "Mayor|Menor|Dórica|Frigia|Lidia|Mixolidia|Locria|Menor armónica|Menor melódica|Pentatónica mayor|Pentatónica menor|Blues menor|Blues mayor|Mayor armónica|Frigia dominante|Lidia dominante|Alterada|Lidia aumentada|Dórica #4|Locria natural 2|Mixolidia b6|Doble armónica|Húngara menor|Húngara mayor|Napolitana menor|Napolitana mayor|Enigmática|Persa|Árabe|Tonos enteros|Disminuida (tono-semitono)|Disminuida (semitono-tono)|Aumentada|Bebop dominante|Bebop mayor|Hirajoshi|In-sen|Iwato|Kumoi|Pelog|Egipcia|Prometeo|Cromática");
     b (ArpOn, "arpOn", "Arp/Seq", false);
@@ -231,10 +231,10 @@ std::array<Def, Count> buildDefs()
     f (VelAttack, "velAttack", "Vel → Ataque", 0, 1, 0);
     c (GrainSync, "grainSync", "Ritmo", "Libre|1/4|1/8|1/8T|1/16|1/16T|1/32");
     b (MstValveOn, "mstValveOn", "Válvula", false);
-    f (MstAmount, "mstAmount", "Amount", 0, 100, 35, 0, "%");
+    f (MstAmount, "mstAmount", "Amount", 0, 100, 22, 0, "%");     // 22 % since 17-12-2026 (the user's choice; was 35)
     f (MstCharacter, "mstCharacter", "Character", 0, 100, 50, 0, "%");
     f (MstOutput, "mstOutput", "Output", -24, 12, 0, 0, "dB");
-    b (MstLimiterOn, "mstLimiterOn", "Limitador", true);
+    c (MstLimiter, "mstLimiter", "Limitador", "Apagado|LIMITER|DIRECT", 1);
     f (MstCeiling, "mstCeiling", "Techo", -12, -0.1f, -1, 0, "dBTP");
     b (KeySnap, "keySnap", "Ajustar a la escala", false);
     c (ExprCC, "exprCC", "CC de expresión", "CC11|CC4|CC7|CC1|CC2");
@@ -261,8 +261,8 @@ std::array<Def, Count> buildDefs()
     b (ChdPerStep, "chdPerStep", "Acordes por paso", false);
     c (ChdButtons, "chdButtons", "Botones del teclado", "Hold|Latch");
     f (ChdOctave, "chdOctave", "Octava", -3, 3, 0, 0, "oct", 1);
-    b (SecChdSeq, "secChdSeq", "CHD · ARP · SEQ", true);
-    b (SecFilterMod, "secFilterMod", "FILTRO · MOD", true);
+    b (SecChdSeq, "secChdSeq", "GENERADOR", true);
+    b (SecFilterMod, "secFilterMod", "MOVIMIENTO", true);
     b (SecMatrix, "secMatrix", "MATRIZ", true);
     b (SecFx, "secFx", "FX", true);
     f (StepFxX, "stepFxX", "XY: X", 0, 1, 1);
@@ -345,7 +345,7 @@ static juce::String hostName (int index)
         return "Voces " + name;
     if (index == SampleGain || index == StartPos || index == EndPos)
         return "Sample " + name;
-    if (index >= MstValveOn && index <= MstCeiling || index == MstCircuit || index == MstColour || index == MstDirect)
+    if (index >= MstValveOn && index <= MstCeiling || index == MstCircuit || index == MstColour)
         return "Master " + name;
     if (matrixRowOf (index) >= 0)
         return "Mod " + juce::String (1 + matrixRowOf (index)) + " " + name;

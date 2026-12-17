@@ -7,6 +7,7 @@
 #include "Mechanism.h"
 #include "Dice.h"
 #include "ChdKeysPanel.h"
+#include "NuevaUi.h"
 
 namespace
 {
@@ -22,7 +23,8 @@ const juce::Rectangle<int> presetCard { 132, 9, 332, 42 };
 const juce::Rectangle<int> sampleCard { 472, 9, 340, 42 };
 const juce::Rectangle<int> engineCard { 820, 9, margin + pageWidth - 820, 42 };
 constexpr int engineLabelWidth = 64;
-constexpr float minScale = 0.6f, maxScale = 2.0f;
+// 16-12-2026, the user: the smallest size is 80 % (at 60 % texts of 9.5 px no longer fitted their room)
+constexpr float minScale = 0.8f, maxScale = 2.0f;
 
 // Settings of the editor that are not part of a project, like its size.
 juce::PropertiesFile& settings()
@@ -42,6 +44,24 @@ juce::PropertiesFile& settings()
 
 //==============================================================================
 void HeaderBar::paint (juce::Graphics& g)
+{
+    drawBrand (g);
+
+    for (const auto card : { presetCard, sampleCard, engineCard })
+    {
+        g.setColour (Theme::well);
+        g.fillRoundedRectangle (card.toFloat(), 7.0f);
+        g.setColour (Theme::panelEdge);
+        g.drawRoundedRectangle (card.toFloat().reduced (0.5f), 7.0f, 1.0f);
+    }
+
+    g.setColour (Theme::dim);
+    g.setFont (Theme::caps (11.0f));
+    g.drawText ("MOTOR", engineCard.withWidth (engineLabelWidth).withTrimmedLeft (12), juce::Justification::centredLeft);
+}
+
+// REANIMA with its halo, and BLACKPANDA with the version under it (the Clásica's header and the Nueva's).
+void HeaderBar::drawBrand (juce::Graphics& g)
 {
     const auto logoFont = Theme::font (24.0f, true).withExtraKerningFactor (0.14f);
     g.setColour (Theme::text);
@@ -74,18 +94,6 @@ void HeaderBar::paint (juce::Graphics& g)
     // the version as it is called (09-12-2026): 3.0, not 3.0.0 (a patch number shows only when it is not 0)
     static const juce::String version = [] { juce::String v (JucePlugin_VersionString); return v.endsWith (".0") && v.retainCharacters (".").length() == 2 ? v.dropLastCharacters (2) : v; }();
     g.drawFittedText (P::u8 ("BLACKPANDA  ·  v") + version, 14, 35, 180, 14, juce::Justification::centredLeft, 1, 0.7f);
-
-    for (const auto card : { presetCard, sampleCard, engineCard })
-    {
-        g.setColour (Theme::well);
-        g.fillRoundedRectangle (card.toFloat(), 7.0f);
-        g.setColour (Theme::panelEdge);
-        g.drawRoundedRectangle (card.toFloat().reduced (0.5f), 7.0f, 1.0f);
-    }
-
-    g.setColour (Theme::dim);
-    g.setFont (Theme::caps (11.0f));
-    g.drawText ("MOTOR", engineCard.withWidth (engineLabelWidth).withTrimmedLeft (12), juce::Justification::centredLeft);
 }
 
 //==============================================================================
@@ -146,7 +154,7 @@ PresetBar::PresetBar (ReanimaProcessor& p) : proc (p)
     riskButton.onClick = [this] { showRiskMenu(); };
     riskButton.setColour (juce::TextButton::textColourOffId, Theme::dim);
     showRisk();
-    for (auto* b : { &previous, &name, &next, &save, &riskButton })
+    for (juce::Component* b : std::initializer_list<juce::Component*> { &previous, &name, &next, &save, &riskButton })
         addAndMakeVisible (b);
     addAndMakeVisible (dice);
     refresh();
@@ -185,12 +193,40 @@ void PresetBar::showRiskMenu()
     });
 }
 
+void PresetBar::SaveButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    getLookAndFeel().drawButtonBackground (g, *this, findColour (juce::TextButton::buttonColourId), over, down);
+    // the floppy disk: its body with a corner cut, the metal shutter on top and the label below
+    const float s = std::min (15.0f, (float) std::min (getWidth(), getHeight()) - 8.0f);
+    const auto box = juce::Rectangle<float> (s, s).withCentre (getLocalBounds().toFloat().getCentre());
+    const float cut = s * 0.22f;
+    juce::Path body;
+    body.startNewSubPath (box.getX(), box.getY());
+    body.lineTo (box.getRight() - cut, box.getY());
+    body.lineTo (box.getRight(), box.getY() + cut);
+    body.lineTo (box.getRight(), box.getBottom());
+    body.lineTo (box.getX(), box.getBottom());
+    body.closeSubPath();
+    const auto ink = over || down ? Theme::text : Theme::text.withAlpha (0.82f);
+    g.setColour (ink);
+    g.fillPath (body.createPathWithRoundedCorners (1.6f));
+    const auto hole = Theme::panel;
+    g.setColour (hole);
+    // shutter (with its slot) and label
+    auto shutter = juce::Rectangle<float> (box.getX() + s * 0.24f, box.getY() + s * 0.08f, s * 0.46f, s * 0.3f);
+    g.fillRoundedRectangle (shutter, 1.0f);
+    g.setColour (ink);
+    g.fillRect (shutter.withTrimmedLeft (shutter.getWidth() * 0.62f).reduced (0.0f, s * 0.06f).withWidth (s * 0.09f));
+    g.setColour (hole);
+    g.fillRoundedRectangle (juce::Rectangle<float> (box.getX() + s * 0.16f, box.getY() + s * 0.52f, s * 0.68f, s * 0.36f), 1.2f);
+}
+
 void PresetBar::resized()
 {
     auto r = getLocalBounds();
     previous.setBounds (r.removeFromLeft (24));
     r.removeFromLeft (4);
-    save.setBounds (r.removeFromRight (66));
+    save.setBounds (r.removeFromRight (26));
     r.removeFromRight (4);
     dice.setBounds (r.removeFromRight (26));
     r.removeFromRight (2);
@@ -203,6 +239,7 @@ void PresetBar::resized()
 
 void PresetBar::refresh()
 {
+    showRisk();         // (16-12-2026: the other interface's bar may have changed it)
     const auto current = proc.getPresetName();
     if (current != shown || name.getButtonText().isEmpty())
     {
@@ -851,12 +888,12 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     tabs.addTab (P::u8 ("CHD · ARP · SEQ"), Theme::bg, &arpPage, false);
     tabs.addTab ("FX", Theme::bg, &fxPage, false);
     tabs.addTab ("STEP FX", Theme::bg, &stepFxPage, false);
-    jassert (tabs.getNumTabs() == TabGuides::numTabs);
+    // (16-12-2026: these pages are never shown; their panels are moved into the Nueva's pages, see openNueva)
     const char* tabHelp[] = { "El alma del sonido: el sample, el motor, el timbre, la envolvente y la voz.", "Recorte, fundidos, bucle, ganancia y envolvente de pitch.", "Filtro, segunda envolvente, macros y LFO.",
                               "Conecta fuentes de modulación con destinos.", "Tonalidad, acordes (CHD), arpegiador y secuenciador.",
                               "Efectos: cadena Main y dos buses en paralelo.",
                               "Tres carriles de pasos que mueven efectos a ritmo, antes de MASTER." };
-    static_assert (std::size (tabHelp) == (size_t) TabGuides::numTabs, "a tooltip for each tab");
+    static_assert (std::size (tabHelp) == 7, "a tooltip for each tab");
     for (int i = 0; i < tabs.getNumTabs(); ++i)
     {
         auto* tab = tabs.getTabbedButtonBar().getTabButton (i);
@@ -890,49 +927,16 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     redoButton.setTooltip (P::u8 ("Vuelve a hacer lo deshecho."));
     undoButton.onClick = [this] { proc.undo(); };
     redoButton.onClick = [this] { proc.redo(); };
-    helpButton.setTooltip (P::u8 ("Ayuda: el tour de bienvenida, la guía rápida, la guía de cada pestaña, el calibrado del teclado MIDI y "
+    helpButton.setTooltip (P::u8 ("Ayuda: el tour de bienvenida, la guía rápida, la guía de cada página, el calibrado del teclado MIDI y "
                                   "el registro de errores (un punto rojo avisa de que hay una incidencia nueva). "
                                   "Con una guía abierta, la cierra."));
     helpButton.setColour (juce::TextButton::buttonColourId, Theme::accent.withAlpha (0.3f));
-    helpButton.onClick = [this]
-    {
-        if (guide->isRunning())
-        {
-            guide->stop();
-            return;
-        }
-        juce::PopupMenu menu;
-        menu.addItem (1, "Tour de bienvenida");
-        menu.addItem (2, P::u8 ("Guía rápida: tu primer sonido"));
-        menu.addSeparator();
-        for (int t = 0; t < TabGuides::numTabs; ++t)
-            menu.addItem (10 + t, P::u8 ("Guía de ") + TabGuides::tabName (t));
-        menu.addSeparator();
-        // The keyboard's calibration: velocity and pressure fitted to the user's keyboard, for every project.
-        menu.addItem (3, P::u8 ("Calibrar teclado MIDI..."), true, calibrationShown());
-        menu.addSeparator();
-        menu.addItem (4, P::u8 (Diagnostics::unseen() ? "Abrir registro de errores  (hay una incidencia nueva)" : "Abrir registro de errores"));
-        menu.addItem (5, P::u8 ("Abrir la carpeta del registro"));
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&helpButton), [this] (int r)
-        {
-            if (r == 1) startWelcome();
-            else if (r == 2) startQuickGuide();
-            else if (r == 4) Diagnostics::openLog();
-            else if (r == 5) Diagnostics::openFolder();
-            else if (r == 3) showCalibration (! calibrationShown());
-            else if (r >= 10) startTabGuide (r - 10);
-        });
-    };
+    helpButton.onClick = [this] { showHelpMenu (helpButton); };
     keysButton.setComponentID ("keys-panel");
     keysButton.setTooltip (P::u8 ("Muestra u oculta el teclado bajo la ventana: un teclado de sampler que puedes tocar con el ratón y que enseña "
                                   "las notas que suenan. Con CHD encendido muestra los botones de acorde y los grados. Se recuerda para "
                                   "todos los proyectos."));
-    keysButton.onClick = [this]
-    {
-        showChdPanel (! chdPanelShown);
-        settings().setValue ("keysPanel", chdPanelShown);
-        settings().saveIfNeeded();
-    };
+    keysButton.onClick = [this] { toggleKeysPanel(); };
     content.addAndMakeVisible (keysButton);
     content.addChildComponent (logDot);
     for (auto* b : { &undoButton, &redoButton, &helpButton })
@@ -941,21 +945,6 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
         content.addAndMakeVisible (b);
     }
 
-    // A/B: two settings of the sound, heard at the same loudness when "= nivel" is on.
-    slotA.setTooltip (P::u8 ("Ajuste A. Pulsa B para guardar aquí lo que suena y probar otra cosa en B; vuelve a A cuando quieras comparar. No toca el sample."));
-    slotB.setTooltip (P::u8 ("Ajuste B. La primera vez empieza igual que A; lo que cambies queda en B. Pulsa A y B para comparar."));
-    matchButton.setTooltip (P::u8 ("Iguala la sonoridad de A y B (medida como la norma EBU R128): el más fuerte se baja al nivel del otro, nunca se sube. Así ganas por sonar mejor, no por sonar más fuerte."));
-    slotA.onClick = [this] { proc.compareSelect (0); };
-    slotB.onClick = [this] { proc.compareSelect (1); };
-    matchButton.setClickingTogglesState (true);
-    matchButton.setToggleState (proc.matchLevels.load(), juce::dontSendNotification);
-    matchButton.onClick = [this] { proc.matchLevels.store (matchButton.getToggleState()); };
-    for (auto* b : { &slotA, &slotB, &matchButton })
-    {
-        b->setColour (juce::TextButton::textColourOffId, Theme::text);
-        b->setColour (juce::TextButton::buttonOnColourId, Theme::accent.withAlpha (0.55f));
-        content.addAndMakeVisible (b);
-    }
 
     buildPages();
     buildGuide();
@@ -972,6 +961,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     chdPanelShown = settings().getBoolValue ("keysPanel", true);       // a global preference, open the first time
     chdPanel->setVisible (chdPanelShown);
     keysButton.setToggleState (chdPanelShown, juce::dontSendNotification);
+    // the interface: the Nueva, with the panels built above moved into its pages (16-12-2026)
+    openNueva();
 
     setResizable (true, true);
     applySizeLimits();
@@ -1026,7 +1017,7 @@ void ReanimaEditor::buildPages()
     rail.row();
     meter = &rail.add (make<OutputMeter>());
     rail.row (82);
-    rail.add (make<Knob> (st, P::Pan));
+    rail.add (make<Knob> (st, P::Width));
     rail.row (82);
     rail.add (make<Knob> (st, P::MonoBass));
     rail.row (28);
@@ -1049,70 +1040,20 @@ void ReanimaEditor::buildPages()
         s->resized();
 }
 
-// The tour of the guide. Each step points at the real control it talks about.
+// The guides' overlay, and how the guides of the pages find what they point at (16-12-2026: in the Nueva). The tours'
+// steps are the Nueva's (NuevaUi::tourSteps, quickSteps) and TabGuides'.
 void ReanimaEditor::buildGuide()
 {
-    const auto of = [this] (juce::Component* c) { return [this, c] { return content.getLocalArea (c, c->getLocalBounds()); }; };
-    const auto fixed = [] (juce::Rectangle<int> r) { return [r] { return r; }; };
-    const auto pageArea = [this] { return tabs.getBounds().withTrimmedTop (tabDepth); };
-    using Step = GuideOverlay::Step;
-
-    // The quick guide (30-11-2026): your first sound, by doing. Each step says what to do and what you will hear; the
-    // welcome tour only says where things are, the guides of the tabs go deeper.
-    std::vector<Step> steps;
-    const auto doing = [&steps] (const char* title, const char* text, std::function<juce::Rectangle<int>()> target, int tab,
-                                 const char* action, const char* expect)
-    {
-        Step s { P::u8 (title), P::u8 (text), std::move (target), tab };
-        s.action = P::u8 (action);
-        s.expect = P::u8 (expect);
-        steps.push_back (std::move (s));
-    };
-    doing ("Guía rápida: tu primer sonido", "Once pasos cortos, cada uno con algo que hacer y lo que vas a oír. Esc la cierra; las flechas avanzan.",
-           {}, -1, "", "");
-    steps.back().motto = P::u8 ("Vas a devolverle la vida a un sonido.");
-    doing ("1 · Toca", "Reanima empieza con un sample de demostración y el motor A, que lo toca tal cual.", fixed (sampleCard), 0,
-           "toca unas notas en tu teclado MIDI o en el clip del DAW.", "oyes el sample afinado en cada tecla.");
-    doing ("2 · Trae tu sample", "Cargar abre un archivo; también puedes arrastrarlo sobre la forma de onda o abrir el explorador (carpeta). "
-           "Reanima detecta su nota, su envolvente y si es un loop.", fixed (sampleCard), 0,
-           "carga un sonido de una sola nota y activa Snap a C.", "el nombre y la nota aparecen junto a Cargar y el teclado queda en tono.");
-    steps.back().motto = P::u8 ("Esto es el alma: el sonido que vas a traer de vuelta.");
-    doing ("3 · Elige dónde empieza", "La línea INICIO marca el punto del sample donde empieza cada nota.", of (&waveform), 0,
-           "arrastra la pestaña INICIO hasta justo antes del golpe.", "la nota arranca sin el silencio ni el ruido del principio.");
-    steps.back().motto = P::u8 ("Preparar el cuerpo: lo que sobra se queda en la tumba.");
-    doing ("4 · Elige el motor", "Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F).", fixed (engineCard), 0,
-           "cambia el motor a D y luego a F y toca la misma nota.", "D conserva el golpe y estira el resto; F lo convierte en un drone continuo.");
-    steps.back().motto = P::u8 ("El ritual: de qué forma vuelve a la vida.");
-    doing ("5 · Dale forma", "Ataque, Decay, Sustain y Release deciden cómo vive cada nota.", of (ampPanel), 0,
-           "vuelve al motor A, sube Release y toca notas cortas.", "las notas se apagan despacio al soltarlas. Detectado lo devuelve al original.");
-    doing ("6 · Hazlo real", "TIMBRE imita cómo responde un instrumento: más oscuro tocando suave y el gesto de tocar (Mecanismo).", of (timbrePanel), 0,
-           "sube Mecanismo al 50 %.", "oyes el golpe de tecla o de púa al pulsar y al soltar.");
-    doing ("7 · Hazlo grande", "Voces y Detune engordan cada nota con copias desafinadas.", of (voicePanel), 0,
-           "sube Voces a 5 y toca un acorde.", "el sonido se ensancha como un pad.");
-    doing ("8 · Muévelo", "En FILTRO · MOD, los LFO y envolventes mueven lo que conectes. Basta con arrastrar.", pageArea, TabGuides::TabFilter,
-           "enciende el filtro (On) y arrastra la etiqueta LFO 1 sobre su mando Frecuencia.", "el filtro se abre y se cierra solo; la conexión queda en la MATRIZ.");
-    steps.back().motto = P::u8 ("Su carácter y su respiración.");
-    doing ("9 · Dale espacio", "FX tiene una cadena MAIN, dos buses en paralelo y la etapa MASTER al final.", pageArea, TabGuides::TabFx,
-           "elige Reverb en la primera ranura de MAIN.", "el sonido gana espacio.");
-    steps.back().motto = P::u8 ("Su aura: el espacio que la envuelve.");
-    doing ("10 · Compara", "A y B guardan dos ajustes; con = nivel suenan igual de fuertes, así eliges por cómo suenan y no por el volumen.",
-           [this] { return slotA.getBounds().getUnion (matchButton.getBounds()); }, -1,
-           "pulsa B, cambia algo y alterna entre A y B.", "oyes los dos ajustes al mismo volumen.");
-    doing ("11 · Guarda", "Un preset guarda tu sonido con su sample, o solo sus parámetros para usarlos con otros samples. "
-           "El proyecto del DAW también guarda el sample: se abre igual en otro ordenador.",
-           fixed (presetCard), -1,
-           "pulsa Guardar, ponle un nombre y deja marcada la versión con parámetros + sample.", "tu sonido aparece en TUS PRESETS, en el menú de presets.");
-
-    quickSteps = std::move (steps);
-    guide = std::make_unique<GuideOverlay> ([this] (int tab) { tabs.setCurrentTabIndex (tab); });
+    guide = std::make_unique<GuideOverlay> ([this] (const GuideOverlay::Step& s) { showGuideStep (s); });
     content.addChildComponent (*guide);
     guide->setBounds (0, 0, designW, designH);
 
-    // What the guides of the tabs point at: found among what is on screen now (the visible page, the
+    // What the guides of the pages point at: found among what is on screen now (the visible page, the
     // controls of the engine chosen), so a step follows its control wherever the layout puts it.
     const auto visible = [this] (juce::Component* c)
     {
-        for (auto* p = c; p != nullptr && p != &content; p = p->getParentComponent())
+        auto& root = shownRoot();
+        for (auto* p = c; p != nullptr && p != &root; p = p->getParentComponent())
             if (! p->isVisible())
                 return false;
         return c != nullptr;
@@ -1136,13 +1077,14 @@ void ReanimaEditor::buildGuide()
             }
             return nullptr;
         };
-        return walk (content);
+        return walk (shownRoot());
     };
     // The panel a thing belongs to: the nearest that holds it among the panels (sections), the rows of
     // the matrix, the slots of the effects and the bar of the editing tools; or the thing itself.
     const auto groupOf = [this] (juce::Component* c)
     {
-        for (auto* p = c; p != nullptr && p != &content; p = p->getParentComponent())
+        auto& root = shownRoot();
+        for (auto* p = c; p != nullptr && p != &root; p = p->getParentComponent())
         {
             const auto id = p->getComponentID();
             if (id.startsWith ("s:") || id.startsWith ("fxslot:") || id.startsWith ("mrow:") || id == "edit-toolbar" || id == "fx-editor")
@@ -1150,25 +1092,51 @@ void ReanimaEditor::buildGuide()
         }
         return c;
     };
-    const auto bounds = [this] (juce::Component* c) { return c != nullptr ? content.getLocalArea (c, c->getLocalBounds()) : juce::Rectangle<int>(); };
+    const auto bounds = [this] (juce::Component* c)
+    {
+        return c != nullptr ? shownRoot().getLocalArea (c, c->getLocalBounds()) : juce::Rectangle<int>();
+    };
     guideTargets.rect = [find, bounds] (const juce::String& key) { return bounds (find (key)); };
     guideTargets.group = [find, bounds, groupOf] (const juce::String& key)
     {
         auto* c = find (key);
         return c != nullptr ? bounds (groupOf (c)) : juce::Rectangle<int>();
     };
-    const auto area = [this, visible] (juce::Component* c)
+    const auto area = [visible, bounds] (juce::Component* c)
     {
-        return [this, visible, c] { return visible (c) ? content.getLocalArea (c, c->getLocalBounds()) : juce::Rectangle<int>(); };
+        return [visible, bounds, c] { return visible (c) ? bounds (c) : juce::Rectangle<int>(); };
     };
+    const auto card = [] (const char* name) { return [name] { return NuevaUi::card (name); }; };
 
     guideTargets.areas = {
-        { "sampleCard", fixed (sampleCard) },
-        { "engineCard", fixed (engineCard) },
+        { "presetCard", card ("preset") },
+        { "sampleCard", card ("sample") },
+        { "keyCard", card ("key") },
+        { "engineCard", card ("engine") },
         { "waveform", area (&waveform) },
         { "editView", area (editView) },
-        { "ab", [this] { return slotA.getBounds().getUnion (matchButton.getBounds()); } },
     };
+}
+
+// A guide's step (16-12-2026): its page, and on it the view it talks about. What it does not name is closed (MASTER,
+// SIDECHAIN), and on SONIDO the editor is open only for EDICIÓN's steps.
+void ReanimaEditor::showGuideStep (const GuideOverlay::Step& step)
+{
+    if (nueva == nullptr)
+        return;
+    const auto& view = step.view;
+    nueva->showSidechain (false);
+    nueva->showMaster (false);
+    if (step.tab >= 0)
+        nueva->setPage (step.tab);
+    if (step.tab == NuevaUi::Sonido)
+        nueva->setEditing (view == "editar");
+    if (view.startsWith ("lfo"))
+        nueva->showLfo (juce::jlimit (0, 2, view.getTrailingIntValue() - 1));
+    if (view == "sidechain")
+        nueva->showSidechain (true);
+    if (view == "master")
+        nueva->showMaster (true);
 }
 
 bool ReanimaEditor::welcomeNever() { return settings().getBoolValue ("welcomeNever", false); }
@@ -1179,59 +1147,12 @@ void ReanimaEditor::setWelcomeNever (bool never)
     settings().saveIfNeeded();
 }
 
-// The first time: what is where, and how to start. Short; the guides of each tab go deeper.
+// The first time: what is where, and how to start (the Nueva's tour). Short; the guides of each page go deeper.
 void ReanimaEditor::startWelcome()
 {
-    using Step = GuideOverlay::Step;
-    const auto fixed = [] (juce::Rectangle<int> r) { return [r] { return r; }; };
-    const auto page = [this] { return tabs.getBounds().withTrimmedTop (tabDepth); };
-    const auto tabButton = [this] (int i)
-    {
-        return [this, i]
-        {
-            auto* b = tabs.getTabbedButtonBar().getTabButton (i);
-            return std::vector<juce::Rectangle<int>> { b != nullptr ? content.getLocalArea (b, b->getLocalBounds()) : juce::Rectangle<int>() };
-        };
-    };
-    const char* tabText[] = {
-        "SAMPLE: el motor, el timbre, la envolvente y la voz. Aquí se decide cómo suena.",
-        "EDICIÓN: recorta, funde y haz bucles en el sample sin tocar el archivo original.",
-        "FILTRO · MOD: el filtro, ENV 2, tres LFO, cuatro macros y la expresión de tu teclado.",
-        "MATRIZ: conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover.",
-        "CHD · ARP · SEQ: la tonalidad, los acordes (CHD), el arpegiador y el secuenciador. Con CHD encendido, el teclado de abajo enseña sus botones y grados.",
-        "FX: una cadena MAIN, dos buses en paralelo y MASTER (válvula y limitador).",
-        "STEP FX: tres carriles de pasos que mueven a ritmo filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb." };
-    static_assert (std::size (tabText) == (size_t) TabGuides::numTabs, "a text for each tab");
-    // The welcome tour (30-11-2026): where things are, nothing more. The quick guide teaches by doing; the guides of the
-    // tabs go deeper.
-    std::vector<Step> steps {
-        { "Bienvenido a Reanima", P::u8 ("Cada sample tiene un alma, y Reanima la trae de vuelta convertida en un instrumento. En un minuto: dónde está cada cosa. "
-                                         "Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir."), {}, 0 },
-        { "Presets y dado", P::u8 ("250 presets en 12 categorías y por etiquetas que se aplican a tu sample, ♥ FAVS con tus favoritos y el dado para un sonido al azar, con su riesgo (Suave, Musical, Salvaje) a la izquierda."),
-          fixed (presetCard), 0 },
-        { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, "
-                              "y Snap a C para afinarlo al Do."), fixed (sampleCard), 0 },
-        { "El motor", P::u8 ("Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, "
-                             "E · Granular y F · Drone Maker."), fixed (engineCard), 0 } };
-    // 08-12-2026: the story of the tour, a line for each place (the sample is a soul Reanima brings back to life).
-    steps[2].motto = P::u8 ("Esto es el alma: el sonido que vas a traer de vuelta.");
-    steps[3].motto = P::u8 ("El ritual: de qué forma vuelve a la vida.");
-    const char* tabMotto[] = { "Aquí vive el alma: el sonido que vas a traer de vuelta.", "Preparar el cuerpo: lo que sobra se queda en la tumba.", "Su carácter y su respiración.", "Su respiración: lo que se mueve y lo que mueve.", "Que vuelva a hablar: acordes y frases.", "Su aura: el espacio que la envuelve.", "Su pulso: el ritmo al que late." };
-    static_assert (std::size (tabMotto) == (size_t) TabGuides::numTabs, "a line for each tab");
-    for (int t = 0; t < TabGuides::numTabs; ++t)
-    {
-        Step s { TabGuides::tabName (t), P::u8 (tabText[t]), page, t };
-        s.focus = tabButton (t);
-        s.motto = P::u8 (tabMotto[t]);
-        steps.push_back (std::move (s));
-    }
-    steps.push_back ({ "SALIDA", P::u8 ("Volumen (empieza en -6 dB), su medidor, Pan, Graves mono y Mono. Siempre a la vista."),
-                       [this] { return guideTargets.rect ("s:SALIDA"); }, 0 });
-    steps.push_back ({ P::u8 ("Cómo seguir"), P::u8 ("? abre la Guía rápida (tu primer sonido, haciendo) y el calibrado de tu teclado MIDI; "
-                                                    "en su menú está también la guía de cada pestaña. El botón de encendido junto al nombre de FILTRO · MOD, MATRIZ, "
-                                                    "CHD · ARP · SEQ, FX y STEP FX apaga esa sección (el de CHD · ARP · SEQ también abre y cierra su teclado). Deshacer recupera cualquier cambio."),
-                       [this] { return slotA.getBounds().getUnion (helpButton.getBounds()); }, 0 });
-    guide->start (std::move (steps), "Bienvenida", true);
+    if (nueva == nullptr)
+        return;
+    guide->start (nueva->tourSteps(), "Bienvenida", true);
     guide->onFinished = [this] (bool never)
     {
         proc.setWelcomeShown();
@@ -1242,13 +1163,13 @@ void ReanimaEditor::startWelcome()
 
 void ReanimaEditor::startQuickGuide()
 {
-    guide->start (quickSteps, P::u8 ("Guía rápida"));
+    if (nueva != nullptr)
+        guide->start (nueva->quickSteps(), P::u8 ("Guía rápida"));
 }
 
-void ReanimaEditor::startTabGuide (int tab)
+void ReanimaEditor::startTabGuide (int page)
 {
-    tabs.setCurrentTabIndex (tab);
-    guide->start (TabGuides::forTab (tab, guideTargets), TabGuides::tabName (tab));
+    guide->start (TabGuides::forTab (page, guideTargets), TabGuides::tabName (page));
 }
 
 void ReanimaEditor::buildSamplePage()
@@ -1827,6 +1748,7 @@ void ReanimaEditor::buildEditPage()
 
     constexpr int trimWidth = 410, loopWidth = 330;
     auto& trim = addSection (editPage, "RECORTE Y NIVEL", { margin, panelsY, trimWidth, panelsHeight });
+    editTrimPanel = &trim;
     trim.addToTitle (make<Toggle> (st, P::Normalize), 90);
     trim.row();
     // 30-11-2026: Final and the fades act in engines A to D (EditPlan in B, C, D), not in E and F (Posición) nor in LOOP
@@ -1841,6 +1763,7 @@ void ReanimaEditor::buildEditPage()
     trim.add (make<Knob> (st, P::SampleGain), 1.0f, 110);
 
     auto& loop = addSection (editPage, "BUCLE", { margin + trimWidth + gap, panelsY, loopWidth, panelsHeight }, Theme::good);
+    editLoopPanel = &loop;
     loop.addToTitle (make<Toggle> (st, P::LoopOn, "On"), 54);
     loop.row();
     for (const int id : { P::LoopStart, P::LoopEnd, P::LoopXfade })
@@ -1859,6 +1782,7 @@ void ReanimaEditor::buildEditPage()
 
     const int pitchX = margin + trimWidth + loopWidth + 2 * gap;
     auto& pitch = addSection (editPage, "ENVOLVENTE DE PITCH", { pitchX, panelsY, margin + pageWidth - pitchX, panelsHeight }, Theme::accent2);
+    editPitchPanel = &pitch;
     pitch.row();
     auto& pitchShape = pitch.add (make<PitchEnvelopeShape> (proc), 1.6f);
     views.push_back (&pitchShape);
@@ -1874,6 +1798,7 @@ void ReanimaEditor::buildFilterPage()
     constexpr int env2Width = 400, filterWidth = pageWidth - env2Width - gap;
 
     auto& flt = addSection (filterPage, "FILTRO", { margin, top, filterWidth, topHeight });
+    filterPanel = &flt;
     flt.addToTitle (make<Toggle> (st, P::FltOn, "On"), 54);
     flt.row (46);
     flt.add (make<Choice> (st, P::FltType));
@@ -1909,6 +1834,7 @@ void ReanimaEditor::buildFilterPage()
         dimUnless (flt.add (make<Knob> (st, id)), [this] { return proc.paramValue (P::FltFollow) != 0.0f; });
 
     auto& env2 = addSection (filterPage, "ENV 2", { margin + filterWidth + gap, top, env2Width, topHeight }, Theme::accent2);
+    env2Panel = &env2;
     env2.addToTitle (make<ModSourceChip> (P::SrcEnv2, "Env 2"), 70);
     env2.row();
     auto& env2Shape = env2.add (make<EnvelopeShape> (proc));
@@ -1925,6 +1851,7 @@ void ReanimaEditor::buildFilterPage()
         auto& lfo = addSection (filterPage, "LFO " + juce::String (l + 1),
                                 { margin + l * (lfoWidth + gap), bottomY, lfoWidth, bottomHeight },
                                 l == 0 ? Theme::violet : l == 1 ? Theme::teal : Theme::warning);
+        lfoPanels[(size_t) l] = &lfo;
         lfo.addToTitle (make<ModSourceChip> (P::SrcLfo1 + l, "LFO " + juce::String (l + 1)), 70);
         lfo.row();
         auto& shape = lfo.add (make<LfoShape> (proc, l));
@@ -1945,6 +1872,7 @@ void ReanimaEditor::buildFilterPage()
 
     const int sideX = margin + 3 * (lfoWidth + gap);
     auto& macros = addSection (filterPage, "MACROS", { sideX, bottomY, sideWidth, bottomHeight }, Theme::good);
+    macrosPanel = &macros;
     for (int m = 3; m >= 0; --m)
         macros.addToTitle (make<ModSourceChip> (P::SrcMacro1 + m, juce::String (m + 1)), 22);
     for (const int first : { P::Macro1, P::Macro3 })
@@ -1956,6 +1884,7 @@ void ReanimaEditor::buildFilterPage()
 
     // What a keyboard player expects from a real instrument.
     auto& expression = addSection (filterPage, P::u8 ("EXPRESIÓN MIDI"), { sideX + sideWidth + gap, bottomY, margin + pageWidth - sideX - sideWidth - gap, bottomHeight }, Theme::pink);
+    expressionPanel = &expression;
     expression.row();
     expression.add (make<Knob> (st, P::AtAmount), 1.0f, 116);
     expression.add (make<Knob> (st, P::BendRange), 1.0f, 116);
@@ -1980,7 +1909,7 @@ public:
     explicit KeyView (ReanimaProcessor& p) : proc (p)
     {
         fix.setButtonText ("Fijar");
-        fix.setTooltip (P::u8 ("Pasa la tonalidad sugerida a mano (Tonalidad de: A mano), para que no cambie."));
+        fix.setTooltip (P::u8 ("Pasa la tonalidad sugerida a MANUAL (Tonalidad de: MANUAL), para que no cambie."));
         fix.onClick = [this] { proc.fixKey (shown); };
         addAndMakeVisible (fix);
         clearChords.setButtonText ("Borrar");
@@ -2006,22 +1935,22 @@ public:
             const int w = std::min (row.getWidth() - 60, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), keyName) + 10);
             g.drawFittedText (keyName, row.removeFromLeft (w), juce::Justification::centredLeft, 1, 0.8f);
             const int source = (int) proc.paramValue (P::KeySource);
-            g.setFont (Theme::font (11.0f));
+            g.setFont (Theme::font (12.0f));
             g.setColour (k.fromLive ? Theme::good : k.doubtful || k.liveWaiting || k.liveScaleOff ? Theme::warning : Theme::dim);
             g.drawFittedText (k.fromLive ? P::u8 ("en uso: la de Live")
-                              : source == 0 ? P::u8 ("en uso: elegida a mano")
+                              : source == 0 ? P::u8 ("en uso: MANUAL")
                               : k.doubtful ? P::u8 ("en uso: la última segura")
                                            : P::u8 ("en uso: la estimada"),
                               row, juce::Justification::centredLeft, 1, 0.8f);
         }
         r.removeFromTop (2);
         // a line: its name on the left, its text beside it
-        const auto line = [&g, &r] (const juce::String& what, const juce::String& text, juce::Colour c, float size = 11.5f, bool bold = false)
+        const auto line = [&g, &r] (const juce::String& what, const juce::String& text, juce::Colour c, float size = 12.5f, bool bold = false)
         {
             auto row = r.removeFromTop (16);
             g.setColour (Theme::dim);
-            g.setFont (Theme::caps (9.5f));
-            g.drawText (what, row.removeFromLeft (86), juce::Justification::centredLeft);
+            g.setFont (Theme::caps (10.5f));
+            g.drawText (what, row.removeFromLeft (92), juce::Justification::centredLeft);
             g.setColour (c);
             g.setFont (Theme::font (size, bold));
             g.drawFittedText (text, row, juce::Justification::centredLeft, 1, 0.75f);
@@ -2053,7 +1982,7 @@ public:
                 line ("TOCAS", P::u8 ("toca un acorde (3 notas o más)..."), Theme::dim);
             else
                 line ("TOCAS", c.name() + "   " + c.degreeIn (k.root) + (played ? juce::String() : P::u8 (" · audio externo (sugerencia)")),
-                      played ? Theme::text : Theme::warning, 12.5f, true);
+                      played ? Theme::text : Theme::warning, 13.0f, true);
         }
         // what CHD makes of it: the chord's name, else its notes (an extended chord without a name of its own)
         {
@@ -2071,18 +2000,18 @@ public:
                     names.addIfNotAlreadyThere (juce::String::fromUTF8 (KeyDetect::noteName (n % 12)));
                 text = names.joinIntoString (" ");
             }
-            line ("CHD GENERA", text, chdOn && ! chdNotes.empty() ? Theme::text : Theme::dim, 12.5f, chdOn && ! chdNotes.empty());
+            line ("CHD GENERA", text, chdOn && ! chdNotes.empty() ? Theme::text : Theme::dim, 13.0f, chdOn && ! chdNotes.empty());
         }
 
         r.removeFromTop (3);
         {
             auto row = r.removeFromTop (32).withTrimmedRight (68);
             g.setColour (Theme::dim);
-            g.setFont (Theme::caps (9.5f));
-            g.drawText (P::u8 ("PROGRESIÓN"), row.removeFromLeft (86).removeFromTop (16), juce::Justification::centredLeft);
+            g.setFont (Theme::caps (10.5f));
+            g.drawText (P::u8 ("PROGRESIÓN"), row.removeFromLeft (92).removeFromTop (16), juce::Justification::centredLeft);
             if (progression.empty())
             {
-                g.setFont (Theme::font (11.0f));
+                g.setFont (Theme::font (12.0f));
                 g.drawFittedText (P::u8 ("los acordes que toques irán apareciendo aquí"), row.removeFromTop (16), juce::Justification::centredLeft, 1, 0.75f);
             }
             else
@@ -2094,10 +2023,10 @@ public:
                     degrees.add (c.degreeIn (k.root));
                 }
                 g.setColour (Theme::text);
-                g.setFont (Theme::font (12.0f, true));
+                g.setFont (Theme::font (13.0f, true));
                 g.drawFittedText (names.joinIntoString (juce::String::fromUTF8 (" – ")), row.removeFromTop (16), juce::Justification::centredLeft, 1, 0.75f);
                 g.setColour (Theme::dim);
-                g.setFont (Theme::font (11.0f));
+                g.setFont (Theme::font (12.0f));
                 g.drawFittedText (degrees.joinIntoString (juce::String::fromUTF8 (" – ")), row.removeFromTop (16), juce::Justification::centredLeft, 1, 0.75f);
             }
         }
@@ -2543,8 +2472,32 @@ public:
         startTimerHz (30);
     }
 
+    // 16-12-2026, the Nueva's FX page: lower lanes (the six knobs in two lines, the menus beside the number) and the
+    // XY pad at the right of the lanes, the buttons above the lane heads. The Clásica keeps the layout it had.
+    void setCompact (bool on)
+    {
+        compact = on;
+        resized();
+        repaint();
+    }
+
     void resized() override
     {
+        if (compact)
+        {
+            int x = padX;
+            const int widths[] = { 60, 52, 52, 62, 54 };
+            juce::Button* buttons[] = { &generateButton, &clearButton, &modeButtons[0], &modeButtons[1], &modeButtons[2] };
+            for (int b = 0; b < 5; ++b)
+            {
+                buttons[b]->setBounds (x, 1, widths[b], 20);
+                x += widths[b] + (b == 1 ? 8 : 3);
+            }
+            for (int k = 0; k < StepFx::numLanes; ++k)
+                for (int j = 0; j < numKnobs; ++j)
+                    knob (k, j).setBounds (knobArea (k, j));
+            return;
+        }
         auto bar = bottomArea().withHeight (26);
         for (auto* b : { &generateButton, &clearButton })
         {
@@ -2565,12 +2518,12 @@ public:
     void paint (juce::Graphics& g) override
     {
         // the step numbers over the lanes (one per beat of 4 steps)
-        g.setFont (Theme::font (9.5f));
+        g.setFont (Theme::font (10.5f));
         for (int i = 0; i < StepFx::maxSteps; i += 4)
         {
             const auto c = cellArea (0, i);
             g.setColour (i % 16 == 0 ? Theme::text.withAlpha (0.75f) : Theme::dim);
-            g.drawText (juce::String (i + 1), c.getX(), 0, 40, rulerHeight - 2, juce::Justification::bottomLeft);
+            g.drawText (juce::String (i + 1), c.getX(), 0, 40, ruler() - 2, juce::Justification::bottomLeft);
         }
         const char* labels[numKnobs] = { "Prof.", "Desliz.", "Swing", "Ataque", "Mant.", "Caída" };
         for (int k = 0; k < StepFx::numLanes; ++k)
@@ -2588,8 +2541,11 @@ public:
             g.setColour (colour.withAlpha (laneOn ? 1.0f : 0.4f));
             g.fillRoundedRectangle (card.withWidth (3.0f).reduced (0.0f, 6.0f), 1.5f);
             g.setColour (laneOn ? colour : Theme::dim);
-            g.setFont (Theme::caps (10.0f));
-            g.drawText ("CARRIL " + juce::String (k + 1), r.withHeight (14).withWidth (headWidth), juce::Justification::centredLeft);
+            g.setFont (Theme::caps (11.0f));
+            if (compact)
+                g.drawText (juce::String (k + 1), r.getX(), r.getY() - 1, 14, 18, juce::Justification::centredLeft);
+            else
+                g.drawText ("CARRIL " + juce::String (k + 1), r.withHeight (14).withWidth (headWidth), juce::Justification::centredLeft);
             for (int part = 0; part < 3; ++part)
             {
                 const auto box = menuArea (k, part);
@@ -2598,13 +2554,13 @@ public:
                 g.setColour (colour.withAlpha (laneOn ? 0.55f : 0.25f));
                 g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 3.0f, 1.0f);
                 g.setColour (Theme::text);
-                g.setFont (Theme::font (11.0f));
+                g.setFont (Theme::font (11.5f));
                 const juce::String text = part == 0 ? juce::String::fromUTF8 (StepFx::targetName (lane.target))
                                         : part == 1 ? juce::String (StepFx::rateName (lane.rate))
                                                     : juce::String (lane.length) + P::u8 (" p.");
                 g.drawFittedText (text + P::u8 (" ▾"), box.reduced (2, 0), juce::Justification::centred, 1, 0.75f);
             }
-            g.setFont (Theme::font (10.0f));
+            g.setFont (Theme::font (10.5f));
             for (int j = 0; j < numKnobs; ++j)
             {
                 const auto a = knobArea (k, j);
@@ -2621,7 +2577,7 @@ public:
                 g.setColour (Theme::dim);
                 g.drawRoundedRectangle (o.reduced (0.5f), 4.0f, 1.0f);
                 g.setColour (Theme::text);
-                g.setFont (Theme::caps (9.0f));
+                g.setFont (Theme::caps (10.0f));
                 g.drawText ("OPS", o, juce::Justification::centred);
             }
             drawIcon (g, dieArea (k).toFloat(), true);
@@ -2634,8 +2590,20 @@ public:
         }
         // under the lanes: what the mouse is over, and the XY pad with its destinations
         const auto bottom = bottomArea();
-        g.setFont (Theme::font (10.5f));
-        if (hover.first >= 0 && pattern.lane[(size_t) hover.first].target != StepFx::Off)
+        g.setFont (Theme::font (11.5f));
+        if (compact && hover.first >= 0 && pattern.lane[(size_t) hover.first].target != StepFx::Off)
+        {
+            // under the pad, in two lines
+            const auto& lane = pattern.lane[(size_t) hover.first];
+            const int i = hover.second;
+            const auto under = juce::Rectangle<int> (sideX(), xyArea().getBottom() + 4, getWidth() - sideX(), getHeight() - xyArea().getBottom() - 4);
+            g.setColour (Theme::text);
+            g.drawFittedText ("CARRIL " + juce::String (hover.first + 1) + P::u8 (" · paso ") + juce::String (i + 1) + ": "
+                                  + StepFx::valueText (lane.target, lane.value[(size_t) i], lane.depth)
+                                  + P::u8 (" · duración ") + juce::String (juce::roundToInt (lane.gate[(size_t) i] * 100.0f)) + " %",
+                              under, juce::Justification::centredTop, 2, 0.8f);
+        }
+        else if (! compact && hover.first >= 0 && pattern.lane[(size_t) hover.first].target != StepFx::Off)
         {
             const auto& lane = pattern.lane[(size_t) hover.first];
             const int i = hover.second;
@@ -2647,16 +2615,19 @@ public:
             g.drawText (text, bottom.getX(), bottom.getY() + 34, xyDestArea (0).getX() - bottom.getX() - 8, 16, juce::Justification::centredLeft);
         }
         g.setColour (Theme::dim);
+        if (! compact)
+        {
         const char* modeHelp[] = { "Arrastra para dibujar el valor de los pasos. Doble clic: el paso vuelve a neutro.",
                                    "Arrastra para dibujar la duración de los pasos (la barra blanca). Doble clic: el paso entero.",
                                    "Clic en un paso: se liga (o se suelta) con el siguiente. La raya bajo los pasos marca los ligados." };
         g.drawText (P::u8 (modeHelp[mode]), bottom.getX(), bottom.getY() + 54, xyDestArea (0).getX() - bottom.getX() - 8, 16, juce::Justification::centredLeft);
+        }
 
         for (int j = 0; j < 4; ++j)
         {
             const auto box = xyDestArea (j);
             g.setColour (Theme::dim);
-            g.setFont (Theme::caps (9.5f));
+            g.setFont (Theme::caps (10.5f));
             if (j % 2 == 0)
                 g.drawText (j < 2 ? "X" : "Y", box.getX() - 16, box.getY(), 14, box.getHeight(), juce::Justification::centredRight);
             g.setColour (Theme::well);
@@ -2697,7 +2668,7 @@ public:
             g.drawEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (moved), 1.6f);
         }
         g.setColour (Theme::dim);
-        g.setFont (Theme::caps (9.0f));
+        g.setFont (Theme::caps (10.5f));
         g.drawText ("XY", pad.reduced (4.0f), juce::Justification::topLeft);
     }
 
@@ -2857,6 +2828,11 @@ private:
     // a colour per lane (rosa = STEP FX, then turquesa and amarillo; docs/colores_modulos.md)
     static juce::Colour laneColour (int k) { return k == 0 ? Theme::pink : k == 1 ? Theme::teal : Theme::warning; }
     static constexpr int headWidth = 236, rulerHeight = 16, laneGap = 10, padX = 8, padY = 6, bottomHeight = 112;
+    bool compact = false;
+    int head() const { return compact ? 304 : headWidth; }
+    int side() const { return compact ? 196 : 0; }
+    int ruler() const { return compact ? 24 : rulerHeight; }
+    int sideX() const { return getWidth() - side() + 8; }
     juce::Slider& knob (int k, int j) { return knobs[(size_t) (k * numKnobs + j)]; }
     static float& knobValue (StepFx::Lane& l, int j)
     {
@@ -2879,13 +2855,23 @@ private:
         return std::find (pattern.xy.begin(), pattern.xy.end(), dest) != pattern.xy.end();
     }
     static int labelWidth (int j) { return j < 3 ? 38 : 42; }
-    int laneHeight() const { return std::max (104, (getHeight() - rulerHeight - bottomHeight - (StepFx::numLanes - 1) * laneGap) / StepFx::numLanes); }
-    juce::Rectangle<int> cardArea (int k) const { return { 0, rulerHeight + k * (laneHeight() + laneGap), getWidth(), laneHeight() }; }
+    int laneHeight() const
+    {
+        if (compact)
+            return std::max (66, (getHeight() - ruler() - (StepFx::numLanes - 1) * laneGap) / StepFx::numLanes);
+        return std::max (104, (getHeight() - rulerHeight - bottomHeight - (StepFx::numLanes - 1) * laneGap) / StepFx::numLanes);
+    }
+    juce::Rectangle<int> cardArea (int k) const { return { 0, ruler() + k * (laneHeight() + laneGap), getWidth() - side(), laneHeight() }; }
     juce::Rectangle<int> rowArea (int k) const { return cardArea (k).reduced (padX, padY); }
     juce::Rectangle<int> bottomArea() const { const int y = cardArea (StepFx::numLanes - 1).getBottom() + 8; return { 0, y, getWidth(), getHeight() - y }; }
     juce::Rectangle<int> knobArea (int k, int j) const
     {
         const auto r = rowArea (k);
+        if (compact)
+        {
+            const int colWidth = head() / 3, c = j % 3, line = j / 3;
+            return { r.getX() + c * colWidth + labelWidth (j), r.getY() + 22 + line * 18, colWidth - labelWidth (j) - 6, 16 };
+        }
         const int col = j / 3, row = j % 3;
         const int x = r.getX() + (col == 0 ? labelWidth (0) : 118 + labelWidth (3));
         return { x, r.getY() + 42 + row * 18, col == 0 ? 112 - labelWidth (0) : headWidth - 128 - labelWidth (3), 16 };
@@ -2894,30 +2880,40 @@ private:
     {
         const auto r = rowArea (k);
         const int widths[] = { 92, 48, 48 };
-        int x = r.getX();
+        int x = r.getX() + (compact ? 16 : 0);
         for (int p = 0; p < part; ++p)
             x += widths[p] + 3;
-        return { x, r.getY() + 18, widths[part], 18 };
+        return { x, r.getY() + (compact ? -1 : 18), widths[part], 18 };
     }
-    juce::Rectangle<int> opsArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 86, r.getY() - 1, 34, 18 }; }
-    juce::Rectangle<int> dieArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 46, r.getY() - 1, 18, 18 }; }
-    juce::Rectangle<int> eraseArea (int k) const { const auto r = rowArea (k); return { r.getX() + headWidth - 24, r.getY() - 1, 18, 18 }; }
+    juce::Rectangle<int> opsArea (int k) const { const auto r = rowArea (k); return { r.getX() + head() - 86, r.getY() - 1, 34, 18 }; }
+    juce::Rectangle<int> dieArea (int k) const { const auto r = rowArea (k); return { r.getX() + head() - 46, r.getY() - 1, 18, 18 }; }
+    juce::Rectangle<int> eraseArea (int k) const { const auto r = rowArea (k); return { r.getX() + head() - 24, r.getY() - 1, 18, 18 }; }
     juce::Rectangle<int> xyArea() const
     {
+        if (compact)
+        {
+            const int width = getWidth() - sideX(), size = std::max (40, std::min (width, getHeight() - 50 - 30));
+            return { sideX() + (width - size) / 2, 50, size, size };
+        }
         const auto b = bottomArea();
         const int side = std::max (40, b.getHeight() - 2);
         return { b.getRight() - padX - side, b.getY(), side, side };
     }
     juce::Rectangle<int> xyDestArea (int j) const
     {
+        if (compact)
+        {
+            const int w = (getWidth() - sideX() - 16 - 4) / 2;
+            return { sideX() + 16 + (j % 2) * (w + 4), j < 2 ? 2 : 26, w, 20 };
+        }
         const auto pad = xyArea();
         const int w = 132, h = 20;
         const int x = pad.getX() - 12 - (2 - j % 2) * (w + 4) + 4;
         const int y = pad.getY() + (j < 2 ? 14 : 58);
         return { x, y, w, h };
     }
-    int cellsLeft() const { return padX + headWidth; }
-    float cellWidth() const { return (float) (getWidth() - 2 * padX - headWidth) / (float) StepFx::maxSteps; }
+    int cellsLeft() const { return padX + head(); }
+    float cellWidth() const { return (float) (getWidth() - side() - 2 * padX - head()) / (float) StepFx::maxSteps; }
     juce::Rectangle<int> cellArea (int k, int i) const
     {
         const auto r = rowArea (k);
@@ -3210,9 +3206,9 @@ public:
             // each lane its colour (07-12-2026: all were blue): a mark at its edge, its name and its steps
             g.setColour (laneColour (lane));
             g.fillRoundedRectangle (head.toFloat().withWidth (3.0f).reduced (0.0f, 2.0f), 1.5f);
-            g.setFont (Theme::caps (10.0f));
+            g.setFont (Theme::caps (11.0f));
             g.drawText (StepSeq::laneName (lane), head.withHeight (14).withTrimmedLeft (8), juce::Justification::centredLeft);
-            g.setFont (Theme::font (11.0f));
+            g.setFont (Theme::font (11.5f));
             const auto lenBox = lengthArea (lane);
             g.setColour (Theme::well);
             g.fillRoundedRectangle (lenBox.toFloat(), 3.0f);
@@ -3222,7 +3218,7 @@ public:
             if (lane == StepSeq::Note)
             {
                 g.setColour (Theme::dim);
-                g.setFont (Theme::font (9.0f));
+                g.setFont (Theme::font (10.0f));
                 g.drawText (seq ? P::u8 ("grados desde la tecla") : P::u8 ("grados sobre la nota"), head.withTrimmedTop (head.getHeight() - 12).withTrimmedLeft (8), juce::Justification::centredLeft);
             }
 
@@ -3380,7 +3376,7 @@ private:
             covered = inLength && top < r.getY() + 12.0f;
         }
         g.setColour (covered ? Theme::well.withAlpha (0.9f) : Theme::text.withAlpha (inLength ? 0.9f : 0.35f));
-        g.setFont (Theme::font (9.0f));
+        g.setFont (Theme::font (10.5f));
         juce::String text;
         switch (lane)
         {
@@ -3500,6 +3496,7 @@ void ReanimaEditor::buildArpPage()
     const int keyWidth = 384, keyHeight = 172, chdHeight = 282;
     const int detectHeight = pageHeight - keyHeight - chdHeight - 2 * gap;
     auto& key = addSection (arpPage, "TONALIDAD", { margin, gap, keyWidth, keyHeight }, Theme::violet);
+    keyPanel = &key;
     const auto fromLive = [this] { return proc.keySync() && proc.linkHeard(); };
     key.row (46);
     dimUnless (key.add (make<Choice> (st, P::KeySource), 1.4f), [fromLive] { return ! fromLive(); });
@@ -3514,10 +3511,12 @@ void ReanimaEditor::buildArpPage()
     key.add (std::make_unique<KeySyncStatus> (proc), 1.4f);
 
     auto& detect = addSection (arpPage, P::u8 ("DETECCIÓN"), { margin, gap + keyHeight + gap, keyWidth, detectHeight }, Theme::violet);
+    detectPanel = &detect;
     detect.row (0, 1.0f);
     detect.add (std::make_unique<KeyView> (proc));
 
     auto& chd = addSection (arpPage, "CHD", { margin, gap + keyHeight + gap + detectHeight + gap, keyWidth, chdHeight }, Theme::violet);
+    chdSection = &chd;
     const auto chdOn = [this] { return proc.paramValue (P::ChdOn) > 0.5f; };
     chd.row (46);
     chd.add (make<Toggle> (st, P::ChdOn), 0.7f, 26);
@@ -3541,6 +3540,7 @@ void ReanimaEditor::buildArpPage()
     dimUnless (chd.add (make<Choice> (st, P::ChdStrumDir)), [this, chdOn] { return chdOn() && proc.paramValue (P::ChdStrum) > 0.5f; });
 
     auto& arp = addSection (arpPage, P::u8 ("ARPEGIADOR · SECUENCIADOR"), { margin + keyWidth + gap, gap, pageWidth - keyWidth - gap, pageHeight }, Theme::accent);
+    arpSection = &arp;
     arp.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::ArpPresets), 306);
     const auto arpMode = [this] { return proc.paramValue (P::ArpMode) < 0.5f; };
     const auto seqMode = [this] { return proc.paramValue (P::ArpMode) > 0.5f; };
@@ -3566,6 +3566,7 @@ void ReanimaEditor::buildStepFxPage()
 {
     auto& st = proc.apvts;
     auto& section = addSection (stepFxPage, "STEP FX", { margin, gap, pageWidth, pageHeight }, Theme::pink);
+    stepFxSection = &section;
     section.addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::StepFxPresets), 306);
     section.row (46);
     section.add (make<Toggle> (st, P::StepFxOn), 0.8f, 30);
@@ -3580,13 +3581,15 @@ void ReanimaEditor::buildStepFxPage()
     help->setMinimumHorizontalScale (0.7f);
     section.add (std::move (help), 4.0f);
     section.row (0, 1.0f);
-    section.add (std::make_unique<StepFxGrid> (proc));
+    stepFxGrid = &section.add (std::make_unique<StepFxGrid> (proc));
+    stepFxGrid->setComponentID ("stepfx-grid");
 }
 
 void ReanimaEditor::buildMatrixPage()
 {
     constexpr int sideWidth = 250;
     auto& matrix = addSection (matrixPage, P::u8 ("MATRIZ DE MODULACIÓN"), { margin, gap, pageWidth - sideWidth - gap, pageHeight }, Theme::good);
+    matrixPanel = &matrix;
     // every source, to drag onto a knob (29-11-2026)
     for (const int first : { 1, 9 })
     {
@@ -3604,6 +3607,7 @@ void ReanimaEditor::buildMatrixPage()
     {
         matrix.row();
         auto& row = matrix.add (make<MatrixRow> (proc, slot));
+        matrixRows.push_back (&row);
         views.push_back (&row);
         liveViews.push_back ({ &row, &row });
     }
@@ -3622,6 +3626,7 @@ void ReanimaEditor::buildMatrixPage()
     // The sidechain as a source of the matrix: how it is heard, and what it gives now.
     auto& st = proc.apvts;
     auto& side = addSection (matrixPage, "SIDECHAIN", { margin + pageWidth - sideWidth, gap, sideWidth, pageHeight }, Theme::pink);
+    sidechainPanel = &side;
     side.row (46);
     side.add (make<Choice> (st, P::ScResponse));
     side.row (64);
@@ -3640,7 +3645,7 @@ void ReanimaEditor::buildMatrixPage()
     note->setJustificationType (juce::Justification::topLeft);
     note->setMinimumHorizontalScale (1.0f);
     side.row (76);
-    side.add (std::move (note));
+    sidechainNote = &side.add (std::move (note));
 }
 
 // Each engine shows its own controls, and the panels share the width by what they hold.
@@ -3648,6 +3653,12 @@ void ReanimaEditor::showEngineControls (int engine)
 {
     for (const auto& [control, engines] : engineControls)
         control->setVisible ((engines >> engine) & 1);
+    // in the Nueva the panels are on its SONIDO page, laid out by it (16-12-2026)
+    if (nuevaShown && nueva != nullptr)
+    {
+        nueva->layoutSound (engine);
+        return;
+    }
 
     // Engine F shares the top with its spectrum panel.
     constexpr int waveformHeight = 372, panelsY = gap + waveformHeight + gap, panelsHeight = pageHeight - waveformHeight - gap;
@@ -3681,7 +3692,7 @@ float ReanimaEditor::screenFitScale() const
     if (display == nullptr)
         return 1.0f;
     const auto room = display->userBounds;    // in points, after the system scale and the taskbar
-    const float fit = std::min ((float) (room.getHeight() - 120) / (float) designHeight(), (float) (room.getWidth() - 60) / designW);
+    const float fit = std::min ((float) (room.getHeight() - 120) / (float) designHeight(), (float) (room.getWidth() - 60) / (float) canvasW());
     return juce::jlimit (minScale, 1.0f, fit);
 }
 
@@ -3693,7 +3704,7 @@ float ReanimaEditor::screenMaxScale() const
     if (display == nullptr)
         return maxScale;
     const auto room = display->userBounds;
-    const float fit = std::min ((float) (room.getHeight() - 60) / (float) designHeight(), (float) (room.getWidth() - 20) / designW);
+    const float fit = std::min ((float) (room.getHeight() - 60) / (float) designHeight(), (float) (room.getWidth() - 20) / (float) canvasW());
     return juce::jlimit (minScale, maxScale, fit);
 }
 
@@ -3712,10 +3723,10 @@ float ReanimaEditor::fullHeightScale() const
     if (hookedWindow != nullptr && getWidth() > 0 && getHeight() > 0 && HostWindow::roomFor (hookedWindow, insideW, insideH, roomW, roomH))
     {
         const float perUnitW = (float) insideW / (float) getWidth(), perUnitH = (float) insideH / (float) getHeight();
-        return juce::jlimit (minScale, maxScale, std::min ((float) (roomH - 2) / perUnitH / (float) designHeight(), (float) (roomW - 2) / perUnitW / (float) designW));
+        return juce::jlimit (minScale, maxScale, std::min ((float) (roomH - 2) / perUnitH / (float) designHeight(), (float) (roomW - 2) / perUnitW / (float) canvasW()));
     }
     const auto room = display->userBounds;
-    return juce::jlimit (minScale, maxScale, std::min ((float) (room.getHeight() - 36) / (float) designHeight(), (float) room.getWidth() / (float) designW));
+    return juce::jlimit (minScale, maxScale, std::min ((float) (room.getHeight() - 36) / (float) designHeight(), (float) room.getWidth() / (float) canvasW()));
 }
 
 void ReanimaEditor::toggleFullHeight()
@@ -3744,7 +3755,8 @@ void ReanimaEditor::updateDimmed()
     {
         d.cover->setBounds (d.page->getLocalBounds());
         d.cover->clear = d.page == &fxPage ? fxPage.masterBounds() : juce::Rectangle<int>();
-        d.cover->setVisible (proc.paramValue (d.param) < 0.5f);
+        // the FX page in the Nueva is dimmed by the Nueva's own cover
+        d.cover->setVisible (proc.paramValue (d.param) < 0.5f && ! (nuevaShown && d.page == &fxPage));
     }
 }
 
@@ -3781,7 +3793,7 @@ void ReanimaEditor::setScale (float scale, bool remember)
     scale = juce::jlimit (minScale, maxScale, scale);
     requestedScale = scale;
     scaleSettleTicks = -1;
-    setSize (juce::roundToInt (designW * scale), juce::roundToInt ((float) designHeight() * scale));
+    setSize (juce::roundToInt ((float) canvasW() * scale), juce::roundToInt ((float) designHeight() * scale));
     if (remember)
         rememberScale (scale);
 }
@@ -3801,10 +3813,10 @@ void ReanimaEditor::rememberScale (float scale)
 // The window's limits and proportion for the design as it is now (with or without CHD's keyboard panel).
 void ReanimaEditor::applySizeLimits()
 {
-    setResizeLimits ((int) (designW * minScale), (int) ((float) designHeight() * minScale),
-                     (int) (designW * maxScale), (int) ((float) designHeight() * maxScale));
+    setResizeLimits ((int) ((float) canvasW() * minScale), (int) ((float) designHeight() * minScale),
+                     (int) ((float) canvasW() * maxScale), (int) ((float) designHeight() * maxScale));
     if (auto* c = getConstrainer())
-        c->setFixedAspectRatio ((double) designW / designHeight());
+        c->setFixedAspectRatio ((double) canvasW() / designHeight());
 }
 
 // CHD's keyboard panel opened or closed: the window grows or shrinks by its height at the same scale.
@@ -3823,17 +3835,17 @@ void ReanimaEditor::showChdPanel (bool show)
     resized();
 }
 
-void ReanimaEditor::showSizeMenu()
+void ReanimaEditor::showSizeMenu (juce::Component* target)
 {
     juce::PopupMenu menu;
     const float current = shownScale;
     menu.addItem (1, P::u8 ("Ajustar a la pantalla"));
     menu.addItem (2, P::u8 ("Altura máxima (doble clic en la barra de la ventana)"));
     menu.addSeparator();
-    const int sizes[] = { 60, 75, 90, 100, 125, 150, 200 };
+    const int sizes[] = { 80, 90, 100, 125, 150, 200 };
     for (const int s : sizes)
         menu.addItem (100 + s, juce::String (s) + " %", true, std::abs (current * 100.0f - (float) s) < 0.5f);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (sizeButton), [this] (int r)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target), [this] (int r)
     {
         if (r == 1)
             setScale (screenFitScale(), true);
@@ -3861,7 +3873,7 @@ void ReanimaEditor::resized()
     const Diagnostics::Operation operation ("Ajustar el tamaño de la ventana");
     // The whole design fits the size given, whatever its shape: a host that does not keep the proportion (or rounds
     // it to its pixels) gets the design centred, never cut off at the bottom or the right.
-    const float scale = std::min ((float) getWidth() / (float) designW, (float) getHeight() / (float) designHeight());
+    const float scale = std::min ((float) getWidth() / (float) canvasW(), (float) getHeight() / (float) designHeight());
     if (scale <= 0.0f)
         return;
     shownScale = scale;
@@ -3870,16 +3882,23 @@ void ReanimaEditor::resized()
     {
         fontScale = scale;
         refreshFonts (content);
+        if (nueva != nullptr)
+            refreshFonts (*nueva);
     }
-    const float x = 0.5f * ((float) getWidth() - designW * scale), y = 0.5f * ((float) getHeight() - (float) designHeight() * scale);
-    content.setTransform (juce::AffineTransform::scale (scale).translated (std::floor (x), std::floor (y)));
-    content.setBounds (0, 0, designW, designHeight());
+    const float x = 0.5f * ((float) getWidth() - (float) canvasW() * scale), y = 0.5f * ((float) getHeight() - (float) designHeight() * scale);
+    // the interface shown (the Clásica's content or the Nueva) drawn at the window's scale
+    auto& root = shownRoot();
+    root.setTransform (juce::AffineTransform::scale (scale).translated (std::floor (x), std::floor (y)));
+    root.setBounds (0, 0, canvasW(), designHeight());
     if (chdPanel != nullptr)
-        chdPanel->setBounds (0, designH, designW, chdPanelHeight);
+        chdPanel->setBounds (0, canvasH(), canvasW(), chdPanelHeight);
     if (guide != nullptr)
-        guide->setBounds (0, 0, designW, designHeight());
+        guide->setBounds (0, 0, canvasW(), designHeight());
+    const auto percent = juce::String (juce::roundToInt (scale * 100.0f)) + " %";
     if (sizeButton != nullptr)
-        sizeButton->setButtonText (juce::String (juce::roundToInt (scale * 100.0f)) + " %");
+        sizeButton->setButtonText (percent);
+    if (nueva != nullptr)
+        nueva->setSizeText (percent);
 
     // A size the editor did not ask for (its corner dragged, the host's window edge): remembered once it stays still.
     scaleSettleTicks = std::abs (scale - requestedScale) > 0.005f ? 15 : -1;
@@ -3892,8 +3911,6 @@ void ReanimaEditor::resized()
     loadButton.setBounds (card.removeFromLeft (64));
     card.removeFromLeft (4);
     browseButton.setBounds (card.removeFromLeft (30));
-    if (browser != nullptr)
-        browser->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
     snapToggle->setBounds (card.removeFromRight (78));
     // (14-12-2026) no «Original» button: its room goes to the sample's name and note
     card.reduce (10, -3);
@@ -3903,18 +3920,15 @@ void ReanimaEditor::resized()
     engineChoice->setBounds (engineCard.withTrimmedLeft (engineLabelWidth).reduced (7, 6));
     tabs.setBounds (0, headerHeight, railX - 4, designH - headerHeight);
     if (browser != nullptr)
-        browser->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
+        browser->setBounds (overlayArea());
     helpButton.setBounds (railX - 4 - margin - 28, headerHeight + 2, 28, tabDepth - 6);
     logDot.setBounds (helpButton.getRight() - 8, helpButton.getY() - 1, 9, 9);
     keysButton.setBounds (helpButton.getX() - 6 - 32, headerHeight + 2, 32, tabDepth - 6);
     // (13-12-2026) narrower by the keyboard button's room, so A/B stay clear of STEP FX's name
     redoButton.setBounds (keysButton.getX() - 6 - 80, headerHeight + 2, 80, tabDepth - 6);
     undoButton.setBounds (redoButton.getX() - 6 - 84, headerHeight + 2, 84, tabDepth - 6);
-    matchButton.setBounds (undoButton.getX() - 14 - 80, headerHeight + 2, 80, tabDepth - 6);
-    slotB.setBounds (matchButton.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
-    slotA.setBounds (slotB.getX() - 4 - 30, headerHeight + 2, 30, tabDepth - 6);
     if (calibration != nullptr)
-        calibration->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
+        calibration->setBounds (overlayArea());
 }
 
 void ReanimaEditor::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -3924,6 +3938,8 @@ void ReanimaEditor::changeListenerCallback (juce::ChangeBroadcaster*)
     editView->sampleChanged();
     updateSampleInfo();
     presetBar.refresh();
+    if (nueva != nullptr)
+        nueva->refresh();
     droneCurve->repaint();
 }
 
@@ -4148,10 +4164,25 @@ void ReanimaEditor::timerCallback()
         logDot.setVisible (Diagnostics::unseen());
         logDot.toFront (false);
     }
-    meter->update (proc.takeMeterReading());
+    // the meter shown takes the reading (16-12-2026: the Clásica's or the Nueva's)
+    if (nuevaShown)
+        nueva->outputMeter().update (proc.takeMeterReading());
+    else
+        meter->update (proc.takeMeterReading());
     updateDimmed();
     // a source held over a tab opens it (0.35 s), so it can be dropped on a knob of another page
-    if (ModDrag::dragging > 0)
+    if (ModDrag::dragging > 0 && nuevaShown)       // the Nueva's tabs (16-12-2026)
+    {
+        const int over = nueva->tabAt (juce::Desktop::getInstance().getMainMouseSource().getScreenPosition().roundToInt());
+        if (over != dragTab)
+        {
+            dragTab = over;
+            dragTabSince = juce::Time::getMillisecondCounterHiRes();
+        }
+        else if (over >= 0 && over != nueva->currentPage() && juce::Time::getMillisecondCounterHiRes() - dragTabSince > 350.0)
+            nueva->setPage (over);
+    }
+    else if (ModDrag::dragging > 0)
     {
         const auto& bar = tabs.getTabbedButtonBar();
         const auto at = bar.getLocalPoint (nullptr, juce::Desktop::getInstance().getMainMouseSource().getScreenPosition()).roundToInt();
@@ -4168,7 +4199,10 @@ void ReanimaEditor::timerCallback()
             tabs.setCurrentTabIndex (over);
     }
     updateModulationRings();
-    presetBar.tick();
+    if (nuevaShown)
+        nueva->tick();
+    else
+        presetBar.tick();
     if (juce::Time::getMillisecondCounterHiRes() - lastLiveFrame > 40.0)
         liveFrame();
 
@@ -4235,14 +4269,6 @@ void ReanimaEditor::timerCallback()
     editToolbar->refresh();
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());
-    slotA.setToggleState (proc.compareStarted() && proc.compareSlot() == 0, juce::dontSendNotification);
-    slotB.setToggleState (proc.compareStarted() && proc.compareSlot() == 1, juce::dontSendNotification);
-    {
-        const float trim = proc.compareTrimDb();
-        const auto text = proc.matchLevels.load() && trim < -0.05f ? P::u8 ("= nivel ") + juce::String (trim, 1) + " dB" : P::u8 ("= nivel");
-        if (matchButton.getButtonText() != text)
-            matchButton.setButtonText (text);
-    }
 
     // the host's window around the editor: its title bar's double click gives the full height (HostWindow), checked
     // once a second (the host may make the window after the editor, or move the editor to another)
@@ -4370,6 +4396,148 @@ bool ReanimaEditor::calibrationShown() const noexcept
     return calibration != nullptr && calibration->isVisible();
 }
 
+void ReanimaEditor::showHelpMenu (juce::Component& target)
+{
+    if (guide->isRunning())
+    {
+        guide->stop();
+        return;
+    }
+    juce::PopupMenu menu;
+    menu.addItem (1, "Tour de bienvenida");
+    menu.addItem (2, P::u8 ("Guía rápida: tu primer sonido"));
+    menu.addSeparator();
+    for (int t = 0; t < TabGuides::numPages; ++t)
+        menu.addItem (10 + t, P::u8 ("Guía de ") + TabGuides::tabName (t));
+    menu.addSeparator();
+    // The keyboard's calibration: velocity and pressure fitted to the user's keyboard, for every project.
+    menu.addItem (3, P::u8 ("Calibrar teclado MIDI..."), true, calibrationShown());
+    menu.addSeparator();
+    menu.addItem (4, P::u8 (Diagnostics::unseen() ? "Abrir registro de errores  (hay una incidencia nueva)" : "Abrir registro de errores"));
+    menu.addItem (5, P::u8 ("Abrir la carpeta del registro"));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [this] (int r)
+    {
+        if (r == 1) startWelcome();
+        else if (r == 2) startQuickGuide();
+        else if (r == 4) Diagnostics::openLog();
+        else if (r == 5) Diagnostics::openFolder();
+        else if (r == 3) showCalibration (! calibrationShown());
+        else if (r >= 10) startTabGuide (r - 10);
+    });
+}
+
+void ReanimaEditor::toggleKeysPanel()
+{
+    showChdPanel (! chdPanelShown);
+    settings().setValue ("keysPanel", chdPanelShown);
+    settings().saveIfNeeded();
+}
+
+std::vector<juce::Component*> ReanimaEditor::editParts() const
+{
+    return { editView, editToolbar.get(), editExtras[0].get(), editExtras[1].get(), editTrimPanel, editLoopPanel, editPitchPanel };
+}
+
+void ReanimaEditor::moveSoundPanels()
+{
+    const std::vector<juce::Component*> sound { &waveform, &waveform.playheads, dronePanel, motorPanel, timbrePanel, ampPanel, voicePanel };
+    auto& page = nueva->pageComponent (NuevaUi::Sonido);
+    for (auto* c : sound)
+        page.addChildComponent (*c);
+    for (auto* c : editParts())
+        page.addChildComponent (*c);
+    nueva->soundPanelsArrived();
+    shownEngine = -1;       // the timer shows the engine's controls and lays the panels out again
+}
+
+std::vector<Section*> ReanimaEditor::motionPanels() const
+{
+    return { filterPanel, env2Panel, lfoPanels[0], lfoPanels[1], lfoPanels[2], macrosPanel, expressionPanel, sidechainPanel };
+}
+
+void ReanimaEditor::moveMotionPanels()
+{
+    auto& page = nueva->pageComponent (NuevaUi::Movimiento);
+    for (auto* c : motionPanels())
+        page.addAndMakeVisible (*c);
+    nueva->motionPanelsArrived();
+}
+
+void ReanimaEditor::moveGeneratorPanels()
+{
+    auto& page = nueva->pageComponent (NuevaUi::Generador);
+    for (auto* c : generatorPanels())
+        page.addAndMakeVisible (*c);
+    nueva->generatorPanelsArrived();
+}
+
+void ReanimaEditor::moveFxPanels()
+{
+    auto* grid = dynamic_cast<StepFxGrid*> (stepFxGrid);
+    auto& st = proc.apvts;
+    nuevaStepFx = std::make_unique<Section> ("STEP FX", Theme::pink);
+    nuevaStepFx->addToTitle (std::make_unique<SectionPower> (st, P::StepFxOn), 20)
+        .setComponentID ("p:" + juce::String ((int) P::StepFxOn));
+    nuevaStepFx->addToTitle (std::make_unique<PatternPresetBox> (proc, PatternPresetBox::StepFxPresets), 306)
+        .setComponentID ("presets:stepfx");             // the guide of FX points at it
+    nuevaStepFx->addToTitle (std::make_unique<Choice> (st, P::StepFxStart, false), 150);
+    nuevaStepFx->row();
+    nuevaStepFxRoom = &nuevaStepFx->add (std::make_unique<juce::Component>());
+    auto& page = nueva->pageComponent (NuevaUi::Efectos);
+    page.addAndMakeVisible (fxPage);
+    fxPage.setInline (true);
+    page.addAndMakeVisible (*nuevaStepFx);
+    nuevaStepFx->addAndMakeVisible (*grid);
+    grid->setCompact (true);
+    nueva->fxPanelsArrived();
+    updateDimmed();
+}
+
+juce::Component& ReanimaEditor::shownRoot() noexcept
+{
+    if (nuevaShown && nueva != nullptr)
+        return *nueva;
+    return content;
+}
+
+juce::Rectangle<int> ReanimaEditor::overlayArea() const
+{
+    if (nuevaShown && nueva != nullptr)
+        return nueva->pageArea().reduced (8, 4);
+    return tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4);
+}
+
+// The Nueva (16-12-2026), made when the window opens: the panels built on the hidden pages move into its pages, and
+// what floats over the interface (the keyboard panel, the browser, the calibration, the guides) goes on top of it.
+void ReanimaEditor::openNueva()
+{
+    if (nueva != nullptr)
+        return;
+    nueva = std::make_unique<NuevaUi> (*this, proc);
+    addAndMakeVisible (*nueva);
+    nueva->sendLookAndFeelChange();
+    refreshFonts (*nueva);
+    nuevaShown = true;
+    content.setVisible (false);
+    moveSoundPanels();
+    moveMotionPanels();
+    moveGeneratorPanels();
+    moveFxPanels();
+    auto& root = *nueva;
+    if (chdPanel != nullptr)
+        root.addChildComponent (*chdPanel);
+    if (browser != nullptr)
+        root.addChildComponent (*browser);
+    if (calibration != nullptr)
+        root.addChildComponent (*calibration);
+    if (guide != nullptr)       // the tours over the interface (above all else)
+    {
+        root.addChildComponent (*guide);
+        guide->setBounds (0, 0, canvasW(), designHeight());
+        guide->toFront (false);
+    }
+}
+
 void ReanimaEditor::showCalibration (bool show)
 {
     if (show)
@@ -4379,10 +4547,12 @@ void ReanimaEditor::showCalibration (bool show)
         calibration = std::make_unique<CalibrationPanel> (proc);
         calibration->onClose = [this] { showCalibration (false); };
         content.addChildComponent (*calibration);
-        calibration->setBounds (tabs.getBounds().withTrimmedTop (tabDepth).reduced (margin, 4));
     }
     if (calibration != nullptr)
     {
+        if (show && calibration->getParentComponent() != &shownRoot())
+            shownRoot().addChildComponent (*calibration);
+        calibration->setBounds (overlayArea());
         calibration->setVisible (show);
         if (show)
         {
@@ -4406,6 +4576,9 @@ void ReanimaEditor::showBrowser (bool show)
     browseButton.setToggleState (show, juce::dontSendNotification);
     if (browser != nullptr)
     {
+        if (show && browser->getParentComponent() != &shownRoot())      // over the interface shown (16-12-2026)
+            shownRoot().addChildComponent (*browser);
+        browser->setBounds (overlayArea());
         browser->setVisible (show);
         if (show)
         {

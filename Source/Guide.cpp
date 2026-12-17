@@ -5,7 +5,7 @@ namespace
 const char* levelNames[] { "1 · Fundamentos", "2 · Práctica", "3 · Avanzado" };
 }
 
-GuideOverlay::GuideOverlay (std::function<void (int)> tabShower) : showTab (std::move (tabShower))
+GuideOverlay::GuideOverlay (std::function<void (const Step&)> tabShower) : showTab (std::move (tabShower))
 {
     setVisible (false);
     setWantsKeyboardFocus (true);
@@ -97,8 +97,8 @@ void GuideOverlay::show (int index)
     if (steps.empty())
         return;
     current = juce::jlimit (0, (int) steps.size() - 1, index);
-    if (steps[(size_t) current].tab >= 0 && showTab)
-        showTab (steps[(size_t) current].tab);
+    if (showTab)
+        showTab (steps[(size_t) current]);
     back.setEnabled (current > 0);
     next.setColour (juce::TextButton::buttonColourId, tint().withAlpha (0.35f));
     next.setButtonText (current + 1 < (int) steps.size() ? "Siguiente" : "Terminar");

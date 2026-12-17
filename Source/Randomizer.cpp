@@ -329,7 +329,11 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
     // Modulation (MATRIZ): up to five routes, each to something in use, with amounts that move it audibly but
     // sanely; and (07-12-2026) the macros, now and then, each a knob that moves what matters most in the sound.
     struct Dest { int id; float lo, hi; bool bipolar; };
-    std::vector<Dest> dests { { DstPitch, 0.003f, 0.03f, true }, { DstVolume, 0.1f, 0.35f, false }, { DstPan, 0.2f, 0.7f, true },
+    // (16-12-2026) panWanted stands where "Pan" was: the matrix has no pan any more, STEP FX's Panorama does it; drawn
+    // as before (the same numbers taken from the dice), so every other roll stays what it was.
+    constexpr int panWanted = -1;
+    bool wantPan = false;
+    std::vector<Dest> dests { { DstPitch, 0.003f, 0.03f, true }, { DstVolume, 0.1f, 0.35f, false }, { panWanted, 0.2f, 0.7f, true },
                               { DstFine, 0.1f, 0.4f, true }, { DstLfo1Rate, 0.2f, 0.6f, true } };
     if (filter)
     {
@@ -373,11 +377,19 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
         if (std::find (used.begin(), used.end(), d.id) != used.end())
             continue;
         used.push_back (d.id);
-        if (firstSrc < 0) { firstSrc = src; firstDst = d.id; }
-        const int base = slotBase (slot++);
-        g.set (base, (float) src);
-        g.set (base + 1, (float) d.id);
-        g.set (base + 2, juce::jlimit (-1.0f, 1.0f, g.uni (d.lo, d.hi) * depth * (d.bipolar ? g.sign() : 1.0f)));
+        if (d.id == panWanted)
+        {
+            wantPan = true;
+            [[maybe_unused]] const float amount = g.uni (d.lo, d.hi) * depth * (d.bipolar ? g.sign() : 1.0f);
+        }
+        else
+        {
+            if (firstSrc < 0) { firstSrc = src; firstDst = d.id; }
+            const int base = slotBase (slot++);
+            g.set (base, (float) src);
+            g.set (base + 1, (float) d.id);
+            g.set (base + 2, juce::jlimit (-1.0f, 1.0f, g.uni (d.lo, d.hi) * depth * (d.bipolar ? g.sign() : 1.0f)));
+        }
         if (src >= SrcLfo1 && src <= SrcLfo3)
         {
             const int lfo = Lfo1Rate + (src - SrcLfo1) * lfoStride;
@@ -410,6 +422,13 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
             if (std::find (used.begin(), used.end(), d.id) != used.end())
                 continue;
             used.push_back (d.id);
+            if (d.id == panWanted)
+            {
+                wantPan = true;
+                [[maybe_unused]] const float amount = g.uni (d.lo, d.hi) * 1.5f * (d.bipolar ? g.sign() : 1.0f);
+                [[maybe_unused]] const float knob = g.uni (0.25f, 0.6f);
+                continue;
+            }
             const int base = slotBase (slot++);
             g.set (base, (float) (SrcMacro1 + m));
             g.set (base + 1, (float) d.id);
@@ -432,6 +451,19 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
         g.out.stepFx = true;
         g.out.stepFxPattern = Dice::makeStepFx (g.rng, flavour, &stepSig);
         g.set (StepFxOn, 1);
+    }
+    // where the roll wanted the matrix's Pan: an auto-pan lane in STEP FX (turned on with it alone if it was off),
+    // drawn from numbers of its own so the rest of the roll is unchanged
+    if (wantPan)
+    {
+        juce::Random own (g.rng.getSeed() ^ 0x50A9A11ELL);
+        if (! g.out.stepFx)
+            g.out.stepFxPattern = StepFx::Pattern();
+        if (Dice::addAutoPan (g.out.stepFxPattern, own) || g.out.stepFx)
+        {
+            g.out.stepFx = true;
+            g.set (StepFxOn, 1);
+        }
     }
 
     // (07-12-2026) The matrix on STEP FX's XY pad, now and then: an LFO, an envelope, the velocity, a macro... moving

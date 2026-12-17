@@ -350,6 +350,7 @@ private:
     Dsp::Biquad bassHigh1, bassHigh2, bassAll;     // Graves mono: the side above the cut, the centre in the same phase
     float bassMonoHz = -1.0f;
     float masterGainL = 1.0f, masterGainR = 1.0f, monoMix = 0.0f;
+    juce::LinearSmoothedValue<float> widthNow { 1.0f };      // STEREO WIDTH, gliding (16-12-2026)
     bool masterGainsReady = false;
     juce::uint32 noteCounter = 0;
 

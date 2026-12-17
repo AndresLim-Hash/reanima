@@ -518,10 +518,9 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
 
     ReanimaEditor::offerWelcome = false;
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
     editor->setVisible (true);
     auto* e = dynamic_cast<ReanimaEditor*> (editor.get());
-    auto* tabs = findChild<juce::TabbedComponent> (*editor);
     const auto shot = [&] (const juce::String& n)
     {
         const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
@@ -538,7 +537,7 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
         e->runLiveFrame();
     };
 
-    tabs->setCurrentTabIndex (2);       // FILTRO · MOD
+    showTab (editor.get(), OldTab::TabFilter);       // FILTRO · MOD
     wait (100);
     std::vector<LfoShape*> lfos;
     std::function<void (juce::Component&)> collect = [&] (juce::Component& c)
@@ -648,7 +647,7 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
     const auto shown = meters != nullptr ? meters->shown() : std::array<float, 4> {};
     check (meters != nullptr && std::abs (shown[0] - 1.0f) < 0.01f && std::abs (shown[1] - 64.0f / 127.0f) < 0.02f,
            "Expresión MIDI en vivo: bend y rueda tal como llegan", "bend " + juce::String (shown[0], 2) + ", rueda " + juce::String (shown[1], 2));
-    tabs->setCurrentTabIndex (3);       // MATRIZ
+    showTab (editor.get(), OldTab::TabMatrix);       // MATRIZ
     wait (50);
     block();
     LiveTelemetry::Frame f;
@@ -659,7 +658,7 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
            juce::String (row != nullptr ? row->liveShown() : -9.0f, 3) + " / " + juce::String (expectedRow, 3));
     shot ("4_matriz_vivo");
 
-    tabs->setCurrentTabIndex (1);       // EDICIÓN: the pitch envelope
+    showTab (editor.get(), OldTab::TabEdit);       // EDICIÓN: the pitch envelope
     wait (50);
     block (on);
     block();
@@ -667,7 +666,7 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
     check (pitch != nullptr && pitch->dotShown(), "Envolvente de pitch en vivo: punto en la nota que suena");
     shot ("2_edicion_vivo");
 
-    tabs->setCurrentTabIndex (0);       // SAMPLE: the ADSR on the waveform
+    showTab (editor.get(), OldTab::TabSample);       // SAMPLE: the ADSR on the waveform
     wait (50);
     block (on);
     for (int k = 0; k < 8; ++k)
@@ -693,9 +692,9 @@ void checkDrawings (const juce::File& sampleFile, const juce::File& out)
 
     // CPU: a frame of the drawings (reading, working out, painting those that changed) on FILTRO · MOD with a note
     // that moves everything.
-    tabs->setCurrentTabIndex (2);
+    showTab (editor.get(), OldTab::TabFilter);
     wait (50);
-    juce::Image canvas (juce::Image::ARGB, ReanimaEditor::designW, ReanimaEditor::designH, true);
+    juce::Image canvas (juce::Image::ARGB, ReanimaEditor::nuevaW, ReanimaEditor::nuevaH, true);
     double paintMs = 0.0, parts[4] {};
     const int frames = 120;
     for (int k = 0; k < frames; ++k)
@@ -805,10 +804,9 @@ void checkNoInterference (const juce::File& sampleFile)
         {
             ReanimaEditor::offerWelcome = false;
             editor.reset (p.createEditor());
-            editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+            editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
             editor->setVisible (true);
-            if (auto* tabs = findChild<juce::TabbedComponent> (*editor))
-                tabs->setCurrentTabIndex (2);
+            showTab (editor.get(), OldTab::TabFilter);
         }
         juce::AudioBuffer<float> all (2, 512 * 200), b (2, 512);
         for (int k = 0; k < 200; ++k)

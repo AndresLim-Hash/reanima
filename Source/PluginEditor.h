@@ -55,7 +55,13 @@ public:
 
 private:
     ReanimaProcessor& proc;
-    juce::TextButton previous { P::u8 ("◀") }, next { P::u8 ("▶") }, name, save { "Guardar" };
+    juce::TextButton previous { P::u8 ("◀") }, next { P::u8 ("▶") }, name;
+    // Saving: a floppy disk (16-12-2026, the user: smaller, its room to the preset's name)
+    struct SaveButton : juce::Button
+    {
+        SaveButton() : juce::Button ("Guardar") {}
+        void paintButton (juce::Graphics& g, bool over, bool down) override;
+    } save;
     DiceButton dice;
     // 13-12-2026: the general die's risk (Suave, Musical, Salvaje), a menu beside it; kept on this computer.
     juce::TextButton riskButton;
@@ -219,6 +225,7 @@ class HeaderBar : public juce::Component
 public:
     HeaderBar() { setInterceptsMouseClicks (false, false); }
     void paint (juce::Graphics& g) override;
+    static void drawBrand (juce::Graphics& g);
 };
 
 class ReanimaEditor : public juce::AudioProcessorEditor,
@@ -258,7 +265,15 @@ public:
     static constexpr int designW = 1180, designH = 760;
     // CHD's keyboard panel under everything, opened by the switch of the tab CHD · ARP · SEQ (09-12-2026): the design grows by its height, so the window
     // grows downward and nothing above it moves or shrinks.
-    int designHeight() const noexcept { return designH + (chdPanelShown ? chdPanelHeight : 0); }
+    int designHeight() const noexcept { return canvasH() + (chdPanelShown ? chdPanelHeight : 0); }
+    // 16-12-2026: the interface is the Nueva (NuevaUi, nuevaW x nuevaH), the only one since the Clásica was removed (the
+    // user's choice, 16-12-2026). The panels are still built by the editor (on pages that are never shown) and moved
+    // into the Nueva's pages when the window opens. The window is the Nueva's design at the scale chosen.
+    static constexpr int nuevaW = 1280, nuevaH = 800;
+    int canvasW() const noexcept { return nueva != nullptr ? nuevaW : designW; }
+    int canvasH() const noexcept { return nueva != nullptr ? nuevaH : designH; }
+    bool nuevaOpen() const noexcept { return nuevaShown; }
+    class NuevaUi* nuevaUi() const noexcept { return nueva.get(); }
     static constexpr int chdPanelHeight = 132;
     // a click on a tab closes the browser (11-12-2026)
     struct TabClick : public juce::MouseListener
@@ -270,7 +285,7 @@ public:
     bool chdPanelOpen() const noexcept { return chdPanelShown; }
     void showChdPanel (bool show);         // the keyboard button in the header opens and closes it
 
-    // The guides: the quick one (header "?") and the one of each tab (from the general "?" menu).
+    // The guides (all from the "?" menu): the welcome tour, the quick one and the one of each page (TabGuides).
     void startQuickGuide();
     // The welcome tour, shown by itself the first time a new instance's window opens; closing it marks the
     // instance (ReanimaProcessor::welcomeShown). "No volver a mostrar" is this computer's choice: no new instance
@@ -279,12 +294,47 @@ public:
     static inline bool offerWelcome = true;
     static bool welcomeNever();
     static void setWelcomeNever (bool never);
-    void startTabGuide (int tab);
+    void startTabGuide (int page);         // TabGuides::Page
     GuideOverlay& getGuide() noexcept { return *guide; }
     void showCalibration (bool show);
     bool calibrationShown() const noexcept;
 
 private:
+    friend class NuevaUi;
+    std::unique_ptr<class NuevaUi> nueva;
+    bool nuevaShown = false;
+    void openNueva();
+    juce::Component& shownRoot() noexcept;              // the Nueva (content before it is made)
+    juce::Rectangle<int> overlayArea() const;          // where the browser and the calibration sit in the one shown
+    void toggleKeysPanel();
+    // The panels built on the hidden pages, moved into the Nueva's (16-12-2026; the same panels, so the same logic).
+    // SAMPLE's and EDICIÓN's on its SONIDO page:
+    void moveSoundPanels();
+    std::vector<juce::Component*> editParts() const;
+    Section *editTrimPanel = nullptr, *editLoopPanel = nullptr, *editPitchPanel = nullptr;
+    // FILTRO · MOD's and MATRIZ's on its MOVIMIENTO page: the panels moved, and MATRIZ's rows moved into the Nueva's
+    // own list.
+    void moveMotionPanels();
+    std::vector<Section*> motionPanels() const;
+    Section *filterPanel = nullptr, *env2Panel = nullptr, *macrosPanel = nullptr, *expressionPanel = nullptr,
+            *matrixPanel = nullptr, *sidechainPanel = nullptr;
+    std::array<Section*, 3> lfoPanels {};
+    std::vector<class MatrixRow*> matrixRows;
+    juce::Label* sidechainNote = nullptr;
+    // CHD · ARP · SEQ's on its GENERADOR page
+    void moveGeneratorPanels();
+    std::vector<Section*> generatorPanels() const { return { keyPanel, detectPanel, chdSection, arpSection }; }
+    Section *keyPanel = nullptr, *detectPanel = nullptr, *chdSection = nullptr, *arpSection = nullptr;
+    // FX's and STEP FX's on its FX page: the FX page itself, in line, and STEP FX's lanes in a panel of the Nueva's
+    // (its switch, Inicio and patterns in the title), the XY pad beside them.
+    void moveFxPanels();
+    // A guide's step: the page and what is open on it (TabGuides' views: Editar, an LFO, SIDECHAIN, MASTER).
+    void showGuideStep (const GuideOverlay::Step& step);
+    juce::Component* stepFxGrid = nullptr;
+    Section* stepFxSection = nullptr;
+    std::unique_ptr<Section> nuevaStepFx;
+    juce::Component* nuevaStepFxRoom = nullptr;
+    void showHelpMenu (juce::Component& target);
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void updateModulationRings();
@@ -303,7 +353,8 @@ private:
     void buildGuide();
     void openFileChooser();
     void setScale (float scale, bool remember);
-    void showSizeMenu();
+    void showSizeMenu() { showSizeMenu (sizeButton); }
+    void showSizeMenu (juce::Component* target);
     float screenFitScale() const;
 
     template <typename C, typename... Args>
@@ -406,10 +457,8 @@ private:
             g.fillEllipse (getLocalBounds().toFloat().reduced (1.0f));
         }
     } logDot;
-    juce::TextButton slotA { "A" }, slotB { "B" }, matchButton { "= nivel" };
     juce::TextButton* listenButton = nullptr;     // TIMBRE: hear everything, the note alone or Mecanismo alone
     std::unique_ptr<GuideOverlay> guide;
-    std::vector<GuideOverlay::Step> quickSteps;
     TabGuides::Targets guideTargets;
     // The window's size. Resizing only changes how the one design (designW x designH) is drawn: a transform on
     // `content`, the label fonts kept at 8 px on the screen (refreshFonts), nothing rebuilt, nothing sent to the

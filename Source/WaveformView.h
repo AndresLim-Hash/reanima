@@ -126,7 +126,7 @@ private:
     int snapToHit (int at, const Geometry& g) const;
     int hoverSlice = -1, dragSlice = -1;
     std::vector<int> dragMarks;
-    bool sliceMoved = false;            // a marker dragged further than a click: it moves (Cortes "A mano")
+    bool sliceMoved = false;            // a marker dragged further than a click: it moves (Cortes "MANUAL")
 
     // LOOP: the hits that cut it (and the ones the user turned off), a click turns one off or on (HitEdits).
     bool editsHits() const;                     // LOOP Normal, or SLICE by Transitorios
@@ -146,6 +146,20 @@ private:
     float zoom = 1.0f;
     double viewFirst = 0.0;
     juce::TextButton zoomOut { P::u8 ("−") }, zoomIn { "+" }, zoomAll { "Todo" };
+    int leftInset = 0;      // room at the left of the top bar for a button of the page (the Nueva's Editar)
+
+public:
+    void setLeftInset (int inset)
+    {
+        if (inset != leftInset)
+        {
+            leftInset = inset;
+            resized();
+            repaint();
+        }
+    }
+
+private:
     std::array<juce::TextButton, NoteDots::numShows> infoButtons;
     int noteShow = NoteDots::ShowMidi;
     int keyRootShown = 0, keyScaleShown = 0, keyTicks = 0;

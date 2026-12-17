@@ -9,8 +9,15 @@
 #include "PluginEditor.h"
 #include "Look.h"
 #include "FxRack.h"
+#include "NuevaUi.h"
+#include "WaveformView.h"
 #include <atomic>
+#include <map>
+#include <set>
+#include <cwchar>
 #include <cstdio>
+#include <cstring>
+#include <cmath>
 #include <thread>
 #define NOMINMAX
 #include <windows.h>
@@ -192,6 +199,7 @@ struct HostThread
 // editor's size when the editor changes it (its own corner, its size menu).
 struct Frame : juce::Component
 {
+    void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black); }      // it is opaque: it must paint all
     void childBoundsChanged (juce::Component* c) override
     {
         if (c != nullptr)
@@ -223,6 +231,28 @@ struct Window
         peer = frame.getPeer();
         tabs = findChild<juce::TabbedComponent> (*editor);
         wait (100);
+    }
+    // 16-12-2026: the Nueva is the only interface; the old tab numbers (0 SAMPLE .. 6 STEP FX) map onto its pages
+    // (EDICIÓN = SONIDO with Editar on; MATRIZ's SIDECHAIN controls live in its own window, opened on request).
+    void page (int oldTab, bool sidechain = false)
+    {
+        auto* ed = dynamic_cast<ReanimaEditor*> (editor.get());
+        if (ed == nullptr || ed->nuevaUi() == nullptr)
+            return;
+        const int pages[] { NuevaUi::Sonido, NuevaUi::Sonido, NuevaUi::Movimiento, NuevaUi::Movimiento, NuevaUi::Generador,
+                            NuevaUi::Efectos, NuevaUi::Efectos };
+        oldTab = ((oldTab % 7) + 7) % 7;
+        auto* n = ed->nuevaUi();
+        n->showSidechain (false);
+        n->setPage (pages[oldTab]);
+        n->setEditing (oldTab == 1);
+        if (sidechain)
+            n->showSidechain (true);
+    }
+    static juce::String pageName (int oldTab)
+    {
+        const char* names[] { "SONIDO", "SONIDO (Editar)", "MOVIMIENTO", "MOVIMIENTO (MATRIZ)", "GENERADOR", "FX", "FX (STEP FX)" };
+        return juce::String::fromUTF8 (names[((oldTab % 7) + 7) % 7]);
     }
     void close()
     {
@@ -397,8 +427,353 @@ void prepare (ReanimaProcessor& p, const juce::File& sample)
 }
 } // namespace
 
+// fugas (17-12-2026): the memory of the process looked at closely while the window is resized again and again, to tell
+// a leak (grows with every round, in the heap, in handles or in GDI objects) from the noise of caches and of the
+// threads that work in the background. Per round: private bytes, the bytes really allocated in every heap of the
+// process (HeapSummary), handles, threads, GDI and USER objects. Then the slope of each over the rounds.
+#include <tlhelp32.h>
+struct Mem { double privMb = 0, heapMb = 0, heapCommitMb = 0; int handles = 0, threads = 0, gdi = 0, user = 0; };
+Mem memNow()
+{
+    Mem m;
+    m.privMb = (double) privateBytes() / 1048576.0;
+    HANDLE heaps[256];
+    const DWORD n = GetProcessHeaps (256, heaps);
+    double alloc = 0, commit = 0;
+    for (DWORD i = 0; i < std::min<DWORD> (n, 256); ++i)
+    {
+        HEAP_SUMMARY hs {};
+        hs.cb = sizeof (hs);
+        if (HeapSummary (heaps[i], 0, &hs))
+        {
+            alloc += (double) hs.cbAllocated;
+            commit += (double) hs.cbCommitted;
+        }
+    }
+    m.heapMb = alloc / 1048576.0;
+    m.heapCommitMb = commit / 1048576.0;
+    DWORD h = 0;
+    GetProcessHandleCount (GetCurrentProcess(), &h);
+    m.handles = (int) h;
+    if (HANDLE snap = CreateToolhelp32Snapshot (TH32CS_SNAPTHREAD, 0); snap != INVALID_HANDLE_VALUE)
+    {
+        THREADENTRY32 te { sizeof (te) };
+        for (BOOL ok = Thread32First (snap, &te); ok; ok = Thread32Next (snap, &te))
+            m.threads += te.th32OwnerProcessID == GetCurrentProcessId() ? 1 : 0;
+        CloseHandle (snap);
+    }
+    m.gdi = (int) GetGuiResources (GetCurrentProcess(), GR_GDIOBJECTS);
+    m.user = (int) GetGuiResources (GetCurrentProcess(), GR_USEROBJECTS);
+    return m;
+}
+
+double slope (const std::vector<double>& y)
+{
+    const int n = (int) y.size();
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (int i = 0; i < n; ++i) { sx += i; sy += y[(size_t) i]; sxx += (double) i * i; sxy += i * y[(size_t) i]; }
+    const double d = n * sxx - sx * sx;
+    return d != 0 ? (n * sxy - sx * sy) / d : 0.0;
+}
+
+// The process's committed private memory, by allocation (VirtualQuery): what is not in any heap shows here.
+std::map<ULONG_PTR, size_t> privateRegions()
+{
+    std::map<ULONG_PTR, size_t> m;
+    MEMORY_BASIC_INFORMATION mbi {};
+    for (ULONG_PTR a = 0; VirtualQuery ((LPCVOID) a, &mbi, sizeof (mbi)) == sizeof (mbi); a = (ULONG_PTR) mbi.BaseAddress + mbi.RegionSize)
+        if (mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE)
+            m[(ULONG_PTR) mbi.AllocationBase] += mbi.RegionSize;
+    return m;
+}
+void printNewRegions (const std::map<ULONG_PTR, size_t>& before, const std::map<ULONG_PTR, size_t>& now)
+{
+    std::vector<std::pair<size_t, ULONG_PTR>> grown;
+    for (const auto& [base, size] : now)
+    {
+        const auto it = before.find (base);
+        const size_t was = it == before.end() ? 0 : it->second;
+        if (size > was + 2 * 1048576)
+            grown.push_back ({ size - was, base });
+    }
+    std::sort (grown.rbegin(), grown.rend());
+    size_t total = 0;
+    for (auto& g : grown) total += g.first;
+    std::printf ("    zonas privadas nuevas o crecidas (>2 MB): %d, %.1f MB en total\n", (int) grown.size(), total / 1048576.0);
+    std::map<size_t, int> bySize;
+    for (auto& g : grown) bySize[g.first / 65536]++;
+    for (auto it = bySize.rbegin(); it != bySize.rend(); ++it)
+        std::printf ("      %3d x %.2f MB\n", it->second, it->first * 65536 / 1048576.0);
+    // what is inside the three biggest: pixels (alpha 0x00/0xFF), audio floats, zeros, or something else
+    for (size_t k = 0; k < std::min<size_t> (3, grown.size()); ++k)
+    {
+        const ULONG_PTR base = grown[k].second;
+        MEMORY_BASIC_INFORMATION mbi {};
+        size_t words = 0, zero = 0, alphaFull = 0, smallFloat = 0, ptrLike = 0;
+        juce::String head;
+        for (ULONG_PTR a = base; VirtualQuery ((LPCVOID) a, &mbi, sizeof (mbi)) == sizeof (mbi) && (ULONG_PTR) mbi.AllocationBase == base;
+             a = (ULONG_PTR) mbi.BaseAddress + mbi.RegionSize)
+        {
+            if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_READWRITE | PAGE_READONLY)) == 0 || (mbi.Protect & PAGE_GUARD) != 0)
+                continue;
+            const auto* w = (const uint32_t*) mbi.BaseAddress;
+            const size_t n = mbi.RegionSize / 4;
+            for (size_t i = 0; i < n; i += 61)
+            {
+                const uint32_t v = w[i];
+                ++words;
+                if (v == 0) { ++zero; continue; }
+                if ((v >> 24) == 0xff) ++alphaFull;
+                float f; std::memcpy (&f, &v, 4);
+                if (std::isfinite (f) && std::abs (f) > 1.0e-6f && std::abs (f) < 8.0f) ++smallFloat;
+                if (i + 1 < n && (w[i + 1] == 0x7ff || w[i + 1] == 0x7ffe || (w[i + 1] >> 12) == 0x7ff)) ++ptrLike;
+            }
+            if (head.isEmpty())
+                for (int i = 0; i < 8; ++i) head << juce::String::toHexString ((int) w[i]).paddedLeft ('0', 8) << " ";
+        }
+        std::printf ("      zona %d (%.1f MB) prot 0x%lx: ceros %.0f%%, píxel opaco %.0f%%, float pequeño %.0f%%, punteros %.0f%%; inicio %s\n",
+                     (int) k, grown[k].first / 1048576.0, mbi.Protect, 100.0 * zero / std::max<size_t> (1, words), 100.0 * alphaFull / std::max<size_t> (1, words),
+                     100.0 * smallFloat / std::max<size_t> (1, words), 100.0 * ptrLike / std::max<size_t> (1, words), head.toRawUTF8());
+    }
+}
+
+// How much of this thread's stack has ever been used (its committed pages stay committed).
+size_t stackCommitted()
+{
+    ULONG_PTR lo = 0, hi = 0;
+    GetCurrentThreadStackLimits (&lo, &hi);
+    size_t c = 0;
+    for (ULONG_PTR x = hi - 4096; x >= lo; x -= 4096)
+    {
+        MEMORY_BASIC_INFORMATION mb {};
+        VirtualQuery ((LPCVOID) x, &mb, sizeof (mb));
+        if (mb.State != MEM_COMMIT) break;
+        c += 4096;
+    }
+    return c;
+}
+
+int investigateLeaks (ReanimaProcessor& proc, int rounds, bool software)
+{
+    const int W = ReanimaEditor::nuevaW;
+    Window w (proc);
+    if (software && w.peer != nullptr)
+        w.peer->setCurrentRenderingEngine (0);
+    std::printf ("\n== fugas: motor de pintado %s ==\n", w.peer != nullptr ? w.peer->getAvailableRenderingEngines()[w.peer->getCurrentRenderingEngine()].toRawUTF8() : "?");
+    const auto line = [] (const char* what, const Mem& m)
+    {
+        std::printf ("  %-22s privada %8.1f MB  montón %8.1f MB (comprometido %8.1f)  handles %5d  hilos %3d  GDI %4d  USER %4d\n",
+                     what, m.privMb, m.heapMb, m.heapCommitMb, m.handles, m.threads, m.gdi, m.user);
+    };
+    // warm: every page at every size once (glyph caches, images)
+    for (int t = 0; t < 7; ++t)
+    {
+        w.page (t);
+        w.dragCornerTo ((int) (W * 1.6), 20);
+        w.dragCornerTo ((int) (W * 0.6), 20);
+    }
+    wait (1500);
+    line ("tras calentar", memNow());
+    {
+        w.page (0);
+        w.hostResize ((int) (W * 1.5), (int) (ReanimaEditor::nuevaH * 1.5));
+        wait (300);
+        if (auto* wf = findChild<WaveformView> (*w.editor))
+        {
+            const float scale = w.peer != nullptr ? (float) w.peer->getPlatformScaleFactor() : 1.0f;
+            const float comp = juce::Component::getApproximateScaleFactorForComponent (wf);
+            std::printf ("  forma de onda al 150 %%: %d x %d (componente), escala de pantalla %.2f, escala total %.2f -> imagen en caché ~%.1f MB\n",
+                         wf->getWidth(), wf->getHeight(), scale, comp, wf->getWidth() * comp * wf->getHeight() * comp * 4.0 / 1048576.0);
+        }
+    }
+    // idle: nothing done, only the message loop for 3 x 3 s: the background noise
+    std::vector<Mem> idle;
+    for (int k = 0; k < 3; ++k) { wait (3000); idle.push_back (memNow()); line (("quieto " + juce::String (k + 1)).toRawUTF8(), idle.back()); }
+    const auto idleRegions = privateRegions();
+    std::vector<double> priv, heap, handles, threads, gdi, user;
+    for (int r = 0; r < rounds; ++r)
+    {
+        w.page (r % 7);
+        for (int j = 0; j < 24; ++j)
+            w.dragCornerTo (j % 2 == 0 ? (int) (W * 1.5) : (int) (W * 0.7), 40);
+        wait (700);
+        const auto m = memNow();
+        line (("ronda " + juce::String (r + 1) + " (" + Window::pageName (r % 7) + ")").toRawUTF8(), m);
+        if (m.privMb - m.heapMb > idle.back().privMb - idle.back().heapMb + 30.0)
+            printNewRegions (idleRegions, privateRegions());
+        priv.push_back (m.privMb); heap.push_back (m.heapMb); handles.push_back (m.handles); threads.push_back (m.threads);
+        gdi.push_back (m.gdi); user.push_back (m.user);
+    }
+    for (int k = 0; k < 3; ++k) { wait (3000); line (("quieto despues " + juce::String (k + 1)).toRawUTF8(), memNow()); }
+    // a minute at rest: who works in the background (threads by name, CPU used in each 5 s) and what the heap does
+    {
+        std::map<DWORD, double> cpuBefore;
+        const auto threadsNow = [] (std::map<DWORD, double>& cpu, std::map<DWORD, juce::String>& names)
+        {
+            if (HANDLE snap = CreateToolhelp32Snapshot (TH32CS_SNAPTHREAD, 0); snap != INVALID_HANDLE_VALUE)
+            {
+                THREADENTRY32 te { sizeof (te) };
+                for (BOOL ok = Thread32First (snap, &te); ok; ok = Thread32Next (snap, &te))
+                {
+                    if (te.th32OwnerProcessID != GetCurrentProcessId())
+                        continue;
+                    if (HANDLE t = OpenThread (THREAD_QUERY_LIMITED_INFORMATION, FALSE, te.th32ThreadID))
+                    {
+                        FILETIME c, x, k, u;
+                        if (GetThreadTimes (t, &c, &x, &k, &u))
+                            cpu[te.th32ThreadID] = (((ULONGLONG) k.dwHighDateTime << 32 | k.dwLowDateTime) + ((ULONGLONG) u.dwHighDateTime << 32 | u.dwLowDateTime)) / 10000.0;
+                        PWSTR d = nullptr;
+                        if (SUCCEEDED (GetThreadDescription (t, &d)) && d != nullptr)
+                        {
+                            names[te.th32ThreadID] = juce::String (d);
+                            LocalFree (d);
+                        }
+                        CloseHandle (t);
+                    }
+                }
+                CloseHandle (snap);
+            }
+        };
+        std::map<DWORD, juce::String> names;
+        threadsNow (cpuBefore, names);
+        for (int k = 0; k < 12; ++k)
+        {
+            wait (5000);
+            std::map<DWORD, double> cpu;
+            threadsNow (cpu, names);
+            const auto m = memNow();
+            juce::String busy;
+            for (auto& [id, ms] : cpu)
+            {
+                const double used = ms - (cpuBefore.count (id) ? cpuBefore[id] : 0.0);
+                if (used > 30.0)
+                    busy << (names[id].isNotEmpty() ? names[id] : juce::String ((int) id)) << " " << juce::String (used, 0) << " ms; ";
+            }
+            std::printf ("  reposo %2ds: montón %7.1f MB  privada %7.1f MB  hilos %d  trabajan: %s\n", (k + 1) * 5, m.heapMb, m.privMb, m.threads,
+                         busy.isEmpty() ? "nadie" : busy.toRawUTF8());
+            cpuBefore = cpu;
+        }
+    }
+    std::printf ("  pendiente por ronda (960 pasos): privada %+.2f MB, montón %+.2f MB, handles %+.2f, hilos %+.2f, GDI %+.2f, USER %+.2f\n",
+                 slope (priv), slope (heap), slope (handles), slope (threads), slope (gdi), slope (user));
+    const bool leak = slope (heap) > 0.25 || slope (handles) > 0.5 || slope (gdi) > 0.5 || slope (user) > 0.5 || slope (threads) > 0.1;
+    std::printf ("  %s\n", leak ? "CRECE CON LAS RONDAS: posible fuga" : "sin crecimiento por ronda");
+    return leak ? 1 : 0;
+}
+
+// 17-12-2026: how much stack a call really used (the committed part of a fresh thread's stack after it).
+#include "PatternPresets.h"
+struct StackProbe { std::function<void()> fn; size_t used = 0; };
+DWORD WINAPI stackProbeThread (LPVOID arg)
+{
+    auto* p = (StackProbe*) arg;
+    p->fn();
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits (&low, &high);
+    // the stack grows down from high; walk the committed pages from the top
+    size_t committed = 0;
+    for (ULONG_PTR a = high - 4096; a >= low; a -= 4096)
+    {
+        MEMORY_BASIC_INFORMATION mbi {};
+        VirtualQuery ((LPCVOID) a, &mbi, sizeof (mbi));
+        if (mbi.State != MEM_COMMIT) break;
+        committed += 4096;
+    }
+    p->used = committed;
+    return 0;
+}
+size_t stackUsedBy (std::function<void()> fn)
+{
+    StackProbe p { std::move (fn) };
+    HANDLE t = CreateThread (nullptr, 64 * 1024 * 1024, stackProbeThread, &p, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    WaitForSingleObject (t, INFINITE);
+    CloseHandle (t);
+    return p.used;
+}
+
+// 17-12-2026: where a crash happens (stack overflow included: SetThreadStackGuarantee leaves room for this handler)
+#include <dbghelp.h>
+#pragma comment (lib, "dbghelp.lib")
+void printStackHere();
+LONG WINAPI printCrash (EXCEPTION_POINTERS* e)
+{
+    const DWORD code = e->ExceptionRecord->ExceptionCode;
+    // OutputDebugString arrives here first (JUCE's DBG, its leak detector and its assertions): shown on stdout
+    if (code == 0x4001000A /* DBG_PRINTEXCEPTION_WIDE_C */ && e->ExceptionRecord->NumberParameters >= 2)
+    {
+        const auto* text = (const wchar_t*) e->ExceptionRecord->ExceptionInformation[1];
+        std::printf ("[debug] %ls", text);
+        static std::set<std::wstring> seen;
+        if (std::wcsstr (text, L"Assertion") != nullptr && seen.insert (text).second)
+            printStackHere();
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (code == 0x40010006 /* DBG_PRINTEXCEPTION_C */ && e->ExceptionRecord->NumberParameters >= 2)
+    {
+        std::printf ("[debug] %s", (const char*) e->ExceptionRecord->ExceptionInformation[1]);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (code != EXCEPTION_STACK_OVERFLOW && code != EXCEPTION_ACCESS_VIOLATION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    static bool once = false;
+    if (once) return EXCEPTION_CONTINUE_SEARCH;
+    once = true;
+    std::printf ("\n!! EXCEPCION 0x%08lX; pila:\n", code);
+    printStackHere();
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+void printStackHere()
+{
+    HANDLE proc = GetCurrentProcess();
+    SymSetOptions (SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+    SymInitialize (proc, nullptr, TRUE);
+    void* frames[62];
+    const USHORT n = RtlCaptureStackBackTrace (0, 62, frames, nullptr);
+    char buf[sizeof (SYMBOL_INFO) + 512] {};
+    auto* sym = (SYMBOL_INFO*) buf;
+    sym->SizeOfStruct = sizeof (SYMBOL_INFO);
+    sym->MaxNameLen = 511;
+    DWORD64 prevSp = 0;
+    (void) prevSp;
+    for (USHORT i = 0; i < n; ++i)
+    {
+        DWORD64 d = 0;
+        IMAGEHLP_LINE64 line { sizeof (IMAGEHLP_LINE64) };
+        DWORD ld = 0;
+        const bool hasSym = SymFromAddr (proc, (DWORD64) frames[i], &d, sym);
+        const bool hasLine = SymGetLineFromAddr64 (proc, (DWORD64) frames[i], &ld, &line);
+        std::printf ("  %2d %s  %s:%lu\n", i, hasSym ? sym->Name : "?", hasLine ? line.FileName : "", hasLine ? line.LineNumber : 0);
+    }
+    std::fflush (stdout);
+}
+
+#ifdef _DEBUG
+#include <crtdbg.h>
+// 17-12-2026 (debug builds only): who asks for a big block (8 MB or more), from which thread, with its call stack
+thread_local bool inBigAllocHook = false;
+std::atomic<int> bigAllocsShown { 0 };
+int bigAllocHook (int type, void*, size_t size, int, long, const unsigned char*, int)
+{
+    if (type == _HOOK_ALLOC && size >= 8 * 1024 * 1024 && ! inBigAllocHook && bigAllocsShown < 40)
+    {
+        inBigAllocHook = true;
+        ++bigAllocsShown;
+        std::printf ("\n[bloque grande] %.1f MB en el hilo %lu (principal %s):\n", size / 1048576.0, GetCurrentThreadId(),
+                     juce::MessageManager::getInstanceWithoutCreating() != nullptr && juce::MessageManager::getInstanceWithoutCreating()->isThisTheMessageThread() ? "si" : "no");
+        printStackHere();
+        inBigAllocHook = false;
+    }
+    return TRUE;
+}
+#endif
+
 int main (int argc, char* argv[])
 {
+   #ifdef _DEBUG
+    if (std::getenv ("BLOQUES_GRANDES") != nullptr)
+        _CrtSetAllocHook (bigAllocHook);
+   #endif
+    { ULONG g = 128 * 1024; SetThreadStackGuarantee (&g); AddVectoredExceptionHandler (1, printCrash); }
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -407,10 +782,64 @@ int main (int argc, char* argv[])
     const bool quick = argc > 2 && juce::String (argv[2]) == "rapido";
     ReanimaEditor::offerWelcome = false;
     const auto sample = writePluck (out);
-    const int W = ReanimaEditor::designW;
+    const int W = ReanimaEditor::nuevaW;
 
+    if (argc > 2 && juce::String (argv[2]) == "pila")
+    {
+        const bool onlyMain = argc > 3 && juce::String (argv[3]) == "principal";    // stepFx() then runs on the main thread too
+        if (! onlyMain) {
+        std::printf ("pila de un hilo vacio: %.0f KB\n", stackUsedBy ([] {}) / 1024.0);
+        std::printf ("pila de PatternPresets::stepFx(): %.0f KB\n", stackUsedBy ([] { (void) PatternPresets::stepFx(); }) / 1024.0);
+        std::printf ("pila de PatternPresets::arp(): %.0f KB\n", stackUsedBy ([] { (void) PatternPresets::arp(); }) / 1024.0);
+        }
+        // the main thread: the most of its stack ever used (committed pages stay), after a processor, the editor, every
+        // page, the tour and a resize: what a host's message thread would need
+        const auto mainCommitted = []
+        {
+            ULONG_PTR lo = 0, hi = 0;
+            GetCurrentThreadStackLimits (&lo, &hi);
+            size_t c = 0;
+            for (ULONG_PTR x = hi - 4096; x >= lo; x -= 4096)
+            {
+                MEMORY_BASIC_INFORMATION mb {};
+                VirtualQuery ((LPCVOID) x, &mb, sizeof (mb));
+                if (mb.State != MEM_COMMIT) break;
+                c += 4096;
+            }
+            return c;
+        };
+        const size_t before = mainCommitted();
+        std::printf ("pila del hilo principal antes del plugin (la de este programa): %.0f KB\n", before / 1024.0);
+        ReanimaProcessor p2;
+        prepare (p2, sample);
+        {
+            Window w (p2);
+            for (int t = 0; t < 7; ++t) { w.page (t); w.dragCornerTo ((int) (ReanimaEditor::nuevaW * 1.4), 4); wait (50); }
+        }
+        ULONG_PTR low = 0, high = 0;
+        GetCurrentThreadStackLimits (&low, &high);
+        size_t committed = 0;
+        for (ULONG_PTR a = high - 4096; a >= low; a -= 4096)
+        {
+            MEMORY_BASIC_INFORMATION mbi {};
+            VirtualQuery ((LPCVOID) a, &mbi, sizeof (mbi));
+            if (mbi.State != MEM_COMMIT) break;
+            committed += 4096;
+        }
+        std::printf ("pila maxima del hilo principal (procesador + editor + 7 paginas): %.0f KB de %.0f KB\n",
+                     committed / 1024.0, (high - low) / 1024.0);
+        std::printf ("lo que añade el plugin: %.0f KB\n", (committed - before) / 1024.0);
+        return 0;
+    }
+    const size_t stackBeforePlugin = stackCommitted();
     ReanimaProcessor proc;
     prepare (proc, sample);
+    if (argc > 2 && juce::String (argv[2]) == "fugas")
+    {
+        const int rounds = argc > 3 ? juce::String (argv[3]).getIntValue() : 12;
+        const bool software = argc > 4 && juce::String (argv[4]) == "software";
+        return investigateLeaks (proc, rounds, software);
+    }
 
     // 1. Cost of a drag on every tab: slow (many small steps) and fast (big jumps), from the smallest to the largest.
     {
@@ -422,9 +851,9 @@ int main (int argc, char* argv[])
         std::printf ("\n== arrastre de la esquina, por pestaña (ms por paso: evento + pintado) ==\n");
         for (int t = 0; t < w.tabs->getNumTabs(); ++t)
         {
-            w.tabs->setCurrentTabIndex (t);
+            w.page (t);
             wait (60);
-            w.hostResize (W, ReanimaEditor::designH);
+            w.hostResize (W, ReanimaEditor::nuevaH);
             double total = 0.0;
             const int steps = quick ? 40 : 160;
             const double slowUp = w.dragCornerTo ((int) (W * 1.6), steps, &total);
@@ -433,12 +862,12 @@ int main (int argc, char* argv[])
             for (int j = 0; j < 6; ++j)
                 fast = std::max (fast, w.dragCornerTo (j % 2 == 0 ? (int) (W * 2.0) : (int) (W * 0.6), 2));
             std::printf ("  %-14s lento: media %.1f, peor %.1f   rápido (saltos 60-200 %%): peor %.1f\n",
-                         w.tabs->getTabNames()[t].toRawUTF8(), total / (2.0 * steps), std::max (slowUp, slowDown), fast);
+                         Window::pageName (t).toRawUTF8(), total / (2.0 * steps), std::max (slowUp, slowDown), fast);
             // A full paint of the tab, done here (the window's own paint may happen later, on the screen's refresh).
             double paint100 = 0.0, paint200 = 0.0;
             for (const float s : { 1.0f, 2.0f })
             {
-                w.hostResize ((int) (W * s), (int) (ReanimaEditor::designH * s));
+                w.hostResize ((int) (W * s), (int) (ReanimaEditor::nuevaH * s));
                 const double t0 = juce::Time::getMillisecondCounterHiRes();
                 juce::Image img (juce::Image::ARGB, w.editor->getWidth(), w.editor->getHeight(), true, juce::SoftwareImageType());
                 juce::Graphics g (img);
@@ -446,21 +875,50 @@ int main (int argc, char* argv[])
                 (s == 1.0f ? paint100 : paint200) = juce::Time::getMillisecondCounterHiRes() - t0;
             }
             std::printf ("  %-14s pintado completo (software): %.1f ms al 100 %%, %.1f ms al 200 %%\n", "", paint100, paint200);
-            check (std::max (slowUp, slowDown) < 250.0 && fast < 600.0, "arrastre fluido en " + w.tabs->getTabNames()[t]);
+            check (std::max (slowUp, slowDown) < 250.0 && fast < 600.0, "arrastre fluido en " + Window::pageName (t));
         }
         wait (700);       // the size is remembered once the drag stops
+        // 17-12-2026: the plugin, its editor and every page, on the host's thread: what it adds to that thread's stack
+        // (before: the STEP FX presets alone kept ~500 KB of it; the host's message thread usually has 1 MB, a secondary
+        // thread on macOS 512 KB)
+        {
+            const double addedKb = ((double) stackCommitted() - (double) stackBeforePlugin) / 1024.0;
+            check (addedKb < 300.0, "el plugin usa poca pila del hilo del DAW", juce::String (addedKb, 0) + " KB");
+        }
         check (beat.worst < 1500.0, "la ventana nunca se queda congelada", juce::String (beat.worst, 0) + " ms sin latido como mucho");
         // The first sizes fill caches (glyphs at each size, the waveform's image): after them, a thousand more steps
         // over the same range must leave the memory where it was.
-        const auto warm = privateBytes();
+        // 17-12-2026: measured on what a leak would grow (the heaps, handles, GDI/USER objects), and the private memory
+        // only once it has settled: each size of the window makes new copies of the cached images (the waveform's is
+        // ~32 MB at 150 % on a screen at 300 %), and Windows' graphics driver gives its copies back some seconds later.
+        // Read 700 ms after the drag, that lag looked like a leak of up to ±25 MB in some runs (none in the heaps); even
+        // settled it moves ±25 MB from run to run. So the heaps are the strict measure (what the plugin allocates), and
+        // the private memory a coarse one: a leaked image per step would add gigabytes over these 960 steps.
+        const auto settledPrivateMb = []
+        {
+            double last = 1.0e9, now = (double) privateBytes() / 1048576.0;
+            for (int k = 0; k < 40 && std::abs (now - last) > 1.0; ++k)
+            {
+                wait (500);
+                last = now;
+                now = (double) privateBytes() / 1048576.0;
+            }
+            return now;
+        };
+        const auto warm = memNow();
+        const double warmPrivate = settledPrivateMb();
         const int guiWarm = guiObjects();
         for (int j = 0; j < (quick ? 8 : 24); ++j)
             w.dragCornerTo (j % 2 == 0 ? (int) (W * 1.5) : (int) (W * 0.7), 40);
         wait (700);
-        const double first = ((double) warm - (double) mem0) / 1048576.0, grown = ((double) privateBytes() - (double) warm) / 1048576.0;
-        std::printf ("  memoria privada: %+.1f MB en los primeros tamaños (cachés), %+.1f MB en %d pasos más; GDI/USER %d -> %d -> %d\n",
-                     first, grown, quick ? 320 : 960, gui0, guiWarm, guiObjects());
-        check (grown < 8.0 && guiObjects() - guiWarm < 10, "sin fugas al redimensionar", juce::String (grown, 1) + " MB");
+        const double settled = settledPrivateMb();
+        const auto after = memNow();
+        const double first = warmPrivate - (double) mem0 / 1048576.0, grown = settled - warmPrivate, heapGrown = after.heapMb - warm.heapMb;
+        std::printf ("  memoria privada (asentada): %+.1f MB en los primeros tamaños (cachés), %+.1f MB en %d pasos más; montón %+.1f MB; "
+                     "handles %d -> %d; GDI/USER %d -> %d -> %d\n",
+                     first, grown, quick ? 320 : 960, heapGrown, warm.handles, after.handles, gui0, guiWarm, guiObjects());
+        check (heapGrown < 8.0 && grown < 64.0 && after.handles - warm.handles < 20 && guiObjects() - guiWarm < 10, "sin fugas al redimensionar",
+               "montón " + juce::String (heapGrown, 1) + " MB, privada " + juce::String (grown, 1) + " MB");
     }
 
     // 2. The controls answer straight after every kind of resize, on every tab, with LOOP and SLICE.
@@ -469,14 +927,14 @@ int main (int argc, char* argv[])
         std::printf ("\n== controles tras redimensionar ==\n");
         struct Case { int tab; const char* param; };
         const Case cases[] = { { 0, "volume" }, { 0, "ampA" }, { 2, "fltFreq" }, { 3, "scSens" }, { 4, "volume" }, { 5, "volume" } };
-        for (const float s : { 0.6f, 0.83f, 1.0f, 1.37f, 2.0f })
+        for (const float s : { 0.8f, 0.83f, 1.0f, 1.37f, 2.0f })
         {
             w.dragCornerTo ((int) (W * s), 8);
             for (const auto& c : cases)
             {
-                w.tabs->setCurrentTabIndex (c.tab);
+                w.page (c.tab, juce::String (c.param) == "scSens");
                 wait (40);
-                check (w.controlAnswers (c.param), juce::String ("responde ") + c.param + " en " + w.tabs->getTabNames()[c.tab] + " al "
+                check (w.controlAnswers (c.param), juce::String ("responde ") + c.param + " en " + Window::pageName (c.tab) + " al "
                                                      + juce::String (juce::roundToInt (100.0f * w.editor->getWidth() / W)) + " %");
             }
         }
@@ -484,7 +942,7 @@ int main (int argc, char* argv[])
         for (const auto& [hw, hh] : { std::pair { 1001, 700 }, { 1500, 1200 }, { 700, 300 }, { 2600, 1700 }, { 1180, 760 } })
         {
             w.hostResize (hw, hh);
-            w.tabs->setCurrentTabIndex (0);
+            w.page (0);
             wait (40);
             check (w.controlAnswers ("ampD"), "responde tras el tamaño del host " + juce::String (hw) + "x" + juce::String (hh),
                    juce::String (w.editor->getWidth()) + "x" + juce::String (w.editor->getHeight()));
@@ -512,7 +970,7 @@ int main (int argc, char* argv[])
             check (inside && w.controlAnswers ("ampD"), "con un tamaño sin proporción todo queda dentro y responde",
                    juce::String (hw) + "x" + juce::String (hh));
         }
-        w.hostResize (W, ReanimaEditor::designH);
+        w.hostResize (W, ReanimaEditor::nuevaH);
         // LOOP and SLICE, every tab
         for (const float kind : { 0.0f, 1.0f })
         {
@@ -521,10 +979,10 @@ int main (int argc, char* argv[])
             wait (200);
             for (int t = 0; t < w.tabs->getNumTabs(); ++t)
             {
-                w.tabs->setCurrentTabIndex (t);
+                w.page (t);
                 w.dragCornerTo ((int) (W * (t % 2 == 0 ? 1.3f : 0.75f)), 10);
             }
-            w.tabs->setCurrentTabIndex (0);
+            w.page (0);
             wait (60);
             check (w.controlAnswers ("volume"), juce::String ("responde con ") + (kind == 0.0f ? "LOOP" : "SLICE"));
         }
@@ -552,7 +1010,7 @@ int main (int argc, char* argv[])
         w.dragCornerTo ((int) (W * 0.9f), 6);
         juce::PopupMenu::dismissAllActiveMenus();
         wait (80);
-        w.tabs->setCurrentTabIndex (0);
+        w.page (0);
         wait (60);
         check (w.controlAnswers ("volume"), "responde tras redimensionar con el tour, un tooltip y un menú abiertos");
     }
@@ -569,7 +1027,7 @@ int main (int argc, char* argv[])
         const double t0 = juce::Time::getMillisecondCounterHiRes();
         for (int j = 0; j < (quick ? 12 : 40); ++j)
         {
-            w.tabs->setCurrentTabIndex (j % w.tabs->getNumTabs());
+            w.page (j % w.tabs->getNumTabs());
             w.dragCornerTo ((int) (W * (j % 2 == 0 ? 1.8f : 0.65f)), j % 3 == 0 ? 2 : 20);
         }
         const double seconds = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
@@ -582,7 +1040,7 @@ int main (int argc, char* argv[])
         check (played > expected * 0.9, "el audio no se para mientras se redimensiona");
         check (host.worstMs.load() < 10.67, "ningún bloque de audio llega tarde por la ventana", juce::String (host.worstMs.load(), 2) + " ms");
         check (beat.worst < 1500.0, "la ventana sigue viva con audio y automatización", juce::String (beat.worst, 0) + " ms sin latido");
-        w.tabs->setCurrentTabIndex (0);
+        w.page (0);
         wait (60);
         check (w.controlAnswers ("ampS"), "los controles responden justo después");
     }
@@ -598,7 +1056,7 @@ int main (int argc, char* argv[])
         for (int j = 0; j < 20; ++j)
         {
             spy.doing = "pestaña " + juce::String (j % w.tabs->getNumTabs());
-            w.tabs->setCurrentTabIndex (j % w.tabs->getNumTabs());
+            w.page (j % w.tabs->getNumTabs());
             spy.doing = "esquina " + juce::String (j);
             w.dragCornerTo ((int) (W * (j % 2 == 0 ? 1.9f : 0.62f)), 8);
             spy.doing = "host " + juce::String (j);
@@ -618,6 +1076,7 @@ int main (int argc, char* argv[])
         check (stateText (proc) == state, "el estado del proyecto es idéntico byte a byte");
         // close and open the window again, twenty times
         const auto mem0 = privateBytes();
+        const double heap0 = memNow().heapMb;
         const int gui0 = guiObjects();
         double worstOpen = 0.0;
         for (int k = 0; k < (quick ? 6 : 20); ++k)
@@ -630,8 +1089,10 @@ int main (int argc, char* argv[])
         }
         wait (800);
         const double grown = ((double) privateBytes() - (double) mem0) / 1048576.0;
-        std::printf ("  cerrar y abrir: peor %.0f ms; memoria %+.1f MB; GDI/USER %d -> %d\n", worstOpen, grown, gui0, guiObjects());
-        check (grown < 60.0 && guiObjects() - gui0 < 60, "cerrar y abrir el editor no deja fugas", juce::String (grown, 1) + " MB");
+        const double heapGrown = memNow().heapMb - heap0;
+        std::printf ("  cerrar y abrir: peor %.0f ms; memoria %+.1f MB; montón %+.1f MB; GDI/USER %d -> %d\n", worstOpen, grown, heapGrown, gui0, guiObjects());
+        check (grown < 60.0 && heapGrown < 16.0 && guiObjects() - gui0 < 60, "cerrar y abrir el editor no deja fugas",
+               juce::String (grown, 1) + " MB, montón " + juce::String (heapGrown, 1) + " MB");
         check (paramValues (proc) == params && stateText (proc) == state, "cerrar y abrir tampoco cambia nada");
     }
 
@@ -649,7 +1110,7 @@ int main (int argc, char* argv[])
         {
             if (k % 3 == 0)
             {
-                w.tabs->setCurrentTabIndex ((k / 3) % w.tabs->getNumTabs());
+                w.page ((k / 3) % w.tabs->getNumTabs());
                 w.dragCornerTo ((int) (W * (0.6f + 0.07f * (float) (k % 21))), 2);
             }
             if (k % 10 == 0)

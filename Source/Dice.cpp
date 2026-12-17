@@ -1761,6 +1761,28 @@ StepFx::Pattern makeStepFx (juce::Random& rng, int flavour, Signature* sig)
     return p;
 }
 
+bool addAutoPan (StepFx::Pattern& p, juce::Random& rng)
+{
+    for (const auto& l : p.lane)
+        if (l.target == Pan)
+            return false;
+    for (auto& l : p.lane)
+        if (l.target == Off)
+        {
+            Gen g { rng };
+            laneSetup (l, Pan, g.pick ({ 3, 5 }), g.pick ({ 2, 4, 8, 16 }), g.uni (0.35f, 0.75f), g.uni (0.0f, 0.6f));
+            const int kind = g.below (3);
+            for (int k = 0; k < l.length; ++k)
+            {
+                const float turn = juce::MathConstants<float>::twoPi * (float) k / (float) l.length;
+                const bool left = kind == 0 ? k % 2 == 0 : kind == 1 ? (k / 2) % 2 == 0 : std::sin (turn) < 0.0f;
+                pan (l, k, kind == 2 ? std::abs (std::sin (turn)) : 1.0f, left);
+            }
+            return true;
+        }
+    return false;
+}
+
 void makeStepFxLane (StepFx::Pattern& p, int lane, juce::Random& rng)
 {
     Gen g { rng };

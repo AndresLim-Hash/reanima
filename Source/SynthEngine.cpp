@@ -4699,7 +4699,9 @@ private:
         const float sampleGain = dbToGain (p[P::SampleGain]) / (p[P::Normalize] > 0.5f ? s.peakLevel : 1.0f);
         const float voiceGain = velGain * variationGain * sampleGain * dbToGain (24.0f * mod[P::DstVolume] + 4.0f * pressing);
         float targetL, targetR;
-        Dsp::panGains (juce::jlimit (-1.0f, 1.0f, mod[P::DstPan]), targetL, targetR);
+        // (16-12-2026: each note's pan from the matrix went away; the centre's gains are kept, so every note is
+        // bit for bit what it was with no pan)
+        Dsp::panGains (0.0f, targetL, targetR);
         targetL *= voiceGain;
         targetR *= voiceGain;
         const float tiltTarget = tilt.active ? 1.0f : 0.0f;
@@ -5093,6 +5095,7 @@ void SynthEngine::prepare (double sr)
     MechanismLibrary::get();
 
     sampleRate = sr;
+    widthNow.reset (sr, 0.02);                      // STEREO WIDTH glides over 20 ms
     // The stretchers are rebuilt here (the audio is stopped) when the rate changes, if LOOP has asked for them.
     if (stretchersReady.load (std::memory_order_acquire) && std::abs (stretcherRate - sr) > 0.5)
     {
@@ -5409,7 +5412,6 @@ int SynthEngine::destOf (int id) noexcept
         case P::FltDrive:       return P::DstDrive;
         case P::FltMorph:       return P::DstMorph;
         case P::Volume:         return P::DstVolume;
-        case P::Pan:            return P::DstPan;
         case P::StartPos:
         case P::GrainPos:       return P::DstStart;
         case P::Spray:          return P::DstSpray;
@@ -5839,6 +5841,43 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         monoMix = monoTarget;
     }
 
+    // STEREO WIDTH (16-12-2026, instead of Pan): Mid/Side, the centre (L+R) untouched and the sides (L-R) times
+    // the width, so the mono sum is the same at every setting and nothing is delayed, filtered or decorrelated.
+    // 0 % is mono, 100 % the sound as it is (not even computed: bit for bit), 150 % the sides one and a half. After
+    // Mono and before Graves mono (17-12-2026, the user's choice): Graves mono is the last word, the lows leave mono
+    // however wide (with the knob still both orders give the same: both only scale or filter the side). It glides over
+    // 20 ms (no zipper, no click).
+    {
+        const float widthTarget = juce::jlimit (0.0f, 1.5f, p[P::Width] * 0.01f);
+        if (! masterGainsReady)
+            widthNow.setCurrentAndTargetValue (widthTarget);
+        else
+            widthNow.setTargetValue (widthTarget);
+        if (widthNow.isSmoothing() || widthNow.getCurrentValue() != 1.0f)
+        {
+            float* L = buffer.getWritePointer (0);
+            float* R = buffer.getWritePointer (1);
+            if (! widthNow.isSmoothing())
+            {
+                const float w = widthNow.getCurrentValue();
+                for (int i = 0; i < n; ++i)
+                {
+                    const float mid = 0.5f * (L[i] + R[i]), side = 0.5f * w * (L[i] - R[i]);
+                    L[i] = mid + side;
+                    R[i] = mid - side;
+                }
+            }
+            else
+                for (int i = 0; i < n; ++i)
+                {
+                    const float w = widthNow.getNextValue();
+                    const float mid = 0.5f * (L[i] + R[i]), side = 0.5f * w * (L[i] - R[i]);
+                    L[i] = mid + side;
+                    R[i] = mid - side;
+                }
+        }
+    }
+
     // The lows in mono: a Linkwitz-Riley crossover keeps only the side (L-R) above the frequency, 24 dB per
     // octave under it. The centre goes through the all-pass that crossover amounts to, so above the cut both
     // keep their relation (the image does not move) and no level changes anywhere; only the lows are a
@@ -5874,7 +5913,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
 
     const float gain = dbToGain (p[P::Volume]);     // (the expression acts before the effects: applyExpression)
     float gainL, gainR;
-    Dsp::panGains (p[P::Pan], gainL, gainR);
+    Dsp::panGains (0.0f, gainL, gainR);             // (the centre's gains of the Pan there was: bit for bit as before)
     gainL *= gain;
     gainR *= gain;
     if (! masterGainsReady)

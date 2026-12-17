@@ -76,15 +76,6 @@ public:
     std::shared_ptr<const SampleData> getSample() const { return uiSample; }
     void resetEnvelopeToDetected();
 
-    // A/B: two settings of the sound (every knob, not the sample) to compare. Both start as the
-    // sound there was; each keeps what is done while it is chosen. With matchLevels the louder of
-    // the two is turned down to the other's loudness (K-weighted, as EBU R128 measures it), so that
-    // the louder one does not win only for being louder. Message thread; not saved.
-    void compareSelect (int slot);
-    int compareSlot() const noexcept { return activeSlot; }
-    bool compareStarted() const noexcept { return slotsUsed; }
-    float compareTrimDb() const noexcept { return juce::Decibels::gainToDecibels (matchGain.load(), -60.0f); }
-    std::atomic<bool> matchLevels { true };
 
     // The drawn filter of engine F, in dB per point (Drone::curvePoints). Saved with the project.
     float getDroneCurve (int point) const noexcept { return droneCurve[(size_t) point].load(); }
@@ -130,11 +121,20 @@ public:
     std::vector<int> modulationSlotsFor (int destination) const;
     MeterReading takeMeterReading();
     // The MASTER stage's meters (the valve's activity, the true peak out, the limiter's reduction): the editor reads them.
+    // The correlation of the plugin's output, L and R (16-12-2026: the bar under STEREO WIDTH): -1 to +1 over ~300 ms.
+    struct Correlation { float value = 1.0f, levelDb = -120.0f; bool active = false; };
+    Correlation correlationNow() const noexcept;
+    // MASTER's limiter: Apagado, True Peak or Directo (16-12-2026: one choice instead of two switches)
+    void measureCorrelation (const juce::AudioBuffer<float>& buffer) noexcept;
+    std::array<double, 3> corrMean {};                      // the audio thread's running means (L*L, R*R, L*R)
+    std::array<std::atomic<float>, 3> corrShared {};        // the same, for the editor
+    static void upgradeToVersion7 (juce::ValueTree& state);      // an older project or preset (setStateInformation)
+    int limiterMode() const noexcept { return P::limiterModeOf (paramValue (P::MstLimiter)); }
     MasterStage::Telemetry& masterTelemetry() noexcept { return directShown ? masterDirect.telemetry() : masterStage.telemetry(); }
     // the delay the output stage has with Modo directo on or off and the valve and the limiter as they are now
     int masterLatency (bool direct) const
     {
-        return masterLatencyFor (masterKey (direct, paramValue (P::MstValveOn) > 0.5f, paramValue (P::MstLimiterOn) > 0.5f));
+        return masterLatencyFor (masterKey (direct, paramValue (P::MstValveOn) > 0.5f, limiterMode() != P::LimiterOff));
     }
 
     // Presets: the whole state, sample path included, in a file the user names (message thread).
@@ -213,7 +213,7 @@ public:
     double getHostBpm() const noexcept { return lastBpm.load(); }
 
     // SLICE: where each slice starts (samples of the sample, from 0), as the engine plays them; the first key
-    // (Primera nota) plays the first. Moving, adding or removing a marker by hand turns Cortes to "A mano".
+    // (Primera nota) plays the first. Moving, adding or removing a marker by hand turns Cortes to "MANUAL".
     std::vector<int> getSlices() const { return slicePoints; }
     // The loop as a MIDI clip of its slices (a temporary .mid), for dragging into the DAW; empty if none.
     juce::File writeSliceMidi() const;
@@ -301,7 +301,7 @@ public:
     // the next block. Message thread only (one writer).
     void playFromPanel (int note, int velocity) noexcept;
     static Chd::Settings chdSettings (const ParamSnapshot& p) noexcept;
-    void fixKey (const KeyDetect::Estimate& e);       // the estimate set by hand (Tonalidad de: A mano)
+    void fixKey (const KeyDetect::Estimate& e);       // the estimate set by hand (Tonalidad de: MANUAL)
     static constexpr float keySure = 0.6f;
     // ARP · SEQ: the pattern (message thread; saved with the project and the preset), the player's steps for
     // the grid, the MIDI clip of the pattern (as the DAW would play it: `bars` bars at its tempo, or 120).
@@ -424,7 +424,6 @@ private:
     void setParam (int index, float value);
     void parameterChanged (const juce::String& parameterID, float newValue) override;
     void measureOutput (const juce::AudioBuffer<float>& buffer) noexcept;
-    void matchLoudness (juce::AudioBuffer<float>& buffer) noexcept;
     void handleAsyncUpdate() override;
     void timerCallback() override;
     void loadDemo();
@@ -443,7 +442,7 @@ private:
     {
         return ((key & 1) != 0 ? masterDirect : masterStage).latencyFor ({ (key & 2) != 0, (key & 4) != 0 });
     }
-    int masterKeyFromParams() const { return masterKey (paramValue (P::MstDirect) > 0.5f, paramValue (P::MstValveOn) > 0.5f, paramValue (P::MstLimiterOn) > 0.5f); }
+    int masterKeyFromParams() const { return masterKey (limiterMode() == P::LimiterDirect, paramValue (P::MstValveOn) > 0.5f, limiterMode() != P::LimiterOff); }
     int directFade = 0, directFadeLength = 1;      // > 0: fading out; < 0: coming in (its delay, then up)
 public:
     static inline bool skipMasterStageForTests = false;     // tests: the signal as it enters the output stage
@@ -528,17 +527,6 @@ private:
     int queuedSteps = 0;                    // Deshacer (-) / Rehacer (+) asked for while a sample was being analysed                // a sample step still taking the values its analysis sets
     bool restoring = false, presetLoading = false;
 
-    // A/B (see compareSelect).
-    std::array<ParamSnapshot, 2> slots {};
-    std::array<Curve, 2> slotCurves {};
-    int activeSlot = 0;
-    bool slotsUsed = false;
-    std::atomic<int> audioSlot { 0 };
-    std::array<std::atomic<float>, 2> slotLoudness {};     // K-weighted mean square, slowly averaged; 0 = not heard yet
-    std::atomic<float> matchGain { 1.0f };
-    float appliedMatch = 1.0f;
-    Dsp::Biquad kShelf, kHighPass;
-    double loudnessRate = 48000.0;
     juce::AudioBuffer<float> clipboard;
     double clipboardRate = 44100.0;
     bool edited = false;

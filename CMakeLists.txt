@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(REANIMA VERSION 3.4.0)
+project(REANIMA VERSION 3.5.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,6 +81,7 @@ target_sources(Reanima
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -177,6 +178,7 @@ target_sources(ReanimaSnapshot
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -206,7 +208,7 @@ target_sources(ReanimaSnapshot
 target_include_directories(ReanimaSnapshot PRIVATE Source)
 target_compile_options(ReanimaSnapshot PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_options(ReanimaSnapshot PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:16777216>)   # main keeps processors and browsers on its stack
-target_compile_definitions(ReanimaSnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
+target_compile_definitions(ReanimaSnapshot PRIVATE REANIMA_TEXT_PROBE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
 
 target_link_libraries(ReanimaSnapshot
     PRIVATE
@@ -231,6 +233,7 @@ target_sources(ReanimaRtCheck
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -284,6 +287,7 @@ target_sources(ReanimaCpuBench
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -337,6 +341,7 @@ target_sources(ReanimaPresetRender
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -390,6 +395,7 @@ target_sources(ReanimaLoopLab
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -443,6 +449,7 @@ target_sources(ReanimaClickCheck
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -496,6 +503,7 @@ target_sources(ReanimaDiceCheck
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -685,6 +693,7 @@ target_sources(ReanimaAudit
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -742,6 +751,7 @@ target_sources(ReanimaMasterLab
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -796,6 +806,7 @@ target_sources(ReanimaEngineALab
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp
@@ -876,6 +887,7 @@ target_sources(ReanimaResizeCheck
         Source/Dice.cpp
         Source/Diagnostics.cpp
         Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
         Source/HostWindow.cpp
         Source/PresetUsage.cpp
         Source/SampleBrowser.cpp

@@ -66,6 +66,14 @@ public:
         mix.setVisible (used && ! Fx::isSplitter (type));
     }
 
+    // the slot's line: the whole strip, or its top when the Nueva's editor is open under it
+    int lineHeight() const
+    {
+        const bool open = page.isInline() && page.getSelected() == slot
+                          && juce::roundToInt (page.getProcessor().paramValue (P::fxType (slot))) != Fx::Empty;
+        return open && getHeight() > 44 ? 34 : getHeight();
+    }
+
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -78,21 +86,22 @@ public:
         g.setColour (Theme::dim);
         for (int row = 0; row < 3; ++row)
             for (int col = 0; col < 2; ++col)
-                g.fillEllipse (7.0f + (float) col * 5.0f, (float) getHeight() * 0.5f - 6.0f + (float) row * 5.0f, 2.5f, 2.5f);
+                g.fillEllipse (7.0f + (float) col * 5.0f, (float) lineHeight() * 0.5f - 6.0f + (float) row * 5.0f, 2.5f, 2.5f);
         g.setFont (Theme::font (12.0f));
-        g.drawText (juce::String (indexOf (slot) + 1), 20, 0, 14, getHeight(), juce::Justification::centred);
+        g.drawText (juce::String (indexOf (slot) + 1), 20, 0, 14, lineHeight(), juce::Justification::centred);
     }
 
     void resized() override
     {
-        auto r = getLocalBounds().reduced (5, 0);
+        auto r = getLocalBounds().withHeight (lineHeight()).reduced (5, 0);
         r.removeFromLeft (32);
         const auto line = [] (juce::Rectangle<int> cell) { return cell.withSizeKeepingCentre (cell.getWidth(), 28); };
-        typeBox.setBounds (line (r.removeFromLeft (136)));
+        // narrower in the Nueva's narrow columns (in the Clásica there is room for 136)
+        typeBox.setBounds (line (r.removeFromLeft (juce::jlimit (96, 136, r.getWidth() - 38 - 12 - 76))));
         r.removeFromLeft (6);
         onButton.setBounds (line (r.removeFromLeft (38)));
         r.removeFromLeft (6);
-        mix.setBounds (line (r));
+        mix.setBounds (line (page.isInline() ? r.removeFromLeft (std::min (r.getWidth(), 200)) : r));
     }
 
     void mouseDown (const juce::MouseEvent&) override { page.select (slot); }
@@ -301,6 +310,8 @@ void FxPage::select (int slot)
     selected = slot;
     shownType = -1;
     rebuildEditor();
+    if (inlineMode)
+        layoutInline();
     for (auto* s : strips)
         s->repaint();
 }
@@ -313,7 +324,11 @@ void FxPage::timerCallback()
     for (auto* s : strips)
         s->refresh();
     if (juce::roundToInt (proc.paramValue (P::fxType (selected))) != shownType)
+    {
         rebuildEditor();
+        if (inlineMode)
+            layoutInline();
+    }
 }
 
 void FxPage::rebuildEditor()
@@ -336,30 +351,116 @@ void FxPage::rebuildEditor()
         editor.add (std::move (label));
     };
 
-    if (count == 0)
+    if (count == 0 && ! inlineMode)
     {
         editor.row();
         note (P::u8 ("Elige un efecto en el menú de esta ranura"), 15.0f);
     }
 
-    // Up to eight controls fit on one line; more go on two even lines.
-    const int perRow = count > 8 ? (count + 1) / 2 : std::max (1, count);
+    // Up to eight controls fit on one line; more go on two even lines (inside the Nueva's slot, all on one line).
+    const int perRow = count > 8 && ! inlineMode ? (count + 1) / 2 : std::max (1, count);
     for (int k = 0; k < count; ++k)
     {
         if (k % perRow == 0)
             editor.row();
-        editor.add (std::make_unique<ParamControl> (proc, selected, shownType, k, spec.params[(size_t) k]));
+        // on one line, a menu wider than a knob (its words fit)
+        const bool menu = spec.params[(size_t) k].kind != Fx::ParamSpec::Knob && spec.params[(size_t) k].kind != Fx::ParamSpec::Toggle;
+        editor.add (std::make_unique<ParamControl> (proc, selected, shownType, k, spec.params[(size_t) k]), inlineMode && menu ? 1.8f : 1.0f);
     }
 
+    if (! inlineMode)
+    {
     editor.row (20);
     note (P::u8 ("Arrastra desde ⋮⋮ para reordenar o mover entre cadenas. Envío manda la señal en paralelo a cada bus; → Main la pasa después por Main. "
                  "Tras un splitter, los efectos siguientes sólo procesan las bandas marcadas como Procesar."), 12.0f);
+    }
     editor.sendLookAndFeelChange();     // the new controls were built outside the window
     editor.resized();
 }
 
+void FxPage::setInline (bool on)
+{
+    if (inlineMode == on)
+        return;
+    inlineMode = on;
+    inlineArea = {};
+    master.setVisible (! on);
+    editor.setTitleHeight (on ? 6 : 31);
+    if (! on)
+    {
+        // every slot's row shares its chain again, as built
+        for (int s = 0; s < P::numFxSlots; ++s)
+        {
+            auto& chain = *chains[(size_t) chainOf (s)];
+            chain.setRowHeight ((size_t) (indexOf (s) + (chainOf (s) == 0 ? 0 : 1)), 0);
+        }
+        editor.setVisible (true);
+    }
+    shownType = -1;
+    rebuildEditor();
+    resized();
+    for (auto* s : strips)
+        s->resized();
+}
+
+void FxPage::layoutInline()
+{
+    const int open = shownType != Fx::Empty ? chainOf (selected) : -1;
+    const int room = getWidth() - 2 * gap;
+    const int wide = open >= 0 ? room / 2 : room / 3, narrow = open >= 0 ? (room - wide) / 2 : room / 3;
+    int x = 0;
+    for (int c = 0; c < 3; ++c)
+    {
+        auto& chain = *chains[(size_t) c];
+        // in the chain with the editor open, the other slots one line each and the selected one the rest
+        for (int s = FxRack::chainStart (c); s < FxRack::chainStart (c) + (c == 0 ? P::fxMainSlots : P::fxBusSlots); ++s)
+            chain.setRowHeight ((size_t) (indexOf (s) + (c == 0 ? 0 : 1)), c == open && s != selected ? 34 : 0);
+        const int w = c == 2 ? getWidth() - x : (c == open ? wide : narrow);
+        chain.setBounds (x, 0, w, getHeight());
+        chain.resized();
+        x += w + gap;
+    }
+    editor.setVisible (open >= 0);
+    if (open >= 0)
+    {
+        auto* strip = strips[(size_t) selected];
+        const auto at = getLocalArea (chains[(size_t) open].get(), strip->getBounds());
+        editor.setBounds (at.withTrimmedTop (34).reduced (4, 0).withTrimmedBottom (4));
+        editor.resized();
+        editor.toFront (false);
+    }
+    for (auto* s : strips)
+        s->resized();
+}
+
+void FxPage::setInlineBounds (juce::Rectangle<int> area)
+{
+    inlineArea = area;
+    if (getBounds() == area)
+        resized();
+    else
+        setBounds (area);
+}
+
+void FxPage::moved()
+{
+    if (inlineMode && ! inlineArea.isEmpty() && getPosition() != inlineArea.getPosition())
+        setBounds (inlineArea);
+}
+
 void FxPage::resized()
 {
+    if (inlineMode)
+    {
+        // the hidden Clásica's tabs set their own size on it (a new window, a resize): back to the Nueva's place
+        if (! inlineArea.isEmpty() && getBounds() != inlineArea)
+        {
+            setBounds (inlineArea);
+            return;
+        }
+        layoutInline();
+        return;
+    }
     const int width = getWidth() - 2 * margin;
     const int chainWidth = (width - 2 * gap) / 3;
 

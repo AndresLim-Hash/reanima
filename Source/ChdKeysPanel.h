@@ -40,7 +40,7 @@ public:
         setTooltip (P::u8 ("Teclado: tócalo con el ratón como un teclado de sampler. En naranja lo que suena (más tenue si lo sostiene "
                            "el pedal); con borde y punto cian las teclas que llegan (MIDI, el host o el ratón). Con CHD encendido, Do2 a "
                            "La#2 son los botones de acorde (violeta cuando actúan), Si2 cambia Hold/Latch y desde Do3 las teclas "
-                           "blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado de la cabecera."));
+                           "blancas son los grados de la tonalidad. Se muestra u oculta con el botón del teclado, junto a Deshacer."));
         setComponentID ("chdKeys");
         startTimerHz (30);
     }
@@ -229,7 +229,7 @@ private:
         {
             g.setColour (playing ? juce::Colours::black : juce::Colour (0xff3a404c));
             const float y = r.getBottom() - 15.0f - (in ? dotBottom + dotSize + 1.5f : 0.0f);
-            g.setFont (Theme::font (8.5f, true));
+            g.setFont (Theme::font (9.0f, true));
             g.drawFittedText (SampleAnalysis::midiNoteName ((float) n), r.withY (y).withHeight (12.0f).toNearestInt(),
                               juce::Justification::centred, 1, 0.7f);
         }
@@ -260,12 +260,12 @@ private:
         if (! chdOn)
         {
             // CHD off: a sampler's keyboard, nothing of CHD
-            g.setFont (Theme::caps (9.5f));
+            g.setFont (Theme::caps (10.5f));
             g.setColour (Theme::dim);
             g.drawText (P::u8 ("TECLADO"), strip.withWidth (80), juce::Justification::centredLeft);
             return;
         }
-        g.setFont (Theme::caps (9.5f));
+        g.setFont (Theme::caps (10.5f));
         g.setColour (Theme::violet);
         g.drawText ("CHD", strip.withWidth (34), juce::Justification::centredLeft);
         g.setFont (Theme::font (10.5f, true));

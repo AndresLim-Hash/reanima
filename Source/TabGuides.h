@@ -3,10 +3,10 @@
 #include "Guide.h"
 #include <map>
 
-// The guide of each tab, in three levels: 1 Fundamentos, 2 Aplicación práctica, 3 Avanzado. Each step
-// points at a real control of that tab; it is found by what the window already knows of it (the
+// The guide of each page, in three levels: 1 Fundamentos, 2 Aplicación práctica, 3 Avanzado. Each step
+// points at a real control of that page; it is found by what the window already knows of it (the
 // parameter of a knob, menu or switch, the title of a panel, the text of a button), so the guides
-// follow the layout wherever it goes. To add a step, add it to the list of its tab in TabGuides.cpp.
+// follow the layout wherever it goes. To add a step, add it to the list of its page in TabGuides.cpp.
 namespace TabGuides
 {
 using Area = std::function<juce::Rectangle<int>()>;
@@ -26,11 +26,10 @@ struct Targets
     Area area (const juce::String& name) const;
 };
 
-// The tabs, in the order they are shown. ARP · SEQ before FX (29-11-2026): the notes are made before the sound, the
-// effects after it. Only the order of the tabs: the order of processing is the processor's (MIDI, ARP · SEQ, engine, FX,
-// MASTER) and never followed the tabs.
-// STEP FX (06-12-2026) after FX: it works on what FX gives.
-enum Tab { TabSample, TabEdit, TabFilter, TabMatrix, TabArp, TabFx, TabStepFx, numTabs };
-juce::String tabName (int tab);
-std::vector<GuideOverlay::Step> forTab (int tab, const Targets& targets);
+// The pages of the interface (16-12-2026, the Nueva's: one guide each, the user's choice), in the order they are shown,
+// and SALIDA with MASTER at the end. A step names its page (NuevaUi::PageIndex, -1 for SALIDA) and what is open on it
+// (GuideOverlay::Step::view: "editar", "lfo1"..."lfo3", "sidechain", "master").
+enum Page { PageSonido, PageMovimiento, PageGenerador, PageFx, PageSalida, numPages };
+juce::String tabName (int page);
+std::vector<GuideOverlay::Step> forTab (int page, const Targets& targets);
 } // namespace TabGuides

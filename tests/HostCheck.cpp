@@ -803,6 +803,53 @@ int compatDiag (juce::VST3PluginFormat& format, const juce::PluginDescription& d
 
 bool sameSetting (const juce::AudioProcessorParameter& param, const juce::String& a, const juce::String& b);
 
+// grabar <vst3> <out.raw> (16-12-2026): the demo sample and the factory settings (and a second take with wide unison),
+// a chord played in blocks of 64 at 48 kHz, the output written as raw floats: two builds compared sample by sample.
+int recordRaw (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, const juce::File& out)
+{
+    juce::MemoryOutputStream data;
+    for (int take = 0; take < 2; ++take)
+    {
+        auto p = open (format, desc, 48000.0, 64);
+        if (p == nullptr)
+            return 1;
+        p->prepareToPlay (48000.0, 64);
+        wait (2500);
+        if (take == 1)
+            for (auto* param : p->getParameters())
+            {
+                const auto id = idOf (*param);
+                if (std::getenv ("GRABAR_IDS") != nullptr) std::printf ("%s | %s\n", id.toRawUTF8(), param->getName (64).toRawUTF8());
+                const auto name = param->getName (64);          // the VST3 ids are numbers: by name
+                if (name == "Unison Voces") param->setValueNotifyingHost (4.0f / 15.0f);
+                if (name == "Unison Detune") param->setValueNotifyingHost (0.6f);
+                if (name == "Unison Ancho") param->setValueNotifyingHost (1.0f);
+                if (name == juce::String::fromUTF8 ("Master Válvula")) param->setValueNotifyingHost (1.0f);
+            }
+        wait (300);
+        juce::AudioBuffer<float> buffer (std::max (2, p->getTotalNumOutputChannels()), 64);
+        const int blocks = (int) (3.0 * 48000.0 / 64);
+        for (int b = 0; b < blocks; ++b)
+        {
+            buffer.clear();
+            juce::MidiBuffer midi;
+            if (b == 10)
+                for (const int note : { 48, 55, 60, 64 })
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+            if (b == blocks / 2)
+                for (const int note : { 48, 55, 60, 64 })
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+            p->processBlock (buffer, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                data.write (buffer.getReadPointer (ch), 64 * sizeof (float));
+        }
+        p->releaseResources();
+    }
+    out.replaceWithData (data.getData(), data.getDataSize());
+    std::printf ("grabado %s: %d bytes\n", out.getFullPathName().toRawUTF8(), (int) data.getDataSize());
+    return 0;
+}
+
 int compatOpen (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, const juce::File& folder)
 {
     auto files = folder.findChildFiles (juce::File::findFiles, false, "*.state");
@@ -902,6 +949,8 @@ int main (int argc, char* argv[])
         return sliceTest (format, desc);
     if (argc > 5 && juce::String (argv[2]) == "compat-guardar")
         return compatSave (format, desc, juce::File (juce::String::fromUTF8 (argv[3])), argv[4], juce::String (argv[5]).getIntValue());
+    if (argc > 3 && juce::String (argv[2]) == "grabar")
+        return recordRaw (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
     if (argc > 3 && juce::String (argv[2]) == "compat-diag")
         return compatDiag (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
     if (argc > 3 && juce::String (argv[2]) == "compat-abrir")

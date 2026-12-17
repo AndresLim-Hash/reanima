@@ -31,8 +31,8 @@ def main() -> int:
            "|---|---|",
            "| Tooltips de parámetros y efectos | `Source/HelpText.cpp` (`Help::forParam`, `forFxType`, `forFxParam`) |",
            "| Tooltips de botones, dibujos y medidores | junto a cada control (`setTooltip` en `Source/*.cpp`) |",
-           "| Guías de pestaña (3 niveles) | `Source/TabGuides.cpp` |",
-           "| Bienvenida y Guía rápida | `Source/PluginEditor.cpp` (`startWelcome`, `buildGuide`) |",
+           "| Guías de página (3 niveles) | `Source/TabGuides.cpp` |",
+           "| Bienvenida y Guía rápida | `Source/NuevaUi.cpp` (`tourSteps`, `quickSteps`) |",
            "| Manuales PDF | `docs/manual/guia_rapida.html`, `docs/manual/guia_completa.html` (+ `estilo.css`, `diagramas/`) |",
            ""]
 

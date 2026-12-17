@@ -20,3 +20,4 @@ Buscar por etiqueta
 Familia
 Teclado
 TECLADO
+Panorama

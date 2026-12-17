@@ -30,7 +30,7 @@ WaveformView::WaveformView (ReanimaProcessor& p) : proc (p)
         "Las etiquetas dicen la nota que suena: la del sample movida por la tecla, Snap a C, Transponer y Fino (sin bend ni "
         "vibrato). Es un cálculo, no una escucha: si la nota detectada del sample está mal, también lo estará. Un sample sin "
         "nota clara (percusión, ruido, un acorde) muestra la tecla con «?».",
-        "Las etiquetas dicen el grado de la nota que suena en la tonalidad en uso (CHD · ARP · SEQ): 1 a 7 dentro de la escala; "
+        "Las etiquetas dicen el grado de la nota que suena en la tonalidad en uso (GENERADOR): 1 a 7 dentro de la escala; "
         "una nota fuera de ella, con # o b. Sin nota clara en el sample, con «?»." };
     for (int i = 0; i < NoteDots::numShows; ++i)
     {
@@ -92,7 +92,7 @@ void WaveformView::refreshNoteInfo()
 void WaveformView::resized()
 {
     overview.clear();
-    int x = 8;
+    int x = 8 + leftInset;
     for (auto* b : { &zoomOut, &zoomIn, &zoomAll })
     {
         const int w = b == &zoomAll ? 44 : 24;
@@ -674,7 +674,7 @@ juce::String WaveformView::getTooltip()
         case HPan:     return P::u8 ("Arrastra para desplazarte. Rueda: zoom. Doble clic: pone aquí el inicio de la nota.");
         case HSlice:   return (int) param (P::SliceBy) == P::SliceTransients
                             ? P::u8 ("Corte de Slice en un golpe: clic lo apaga (y vuelve a encenderlo), y se recuerda aunque cambies "
-                                     "Sensibilidad o se analice de nuevo. Arrástralo para moverlo: entonces los cortes pasan a «A mano». "
+                                     "Sensibilidad o se analice de nuevo. Arrástralo para moverlo: entonces los cortes pasan a «MANUAL». "
                                      "Cada trozo suena en la tecla que lleva escrita.")
                             : P::u8 ("Corte de Slice: arrástralo para moverlo (se pega a los golpes; con Mayús, libre); doble clic lo quita. "
                                      "Cada trozo suena en la tecla que lleva escrita.");
@@ -1036,7 +1036,7 @@ void WaveformView::paintStart (juce::Graphics& gfx, const SampleData& s, const G
         juce::PathStrokeType (1.0f).createDashedStroke (dashed, line, dashes, 2);
         gfx.setColour (Theme::accent.withAlpha (0.5f));
         gfx.fillPath (dashed);
-        gfx.setFont (Theme::font (10.0f));
+        gfx.setFont (Theme::font (10.5f));
         gfx.drawText ("detectado", (int) xOnset + 4, (int) area.getBottom() - 14, 70, 12, juce::Justification::centredLeft);
     }
 
@@ -1059,7 +1059,7 @@ void WaveformView::paintStart (juce::Graphics& gfx, const SampleData& s, const G
     gfx.setColour (active ? Theme::accent.brighter (0.25f) : Theme::accent);
     gfx.fillRoundedRectangle (tab, 3.0f);
     gfx.setColour (Theme::well);
-    gfx.setFont (Theme::caps (9.5f));
+    gfx.setFont (Theme::caps (10.0f));
     gfx.drawText ("INICIO", tab, juce::Justification::centred);
 
     juce::Path foot;
@@ -1120,7 +1120,7 @@ void WaveformView::paint (juce::Graphics& gfx)
             for (const double st : steps)
                 if (g.shown / st <= 12.0) { step = st; break; }
 
-            gfx.setFont (Theme::font (10.0f));
+            gfx.setFont (Theme::font (10.5f));
             for (double t = std::ceil (g.first / step) * step; t <= g.first + g.shown; t += step)
             {
                 const float x = g.xFor (t);
@@ -1179,8 +1179,10 @@ void WaveformView::paint (juce::Graphics& gfx)
                     gfx.setColour (Theme::accent2.withAlpha (hot ? 1.0f : 0.75f));
                     gfx.fillRect (x0 - (hot ? 1.0f : 0.5f), area.getY(), hot ? 2.0f : 1.0f, area.getHeight());
                     const int key = first + (i < keyOf.size() ? keyOf[i] : (int) i);
-                    if (x1 - x0 > 18.0f && key <= 127)
-                        gfx.drawText (SampleAnalysis::midiNoteName ((float) key), (int) x0 + 3, (int) area.getY() + 3,
+                    // the name only where it fits whole (16-12-2026: at 80 % «Mi3» showed as «M…»)
+                    const auto keyName = SampleAnalysis::midiNoteName ((float) key);
+                    if (key <= 127 && juce::GlyphArrangement::getStringWidth (gfx.getCurrentFont(), keyName) <= x1 - x0 - 4.0f)
+                        gfx.drawText (keyName, (int) x0 + 3, (int) area.getY() + 3,
                                       (int) std::min (60.0f, x1 - x0 - 4.0f), 12, juce::Justification::centredLeft);
                 }
                 if ((int) param (P::SliceBy) == P::SliceTransients)
@@ -1551,8 +1553,10 @@ void WaveformView::paint (juce::Graphics& gfx)
         x += 92;
         gfx.setColour (Theme::dim);
     }
-    gfx.drawText (juce::String ((double) s.length / sr, 2) + P::u8 (" s  ·  ") + juce::String (sr / 1000.0, 1) + " kHz"
-                      + (s.reversed ? "  ·  Reverse" : ""), x, 5, 260, 16, juce::Justification::centredLeft);
+    const auto lengthText = juce::String ((double) s.length / sr, 2) + P::u8 (" s  ·  ") + juce::String (sr / 1000.0, 1) + " kHz"
+                          + (s.reversed ? "  ·  Reverse" : "");
+    gfx.drawText (lengthText, x, 5, 260, 16, juce::Justification::centredLeft);
+    const int lengthEnd = x + juce::GlyphArrangement::getStringWidthInt (gfx.getCurrentFont(), lengthText);
 
     const auto& d = s.detected;
     auto ms = [] (float sec)
@@ -1562,8 +1566,10 @@ void WaveformView::paint (juce::Graphics& gfx)
                            : juce::String (juce::roundToInt (sec * 1000.0f)) + " ms";
     };
     gfx.setColour (Theme::dim);
-    gfx.drawText (P::u8 ("Detectado → A ") + ms (d.attack) + "  D " + ms (d.decay)
-                      + "  S " + juce::String (juce::roundToInt (d.sustain * 100.0f)) + " %"
-                      + P::u8 ("  Caída ") + juce::String (d.fadeDbPerSec, 1) + " dB/s  R " + ms (d.release),
-                  getWidth() - 520, 5, 508, 16, juce::Justification::centredRight);
+    const auto detected = P::u8 ("Detectado → A ") + ms (d.attack) + "  D " + ms (d.decay)
+                        + "  S " + juce::String (juce::roundToInt (d.sustain * 100.0f)) + " %"
+                        + P::u8 ("  Caída ") + juce::String (d.fadeDbPerSec, 1) + " dB/s  R " + ms (d.release);
+    // only where it fits (16-12-2026: a narrow wave, beside Drone Maker, wrote it over the length)
+    if (getWidth() - 12 - juce::GlyphArrangement::getStringWidthInt (gfx.getCurrentFont(), detected) > lengthEnd + 12)
+        gfx.drawText (detected, getWidth() - 520, 5, 508, 16, juce::Justification::centredRight);
 }

@@ -54,6 +54,9 @@ ArpRoll makeArp (juce::Random& rng, int flavour = AnyFlavour, Signature* sig = n
 StepFx::Pattern makeStepFx (juce::Random& rng, int flavour = AnyFlavour, Signature* sig = nullptr);
 // A single lane of STEP FX (its own die and Generar): rhythmic, and shaped for the effect the lane has.
 void makeStepFxLane (StepFx::Pattern& p, int lane, juce::Random& rng);
+// 16-12-2026: an auto-pan lane (Panorama) in the first free lane, as the dice's own auto-pan recipe draws it; false if
+// the pattern pans already or has no free lane. The general dice's stand-in for the matrix's "Pan" there was.
+bool addAutoPan (StepFx::Pattern& p, juce::Random& rng);
 
 // The deck. The roll of catalogue entry i is made from seedOf (kind, catalogue (kind)[i]).
 juce::int64 seedOf (int kind, int index) noexcept;

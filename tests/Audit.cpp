@@ -24,6 +24,7 @@
 #include "FactoryPresets.h"
 #include "StepFx.h"
 #include "PatternPresets.h"
+#include "Randomizer.h"
 #include <atomic>
 #include <thread>
 #include <cstdio>
@@ -499,11 +500,15 @@ void auditStereo()
 
         Sample c = SampleAnalysis::analyse (pluck (220.0, 1.0, rate), rate, "centre", false);
         auto m = paramsFor (*c);
-        m[P::Pan] = -1.0f;
-        const auto hard = render (c, m, SynthEngine::rootKey, rate, 0.5, 0.5);
-        check (rmsOf (hard.getReadPointer (1), hard.getNumSamples()) < 1.0e-6, tag + ": pan a la izquierda silencia R", "");
+        // 16-12-2026: STEREO WIDTH (Pan before): at 0 % L and R are one and the same signal
+        m[P::Width] = 0.0f;
+        const auto narrow = render (c, m, SynthEngine::rootKey, rate, 0.5, 0.5);
+        double apart = 0.0;
+        for (int i = 0; i < narrow.getNumSamples(); ++i)
+            apart = std::max (apart, (double) std::abs (narrow.getSample (0, i) - narrow.getSample (1, i)));
+        check (apart < 1.0e-6, tag + ": Stereo Width a 0 % deja L y R iguales", "");
 
-        m[P::Pan] = 0.0f;
+        m[P::Width] = 100.0f;
         m[P::SustainType] = (float) P::SustainHold;
         m[P::AmpS] = 0.8f;
         const auto mono = render (c, m, SynthEngine::rootKey, rate, 1.5, 1.5);
@@ -1652,7 +1657,7 @@ void auditParameters()
         p[P::Macro3] = 0.5f;
         p[P::Macro4] = 0.6f;
 
-        const int routes[][3] = { { P::SrcLfo1, P::DstPitch, 10 }, { P::SrcLfo2, P::DstCutoff, 50 }, { P::SrcLfo3, P::DstPan, 50 },
+        const int routes[][3] = { { P::SrcLfo1, P::DstPitch, 10 }, { P::SrcLfo2, P::DstCutoff, 50 }, { P::SrcLfo3, P::DstLfo2Rate, 50 },
                                   { P::SrcMacro1, P::DstVolume, 30 }, { P::SrcMacro2, P::DstCutoff, 30 }, { P::SrcMacro3, P::DstPitch, 30 },
                                   { P::SrcMacro4, P::DstRes, 50 }, { P::SrcVelocity, P::DstVolume, 30 } };
         for (int r = 0; r < P::numSlots; ++r)
@@ -1712,9 +1717,6 @@ void auditParameters()
             return true;
         // 13-12-2026: Trozo ONE SHOT acts only in LOOP Slice (auditSliceShot).
         if (id == P::SliceShot || id == P::SliceShotPick || id == P::SliceShotHold)
-            return true;
-        // 13-12-2026: MASTER's Modo directo changes the delay, not the sound (auditDirect).
-        if (id == P::MstDirect)
             return true;
         // The key: for the arpeggiator and sequencer, it does not sound by itself (auditKey).
         if (id == P::KeySource || id == P::KeyRoot || id == P::KeyScale)
@@ -2066,7 +2068,7 @@ void mapControls (const juce::File& file)
         for (const int id : { (int) P::SustainType, (int) P::Breath, (int) P::Variation, (int) P::Fine, (int) P::Bits, (int) P::Downsample, (int) P::Bow,
                               (int) P::RelDark, (int) P::VelBright, (int) P::RelNoise, (int) P::AmpA, (int) P::AmpCurve, (int) P::AmpD, (int) P::AmpS,
                               (int) P::AmpFade, (int) P::AmpR, (int) P::VelAmp, (int) P::Unison, (int) P::UniDetune, (int) P::UniBlend, (int) P::UniWidth,
-                              (int) P::Pan, (int) P::MonoOut })
+                              (int) P::Width, (int) P::MonoOut })
         {
             const auto& d = P::defs()[(size_t) id];
             const bool discrete = d.kind != P::Def::Float;
@@ -6597,7 +6599,7 @@ void auditHistory()
     // automation (no gesture) is no step; a new change after Deshacer drops what could be redone
     {
         settle();
-        auto* pan = proc.apvts.getParameter ("pan");
+        auto* pan = proc.apvts.getParameter ("stereoWidth");
         while (proc.canRedo()) proc.redo();
         settle();
         const bool couldUndo = proc.canUndo();
@@ -6608,7 +6610,7 @@ void auditHistory()
         settle();
         proc.undo();
         settle();
-        check (couldUndo && proc.paramValue (P::Pan) > 0.8f, "La automatización no es un paso (Deshacer no la toca)", "");
+        check (couldUndo && proc.paramValue (P::Width) > 120.0f, "La automatización no es un paso (Deshacer no la toca)", "");
         proc.redo();
         settle();
         proc.undo();
@@ -6888,8 +6890,8 @@ void auditConcurrency (double seconds)
                     if (const auto list = proc.getPresets(); ! list.isEmpty())
                         proc.loadPreset (list[rng.nextInt (list.size())]);
                 }
-                else
-                    proc.compareSelect (rng.nextInt (2));
+                else if (auto* width = proc.apvts.getParameter ("stereoWidth"))     // (A/B removed 17-12-2026)
+                    width->setValueNotifyingHost (rng.nextFloat());
                 break;
         }
         ++done[(size_t) op];
@@ -8069,7 +8071,7 @@ void auditMaster()
         for (int i = tree.getNumChildren(); --i >= 0;)
             if (tree.getChild (i).getProperty ("id").toString().startsWith ("mst"))
                 tree.removeChild (i, nullptr);
-        for (const auto* id : { "mstValveOn", "mstAmount", "mstCharacter", "mstOutput", "mstLimiterOn", "mstCeiling" })
+        for (const auto* id : { "mstValveOn", "mstAmount", "mstCharacter", "mstOutput", "mstLimiter", "mstCeiling" })
             if (auto* param = proc.apvts.getParameter (id))
                 param->setValueNotifyingHost (param->getValue() > 0.5f ? 0.1f : 0.9f);
         juce::MemoryBlock older;
@@ -9057,7 +9059,7 @@ void auditSectionBypass()
         setP (proc, P::M1Dst, (float) P::DstCutoff);
         setP (proc, P::M1Amt, 0.6f);
         setP (proc, P::M2Src, (float) P::SrcVelocity);
-        setP (proc, P::M2Dst, (float) P::DstPan);
+        setP (proc, P::M2Dst, (float) P::DstRes);
         setP (proc, P::M2Amt, 0.7f);
         setP (proc, P::fxType (0), (float) Fx::Delay);
         setP (proc, P::fxOn (0), 1.0f);
@@ -11938,10 +11940,10 @@ void auditDirect()
             proc.setPlayConfigDetails (0, 2, rate, block);
             proc.prepareToPlay (rate, block);
             const int off = proc.getLatencySamples();
-            set (proc, "mstDirect", 1.0f);
+            set (proc, "mstLimiter", (float) P::LimiterDirect);
             proc.serviceMessageThread();
             const int on = proc.getLatencySamples();
-            set (proc, "mstDirect", 0.0f);
+            set (proc, "mstLimiter", (float) P::LimiterTruePeak);
             proc.serviceMessageThread();
             const int back = proc.getLatencySamples();
             check (on == proc.masterLatency (true) && back == off && off == proc.masterLatency (false) && on < off,
@@ -11973,7 +11975,7 @@ void auditDirect()
                 midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
             if (pos == (int) (1.5 * rate) / 64 * 64 || pos == (int) (2.5 * rate) / 64 * 64)
             {
-                set (proc, "mstDirect", pos < (int) (2.0 * rate) ? 1.0f : 0.0f);
+                set (proc, "mstLimiter", (float) (pos < (int) (2.0 * rate) ? P::LimiterDirect : P::LimiterTruePeak));
                 proc.serviceMessageThread();
             }
             buf.clear();
@@ -12002,16 +12004,17 @@ void auditDirect()
         {
             ReanimaProcessor proc;
             proc.setPlayConfigDetails (0, 2, rate, 64);
-            set (proc, "mstDirect", direct ? 1.0f : 0.0f);
+            const float mode = (float) (direct ? P::LimiterDirect : P::LimiterTruePeak);
+            set (proc, "mstLimiter", mode);
             proc.prepareToPlay (rate, 64);
             const int limiterOn = proc.getLatencySamples();
-            set (proc, "mstLimiterOn", 0.0f);
+            set (proc, "mstLimiter", (float) P::LimiterOff);
             proc.serviceMessageThread();
             const int bothOff = proc.getLatencySamples();
             set (proc, "mstValveOn", 1.0f);
             proc.serviceMessageThread();
             const int valveOnly = proc.getLatencySamples();
-            set (proc, "mstLimiterOn", 1.0f);
+            set (proc, "mstLimiter", mode);
             proc.serviceMessageThread();
             const int both = proc.getLatencySamples();
             check (bothOff == 0 && limiterOn > 0 && valveOnly > 0 && both == limiterOn + valveOnly,
@@ -12043,7 +12046,7 @@ void auditDirect()
                 midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
             if (pos == (int) (1.5 * rate) / 64 * 64 || pos == (int) (2.5 * rate) / 64 * 64)
             {
-                set (proc, "mstLimiterOn", pos < (int) (2.0 * rate) ? 0.0f : 1.0f);
+                set (proc, "mstLimiter", (float) (pos < (int) (2.0 * rate) ? P::LimiterOff : P::LimiterTruePeak));
                 proc.serviceMessageThread();
             }
             buf.clear();
@@ -13203,7 +13206,7 @@ void auditMatrix (const juce::File& out)
         setP (p, P::Engine, (float) engine); setP (p, P::SustainType, 1.0f); setP (p, P::AmpS, 0.7f); setP (p, P::AmpR, 250.0f); setP (p, P::Volume, -10.0f); setP (p, P::PitchEnvAmt, 3.0f);
         setP (p, P::FltOn, 1.0f); setP (p, P::FltType, (float) P::Morph); setP (p, P::FltCircuit, (float) P::OSR); setP (p, P::FltDrive, 6.0f); setP (p, P::FltRes, 0.5f); setP (p, P::FltFreq, 900.0f); setP (p, P::FltFollow, 0.3f);
         setP (p, P::M1Src, (float) P::SrcLfo1); setP (p, P::M1Dst, (float) P::DstVolume); setP (p, P::M1Amt, 0.3f); setP (p, P::M2Src, (float) P::SrcMacro2); setP (p, P::M2Dst, (float) P::DstCutoff); setP (p, P::M2Amt, 0.3f); setP (p, P::Macro2, 0.6f);
-        setP (p, P::M3Src, (float) P::SrcEnv2); setP (p, P::M3Dst, (float) P::DstPan); setP (p, P::M3Amt, 0.4f);
+        setP (p, P::M3Src, (float) P::SrcEnv2); setP (p, P::M3Dst, (float) P::DstRes); setP (p, P::M3Amt, 0.4f);
     };
     for (int e = 0; e < 6; ++e)
         situations.push_back ({ "Motor " + juce::String::charToString ((juce::juce_wchar) ('A' + e)), [&, e] (ReanimaProcessor& p) { common (p, e); } });
@@ -13212,7 +13215,7 @@ void auditMatrix (const juce::File& out)
             { common (p, e); setP (p, P::SustainType, 0.0f); setP (p, P::PolyMode, e % 2 == 0 ? 1.0f : 2.0f); if (e > 0) setP (p, P::Unison, 3.0f); setP (p, P::RelNoise, 0.5f); setP (p, P::FltEnvAmt, 0.5f); setP (p, P::Glide, 80.0f); setP (p, P::FadeIn, 20.0f); setP (p, P::FadeOut, 300.0f); setP (p, P::EndPos, 0.3f); setP (p, P::GranSpeed, 0.5f);
               setP (p, P::DroneHarm, 0.7f); setP (p, P::DroneFollow, 0.5f); setP (p, P::DroneCurveOn, 1.0f); for (int k = 0; k < Drone::curvePoints; ++k) p.setDroneCurve (k, k % 2 == 0 ? -20.0f : 0.0f); } });
     situations.push_back ({ "Bucle", [&] (ReanimaProcessor& p) { common (p, 0); setP (p, P::LoopOn, 1.0f); setP (p, P::GrainMix, 0.0f); } });
-    situations.push_back ({ "LFO con sync", [&] (ReanimaProcessor& p) { common (p, 0); for (int l = 0; l < 3; ++l) { setP (p, P::Lfo1Sync + l * P::lfoStride, 1.0f); setP (p, P::Lfo1Shape + l * P::lfoStride, 4.0f); const int b = P::M4Src + l * P::slotStride; setP (p, b, (float) (P::SrcLfo1 + l)); setP (p, b + 1, (float) (l == 0 ? P::DstPan : P::DstVolume)); setP (p, b + 2, 0.3f); } } });
+    situations.push_back ({ "LFO con sync", [&] (ReanimaProcessor& p) { common (p, 0); for (int l = 0; l < 3; ++l) { setP (p, P::Lfo1Sync + l * P::lfoStride, 1.0f); setP (p, P::Lfo1Shape + l * P::lfoStride, 4.0f); const int b = P::M4Src + l * P::slotStride; setP (p, b, (float) (P::SrcLfo1 + l)); setP (p, b + 1, (float) (l == 0 ? P::DstLfo2Rate : P::DstVolume)); setP (p, b + 2, 0.3f); } } });
     situations.push_back ({ "Filtro Armonico + sidechain", [&] (ReanimaProcessor& p) { common (p, 0); setP (p, P::FltType, (float) P::Harmonic); setP (p, P::M1Src, (float) P::SrcSidechain); setP (p, P::M1Dst, (float) P::DstVolume); setP (p, P::M1Amt, -0.8f); } });
     situations.push_back ({ "LOOP Normal", [&] (ReanimaProcessor& p) { common (p, 0); setP (p, P::PlayMode, 1.0f); setP (p, P::LoopAlgo, 1.0f); setP (p, P::LoopBpm, 120.0f); setP (p, P::LoopHitEnv, 1.0f); setP (p, P::LoopWinLen, 4.0f); setP (p, P::LoopWinPos, 1.0f); setP (p, P::RelNoise, 0.8f); setP (p, P::MechPerHit, 1.0f); } });
     situations.push_back ({ "LOOP con el host", [&] (ReanimaProcessor& p) { common (p, 0); setP (p, P::PlayMode, 1.0f); setP (p, P::LoopAlgo, 1.0f); setP (p, P::LoopPlay, 1.0f); } });
@@ -14523,11 +14526,314 @@ void auditResample()
     file.deleteFile();
 }
 
+// 16-12-2026: MASTER · STEREO WIDTH (instead of Pan), the correlation bar's measure, the limiter's three modes (Apagado /
+// True Peak / Directo, one parameter), the old projects' conversion, and the presets and the dice with STEP FX's Panorama.
+void auditStereoWidth()
+{
+    using night::set;
+    title ("STEREO WIDTH · Mid/Side: la suma mono no cambia, los lados se escalan, 100 % tal cual");
+    const auto makeSource = [] (int kind, double rate)
+    {
+        Audio a = pluck (220.0, 1.2, rate);
+        if (kind == 1)              // two different sides: L 220 Hz, R 330 Hz
+        {
+            const auto r = pluck (330.0, 1.2, rate);
+            a.copyFrom (1, 0, r, 0, 0, r.getNumSamples());
+        }
+        else if (kind == 2)         // antiphase
+            for (int i = 0; i < a.getNumSamples(); ++i) a.setSample (1, i, -a.getSample (0, i));
+        else if (kind == 3)         // only L
+            a.clear (1, 0, a.getNumSamples());
+        return a;
+    };
+    const char* names[] = { "mono (L=R)", "estéreo distinto", "antifase", "sólo L" };
+    double worstSum = 0.0, worstSide = 0.0;
+    bool deterministic = true;
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            Sample smp = SampleAnalysis::analyse (makeSource (kind, rate), rate, "ancho", false);
+            auto m = paramsFor (*smp);
+            m[P::SustainType] = (float) P::SustainHold;
+            m[P::AmpS] = 0.8f;
+            m[P::Width] = 100.0f;
+            const auto ref = render (smp, m, SynthEngine::rootKey, rate, 0.6, 0.8, 64);
+            const auto again = render (smp, m, SynthEngine::rootKey, rate, 0.6, 0.8, 64);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < ref.getNumSamples(); ++i)
+                    if (ref.getSample (c, i) != again.getSample (c, i)) deterministic = false;
+            double peak = 1.0e-9;
+            for (int i = 0; i < ref.getNumSamples(); ++i)
+                peak = std::max ({ peak, (double) std::abs (ref.getSample (0, i)), (double) std::abs (ref.getSample (1, i)) });
+            for (const float w : { 0.0f, 50.0f, 150.0f })
+            {
+                m[P::Width] = w;
+                const auto y = render (smp, m, SynthEngine::rootKey, rate, 0.6, 0.8, 64);
+                double sumErr = 0.0, sideErr = 0.0, rmsRef = 0.0, rmsY = 0.0, peakY = 0.0;
+                for (int i = 0; i < y.getNumSamples(); ++i)
+                {
+                    const double l0 = ref.getSample (0, i), r0 = ref.getSample (1, i), l = y.getSample (0, i), r = y.getSample (1, i);
+                    sumErr = std::max (sumErr, std::abs ((l + r) - (l0 + r0)));
+                    sideErr = std::max (sideErr, std::abs ((l - r) - (w * 0.01) * (l0 - r0)));
+                    rmsRef += l0 * l0 + r0 * r0;
+                    rmsY += l * l + r * r;
+                    peakY = std::max ({ peakY, std::abs (l), std::abs (r) });
+                }
+                worstSum = std::max (worstSum, sumErr / peak);
+                worstSide = std::max (worstSide, sideErr / peak);
+                const double rmsDb = 10.0 * std::log10 ((rmsY + 1e-30) / (rmsRef + 1e-30)), peakDb = toDb (peakY / peak);
+                if (rate == 48000.0)
+                    std::printf ("   %-17s %5.0f %%: RMS %+6.2f dB, pico %+6.2f dB, error suma mono %.1e, error lados %.1e\n",
+                                 names[kind], w, rmsDb, peakDb, sumErr / peak, sideErr / peak);
+                if (w == 0.0f)
+                {
+                    double apart = 0.0;
+                    for (int i = 0; i < y.getNumSamples(); ++i) apart = std::max (apart, (double) std::abs (y.getSample (0, i) - y.getSample (1, i)));
+                    check (apart <= 1.0e-6 * peak, juce::String ("0 % a ") + juce::String (rate / 1000.0, 1) + " kHz, " + names[kind] + ": L y R idénticos (mono)",
+                           juce::String (apart / peak, 9));
+                }
+                if (w == 150.0f && kind == 0)
+                    check (sideErr <= 1.0e-6 * peak && std::abs (rmsDb) < 0.01, juce::String ("150 % con fuente mono a ") + juce::String (rate / 1000.0, 1)
+                           + " kHz: no inventa estéreo ni cambia el nivel", juce::String (rmsDb, 3) + " dB");
+            }
+        }
+    check (deterministic, "El motor da exactamente lo mismo dos veces (base de las comparaciones)", "");
+    check (worstSum < 1.0e-5, "La suma mono (L+R) es la misma a cualquier anchura: 44,1/48/96 kHz, bloques de 64", juce::String (worstSum, 9) + " del pico");
+    check (worstSide < 1.0e-5, "Los lados (L-R) se escalan exactamente por la anchura", juce::String (worstSide, 9) + " del pico");
+
+    {
+        // moving the knob while a note sounds: a ramp (20 ms), never a step; the steady tone's largest jump as reference
+        const double rate = 48000.0;
+        Sample smp = SampleAnalysis::analyse (makeSource (1, rate), rate, "anchomov", false);
+        auto m = paramsFor (*smp);
+        m[P::SustainType] = (float) P::SustainHold;
+        m[P::AmpS] = 0.8f;
+        SynthEngine e;
+        e.prepare (rate);
+        e.setSample (smp);
+        e.prepareFx (m);
+        Audio out (2, (int) (1.6 * rate)), buf (2, 64);
+        for (int pos = 0; pos + 64 <= out.getNumSamples(); pos += 64)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0) midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 1.0f), 0);
+            if (pos == (int) (0.8 * rate) / 64 * 64) m[P::Width] = 0.0f;
+            if (pos == (int) (1.2 * rate) / 64 * 64) m[P::Width] = 150.0f;
+            Audio view (buf.getArrayOfWritePointers(), 2, 64);
+            e.process (view, midi, m, 120.0);
+            out.copyFrom (0, pos, buf, 0, 0, 64);
+            out.copyFrom (1, pos, buf, 1, 0, 64);
+        }
+        const auto jump = [&] (double from, double to)
+        {
+            double j = 0.0;
+            for (int c = 0; c < 2; ++c)
+            {
+                const float* x = out.getReadPointer (c);
+                for (int i = (int) (from * rate) + 2; i < (int) (to * rate); ++i)
+                    j = std::max (j, (double) std::abs ((x[i] - x[i - 1]) - (x[i - 1] - x[i - 2])));
+            }
+            return j;
+        };
+        const double steady = jump (0.5, 0.78), toMono = jump (0.79, 0.86), toWide = jump (1.19, 1.26);
+        check (toMono <= steady * 1.5 && toWide <= steady * 1.5, "Mover Stereo Width con una nota sonando: sin chasquido (rampa de 20 ms)",
+               "x" + juce::String (toMono / steady, 2) + " a 0 %, x" + juce::String (toWide / steady, 2) + " a 150 % (de la 2.ª diferencia estable)");
+    }
+
+    title ("STEREO WIDTH · coste");
+    {
+        const double rate = 48000.0;
+        Sample smp = SampleAnalysis::analyse (makeSource (1, rate), rate, "anchocpu", false);
+        auto m = paramsFor (*smp);
+        m[P::SustainType] = (float) P::SustainHold;
+        double secs[2] {};
+        for (int pass = 0; pass < 2; ++pass)
+            for (int k = 0; k < 2; ++k)
+            {
+                m[P::Width] = k == 0 ? 100.0f : 140.0f;
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                render (smp, m, SynthEngine::rootKey, rate, 2.0, 2.0, 64);
+                secs[k] += (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001;
+            }
+        std::printf ("   4 s de audio en bloques de 64: 100 %% %.3f s, 140 %% %.3f s (%.1f %% más)\n", secs[0], secs[1], 100.0 * (secs[1] / secs[0] - 1.0));
+    }
+
+    title ("Barra de correlación: mide la salida real del plugin");
+    const auto runCorr = [] (int kind, float width, bool silence)
+    {
+        const double rate = 48000.0;
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 64);
+        proc.prepareToPlay (rate, 64);
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_correlacion_" + juce::String (kind) + ".wav");
+        Audio a = tone (220.0, 3.0, rate, 0.4f);
+        if (kind == 1) { const auto b = tone (331.0, 3.0, rate, 0.4f); a.copyFrom (1, 0, b, 0, 0, b.getNumSamples()); }
+        if (kind == 2) for (int i = 0; i < a.getNumSamples(); ++i) a.setSample (1, i, -a.getSample (0, i));
+        if (kind == 3) a.clear (1, 0, a.getNumSamples());
+        CatalogTest::writeWav (file, a, rate);
+        proc.loadSampleNow (file);
+        state2311::waitLoad (proc);
+        set (proc, "sustainType", (float) P::SustainHold);
+        set (proc, "stereoWidth", width);
+        set (proc, "monoBass", 0.0f);
+        proc.serviceMessageThread();
+        juce::AudioBuffer<float> buf (2, 64);
+        for (int pos = 0; pos < (int) (1.5 * rate); pos += 64)
+        {
+            juce::MidiBuffer midi;
+            if (pos == 0 && ! silence) midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
+            buf.clear();
+            proc.processBlock (buf, midi);
+        }
+        return proc.correlationNow();
+    };
+    {
+        const auto mono = runCorr (0, 100.0f, false), anti = runCorr (2, 100.0f, false), antiNarrow = runCorr (2, 0.0f, false),
+                   wide = runCorr (1, 100.0f, false), left = runCorr (3, 100.0f, false), quiet = runCorr (0, 100.0f, true);
+        std::printf ("   mono %.3f, antifase %.3f, antifase a 0 %% %.3f (nivel %.1f dB), dos tonos %.3f, sólo L %.3f, silencio activo=%d\n",
+                     mono.value, anti.value, antiNarrow.value, antiNarrow.levelDb, wide.value, left.value, (int) quiet.active);
+        check (mono.active && mono.value > 0.99f, "Fuente mono: +1 (verde, a la derecha)", juce::String (mono.value, 3));
+        check (anti.active && anti.value < -0.99f, "Fuente en antifase: -1 (rojo, a la izquierda)", juce::String (anti.value, 3));
+        check (! antiNarrow.active || antiNarrow.value > 0.99f, "Antifase a 0 %: se cancela en mono; la barra lo dice (apagada o +1)",
+               juce::String (antiNarrow.value, 3) + ", " + juce::String (antiNarrow.levelDb, 1) + " dB");
+        check (wide.active && std::abs (wide.value) < 0.2f, "Dos tonos distintos: cerca de 0 (ámbar)", juce::String (wide.value, 3));
+        check (left.active && std::abs (left.value) < 0.05f, "Un lado solo: 0", juce::String (left.value, 3));
+        check (! quiet.active, "En silencio la barra se apaga (no marca 0)", juce::String (quiet.levelDb, 1) + " dB");
+    }
+
+    title ("Limitador: Apagado / True Peak / Directo, un solo parámetro");
+    {
+        const double rate = 48000.0;
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (0, 2, rate, 64);
+        proc.prepareToPlay (rate, 64);
+        check (proc.limiterMode() == P::LimiterTruePeak, "Por defecto: True Peak (como el Limitador encendido de siempre)", "");
+        auto* param = proc.apvts.getParameter ("mstLimiter");
+        bool valid = true;
+        int seen[3] {};
+        for (int k = 0; k <= 100; ++k)
+        {
+            param->setValueNotifyingHost ((float) k / 100.0f);     // automation, any value of the host's lane
+            const int mode = proc.limiterMode();
+            valid = valid && mode >= P::LimiterOff && mode <= P::LimiterDirect;
+            ++seen[juce::jlimit (0, 2, mode)];
+        }
+        check (valid && seen[0] > 0 && seen[1] > 0 && seen[2] > 0, "Automatización en todo su recorrido: siempre uno de los tres modos, nunca los dos",
+               juce::String (seen[0]) + "/" + juce::String (seen[1]) + "/" + juce::String (seen[2]));
+        int lat[3] {};
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            set (proc, "mstLimiter", (float) mode);
+            proc.serviceMessageThread();
+            lat[mode] = proc.getLatencySamples();
+        }
+        check (lat[0] == 0 && lat[2] > 0 && lat[1] > lat[2], "Latencia informada (válvula apagada): Apagado 0, Directo < True Peak",
+               juce::String (lat[0]) + " / " + juce::String (lat[1]) + " / " + juce::String (lat[2]) + " muestras");
+        set (proc, "mstValveOn", 1.0f);
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            set (proc, "mstLimiter", (float) mode);
+            proc.serviceMessageThread();
+            lat[mode] = proc.getLatencySamples();
+        }
+        std::printf ("   con válvula: Apagado %d, True Peak %d, Directo %d muestras (%.2f / %.2f / %.2f ms)\n", lat[0], lat[1], lat[2],
+                     1000.0 * lat[0] / rate, 1000.0 * lat[1] / rate, 1000.0 * lat[2] / rate);
+        check (lat[1] == 142, "True Peak con válvula a 48 kHz: 142 muestras, como antes", juce::String (lat[1]));
+        // saved and opened again: each mode as it was
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            set (proc, "mstLimiter", (float) mode);
+            juce::MemoryBlock block;
+            proc.getStateInformation (block);
+            ReanimaProcessor other;
+            other.setStateInformation (block.getData(), (int) block.getSize());
+            check (other.limiterMode() == mode, juce::String ("Guardar y abrir con el limitador en ") + (mode == 0 ? "Apagado" : mode == 1 ? "True Peak" : "Directo"), "");
+        }
+    }
+
+    title ("Proyectos anteriores: Pan, Limitador y Directo, filas de la MATRIZ a Pan");
+    {
+        struct Old { float limiterOn, direct; bool hasDirect; int expect; const char* what; };
+        const Old cases[] = { { 1, 0, true, P::LimiterTruePeak, "Limitador encendido" }, { 0, 0, true, P::LimiterOff, "Limitador apagado" },
+                              { 1, 1, true, P::LimiterDirect, "Limitador y Directo" }, { 0, 1, true, P::LimiterOff, "Directo sin limitador → Apagado" },
+                              { 1, 0, false, P::LimiterTruePeak, "Anterior a Directo" } };
+        for (const auto& c : cases)
+        {
+            ReanimaProcessor proc;
+            set (proc, "stereoWidth", 150.0f);          // the instance's own value must not survive into the old project
+            juce::MemoryBlock block;
+            proc.getStateInformation (block);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (block.getData(), (int) block.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+            tree.setProperty ("stateVersion", 6, nullptr);
+            for (const auto* id : { "mstLimiter", "stereoWidth" })
+                if (auto child = tree.getChildWithProperty ("id", id); child.isValid()) tree.removeChild (child, nullptr);
+            const auto add = [&] (const char* id, float v) { juce::ValueTree t ("PARAM"); t.setProperty ("id", id, nullptr); t.setProperty ("value", v, nullptr); tree.appendChild (t, nullptr); };
+            add ("pan", -0.6f);
+            add ("mstLimiterOn", c.limiterOn);
+            if (c.hasDirect) add ("mstDirect", c.direct);
+            const auto setChild = [&] (const char* id, float v) { tree.getChildWithProperty ("id", id).setProperty ("value", v, nullptr); };
+            setChild ("m1Src", (float) P::SrcLfo1); setChild ("m1Dst", 3.0f); setChild ("m1Amt", 0.5f);       // old 3 = Pan
+            setChild ("m2Src", (float) P::SrcLfo2); setChild ("m2Dst", 4.0f); setChild ("m2Amt", 0.4f);       // old 4 = now 3
+            setChild ("m3Src", (float) P::SrcLfo3); setChild ("m3Dst", 2.0f); setChild ("m3Amt", 0.3f);       // below Pan: unchanged
+            juce::MemoryBlock older;
+            juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), older);
+            proc.setStateInformation (older.getData(), (int) older.getSize());
+            const bool rows = juce::roundToInt (proc.paramValue (P::M1Dst)) == P::DstNone && proc.paramValue (P::M1Amt) == 0.0f
+                           && juce::roundToInt (proc.paramValue (P::M2Dst)) == 3 && juce::roundToInt (proc.paramValue (P::M3Dst)) == 2;
+            check (proc.limiterMode() == c.expect && proc.paramValue (P::Width) == 100.0f && rows,
+                   juce::String ("Proyecto antiguo, ") + c.what + ": modo, Stereo Width 100 %, filas a Pan vacías y las demás en su destino", "");
+        }
+    }
+
+    title ("Presets de fábrica y dado: Pan pasa a Panorama de STEP FX");
+    {
+        int withPanorama = 0, broken = 0;
+        for (const auto& f : Factory::presets())
+            if (f.stepFx != nullptr)
+            {
+                const int i = PatternPresets::findStepFx (juce::String::fromUTF8 (f.stepFx));
+                if (i < 0) { ++broken; std::printf ("   %s: STEP FX «%s» no existe\n", f.name, f.stepFx); continue; }
+                for (const auto& l : PatternPresets::stepFx()[(size_t) i].pattern.lane)
+                    if (l.target == StepFx::Pan) { ++withPanorama; break; }
+            }
+        check (broken == 0, "Cada STEP FX nombrado por un preset existe", juce::String (broken));
+        check (withPanorama >= 11, "Los presets que tenían Pan en la MATRIZ llevan un STEP FX con Panorama", juce::String (withPanorama) + " presets con Panorama");
+        int pans = 0, rolls = 0;
+        for (int k = 0; k < 400; ++k)
+        {
+            juce::Random rng (0x5EED0000 + k * 7919);
+            const auto r = Randomizer::make (rng, false, 0x3f, nullptr, Dice::RiskMusical);
+            ++rolls;
+            bool pan = false;
+            if (r.stepFx)
+                for (const auto& l : r.stepFxPattern.lane) pan = pan || l.target == StepFx::Pan;
+            pans += pan ? 1 : 0;
+        }
+        std::printf ("   dado general (Musical): %d de %d tiradas con Panorama en STEP FX\n", pans, rolls);
+        check (pans > 0 && pans < rolls, "El dado general a veces enciende Panorama en STEP FX", juce::String (pans) + "/" + juce::String (rolls));
+    }
+}
+
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     SynthEngine::fixedGridForTests = std::getenv ("SIN_REJILLA") == nullptr;   // SIN_REJILLA: the old control grid, for comparisons
     juce::ScopedJuceInitialiser_GUI init;
+    // volcar-presets <file>: every STEP FX and ARP preset and every factory preset's name, written out to compare two builds
+    if (argc > 2 && juce::String (argv[1]) == "volcar-presets")
+    {
+        juce::String out;
+        for (const auto& p : PatternPresets::stepFx())
+            out << "FX|" << p.category << "|" << p.name << "|" << p.why << "|" << p.pattern.toString() << "\n";
+        out << "ARP " << (int) PatternPresets::arp().size() << "\n";
+        for (const auto& p : Factory::presets())
+            out << "FAB|" << juce::String::fromUTF8 (p.name) << "\n";
+        juce::File (juce::String (argv[2])).replaceWithText (out);
+        std::printf ("%d STEP FX, %d ARP, %d de fabrica\n", (int) PatternPresets::stepFx().size(), (int) PatternPresets::arp().size(),
+                     (int) Factory::presets().size());
+        return 0;
+    }
     // Each run its own temporary folder (audit 08-12-2026): two runs at once (Release and ASan) shared the fixed
     // names below, and one deleted the other's presets folder in the middle of its section.
    #if JUCE_WINDOWS
@@ -16009,6 +16315,12 @@ int main (int argc, char* argv[])
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
+    if (argc > 1 && juce::String (argv[1]) == "anchura")
+    {
+        auditStereoWidth();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "directo")
     {
         auditDirect();
@@ -16383,6 +16695,7 @@ int main (int argc, char* argv[])
     auditArp();
     auditRubber();
     auditMaster();
+    auditStereoWidth();
     auditAudit18();
     auditParameters();
     auditFuzz (fast ? 10.0 : 120.0);

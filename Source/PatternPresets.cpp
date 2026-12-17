@@ -1,4 +1,5 @@
 #include "PatternPresets.h"
+#include <memory>
 #include <cmath>
 
 namespace PatternPresets
@@ -17,9 +18,13 @@ struct LaneSpec
     float glide = 0.0f, depth = 1.0f;
 };
 
-StepFx::Pattern fx (std::initializer_list<LaneSpec> lanes)
+// 17-12-2026: built on the heap. makeStepFx holds 250 of these at once (one per add); by value each kept ~1.9 KB of the
+// stack (and its copy as add's argument another): close to 1 MB in all, the whole stack of the thread that opens the
+// editor. A pointer keeps 8 bytes per preset; the patterns are the same.
+std::unique_ptr<StepFx::Pattern> fx (std::initializer_list<LaneSpec> lanes)
 {
-    StepFx::Pattern p;
+    auto owned = std::make_unique<StepFx::Pattern>();
+    auto& p = *owned;
     int k = 0;
     for (const auto& s : lanes)
     {
@@ -41,7 +46,7 @@ StepFx::Pattern fx (std::initializer_list<LaneSpec> lanes)
         l.target = StepFx::Off;
         p.neutralise (k);
     }
-    return p;
+    return owned;
 }
 
 // x: open, .: closed, o: a third, -: two thirds (Volumen); for the sends, x: full, o: a third, -: two thirds.
@@ -140,9 +145,10 @@ using namespace StepFx;
 std::vector<FxPreset> makeStepFx()
 {
     std::vector<FxPreset> list;
-    const auto add = [&list] (const char* cat, const char* name, const char* why, StepFx::Pattern p)
+    list.reserve (260);
+    const auto add = [&list] (const char* cat, const char* name, const char* why, std::unique_ptr<StepFx::Pattern> p)
     {
-        list.push_back ({ juce::String::fromUTF8 (name), juce::String::fromUTF8 (cat), p, juce::String::fromUTF8 (why) });
+        list.push_back ({ juce::String::fromUTF8 (name), juce::String::fromUTF8 (cat), *p, juce::String::fromUTF8 (why) });
     };
 
    #include "PatternPresetsFx.inc"

@@ -23,11 +23,19 @@ const juce::Colour pink      { 0xffff86b4 };
 const juce::Colour silver    { 0xffc3cddd };
 const juce::Colour warning   { 0xffffd257 };
 const juce::Colour danger    { 0xffff4d4d };
+// MASTER's valve, one colour per circuit (16-12-2026, the user's choice): Suave turquoise, Intenso amber, Denso green.
+// Only what is drawn: the circuit's sound is the same whatever its colour.
+inline juce::Colour circuitColour (int circuit) noexcept
+{
+    return circuit <= 0 ? juce::Colour (0xff4fd8c4) : circuit == 1 ? juce::Colour (0xffffb347) : juce::Colour (0xff7be08a);
+}
 
 // The window's scale (set by the editor). Text never goes under 8 px on the screen: below about 9 px Segoe UI,
 // drawn through the scale (no hinting to the pixel grid), smears; at 70 % the 10 px labels were 7 px.
 inline float& uiScale() { static float s = 1.0f; return s; }
-inline float onScreen (float size) noexcept { return std::max (size, 8.0f / std::max (0.1f, uiScale())); }
+// 16-12-2026, the user: at 60 % the smallest texts were hard to read at 8 px; 9.5 px on the screen at least.
+inline constexpr float minTextPx = 9.5f;
+inline float onScreen (float size) noexcept { return std::max (size, minTextPx / std::max (0.1f, uiScale())); }
 
 inline juce::Font font (float size, bool bold = false)
 {
@@ -558,7 +566,8 @@ public:
                 g.fillEllipse (r.getX() + 7.0f, r.getCentreY() - 5.0f + 4.0f * (float) k, 2.2f, 2.2f);
         g.setColour (Theme::text);
         g.setFont (Theme::font (11.5f, true));
-        g.drawFittedText (name, r.withTrimmedLeft (narrow ? 0.0f : 14.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+        g.drawFittedText (name, r.withTrimmedLeft (narrow ? 0.0f : 11.0f).withTrimmedRight (narrow ? 0.0f : 1.0f).toNearestInt(),
+                          juce::Justification::centred, 1, 0.7f);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -598,6 +607,45 @@ public:
 
 private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
+};
+
+// MASTER's limiter (16-12-2026): one choice, Apagado / True Peak / Directo, shown as two buttons that exclude each
+// other. Each button lights only when its mode is the one in use (what the parameter says, whoever moved it: a click,
+// the host's automation, a preset, a project); a click on the lit one turns the limiter off.
+class LimiterModeButton : public juce::Component
+{
+public:
+    LimiterModeButton (juce::AudioProcessorValueTreeState& state, int modeOf, juce::String text)
+        : mode (modeOf),
+          attachment (*state.getParameter (P::defs()[(size_t) P::MstLimiter].id),
+                      [this] (float v) { button.setToggleState (P::limiterModeOf (v) == mode, juce::dontSendNotification); }, state.undoManager)
+    {
+        setComponentID (mode == P::LimiterTruePeak ? "p:" + juce::String ((int) P::MstLimiter) : juce::String ("limiter-direct"));
+        button.setButtonText (text);
+        button.setClickingTogglesState (false);
+        button.setTooltip (mode == P::LimiterTruePeak
+            ? P::u8 ("LIMITER (True Peak): ningún pico, tampoco entre muestras, pasa del Techo. Mira 1,5 ms por delante y baja el "
+                     "volumen con suavidad, sin recortar; por debajo del Techo no actúa. Excluye a DIRECT: encender uno apaga el "
+                     "otro. Pulsado otra vez se apaga (sin limitador).")
+            : P::u8 ("DIRECT: todo el MASTER con el menor retraso, para tocar en vivo. Limita como LIMITER pero mirando 0,75 ms "
+                     "por delante, y la válvula pasa a fase mínima: la salida se retrasa cerca de 1 ms en vez de 3 ms. Excluye al "
+                     "LIMITER: encender uno apaga el otro. Pulsado otra vez se apaga (sin limitador)."));
+        button.onClick = [this]
+        {
+            const bool lit = button.getToggleState();
+            attachment.setValueAsCompleteGesture ((float) (lit ? P::LimiterOff : mode));
+        };
+        attachment.sendInitialUpdate();
+        addAndMakeVisible (button);
+    }
+
+    void resized() override { button.setBounds (getLocalBounds().withSizeKeepingCentre (getWidth(), std::min (getHeight(), 26))); }
+
+    juce::TextButton button;
+
+private:
+    const int mode;
+    juce::ParameterAttachment attachment;
 };
 
 // The on/off switch beside the name of a tab (FILTRO · MOD, MATRIZ, ARP · SEQ, FX, STEP FX): bypasses that section
@@ -780,6 +828,13 @@ public:
     void setAccent (juce::Colour c) { accent = c; repaint(); }
 
     void row (int fixedHeight = 0, float weight = 1.0f) { rows.push_back ({ fixedHeight, weight, {} }); }
+    // How much of the spare height a row takes (the Nueva gives the main knobs more, 16-12-2026).
+    float rowWeight (size_t index) const { return index < rows.size() ? rows[index].weight : 0.0f; }
+    void setRowWeight (size_t index, float weight)
+    {
+        if (index < rows.size())
+            rows[index].weight = weight;
+    }
 
     // maxHeight keeps a short control, like a button, at its size in the middle of a tall row.
     template <typename C>
@@ -814,6 +869,8 @@ public:
         g.fillRoundedRectangle (r, 7.0f);
         g.setColour (Theme::panelEdge);
         g.drawRoundedRectangle (r, 7.0f, 1.0f);
+        if (titleHeight < 24)       // no title (the Nueva's FX editor, inside its slot)
+            return;
         g.setColour (accent);
         g.fillRoundedRectangle (11.0f, 10.0f, 3.0f, 12.0f, 1.5f);
         g.setColour (Theme::text);
@@ -832,63 +889,187 @@ public:
         }
 
         auto area = getLocalBounds().reduced (pad, 0).withTrimmedTop (titleHeight).withTrimmedBottom (pad);
-
-        int fixed = 0, shown = 0;
-        float shared = 0.0f;
-        for (const auto& r : rows)
+        if (sideWidth > 0)
         {
-            if (! isShown (r))
-                continue;
-            ++shown;
-            fixed += r.height;
-            shared += r.height > 0 ? 0.0f : r.weight;
+            // the first rows in a column at the left (a drawing, its menus), the rest beside it, centred in height
+            auto side = area.removeFromLeft (std::min (sideWidth, area.getWidth()));
+            area.removeFromLeft (gap);
+            layoutRows (side, 0, (size_t) sideRows, false);
+            layoutRows (area, (size_t) sideRows, rows.size(), true);
         }
+        else
+            layoutRows (area, 0, rows.size(), false);
+    }
 
-        const int spare = area.getHeight() - fixed - gap * std::max (0, shown - 1);
-
-        for (const auto& r : rows)
+    // 16-12-2026, for the Nueva: a column at the left for the first rows, and rows laid out in lines of at most n items.
+    // Neither is set in the Clásica (0: as before).
+    void setSideColumn (int width, int rowsOnSide)
+    {
+        sideWidth = width;
+        sideRows = rowsOnSide;
+    }
+    void setRowWrap (size_t index, int perLine)
+    {
+        if (index < rows.size())
+            rows[index].wrap = perLine;
+    }
+    void setTitleHeight (int h) { titleHeight = h; }
+    void setRowHeight (size_t index, int h)
+    {
+        if (index < rows.size())
+            rows[index].height = h;
+    }
+    size_t numRows() const noexcept { return rows.size(); }
+    // 16-12-2026, MOVIMIENTO in the Nueva: a new line from an item on (in its row), the lines after the first lower (scale of
+    // the first's height), and two items of a row swapped (the order they are laid out in). None is set in the Clásica.
+    void setBreakBefore (size_t row, size_t index, bool on)
+    {
+        if (row < rows.size() && index < rows[row].items.size())
+            rows[row].items[index].breakBefore = on;
+    }
+    void setLaterLineScale (size_t row, float scale)
+    {
+        if (row < rows.size())
+            rows[row].laterScale = scale;
+    }
+    void swapItems (size_t row, size_t a, size_t b)
+    {
+        if (row < rows.size() && a < rows[row].items.size() && b < rows[row].items.size())
+            std::swap (rows[row].items[a], rows[row].items[b]);
+    }
+    void clearLayoutOptions()
+    {
+        setSideColumn (0, 0);
+        for (auto& r : rows)
         {
-            if (! isShown (r))
-                continue;
-
-            auto line = area.removeFromTop (r.height > 0 ? r.height : juce::roundToInt ((float) spare * r.weight / shared));
-            area.removeFromTop (gap);
-
-            float total = 0.0f;
-            int count = 0;
-            for (const auto& item : r.items)
-            {
-                if (item.comp->isVisible())
-                {
-                    total += item.weight;
-                    ++count;
-                }
-            }
-
-            const int room = line.getWidth() - gap * (count - 1);
-            for (const auto& item : r.items)
-            {
-                if (! item.comp->isVisible())
-                    continue;
-
-                auto cell = line.removeFromLeft (juce::roundToInt ((float) room * item.weight / total));
-                line.removeFromLeft (gap);
-                item.comp->setBounds (item.maxHeight > 0 ? cell.withSizeKeepingCentre (cell.getWidth(), std::min (item.maxHeight, cell.getHeight()))
-                                                         : cell);
-            }
+            r.wrap = 0;
+            r.laterScale = 1.0f;
+            for (auto& item : r.items)
+                item.breakBefore = false;
         }
+    }
+    juce::Component* itemAt (size_t row, size_t index) const
+    {
+        return row < rows.size() && index < rows[row].items.size() ? rows[row].items[index].comp.get() : nullptr;
     }
 
 private:
-    static constexpr int pad = 9, gap = 6, titleHeight = 31;
+    static constexpr int pad = 9, gap = 6;
+    int titleHeight = 31;
 
-    struct Item { std::unique_ptr<juce::Component> comp; float weight; int maxHeight; };
-    struct Row { int height; float weight; std::vector<Item> items; };
+    struct Item { std::unique_ptr<juce::Component> comp; float weight; int maxHeight; bool breakBefore = false; };
+    struct Row { int height; float weight; std::vector<Item> items; int wrap = 0; float laterScale = 1.0f; };
 
     static bool isShown (const Row& r)
     {
         return std::any_of (r.items.begin(), r.items.end(), [] (const Item& i) { return i.comp->isVisible(); });
     }
+    static int visibleCount (const Row& r)
+    {
+        return (int) std::count_if (r.items.begin(), r.items.end(), [] (const Item& i) { return i.comp->isVisible(); });
+    }
+    // Where each line starts among the visible items: at the breaks if the row has any, else every wrap items.
+    static std::vector<size_t> lineStarts (const Row& r)
+    {
+        std::vector<size_t> starts { 0 };
+        size_t k = 0;
+        bool breaks = false;
+        for (const auto& item : r.items)
+        {
+            if (! item.comp->isVisible())
+                continue;
+            if (item.breakBefore && k > 0)
+            {
+                starts.push_back (k);
+                breaks = true;
+            }
+            ++k;
+        }
+        if (breaks)
+            return starts;
+        starts.resize (1);
+        if (r.wrap > 0)
+            for (size_t from = (size_t) r.wrap; from < k; from += (size_t) r.wrap)
+                starts.push_back (from);
+        return starts;
+    }
+    static int linesOf (const Row& r) { return (int) lineStarts (r).size(); }
+    // a fixed row's height: its first line, the later ones at their scale
+    static int fixedHeightOf (const Row& r, int lines)
+    {
+        return r.height + juce::roundToInt ((float) r.height * r.laterScale) * (lines - 1) + gap * (lines - 1);
+    }
+
+    // The rows first to last (not last) in area: fixed rows at their height (times their lines), the rest sharing what
+    // is left by weight. centre: with no row to share it, the block in the middle of the area's height.
+    void layoutRows (juce::Rectangle<int> area, size_t first, size_t last, bool centre)
+    {
+        int fixed = 0, shown = 0;
+        float shared = 0.0f;
+        for (size_t i = first; i < last && i < rows.size(); ++i)
+        {
+            const auto& r = rows[i];
+            if (! isShown (r))
+                continue;
+            ++shown;
+            const int lines = linesOf (r);
+            fixed += r.height > 0 ? fixedHeightOf (r, lines) : 0;
+            shared += r.height > 0 ? 0.0f : r.weight;
+        }
+
+        const int spare = area.getHeight() - fixed - gap * std::max (0, shown - 1);
+        if (centre && shared <= 0.0f && spare > 0)
+            area.removeFromTop (spare / 2);
+
+        for (size_t i = first; i < last && i < rows.size(); ++i)
+        {
+            const auto& r = rows[i];
+            if (! isShown (r))
+                continue;
+
+            const auto starts = lineStarts (r);
+            const int lines = (int) starts.size();
+            auto block = area.removeFromTop (r.height > 0 ? fixedHeightOf (r, lines)
+                                                          : juce::roundToInt ((float) spare * r.weight / shared));
+            area.removeFromTop (gap);
+
+            // the visible items, in lines (at the breaks, or of at most wrap)
+            std::vector<const Item*> visible;
+            for (const auto& item : r.items)
+                if (item.comp->isVisible())
+                    visible.push_back (&item);
+            int perLine = 0;
+            for (size_t l = 0; l < starts.size(); ++l)
+                perLine = std::max (perLine, (int) ((l + 1 < starts.size() ? starts[l + 1] : visible.size()) - starts[l]));
+            const float units = 1.0f + r.laterScale * (float) (lines - 1);
+            const int firstHeight = juce::roundToInt ((float) (block.getHeight() - gap * (lines - 1)) / units);
+            for (int l = 0; l < lines; ++l)
+            {
+                auto line = block.removeFromTop (l == 0 ? firstHeight : (l == lines - 1 ? block.getHeight()
+                                                                                       : juce::roundToInt ((float) firstHeight * r.laterScale)));
+                block.removeFromTop (gap);
+                const size_t from = starts[(size_t) l], to = l + 1 < lines ? starts[(size_t) l + 1] : visible.size();
+                float total = 0.0f;
+                for (size_t k = from; k < to; ++k)
+                    total += visible[k]->weight;
+                // a short last line keeps the others' cell width (wrapped rows only)
+                if (lines > 1)
+                    total = std::max (total, total / (float) std::max<size_t> (1, to - from) * (float) perLine);
+                const int count = lines > 1 ? perLine : (int) (to - from);
+                const int room = line.getWidth() - gap * (count - 1);
+                for (size_t k = from; k < to; ++k)
+                {
+                    const auto& item = *visible[k];
+                    auto cell = line.removeFromLeft (juce::roundToInt ((float) room * item.weight / total));
+                    line.removeFromLeft (gap);
+                    item.comp->setBounds (item.maxHeight > 0 ? cell.withSizeKeepingCentre (cell.getWidth(), std::min (item.maxHeight, cell.getHeight()))
+                                                             : cell);
+                }
+            }
+        }
+    }
+
+    int sideWidth = 0, sideRows = 0;
 
     juce::String title;
     juce::Colour accent;

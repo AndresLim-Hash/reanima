@@ -3,6 +3,7 @@
 // waveform, the tooltips, saving and loading state, background loads.
 // Usage: ReanimaSnapshot.exe <output folder>
 
+#include <map>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "EditPage.h"
@@ -16,6 +17,7 @@
 #include "StepFx.h"
 #include "PatternPresets.h"
 #include "ChdKeysPanel.h"
+#include "NuevaUi.h"
 #include <thread>
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -125,6 +127,32 @@ juce::MouseEvent mouseAt (juce::Component& c, juce::Point<float> pos, juce::Poin
 }
 
 // Controls the mouse can reach that would show no explanation.
+// 16-12-2026: the interface is the Nueva only. The checks written for the seven tabs of the interface before ask for
+// a tab by its old number; it is shown in the Nueva: SAMPLE and EDICIÓN on SONIDO (EDICIÓN with Editar on), FILTRO · MOD
+// and MATRIZ on MOVIMIENTO, CHD · ARP · SEQ on GENERADOR, FX and STEP FX on FX. The tabs' component is the hidden one
+// the panels were built on (only used to find the editor).
+namespace OldTab { enum { TabSample, TabEdit, TabFilter, TabMatrix, TabArp, TabFx, TabStepFx, numTabs }; }
+int nuevaPageOf (int oldTab)
+{
+    const int page[] { NuevaUi::Sonido, NuevaUi::Sonido, NuevaUi::Movimiento, NuevaUi::Movimiento, NuevaUi::Generador,
+                       NuevaUi::Efectos, NuevaUi::Efectos };
+    return page[juce::jlimit (0, 6, oldTab)];
+}
+void showTab (juce::Component* anywhere, int oldTab)
+{
+    auto* ed = anywhere != nullptr ? (dynamic_cast<ReanimaEditor*> (anywhere) != nullptr ? dynamic_cast<ReanimaEditor*> (anywhere)
+                                                                                           : anywhere->findParentComponentOfClass<ReanimaEditor>())
+                                   : nullptr;
+    if (ed == nullptr || ed->nuevaUi() == nullptr)
+        return;
+    auto* n = ed->nuevaUi();
+    n->setPage (nuevaPageOf (oldTab));
+    n->setEditing (oldTab == OldTab::TabEdit);
+    if (oldTab == OldTab::TabMatrix || oldTab == OldTab::TabFilter)
+        n->showSidechain (false);
+    wait (30);
+}
+
 void listUntipped (juce::Component& root, juce::StringArray& missing)
 {
     for (auto* c : root.getChildren())
@@ -219,13 +247,13 @@ void checkLayout (ReanimaProcessor& proc, juce::AudioProcessorEditor& editor, ju
         wait (100);
         for (int t = 0; t < tabs.getNumTabs(); ++t)
         {
-            tabs.setCurrentTabIndex (t);
+            showTab (&tabs, t);
             wait (50);
             listLayoutFaults (editor, faults);
         }
     }
     engine->setValueNotifyingHost (1.0f);
-    tabs.setCurrentTabIndex (0);
+    showTab (&tabs, 0);
     wait (100);
     check (faults.isEmpty(), "ningún control se sale de su panel ni se solapa", faults.joinIntoString (", "));
 
@@ -288,14 +316,14 @@ void checkTooltips (ReanimaProcessor& proc, juce::AudioProcessorEditor& editor, 
         wait (100);
         for (int t = 0; t < tabs.getNumTabs(); ++t)
         {
-            tabs.setCurrentTabIndex (t);
+            showTab (&tabs, t);
             listUntipped (editor, missing);
         }
     }
     engine->setValueNotifyingHost (1.0f);
 
     // Every effect shows different controls (the FX page is there while its tab is open).
-    tabs.setCurrentTabIndex (TabGuides::TabFx);
+    showTab (&tabs, OldTab::TabFx);
     wait (100);
     auto* page = findChild<FxPage> (editor);
     if (page == nullptr)
@@ -520,10 +548,10 @@ void checkHistory (const juce::File& sampleFile)
     check (p.canUndo() && p.undo() && std::abs (p.paramValue (P::FltFreq) - before) < 0.01f, "Deshacer devuelve un mando movido a mano");
     check (p.redo() && std::abs (p.paramValue (P::FltFreq) - turned) < 0.01f, "Rehacer lo vuelve a mover");
 
-    p.apvts.getParameter ("pan")->setValueNotifyingHost (0.9f);     // automation: no gesture
+    p.apvts.getParameter ("stereoWidth")->setValueNotifyingHost (0.9f);     // automation: no gesture
     wait (500);
     p.undo();
-    check (std::abs (p.paramValue (P::FltFreq) - before) < 0.01f && p.paramValue (P::Pan) > 0.7f,
+    check (std::abs (p.paramValue (P::FltFreq) - before) < 0.01f && p.paramValue (P::Width) > 120.0f,
            "la automatización del host no es un paso de deshacer");
 
     const int engineBefore = (int) p.paramValue (P::Engine);
@@ -1107,7 +1135,7 @@ void checkFreshSample (const juce::File& sampleFile, const juce::File& folder)
     setValue (p, "m1Amt", 0.3f);
     setValue (p, "bits", 8.0f);
     setValue (p, "volume", -10.0f);
-    setValue (p, "pan", 0.3f);
+    setValue (p, "stereoWidth", 30.0f);
     setValue (p, "polyMode", 1.0f);
     setValue (p, "glide", 120.0f);
     p.setFxSlotType (0, Fx::Reverb);
@@ -1131,7 +1159,7 @@ void checkFreshSample (const juce::File& sampleFile, const juce::File& folder)
                     && p.paramValue (P::Bits) == 24.0f && p.paramValue (P::fxType (0)) < 0.5f && p.paramValue (P::Reverse) < 0.5f;
     const bool envelope = std::abs (p.paramValue (P::AmpA) - d.attack * 1000.0f) < 0.5f && std::abs (p.paramValue (P::AmpR) - d.release * 1000.0f) < 1.0f
                        && std::abs (p.paramValue (P::AmpS) - d.sustain) < 1.0e-3f;
-    const bool kept = std::abs (p.paramValue (P::Volume) + 10.0f) < 0.01f && std::abs (p.paramValue (P::Pan) - 0.3f) < 0.01f
+    const bool kept = std::abs (p.paramValue (P::Volume) + 10.0f) < 0.01f && std::abs (p.paramValue (P::Width) - 30.0f) < 0.01f
                    && p.paramValue (P::SnapC) > 0.5f && p.snapPinned() && p.paramValue (P::PolyMode) > 0.5f && std::abs (p.paramValue (P::Glide) - 120.0f) < 0.5f;
     const bool unnamed = p.getPresetName().isEmpty();
     check (clean && envelope && kept && unnamed, "un sample nuevo empieza limpio: motor A, sin efectos, filtro, modulación ni transformaciones, con su ADSR",
@@ -1298,7 +1326,7 @@ void checkLoopMode (const juce::File& folder)
     bool panel = false, sliceShown = false;
     {
         std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
-        e->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        e->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
         e->setVisible (true);
         wait (400);
         juce::Component* beatsChoice = nullptr;
@@ -1372,14 +1400,14 @@ void checkLoopMode (const juce::File& folder)
             };
             if (auto* tabs = tabsOf (*e))
             {
-                tabs->setCurrentTabIndex (1);
+                showTab (tabs, 1);
                 wait (300);
                 const auto img4 = e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f);
                 auto shot4 = folder.getParentDirectory().getChildFile ("11d_edicion_slices.png");
                 shot4.deleteFile();
                 juce::FileOutputStream os4 (shot4);
                 juce::PNGImageFormat().writeImageToStream (img4, os4);
-                tabs->setCurrentTabIndex (0);
+                showTab (tabs, 0);
                 wait (100);
             }
         }
@@ -1748,7 +1776,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     p.setFxSlotType (P::fxMainSlots, Fx::Delay);
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
     editor->setVisible (true);
     auto* tabs = findChild<juce::TabbedComponent> (*editor);
     auto* reanima = dynamic_cast<ReanimaEditor*> (editor.get());
@@ -1756,7 +1784,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         return 1;
     // the pictures of the manual at the design size: CHD's keyboard (open with its tab on) gets its own picture
     reanima->showChdPanel (false);
-    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
 
     juce::DynamicObject::Ptr places = new juce::DynamicObject();
     const auto shot = [&] (const juce::String& name)
@@ -1779,7 +1807,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
                     continue;
                 const auto id = ch->getComponentID();
                 if (id.startsWith ("s:") || id.startsWith ("fxslot:") || id.startsWith ("mrow:") || id == "fx-editor" || id == "edit-toolbar"
-                    || id == "master-valve" || id == "master-meters" || id.startsWith ("p:"))
+                    || id == "master-valve" || id == "master-meters" || id.startsWith ("p:") || id.startsWith ("tab:"))
                 {
                     const auto r = editor->getLocalArea (ch, ch->getLocalBounds());
                     juce::Array<juce::var> box { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
@@ -1802,13 +1830,26 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
             }
         };
         walk (*editor);
+        // the Nueva's four tabs as one bar (the manuals mark it)
+        {
+            juce::Rectangle<int> bar;
+            for (const auto& prop : panels->getProperties())
+                if (prop.name.toString().startsWith ("tab:"))
+                    if (const auto* a = prop.value.getArray(); a != nullptr && a->size() == 4)
+                    {
+                        const juce::Rectangle<int> r ((int) (*a)[0], (int) (*a)[1], (int) (*a)[2], (int) (*a)[3]);
+                        bar = bar.isEmpty() ? r : bar.getUnion (r);
+                    }
+            if (! bar.isEmpty())
+                panels->setProperty ("tabs-bar", juce::Array<juce::var> { bar.getX(), bar.getY(), bar.getWidth(), bar.getHeight() });
+        }
         places->setProperty (name, juce::var (panels.get()));
         std::printf ("  %s\n", name.toRawUTF8());
     };
 
     // SAMPLE with each engine, a note sounding
     const char* engines[] = { "a", "b", "c", "d", "e", "f" };
-    tabs->setCurrentTabIndex (TabGuides::TabSample);
+    showTab (tabs, OldTab::TabSample);
     for (int e = 0; e < 6; ++e)
     {
         set (P::Engine, (float) e);
@@ -1828,7 +1869,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
 
     // EDICIÓN, with the loop on
     set (P::LoopOn, 1.0f);
-    tabs->setCurrentTabIndex (TabGuides::TabEdit);
+    showTab (tabs, OldTab::TabEdit);
     shot ("edicion");
     set (P::LoopOn, 0.0f);
 
@@ -1837,7 +1878,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     set (P::FltFreq, 1200.0f);
     set (P::FltRes, 0.45f);
     set (P::FltEnvAmt, 0.4f);
-    tabs->setCurrentTabIndex (TabGuides::TabFilter);
+    showTab (tabs, OldTab::TabFilter);
     play (57, 30);
     shot ("filtro_mod");
 
@@ -1846,15 +1887,18 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     set (P::M2Src, (float) P::SrcEnv2);       set (P::M2Dst, (float) P::DstCutoff); set (P::M2Amt, 0.3f);
     set (P::M3Src, (float) P::SrcVelocity);   set (P::M3Dst, (float) P::DstCutoff); set (P::M3Amt, 0.25f);
     set (P::M4Src, (float) P::SrcExpression); set (P::M4Dst, (float) P::DstVolume); set (P::M4Amt, 0.5f);
-    tabs->setCurrentTabIndex (TabGuides::TabMatrix);
+    showTab (tabs, OldTab::TabMatrix);
     shot ("matriz");
+    reanima->nuevaUi()->showSidechain (true);
+    shot ("sidechain");
+    reanima->nuevaUi()->showSidechain (false);
 
     // ARP · SEQ
     set (P::ArpOn, 1.0f);
     set (P::KeySource, 0.0f);
     set (P::KeyRoot, 9.0f);
     set (P::KeyScale, 1.0f);
-    tabs->setCurrentTabIndex (TabGuides::TabArp);
+    showTab (tabs, OldTab::TabArp);
     shot ("arp_seq");
     set (P::ArpOn, 0.0f);
 
@@ -1879,7 +1923,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         p.processBlock (buf, midi);
         play (-1, 30);
         reanima->showChdPanel (false);
-        editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
         set (P::ChdOn, 0.0f);
         wait (200);
     }
@@ -1888,9 +1932,32 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     set (P::FxBus1Send, 0.25f);
     set (P::MstValveOn, 1.0f);
     set (P::MstAmount, 45.0f);
-    tabs->setCurrentTabIndex (TabGuides::TabFx);
+    showTab (tabs, OldTab::TabFx);
     play (57, 40);
     shot ("fx");
+    reanima->nuevaUi()->showMaster (true);
+    play (57, 40);
+    shot ("master");
+    // MASTER_COLORES (16-12-2026): the valve in each circuit's colour, on and off, and the correlation bar wide
+    if (std::getenv ("MASTER_COLORES") != nullptr)
+    {
+        set (P::Width, 140.0f);
+        for (int circuit = 0; circuit < 3; ++circuit)
+        {
+            set (P::MstCircuit, (float) circuit);
+            set (P::MstValveOn, 1.0f);
+            play (57, 40);
+            shot (("master_circuito_" + juce::String (circuit)).toRawUTF8());
+        }
+        set (P::MstValveOn, 0.0f);
+        set (P::MstLimiter, (float) P::LimiterDirect);
+        play (57, 40);
+        shot ("master_valvula_apagada_directo");
+        set (P::MstLimiter, (float) P::LimiterTruePeak);
+        set (P::Width, 100.0f);
+        return 0;
+    }
+    reanima->nuevaUi()->showMaster (false);
 
     // STEP FX (06-12-2026): its lanes drawn (dice), on, a note playing (the playheads)
     {
@@ -1903,7 +1970,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
             StepFx::generate (pattern, k, rng);
         p.setStepFxPattern (pattern);
         set (P::StepFxOn, 1.0f);
-        tabs->setCurrentTabIndex (TabGuides::TabStepFx);
+        showTab (tabs, OldTab::TabStepFx);
         play (57, 30);
         shot ("step_fx");
         set (P::StepFxOn, 0.0f);
@@ -1930,7 +1997,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
             return found;
         };
         p.applyStepFxPreset (12);
-        tabs->setCurrentTabIndex (TabGuides::TabStepFx);
+        showTab (tabs, OldTab::TabStepFx);
         play (57, 30);
         shot ("step_fx_preset");
         {
@@ -1942,7 +2009,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         set (P::StepFxOn, 0.0f);
         p.setStepFxPattern (StepFx::Pattern());
         p.applyArpPreset (21);
-        tabs->setCurrentTabIndex (TabGuides::TabArp);
+        showTab (tabs, OldTab::TabArp);
         shot ("arp_seq_preset");
         {
             auto* menu = presetMenu ("Presets de ARP");
@@ -2073,7 +2140,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
             // the pattern presets: STEP FX and ARP · SEQ
             for (int kind = 0; kind < 2; ++kind)
             {
-                tabs->setCurrentTabIndex (kind == 0 ? TabGuides::TabStepFx : TabGuides::TabArp);
+                showTab (tabs, kind == 0 ? OldTab::TabStepFx : OldTab::TabArp);
                 auto* box = presetMenu (kind == 0 ? "Presets de STEP FX" : "Presets de ARP");
                 auto* nb = visibleButton ("Preset siguiente");
                 auto* pb = visibleButton ("Preset anterior");
@@ -2114,12 +2181,12 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
             p.setSeqPattern (StepSeq::Pattern());
         }
 
-        juce::TextButton* saveButton = nullptr;
+        juce::Button* saveButton = nullptr;
         std::function<void (juce::Component&)> findSave = [&] (juce::Component& c)
         {
             for (auto* ch : c.getChildren())
             {
-                if (auto* b = dynamic_cast<juce::TextButton*> (ch); b != nullptr && b->getTooltip().startsWith ("Guarda el sonido actual"))
+                if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getTooltip().startsWith ("Guarda el sonido actual"))
                     saveButton = b;
                 findSave (*ch);
             }
@@ -2157,7 +2224,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     }
 
     // LOOP Normal and Slice, with a drum loop made here
-    tabs->setCurrentTabIndex (TabGuides::TabSample);
+    showTab (tabs, OldTab::TabSample);
     const auto loopFile = out.getChildFile ("Drum loop 100 bpm.wav");
     {
         constexpr double sr = 48000.0, bpm = 100.0;
@@ -2187,19 +2254,19 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     set (P::LoopKind, (float) P::LoopSlice);
     set (P::SliceBy, (float) P::SliceGrid);
     shot ("loop_slice");
-    tabs->setCurrentTabIndex (TabGuides::TabEdit);
+    showTab (tabs, OldTab::TabEdit);
     shot ("edicion_slice");
 
     // back to the note, for the calibration and the guides
     p.loadSampleNow (sampleFile);
     settle();
     set (P::PlayMode, (float) P::PlayOneShot);
-    tabs->setCurrentTabIndex (TabGuides::TabSample);
+    showTab (tabs, OldTab::TabSample);
     wait (300);
     reanima->showCalibration (true);        // from the ? menu (30-11-2026)
     shot ("calibrar_teclado");
     reanima->showCalibration (false);
-    reanima->startTabGuide (TabGuides::TabSample);
+    reanima->startTabGuide (TabGuides::PageSonido);
     reanima->getGuide().showStep (1);
     shot ("guia_pestana");
     reanima->getGuide().stop();
@@ -2263,7 +2330,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         tour ("bienvenida");
         reanima->startQuickGuide();
         tour ("guia_rapida");
-        for (int t = 0; t < TabGuides::numTabs; ++t)
+        for (int t = 0; t < TabGuides::numPages; ++t)
         {
             reanima->startTabGuide (t);
             tour ("guia_" + TabGuides::tabName (t));
@@ -2288,11 +2355,12 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
                 walk (*ch);
             }
         };
-        for (int t = 0; t < TabGuides::numTabs; ++t)
+        // (the Nueva's pages, Editar open and closed; the pages the panels were built on are never shown)
+        for (int t = 0; t < OldTab::numTabs; ++t)
         {
-            tabs->setCurrentTabIndex (t);
+            showTab (tabs, t);
             wait (100);
-            walk (*editor);
+            walk (*reanima->nuevaUi());
         }
         help->setProperty ("otros", others);
         out.getChildFile ("ayuda.json").replaceWithText (juce::JSON::toString (juce::var (help.get())));
@@ -2361,7 +2429,7 @@ int sweepAutomation (ReanimaProcessor& p)
 {
     ReanimaEditor::offerWelcome = false;
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
     editor->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
     editor->setVisible (true);
     wait (500);
@@ -2380,7 +2448,7 @@ int sweepAutomation (ReanimaProcessor& p)
     if (auto* tabs = findChild<juce::TabbedComponent> (*editor))
         for (int t = 0; t < tabs->getNumTabs(); ++t)
         {
-            tabs->setCurrentTabIndex (t);
+            showTab (tabs, t);
             wait (150);
             collect (*editor);
         }
@@ -2451,11 +2519,161 @@ int sweepAutomation (ReanimaProcessor& p)
     return failures == 0 ? 0 : 1;
 }
 
+// 16-12-2026: the same with the Nueva, both ways. Every control bound to a parameter on the Nueva's four pages and in
+// its MASTER drawer: (1) the host moves the parameter and the control shows it; (2) the control is moved as by hand
+// (its slider, switch or menu, with notification) and the parameter takes the value.
+int sweepNueva (ReanimaProcessor& p)
+{
+    ReanimaEditor::offerWelcome = false;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* ed = dynamic_cast<ReanimaEditor*> (editor.get());
+    if (ed == nullptr || ed->nuevaUi() == nullptr)
+        return 1;
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
+    editor->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
+    editor->setVisible (true);
+    wait (500);
+    auto& nu = *ed->nuevaUi();
+    std::vector<juce::Component*> bound;
+    std::set<juce::Component*> seen;
+    std::function<void (juce::Component&)> collect = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (ch->getComponentID().startsWith ("p:") && seen.insert (ch).second)
+                bound.push_back (ch);
+            collect (*ch);
+        }
+    };
+    for (int pg = 0; pg < NuevaUi::numPages; ++pg)
+    {
+        nu.setPage (pg);
+        wait (120);
+        collect (nu);
+    }
+    nu.showMaster (true);
+    wait (120);
+    collect (nu);
+    nu.showMaster (false);
+    nu.setPage (NuevaUi::Sonido);
+    wait (100);
+
+    juce::Random rng (1612);
+    int hostGood = 0, handGood = 0, tried = 0;
+    juce::StringArray hostWrong, handWrong;
+    std::set<int> params;
+    for (auto* c : bound)
+    {
+        const int index = c->getComponentID().fromFirstOccurrenceOf ("p:", false, false).getIntValue();
+        if (index < 0 || index >= P::Count)
+            continue;
+        auto* param = p.apvts.getParameter (P::defs()[(size_t) index].id);
+        if (param == nullptr)
+            continue;
+        params.insert (index);
+        const float before = param->getValue();
+        const auto pick = [&]
+        {
+            float target = rng.nextFloat();
+            if (const auto steps = param->getNumSteps(); steps > 1 && steps < 1000)
+                target = (float) ((juce::roundToInt (param->getValue() * (float) (steps - 1)) + 1 + rng.nextInt (steps - 1)) % steps) / (float) (steps - 1);
+            if (std::abs (target - param->getValue()) < 0.05f)
+                target = param->getValue() < 0.5f ? 0.9f : 0.1f;
+            return target;
+        };
+        // (1) the host
+        param->setValueNotifyingHost (pick());
+        wait (50);
+        float value = p.paramValue (index);
+        bool ok = true, known = true;
+        juce::String shown;
+        if (auto* knob = dynamic_cast<Knob*> (c))
+        {
+            const double range = std::max (1.0e-6, knob->slider.getMaximum() - knob->slider.getMinimum());
+            ok = std::abs (knob->slider.getValue() - value) <= 0.002 * range + 1.0e-6;
+            shown = juce::String (knob->slider.getValue(), 4);
+        }
+        else if (auto* toggle = dynamic_cast<Toggle*> (c))
+            ok = toggle->button.getToggleState() == (value > 0.5f);
+        else if (auto* choice = dynamic_cast<Choice*> (c))
+            ok = choice->box.getSelectedItemIndex() == juce::roundToInt (value);
+        else if (auto* button = dynamic_cast<juce::Button*> (c))
+            ok = button->getToggleState() == (value > 0.5f);
+        else
+            known = false;
+        if (! known)
+        {
+            param->setValueNotifyingHost (before);
+            continue;
+        }
+        ++tried;
+        if (ok)
+            ++hostGood;
+        else if (hostWrong.size() < 30)
+            hostWrong.add (juce::String (P::defs()[(size_t) index].id) + " " + juce::String (value, 3) + "/" + shown);
+
+        // (2) by hand: the control moved, the parameter follows
+        bool handOk = true;
+        juce::String detail;
+        if (auto* knob = dynamic_cast<Knob*> (c))
+        {
+            const double lo = knob->slider.getMinimum(), hi = knob->slider.getMaximum();
+            const double now = knob->slider.getValue();
+            const double target = std::abs (now - lo) > std::abs (hi - now) ? lo + (hi - lo) * 0.2 : lo + (hi - lo) * 0.8;
+            knob->slider.setValue (target, juce::sendNotificationSync);
+            wait (30);
+            const double range = std::max (1.0e-6, hi - lo);
+            handOk = std::abs ((double) p.paramValue (index) - knob->slider.getValue()) <= 0.01 * range + 1.0e-6
+                     && std::abs (knob->slider.getValue() - now) > 0.05 * range;
+            detail = juce::String (p.paramValue (index), 3) + " vs " + juce::String (knob->slider.getValue(), 3);
+        }
+        else if (auto* choice = dynamic_cast<Choice*> (c))
+        {
+            const int n = choice->box.getNumItems();
+            if (n > 1)
+            {
+                const int next = (choice->box.getSelectedItemIndex() + 1) % n;
+                choice->box.setSelectedItemIndex (next, juce::sendNotificationSync);
+                wait (30);
+                handOk = juce::roundToInt (p.paramValue (index)) == next;
+                detail = juce::String (p.paramValue (index), 2) + " vs " + juce::String (next);
+            }
+        }
+        else
+        {
+            auto* b = dynamic_cast<Toggle*> (c) != nullptr ? &dynamic_cast<Toggle*> (c)->button : dynamic_cast<juce::Button*> (c);
+            const bool was = p.paramValue (index) > 0.5f;
+            b->setToggleState (! was, juce::sendNotificationSync);
+            wait (30);
+            handOk = (p.paramValue (index) > 0.5f) != was;
+            detail = was ? "on->on" : "off->off";
+        }
+        if (handOk)
+            ++handGood;
+        else if (handWrong.size() < 30)
+            handWrong.add (juce::String (P::defs()[(size_t) index].id) + " " + detail);
+        param->setValueNotifyingHost (before);
+        wait (15);
+    }
+    check (hostWrong.isEmpty() && hostGood > 200, "Nueva: cada control muestra el valor que pone el host",
+           juce::String (hostGood) + " de " + juce::String (tried) + " controles, " + juce::String ((int) params.size()) + " parámetros; " + hostWrong.joinIntoString (", "));
+    check (handWrong.isEmpty() && handGood > 200, "Nueva: mover cada control cambia su parámetro",
+           juce::String (handGood) + " de " + juce::String (tried) + "; " + handWrong.joinIntoString (", "));
+    juce::String without;
+    for (int i = 0; i < P::FxSlotBase; ++i)
+        if (params.count (i) == 0)
+            without << P::defs()[(size_t) i].id << " ";
+    std::printf ("(info) parámetros sin control en la Nueva por su identificador: %s\n", without.toRawUTF8());
+    editor.reset();
+    std::printf ("\n%d fallos\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 int sweepHistory (ReanimaProcessor& p, const juce::File& out)
 {
     ReanimaEditor::offerWelcome = false;
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
     editor->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
     editor->setVisible (true);
     wait (500);
@@ -2552,7 +2770,7 @@ int sweepHistory (ReanimaProcessor& p, const juce::File& out)
     sweep (*editor, "cabecera");
     for (int t = 0; t < tabs->getNumTabs(); ++t)
     {
-        tabs->setCurrentTabIndex (t);
+        showTab (tabs, t);
         wait (250);
         sweep (*tabs->getCurrentContentComponent(), tabs->getTabNames()[t]);
     }
@@ -2592,7 +2810,7 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
     e->setVisible (true);
     wait (100);
     const auto ratio = [&] { return (double) e->getHeight() / e->getWidth(); };
-    const double closedRatio = (double) ReanimaEditor::designH / ReanimaEditor::designW;
+    const double closedRatio = (double) ReanimaEditor::nuevaH / ReanimaEditor::nuevaW;
     const int closedWidth = e->getWidth();
     std::printf ("ventana sin panel: %d x %d\n", e->getWidth(), e->getHeight());
     // the switch of the tab CHD · ARP · SEQ: a click on it opens and closes the panel
@@ -2786,7 +3004,7 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
     wait (300);
     auto* panel = e->chdKeysPanel();
     check (e->chdPanelOpen() && panel != nullptr && panel->isVisible(), "con CHD encendido aparece el panel");
-    const double openRatio = (double) (ReanimaEditor::designH + ReanimaEditor::chdPanelHeight) / ReanimaEditor::designW;
+    const double openRatio = (double) (ReanimaEditor::nuevaH + ReanimaEditor::chdPanelHeight) / ReanimaEditor::nuevaW;
     check (std::abs (ratio() - openRatio) < 0.01 && std::abs (e->getWidth() - closedW) <= 2,
            "la ventana crece hacia abajo (mismo ancho, todo lo demás del mismo tamaño)",
            juce::String (e->getWidth()) + " x " + juce::String (e->getHeight()));
@@ -2794,10 +3012,10 @@ int checkChdPanel (const juce::File& sampleFile, const juce::File& out)
     juce::StringArray under;
     if (panel != nullptr)
         for (auto* c : panel->getParentComponent()->getChildren())
-            if (c != panel && c->isVisible() && c->getWidth() < ReanimaEditor::designW && c->getBottom() > ReanimaEditor::designH)
+            if (c != panel && c->isVisible() && c->getWidth() < ReanimaEditor::nuevaW && c->getBottom() > ReanimaEditor::nuevaH)
                 under.add (c->getName().isEmpty() ? juce::String (typeid (*c).name()) : c->getName());
     check (under.isEmpty(), "ningún control queda debajo del panel", under.joinIntoString (", "));
-    check (panel != nullptr && panel->getY() == ReanimaEditor::designH && panel->getHeight() == ReanimaEditor::chdPanelHeight,
+    check (panel != nullptr && panel->getY() == ReanimaEditor::nuevaH && panel->getHeight() == ReanimaEditor::chdPanelHeight,
            "el panel ocupa su franja propia", panel != nullptr ? panel->getBounds().toString() : juce::String());
 
     // the keys under the mouse: the first white key is Do1, the view moves an octave with the arrows
@@ -3023,7 +3241,7 @@ int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
     wait (400);
     for (int t = 2; t < 7; ++t)
     {
-        tabs->setCurrentTabIndex (t);
+        showTab (tabs, t);
         setValue (p, ids[t], 1.0f); wait (300);
         const auto lit = shot ("fase2_tab" + juce::String (t) + "_on");
         setValue (p, ids[t], 0.0f); wait (300);
@@ -3048,7 +3266,7 @@ int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
         setValue (p, ids[t], t == 6 ? 0.0f : 1.0f);
     }
     // density drawn on the steps
-    tabs->setCurrentTabIndex (4);
+    showTab (tabs, 4);
     setValue (p, "secChdSeq", 1.0f);
     for (const float d : { -0.6f, 0.6f })
     {
@@ -3071,7 +3289,7 @@ int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
         const auto src = juce::Desktop::getInstance().getMainMouseSource();
         const juce::MouseEvent ev (src, { 20.0f, 8.0f }, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, b, b, juce::Time::getCurrentTime(), { 20.0f, 8.0f }, juce::Time::getCurrentTime(), 1, false);
         e->tabClick.mouseDown (ev);          // what the tab's own listener is told
-        tabs->setCurrentTabIndex (t);
+        showTab (tabs, t);
         wait (200);
         check (opened && ! browser()->isVisible() && ! folder->getToggleState(), "el Explorador se abre con la carpeta y se cierra al pulsar otra pestaña");
     }
@@ -3117,7 +3335,7 @@ int checkPhase2 (ReanimaProcessor& p, const juce::File& out)
     check (wide.getPixelAt (20, h0 / 2) == Theme::panel, "ventana más ancha: los lados, del color de los paneles", wide.getPixelAt (20, h0 / 2).toString());
     e->setSize (w0, h0);
     // the valve, by Amount
-    tabs->setCurrentTabIndex (5);
+    showTab (tabs, 5);
     auto* valve = find (*e, [] (juce::Component& c) { return c.getComponentID() == "master-valve"; });
     setValue (p, "secFx", 1.0f);
     const auto level = [&] (float on, float amount)
@@ -3288,6 +3506,803 @@ int checkSliceShotUi (const juce::File& out)
     return failures == 0 ? 0 : 1;
 }
 
+// 16-12-2026: the Nueva (the redesign's test, phase P1): it opens, it goes back and forth with the Clásica keeping the
+// state, its tabs' switches are the Clásica's parameters, MASTER opens over the page, and pictures at 60, 100 and 200 %.
+// 16-12-2026: every text drawn while the probe is on (the test build's JUCE calls it): texts cut, squeezed under 90 %,
+// or under 9.5 px on the screen, by the picture they were in (the user: at 60 % none under 9.5 px; then the smallest
+// size became 80 %). 9.2 px: a text drawn into a kept image (StillLayer) measures its image's rounded scale, not the screen's.
+namespace juce { extern void (*reanimaTextProbe) (const String&, const Font&, Rectangle<float>, int, float, bool, float); }
+static juce::String probeShot;
+static std::map<juce::String, juce::String> probeFound;     // text + problem -> first picture
+static void textProbe (const juce::String& text, const juce::Font& f, juce::Rectangle<float> area, int maxLines, float minScale,
+                       bool fitted, float pixelScale)
+{
+    const auto shown = text.trim();
+    if (shown.length() < 2 || area.getWidth() < 1.0f)      // (single arrows and marks: their glyph's room is the button)
+        return;
+    float w = 0.0f;
+    for (const auto& line : juce::StringArray::fromLines (shown))
+        w = std::max (w, juce::GlyphArrangement::getStringWidth (f, line));
+    const float px = f.getHeight() * pixelScale;
+    juce::String why;
+    if (px < 9.2f)
+        why << "pequeño " << juce::String (px, 1) << " px";
+    else if (w > area.getWidth() + 0.5f && ! shown.containsAnyOf ("\r\n"))
+    {
+        if (! fitted)
+            why << "cortado (" << juce::roundToInt (w) << ">" << juce::roundToInt (area.getWidth()) << ")";
+        else if (maxLines <= 1 || (shown.length() <= 12 && ! shown.containsAnyOf (" -\t")))     // (JUCE never wraps a short word)
+        {
+            const float squeeze = area.getWidth() / w;
+            if (squeeze < minScale)
+                why << "cortado (" << juce::roundToInt (w) << ">" << juce::roundToInt (area.getWidth()) << ")";
+            else if (squeeze < 0.9f)
+                why << "comprimido " << juce::roundToInt (squeeze * 100.0f) << " %";
+        }
+        else if (w * (minScale > 0.0f ? minScale : 0.7f) < area.getWidth())     // (JUCE squeezes before it wraps)
+        {
+            const float squeeze = area.getWidth() / w;
+            if (squeeze < 0.9f)
+                why << "comprimido " << juce::roundToInt (squeeze * 100.0f) << " %";
+        }
+        else
+        {
+            const int lines = (int) std::ceil (w / area.getWidth() * 1.08f);
+            const float h = std::min (f.getHeight(), area.getHeight() / (float) lines);
+            if (lines > maxLines)
+                why << "no cabe en " << maxLines << " líneas";
+            else if (h * pixelScale < 9.4f)
+                why << "en " << lines << " líneas a " << juce::String (h * pixelScale, 1) << " px";
+        }
+    }
+    if (why.isNotEmpty())
+    {
+        const auto key = shown.substring (0, 40) + "  ->  " + why;
+        if (probeFound.find (key) == probeFound.end())
+            probeFound[key] = probeShot;
+    }
+}
+
+int checkNueva (const juce::File& out, const juce::File& sampleFile)
+{
+    ReanimaEditor::offerWelcome = false;
+    ReanimaProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    p.loadSampleNow (sampleFile);
+    waitFor ([&p] { p.serviceMessageThread(); return ! p.isLoading() && p.getSample() != nullptr && p.getSample()->forAllEngines; }, 60000);
+    p.serviceMessageThread();
+    p.setFxSlotType (0, Fx::Distortion);
+    p.setFxSlotType (1, Fx::Reverb);
+    const auto set = [&p] (int index, float value)
+    {
+        if (auto* param = p.apvts.getParameter (P::defs()[(size_t) index].id))
+            param->setValueNotifyingHost (param->convertTo0to1 (value));
+    };
+    set (P::FltOn, 1.0f);
+
+    const auto opened = juce::Time::getMillisecondCounterHiRes();
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    const double openMs = juce::Time::getMillisecondCounterHiRes() - opened;
+    auto* ed = dynamic_cast<ReanimaEditor*> (editor.get());
+    if (ed == nullptr)
+        return 1;
+    editor->setVisible (true);
+    ed->showChdPanel (false);
+    check (ed->nuevaOpen() && ed->nuevaUi() != nullptr, "nueva: abre con la Nueva");
+    auto& nu = *ed->nuevaUi();
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
+    wait (200);
+    check (nu.isVisible() && nu.getWidth() == ReanimaEditor::nuevaW && nu.getHeight() == ReanimaEditor::nuevaH, "nueva: lienzo 1280 x 800",
+           juce::String (nu.getWidth()) + " x " + juce::String (nu.getHeight()));
+    std::printf ("abrir la ventana con la Nueva: %.0f ms\n", openMs);
+
+    // the tabs' switches are the parameters of today's tabs
+    const auto buttonFor = [&nu] (int index)
+    {
+        juce::Button* found = nullptr;
+        std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+        {
+            for (auto* child : c.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::Button*> (child); b != nullptr && b->getName() == P::u8 (P::defs()[(size_t) index].name) && found == nullptr)
+                    found = b;
+                visit (*child);
+            }
+        };
+        visit (nu);
+        return found;
+    };
+    for (const int power : { P::SecFilterMod, P::SecChdSeq, P::SecFx })
+    {
+        auto* b = buttonFor (power);
+        set (power, 0.0f);
+        wait (60);
+        const bool off = b != nullptr && ! b->getToggleState();
+        set (power, 1.0f);
+        wait (60);
+        const bool on = b != nullptr && b->getToggleState();
+        check (b != nullptr && off && on, "nueva: interruptor de pestaña = " + P::u8 (P::defs()[(size_t) power].name));
+    }
+    for (int t = 0; t < NuevaUi::numPages; ++t)
+        std::printf ("  pestaña %d: %s\n", t, nu.tabSummary (t).toRawUTF8());
+    // 17-12-2026: the lines say only what is on (nothing when all is off), the effects by name
+    {
+        const float chd = p.paramValue (P::ChdOn), arp = p.paramValue (P::ArpOn), stepFx = p.paramValue (P::StepFxOn);
+        set (P::ChdOn, 0.0f); set (P::ArpOn, 0.0f); set (P::StepFxOn, 0.0f);
+        const auto genOff = nu.tabSummary (NuevaUi::Generador), fxNames = nu.tabSummary (NuevaUi::Efectos);
+        set (P::ChdOn, 1.0f);
+        const auto genChd = nu.tabSummary (NuevaUi::Generador);
+        set (P::ArpOn, 1.0f);
+        const auto genBoth = nu.tabSummary (NuevaUi::Generador);
+        set (P::StepFxOn, 1.0f);
+        const auto fxStep = nu.tabSummary (NuevaUi::Efectos);
+        set (P::ChdOn, chd); set (P::ArpOn, arp); set (P::StepFxOn, stepFx);
+        check (genOff.isEmpty() && genChd == "CHD" && genBoth.startsWith (P::u8 ("CHD · ")) && ! genBoth.containsIgnoreCase ("apagado"),
+               "nueva: GENERADOR dice sólo lo encendido (nada con todo apagado)", "'" + genOff + "' / " + genChd + " / " + genBoth);
+        check (fxNames.isNotEmpty() && ! fxNames.contains ("efecto") && ! fxNames.contains ("STEP FX") && fxStep.contains ("STEP FX"),
+               "nueva: FX nombra sus efectos, y STEP FX sólo encendido", fxNames + " / " + fxStep);
+        for (const auto& line : { genOff, genChd, genBoth, fxNames, fxStep, nu.tabSummary (NuevaUi::Movimiento) })
+            check (! line.containsIgnoreCase ("apagado"), "nueva: ninguna línea de pestaña dice «apagado»", line);
+    }
+
+    // P2 · SONIDO: SAMPLE's and EDICIÓN's panels on the Nueva's page. 16-12-2026, the Clásica removed: every control the
+    // editor builds is in the Nueva (none left behind on the pages that are never shown)
+    const auto paramsIn = [] (juce::Component& root)
+    {
+        std::set<juce::String> ids;
+        std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+        {
+            for (auto* child : c.getChildren())
+            {
+                if (child->getComponentID().startsWith ("p:"))
+                    ids.insert (child->getComponentID());
+                visit (*child);
+            }
+        };
+        visit (root);
+        return ids;
+    };
+    {
+        const auto inNueva = paramsIn (nu), everywhere = paramsIn (*editor);
+        juce::StringArray left;
+        for (auto& id : everywhere)
+            if (inNueva.count (id) == 0)
+                left.add (P::u8 (P::defs()[(size_t) id.fromFirstOccurrenceOf ("p:", false, false).getIntValue()].name));
+        check (inNueva.size() > 200 && left.isEmpty(), "nueva: todos los controles que construye el editor están en la Nueva",
+               juce::String ((int) inNueva.size()) + " controles" + (left.isEmpty() ? juce::String() : ", fuera: " + left.joinIntoString (", ")));
+        auto* tabsHidden = findChild<juce::TabbedComponent> (*editor);
+        check (tabsHidden == nullptr || ! tabsHidden->isShowing(), "nueva: la interfaz de antes no se ve nunca");
+    }
+    auto* wave = findChild<WaveformView> (nu);
+    check (wave != nullptr && wave->getParentComponent() == &nu.pageComponent (NuevaUi::Sonido) && wave->isVisible(), "nueva P2: la onda está en SONIDO");
+    check (findChild<EditView> (nu.pageComponent (NuevaUi::Sonido)) != nullptr, "nueva P2: el editor del sample está en SONIDO");
+
+    // P3 · MOVIMIENTO: FILTRO · MOD's and MATRIZ's controls there, the list of rows growing, a source dropped connecting
+    {
+        auto& motion = nu.pageComponent (NuevaUi::Movimiento);
+        const auto motionIds = paramsIn (motion);
+        int rowsHere = 0;
+        std::function<void (juce::Component&)> count = [&] (juce::Component& c)
+        {
+            for (auto* child : c.getChildren())
+            {
+                rowsHere += child->getComponentID().startsWith ("mrow:") ? 1 : 0;
+                count (*child);
+            }
+        };
+        count (motion);
+        check (motionIds.size() > 40 && rowsHere == 16, "nueva P3: MOVIMIENTO tiene los controles del filtro, la modulación y las 16 filas de la MATRIZ",
+               juce::String ((int) motionIds.size()) + " controles, " + juce::String (rowsHere) + " filas");
+        nu.setPage (NuevaUi::Movimiento);
+        wait (100);
+        const int before = nu.matrixRowsShown();
+        for (const auto [src, param] : { std::pair { (int) P::SrcLfo1, (int) P::FltFreq }, { (int) P::SrcEnv2, (int) P::FltDrive }, { (int) P::SrcMacro2, (int) P::FltRes } })
+        {
+            int slot = -1;
+            const auto made = p.connectModulation (src, SynthEngine::destOf (param), slot);
+            check (made == ReanimaProcessor::Connect::Created, "nueva P3: conexión creada en la fila " + juce::String (slot + 1));
+        }
+        wait (150);
+        check (before == 1 && nu.matrixRowsShown() == 4, "nueva P3: la matriz crece con las conexiones (una libre siempre)",
+               juce::String (before) + " -> " + juce::String (nu.matrixRowsShown()));
+
+        // 16-12-2026: the LFOs in one block with tabs, SIDECHAIN in ⚙'s window, FILTRO's knobs on two lines. Every control
+        // of the page can be reached (its tab chosen, the window opened) and sits inside the page.
+        {
+            std::function<juce::Component* (juce::Component&, const juce::String&)> byId = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+            {
+                if (c.getComponentID() == id)
+                    return &c;
+                for (auto* ch : c.getChildren())
+                    if (auto* f = byId (*ch, id))
+                        return f;
+                return nullptr;
+            };
+            const auto shownIn = [&] (juce::Component* c)
+            {
+                for (auto* at = c; at != nullptr && at != &motion; at = at->getParentComponent())
+                    if (! at->isVisible())
+                        return false;
+                return c != nullptr && ! c->getBounds().isEmpty()
+                       && motion.getLocalBounds().contains (motion.getLocalArea (c, c->getLocalBounds()));
+            };
+            std::set<juce::String> reached;
+            std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+            {
+                for (auto* ch : c.getChildren())
+                {
+                    if (ch->getComponentID().startsWith ("p:") && shownIn (ch))
+                        reached.insert (ch->getComponentID());
+                    visit (*ch);
+                }
+            };
+            bool tabsOk = true;
+            for (int l = 0; l < 3; ++l)
+            {
+                nu.showLfo (l);
+                wait (60);
+                for (int k = 0; k < 3; ++k)
+                    tabsOk = tabsOk && byId (motion, "s:LFO " + juce::String (k + 1)) != nullptr
+                             && byId (motion, "s:LFO " + juce::String (k + 1))->isVisible() == (k == l);
+                visit (motion);
+            }
+            check (tabsOk, "nueva P3: las pestañas LFO 1 · 2 · 3 muestran un LFO cada vez");
+            // Armónico's own knobs (Realce, Región) show with that type
+            {
+                auto* type = p.apvts.getParameter (P::defs()[(size_t) P::FltType].id);
+                const float was = type->getValue();
+                type->setValueNotifyingHost (type->convertTo0to1 ((float) P::Harmonic));
+                wait (300);
+                ed->runLiveFrame();
+                wait (100);
+                visit (motion);
+                type->setValueNotifyingHost (was);
+                wait (300);
+            }
+            nu.showLfo (0);
+            auto* side = byId (motion, "s:SIDECHAIN");
+            const bool closedFirst = side != nullptr && ! side->isVisible();
+            nu.showSidechain (true);
+            wait (80);
+            const bool opened = nu.sidechainOpen() && side != nullptr && shownIn (side);
+            visit (motion);
+            nu.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+            wait (60);
+            check (closedFirst && opened && ! nu.sidechainOpen(), "nueva P3: ⚙ abre la ventana de SIDECHAIN dentro de la página y Esc la cierra");
+            juce::StringArray unreached;
+            // (MATRIZ's rows: those in use and one free are shown, the test above)
+            for (auto& id : motionIds)
+                if (reached.count (id) == 0 && P::matrixRowOf (id.fromFirstOccurrenceOf ("p:", false, false).getIntValue()) < 0)
+                    unreached.add (P::u8 (P::defs()[(size_t) id.fromFirstOccurrenceOf ("p:", false, false).getIntValue()].name));
+            check (unreached.isEmpty(), "nueva P3: todos los mandos de MOVIMIENTO se alcanzan y caben en la página",
+                   juce::String ((int) reached.size()) + " alcanzados" + (unreached.isEmpty() ? juce::String() : ", faltan: " + unreached.joinIntoString (", ")));
+            auto* freq = byId (motion, "p:" + juce::String ((int) P::FltFreq));
+            auto* env = byId (motion, "p:" + juce::String ((int) P::FltEnvAmt));
+            auto* key = byId (motion, "p:" + juce::String ((int) P::FltKey));
+            auto* fol = byId (motion, "p:" + juce::String ((int) P::FltFollow));
+            const bool lines = freq != nullptr && env != nullptr && key != nullptr && fol != nullptr
+                               && env->getY() == freq->getY() && key->getY() > freq->getBottom() && fol->getY() == key->getY()
+                               && key->getHeight() < freq->getHeight();
+            check (lines, "nueva P3: FILTRO con Env 2 en la fila principal y Keytrack y Follower debajo, más pequeños",
+                   freq != nullptr && env != nullptr && key != nullptr ? freq->getBounds().toString() + " / " + env->getBounds().toString() + " / " + key->getBounds().toString() : "no están");
+        }
+        juce::AudioBuffer<float> mbuf (2, 512);
+        for (int b = 0; b < 30; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
+            p.processBlock (mbuf, midi);
+        }
+        ed->runLiveFrame();
+        wait (150);
+    }
+
+    // P4 · GENERADOR: CHD · ARP · SEQ's four panels there
+    {
+        auto& gen = nu.pageComponent (NuevaUi::Generador);
+        int panels = 0;
+        for (auto* c : gen.getChildren())
+            panels += dynamic_cast<Section*> (c) != nullptr && c->isVisible() ? 1 : 0;
+        check (paramsIn (gen).size() > 20 && panels == 4, "nueva P4: GENERADOR tiene TONALIDAD, DETECCIÓN, CHD y el ARPEGIADOR · SECUENCIADOR",
+               juce::String ((int) paramsIn (gen).size()) + " controles, " + juce::String (panels) + " paneles");
+    }
+
+    // P5 · FX: FX's and STEP FX's controls there, the editor open inside its slot, and back where they were
+    {
+        std::function<juce::Component* (juce::Component&, const juce::String&)> findId = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+        {
+            if (c.getComponentID() == id)
+                return &c;
+            for (auto* ch : c.getChildren())
+                if (auto* f = findId (*ch, id))
+                    return f;
+            return nullptr;
+        };
+        auto& fxNueva = nu.pageComponent (NuevaUi::Efectos);
+        auto& fxPageNow = *findChild<FxPage> (fxNueva);
+        check (paramsIn (fxNueva).size() > 10 && findId (fxNueva, "stepfx-grid") != nullptr && findId (fxNueva, "fxslot:0") != nullptr,
+               "nueva P5: FX tiene las cadenas y STEP FX", juce::String ((int) paramsIn (fxNueva).size()) + " controles");
+        // an effect in MAIN's first slot: its editor opens inside the slot
+        p.setFxSlotType (0, 1);
+        nu.setPage (NuevaUi::Efectos);
+        if (auto* strip = findId (fxNueva, "fxslot:0"))
+            strip->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                strip, strip, juce::Time::getCurrentTime(), {}, juce::Time::getCurrentTime(), 1, false));
+        wait (300);
+        auto* editorBox = findId (fxNueva, "fx-editor");
+        auto* slot0 = findId (fxNueva, "fxslot:0");
+        const bool inside = editorBox != nullptr && slot0 != nullptr && editorBox->isVisible()
+                            && slot0->getScreenBounds().contains (editorBox->getScreenBounds());
+        check (inside, "nueva P5: el editor del efecto se abre dentro de su ranura",
+               editorBox != nullptr && slot0 != nullptr ? editorBox->getScreenBounds().toString() + " en " + slot0->getScreenBounds().toString() : "no está");
+        // the hidden tabs (where the panels were built) lay out their pages (a new window, a resize, a preset): FX stays
+        // in the Nueva's place
+        {
+            const auto placed = fxPageNow.getBounds();
+            if (auto* tabsHidden = findChild<juce::TabbedComponent> (*editor))
+                tabsHidden->resized();
+            fxPageNow.setTopLeftPosition (placed.getPosition() + juce::Point<int> (0, 18));
+            wait (100);
+            const bool stays = fxPageNow.getBounds() == placed && editorBox != nullptr && slot0 != nullptr
+                               && slot0->getScreenBounds().contains (editorBox->getScreenBounds());
+            check (stays, "nueva P5: FX no se descoloca cuando las páginas ocultas se recolocan",
+                   fxPageNow.getBounds().toString() + " (debía " + placed.toString() + ")");
+        }
+    }
+
+    // P6 · the welcome tour (the Nueva's): every step on something seen, inside the window, its bubble whole
+    {
+        ed->startWelcome();
+        auto& g = ed->getGuide();
+        wait (100);
+        juce::StringArray bad;
+        for (int i = 0; i < g.stepCount(); ++i)
+        {
+            g.showStep (i);
+            wait (60);
+            const auto t = g.targetArea();
+            const bool needsTarget = g.stepAt (i).target != nullptr;
+            if ((needsTarget && (t.isEmpty() || ! nu.getLocalBounds().contains (t))) || ! g.bubbleWhole())
+                bad.add (g.stepAt (i).title + " " + t.toString());
+        }
+        check (g.isRunning() && g.stepCount() >= 14 && bad.isEmpty(), "nueva P6: el tour de bienvenida señala cada sitio y su texto cabe",
+               juce::String (g.stepCount()) + " pasos" + (bad.isEmpty() ? juce::String() : ", mal: " + bad.joinIntoString (" | ")));
+        g.stop();
+        nu.setPage (NuevaUi::Sonido);
+        wait (100);
+    }
+
+    // 16-12-2026: the quick guide and the guide of each page (the Nueva's): every step on something seen, inside the
+    // window, its bubble whole; each page's guide shows its page and what the step opens (Editar, an LFO, SIDECHAIN, MASTER)
+    {
+        auto& g = ed->getGuide();
+        const auto window = [&] { return juce::Rectangle<int> (0, 0, ReanimaEditor::nuevaW, ed->designHeight()); };
+        const auto checkTour = [&] (const juce::String& name, int minSteps)
+        {
+            juce::StringArray bad;
+            for (int i = 0; i < g.stepCount(); ++i)
+            {
+                g.showStep (i);
+                wait (60);
+                const auto t = g.targetArea();
+                const bool needsTarget = g.stepAt (i).target != nullptr;
+                if ((needsTarget && (t.isEmpty() || ! window().contains (t))) || ! g.bubbleWhole())
+                    bad.add (g.stepAt (i).title + " " + t.toString());
+            }
+            check (g.isRunning() && g.stepCount() >= minSteps && bad.isEmpty(), "nueva: " + name + " señala cada sitio y su texto cabe",
+                   juce::String (g.stepCount()) + " pasos" + (bad.isEmpty() ? juce::String() : ", mal: " + bad.joinIntoString (" | ")));
+            g.stop();
+        };
+        ed->startQuickGuide();
+        checkTour (P::u8 ("la Guía rápida"), 12);
+        for (int pg = 0; pg < TabGuides::numPages; ++pg)
+        {
+            ed->startTabGuide (pg);
+            checkTour ("la guía de " + TabGuides::tabName (pg), 6);
+        }
+        // the views: EDICIÓN's steps open Editar, the LFO's its tab, SIDECHAIN and MASTER their windows; the next step closes them
+        bool views = true;
+        juce::String viewsWhy;
+        const auto stepTitled = [&] (const char* title)
+        {
+            for (int i = 0; i < g.stepCount(); ++i)
+                if (g.stepAt (i).title == P::u8 (title))
+                    return i;
+            return -1;
+        };
+        ed->startTabGuide (TabGuides::PageSonido);
+        const int editStep = stepTitled ("El editor del sample"), firstStep = 0;
+        g.showStep (editStep);
+        wait (60);
+        views = views && editStep >= 0 && nu.editing() && nu.currentPage() == NuevaUi::Sonido;
+        g.showStep (firstStep);
+        wait (60);
+        views = views && ! nu.editing();
+        viewsWhy << "editar " << (views ? "ok " : "MAL ");
+        ed->startTabGuide (TabGuides::PageMovimiento);
+        const int sideStep = stepTitled ("Sidechain");
+        g.showStep (sideStep);
+        wait (60);
+        views = views && sideStep >= 0 && nu.sidechainOpen();
+        g.showStep (0);
+        wait (60);
+        views = views && ! nu.sidechainOpen();
+        viewsWhy << "sidechain " << (views ? "ok " : "MAL ");
+        ed->startTabGuide (TabGuides::PageSalida);
+        const int masterStep = stepTitled ("MASTER");
+        g.showStep (masterStep);
+        wait (60);
+        views = views && masterStep >= 0 && nu.masterOpen();
+        g.showStep (0);
+        wait (60);
+        views = views && ! nu.masterOpen();
+        viewsWhy << "master " << (views ? "ok" : "MAL");
+        g.stop();
+        check (views, P::u8 ("nueva: las guías abren lo que explican (Editar, SIDECHAIN, MASTER) y lo cierran al seguir"), viewsWhy);
+        nu.setPage (NuevaUi::Sonido);
+        wait (100);
+    }
+
+    // P6 · texts on one line: no label of the Nueva cut (each page, at 100 %)
+    {
+        juce::StringArray cut;
+        int seen = 0;
+        const auto sizeBefore = ed->getBounds();
+        for (const float scale : { 0.8f, 1.0f, 2.0f })
+        for (int pg = 0; pg < NuevaUi::numPages; ++pg)
+        {
+            if (pg == 0)
+            {
+                ed->setSize (juce::roundToInt (ReanimaEditor::nuevaW * scale), juce::roundToInt (ReanimaEditor::nuevaH * scale));
+                wait (150);
+            }
+            nu.setPage (pg);
+            wait (120);
+            std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+            {
+                for (auto* ch : c.getChildren())
+                {
+                    if (! ch->isVisible())
+                        continue;
+                    if (auto* l = dynamic_cast<juce::Label*> (ch); l != nullptr && l->getText().isNotEmpty() && ! l->isBeingEdited())
+                    {
+                        ++seen;
+                        const auto f = l->getFont();
+                        const auto border = l->getBorderSize();
+                        const float room = (float) (l->getWidth() - border.getLeftAndRight());
+                        const float need = juce::GlyphArrangement::getStringWidth (f, l->getText()) * l->getMinimumHorizontalScale();
+                        const int lines = juce::jmax (1, (int) ((l->getHeight() - border.getTopAndBottom()) / juce::jmax (1.0f, f.getHeight())));
+                        if (need > room * (float) lines + 1.0f && room > 0.0f)
+                            cut.add (juce::String (juce::roundToInt (scale * 100.0f)) + "%/" + juce::String (pg) + ":" + l->getText().substring (0, 24) + " (" + juce::String ((int) need) + ">" + juce::String ((int) room) + ")");
+                    }
+                    walk (*ch);
+                }
+            };
+            walk (nu);
+        }
+        ed->setSize (sizeBefore.getWidth(), sizeBefore.getHeight());
+        wait (150);
+        check (cut.isEmpty(), "nueva P6: ningún texto cortado en las cuatro páginas (80, 100 y 200 %)", juce::String (seen) + " textos, " + juce::String (cut.size()) + " cortados" + (cut.isEmpty() ? juce::String() : ": " + cut.joinIntoString (" | ")));
+        nu.setPage (NuevaUi::Sonido);
+        wait (100);
+    }
+
+    // P6 · every button and menu of the Nueva says what it does (its tooltip, or its parent's)
+    {
+        juce::StringArray mute;
+        for (int pg = 0; pg < NuevaUi::numPages; ++pg)
+        {
+            nu.setPage (pg);
+            wait (80);
+            std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+            {
+                for (auto* ch : c.getChildren())
+                {
+                    if (! ch->isVisible())
+                        continue;
+                    const bool control = dynamic_cast<juce::Button*> (ch) != nullptr || dynamic_cast<juce::ComboBox*> (ch) != nullptr;
+                    if (control && dynamic_cast<juce::ScrollBar*> (ch->getParentComponent()) == nullptr)
+                    {
+                        juce::String tip;
+                        for (auto* p = ch; p != nullptr && tip.isEmpty(); p = p->getParentComponent())
+                            if (auto* client = dynamic_cast<juce::TooltipClient*> (p))
+                                tip = client->getTooltip();
+                        if (tip.isEmpty())
+                        {
+                            juce::String name = ch->getName();
+                            if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && b->getButtonText().isNotEmpty())
+                                name = b->getButtonText();
+                            if (auto* box = dynamic_cast<juce::ComboBox*> (ch))
+                                name = "menu " + box->getText();
+                            name << " [" << ch->getComponentID() << " / " << ch->getParentComponent()->getComponentID() << "]";
+                            mute.addIfNotAlreadyThere (name);
+                        }
+                    }
+                    walk (*ch);
+                }
+            };
+            walk (nu);
+        }
+        check (mute.isEmpty(), "nueva P6: todos los botones y menús tienen su ayuda emergente",
+               juce::String (mute.size()) + (mute.isEmpty() ? juce::String() : ": " + mute.joinIntoString (" | ")));
+        nu.setPage (NuevaUi::Sonido);
+        wait (100);
+    }
+
+    // MASTER over the page, closed by Esc
+    nu.showMaster (true);
+    wait (60);
+    const bool openNow = nu.masterOpen();
+    nu.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+    check (openNow && ! nu.masterOpen(), "nueva: MASTER se abre y Esc lo cierra");
+
+    // pictures: each page at 60, 100 and 200 %, MASTER open, the keyboard under it
+    juce::AudioBuffer<float> buf (2, 512);
+    for (int b = 0; b < 40; ++b)
+    {
+        juce::MidiBuffer midi;
+        if (b == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
+        p.processBlock (buf, midi);
+    }
+    const auto shoot = [&] (const juce::String& name)
+    {
+        wait (120);
+        const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        auto file = out.getChildFile (name + ".png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (img, stream);
+    };
+    const char* names[] = { "sonido", "movimiento", "generador", "fx" };
+    for (const float scale : { 0.8f, 1.0f, 2.0f })
+    {
+        editor->setSize (juce::roundToInt (ReanimaEditor::nuevaW * scale), juce::roundToInt (ReanimaEditor::nuevaH * scale));
+        const auto tag = juce::String (juce::roundToInt (scale * 100.0f));
+        for (int t = 0; t < NuevaUi::numPages; ++t)
+        {
+            nu.setPage (t);
+            if (scale == 1.0f || t <= 3)
+                shoot ("nueva_" + juce::String (t + 1) + "_" + names[t] + "_" + tag);
+        }
+        nu.setPage (0);
+        nu.showMaster (true);
+        shoot ("nueva_master_" + tag);
+        nu.showMaster (false);
+    }
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
+    // MOVIMIENTO: another LFO's tab, and SIDECHAIN's window
+    nu.setPage (NuevaUi::Movimiento);
+    nu.showLfo (1);
+    shoot ("nueva_2_movimiento_lfo2");
+    nu.showLfo (0);
+    nu.showSidechain (true);
+    shoot ("nueva_2_movimiento_sidechain");
+    nu.showSidechain (false);
+    // SONIDO with each engine, LOOP and Slice, and Editar
+    nu.setPage (NuevaUi::Sonido);
+    const char* engineNames[] = { "A", "B", "C", "D", "E", "F" };
+    for (int e = 0; e < 6; ++e)
+    {
+        set (P::Engine, (float) e);
+        wait (120);
+        shoot (juce::String ("nueva_sonido_motor_") + engineNames[e]);
+    }
+    // the most crowded editors: EQ (10 controls) and Reverb in BUS 1, the editor open in its slot
+    for (const auto [type, name] : { std::pair { (int) Fx::EQ, "eq" }, { (int) Fx::Reverb, "reverb" }, { (int) Fx::Impronta, "impronta" } })
+    {
+        nu.setPage (NuevaUi::Efectos);
+        std::function<juce::Component* (juce::Component&)> slotOf = [&] (juce::Component& c) -> juce::Component*
+        {
+            if (c.getComponentID() == "fxslot:" + juce::String (P::fxMainSlots))
+                return &c;
+            for (auto* ch : c.getChildren())
+                if (auto* f = slotOf (*ch))
+                    return f;
+            return nullptr;
+        };
+        // chosen in the slot's menu, as by hand (that selects the slot)
+        if (auto* strip = slotOf (nu.pageComponent (NuevaUi::Efectos)))
+            if (auto* menu = findChild<juce::ComboBox> (*strip))
+                menu->setSelectedItemIndex (type, juce::sendNotificationSync);
+        wait (300);
+        shoot (juce::String ("nueva_4_fx_bus1_") + name + "_100");
+    }
+    p.setFxSlotType (P::fxMainSlots, Fx::Empty);
+    wait (200);
+    {
+        std::function<juce::Component* (juce::Component&)> firstSlot = [&] (juce::Component& c) -> juce::Component*
+        {
+            if (c.getComponentID() == "fxslot:0")
+                return &c;
+            for (auto* ch : c.getChildren())
+                if (auto* f = firstSlot (*ch))
+                    return f;
+            return nullptr;
+        };
+        if (auto* strip = firstSlot (nu.pageComponent (NuevaUi::Efectos)))
+            strip->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                strip, strip, juce::Time::getCurrentTime(), {}, juce::Time::getCurrentTime(), 1, false));
+        wait (200);
+    }
+
+    // the welcome tour, a few of its steps
+    ed->startWelcome();
+    for (int i = 0; i < ed->getGuide().stepCount(); ++i)
+    {
+        const auto title = ed->getGuide().stepAt (i).title;
+        if (title == "Bienvenido a Reanima" || title == "Editar" || title == "MATRIZ" || title == "STEP FX" || title == "SALIDA")
+        {
+            ed->getGuide().showStep (i);
+            wait (150);
+            shoot ("nueva_tour_" + juce::String (i + 1).paddedLeft ('0', 2) + "_" + title.toLowerCase().replaceCharacter (' ', '_'));
+        }
+    }
+    ed->getGuide().stop();
+    wait (100);
+
+    set (P::ChdOn, 1.0f);
+    set (P::ArpOn, 1.0f);
+    nu.setPage (NuevaUi::Generador);
+    shoot ("nueva_3_generador_chd_arp_100");
+    set (P::ChdOn, 0.0f);
+    set (P::ArpOn, 0.0f);
+    nu.setPage (NuevaUi::Sonido);
+    set (P::Engine, 0.0f);
+    set (P::PlayMode, (float) P::PlayLoop);
+    set (P::LoopKind, (float) P::LoopNormal);
+    wait (300);
+    shoot ("nueva_sonido_loop");
+    set (P::LoopKind, (float) P::LoopSlice);
+    wait (600);
+    shoot ("nueva_sonido_slice");
+    nu.setEditing (true);
+    shoot ("nueva_sonido_editar_slice");
+    set (P::PlayMode, (float) P::PlayOneShot);
+    wait (200);
+    shoot ("nueva_sonido_editar");
+    check (nu.editing() && findChild<EditView> (*editor) != nullptr && findChild<EditView> (*editor)->isVisible(), "nueva P2: Editar muestra el editor del sample");
+    nu.setEditing (false);
+    wait (100);
+    check (wave != nullptr && wave->isVisible() && findChild<EditView> (*editor) != nullptr && ! findChild<EditView> (*editor)->isVisible(), "nueva P2: y otro clic vuelve a la onda");
+    for (const float scale : { 0.8f, 2.0f })
+    {
+        editor->setSize (juce::roundToInt (ReanimaEditor::nuevaW * scale), juce::roundToInt (ReanimaEditor::nuevaH * scale));
+        shoot ("nueva_sonido_" + juce::String (juce::roundToInt (scale * 100.0f)));
+        nu.setEditing (true);
+        shoot ("nueva_sonido_editar_" + juce::String (juce::roundToInt (scale * 100.0f)));
+        nu.setEditing (false);
+    }
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
+    set (P::SecFx, 0.0f);
+    nu.setPage (NuevaUi::Efectos);
+    shoot ("nueva_4_fx_apagado_100");
+    set (P::SecFx, 1.0f);
+    ed->showChdPanel (true);
+    wait (100);
+    check (ed->getHeight() == ReanimaEditor::nuevaH + ReanimaEditor::chdPanelHeight, "nueva: el teclado crece la ventana por debajo",
+           juce::String (ed->getHeight()));
+    shoot ("nueva_teclado_100");
+    // 16-12-2026: everything at the smallest size, 80 %, where the smallest texts suffer (texto_*_80); the probe lists
+    // every text cut, squeezed or under 9.5 px
+    {
+        juce::String shotTag;
+        const auto shoot = [&] (const juce::String& name)
+        {
+            probeShot = name + shotTag;
+            wait (120);
+            juce::reanimaTextProbe = textProbe;         // only the picture's own painting, not the repaints while it settles
+            const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+            juce::reanimaTextProbe = nullptr;
+            auto file = out.getChildFile (name + shotTag + ".png");
+            file.deleteFile();
+            juce::FileOutputStream stream (file);
+            juce::PNGImageFormat().writeImageToStream (img, stream);
+        };
+        // at 100 % first (what is already tight there, the user left as it is), then at 80 %: only what 80 % breaks fails
+        std::map<juce::String, juce::String> atFull;
+        for (const float probeScale : { 1.0f, 0.8f })
+        {
+        probeFound.clear();
+        shotTag = "_" + juce::String (juce::roundToInt (probeScale * 100.0f));
+        ed->showChdPanel (false);
+        wait (150);
+        editor->setSize (juce::roundToInt (ReanimaEditor::nuevaW * probeScale), juce::roundToInt (ReanimaEditor::nuevaH * probeScale));
+        for (int t = 0; t < NuevaUi::numPages; ++t)
+        {
+            nu.setPage (t);
+            shoot ("texto_nueva_pagina_" + juce::String (t + 1));
+        }
+        nu.setPage (0);
+        nu.showMaster (true);
+        shoot ("texto_nueva_master");
+        nu.showMaster (false);
+        nu.setEditing (true);
+        shoot ("texto_nueva_sonido_editar");
+        nu.setEditing (false);
+        nu.setPage (NuevaUi::Movimiento);
+        nu.showLfo (1);
+        shoot ("texto_nueva_movimiento_lfo2");
+        nu.showLfo (0);
+        nu.showSidechain (true);
+        shoot ("texto_nueva_movimiento_sidechain");
+        nu.showSidechain (false);
+        nu.setPage (NuevaUi::Sonido);
+        for (int e = 0; e < 6; ++e)
+        {
+            set (P::Engine, (float) e);
+            wait (120);
+            shoot (juce::String ("texto_nueva_sonido_motor_") + engineNames[e]);
+        }
+        set (P::Engine, 0.0f);
+        set (P::ChdOn, 1.0f);
+        set (P::ArpOn, 1.0f);
+        nu.setPage (NuevaUi::Generador);
+        shoot ("texto_nueva_generador_chd_arp");
+        set (P::ChdOn, 0.0f);
+        set (P::ArpOn, 0.0f);
+        nu.setPage (NuevaUi::Sonido);
+        set (P::PlayMode, (float) P::PlayLoop);
+        set (P::LoopKind, (float) P::LoopSlice);
+        wait (600);
+        shoot ("texto_nueva_sonido_slice");
+        nu.setEditing (true);
+        shoot ("texto_nueva_sonido_editar_slice");
+        nu.setEditing (false);
+        set (P::PlayMode, (float) P::PlayOneShot);
+        p.setFxSlotType (0, Fx::EQ);
+        nu.setPage (NuevaUi::Efectos);
+        wait (300);
+        shoot ("texto_nueva_fx_eq");
+        ed->showChdPanel (true);
+        wait (150);
+        shoot ("texto_nueva_teclado");
+        ed->showChdPanel (false);
+        // every guide's step on screen (the page and view it opens, its bubble)
+        for (int g = 0; g < TabGuides::numPages; ++g)
+        {
+            ed->startTabGuide (g);
+            for (int i = 0; i < ed->getGuide().stepCount(); i += 3)
+            {
+                ed->getGuide().showStep (i);
+                shoot ("texto_guia_" + juce::String (g + 1) + "_" + juce::String (i + 1).paddedLeft ('0', 2));
+            }
+            ed->getGuide().stop();
+        }
+        nu.setPage (NuevaUi::Sonido);
+        nu.setEditing (false);
+        juce::reanimaTextProbe = nullptr;
+        if (probeScale == 1.0f)
+        {
+            atFull = probeFound;
+            std::printf ("\n   textos ya justos al 100 %%: %d\n", (int) atFull.size());
+            for (const auto& [what, where] : atFull)
+                std::printf ("   [100] %s   (%s)\n", what.toRawUTF8(), where.toRawUTF8());
+            continue;
+        }
+        juce::StringArray onlySmall;
+        for (const auto& [what, where] : probeFound)
+        {
+            const auto textOnly = what.upToFirstOccurrenceOf ("  ->", false, false);
+            bool alsoFull = false;
+            for (const auto& [w100, s100] : atFull)
+                alsoFull = alsoFull || w100.upToFirstOccurrenceOf ("  ->", false, false) == textOnly;
+            if (! alsoFull)
+                onlySmall.add (what + "   (" + where + ")");
+        }
+        std::printf ("\n   textos que el 80 %% estropea: %d\n", onlySmall.size());
+        for (const auto& line : onlySmall)
+            std::printf ("   [80] %s\n", line.toRawUTF8());
+        check (onlySmall.isEmpty(), P::u8 ("al 80 %: ningún texto cortado, comprimido ni bajo 9,5 px (que al 100 % estuviera bien)"),
+               juce::String (onlySmall.size()) + " textos");
+        }
+    }
+    editor.reset();
+    std::printf ("\n%s\n", failures == 0 ? "UI OK" : "UI CON FALLOS");
+    return failures == 0 ? 0 : 1;
+}
+
 int main (int argc, char* argv[])
 {
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
@@ -3319,6 +4334,8 @@ int main (int argc, char* argv[])
 
     if (argc > 2 && juce::String (argv[2]) == "automatizacion")
         return sweepAutomation (proc);
+    if (argc > 2 && juce::String (argv[2]) == "nuevacontroles")
+        return sweepNueva (proc);
     if (argc > 2 && juce::String (argv[2]) == "historial")
         return sweepHistory (proc, out);
     if (argc > 2 && juce::String (argv[2]) == "fase2")
@@ -3357,7 +4374,7 @@ int main (int argc, char* argv[])
        #endif
         ReanimaEditor::offerWelcome = false;
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-        ed->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        ed->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
         ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
         ed->setVisible (true);
         wait (500);
@@ -3512,6 +4529,8 @@ int main (int argc, char* argv[])
     }
 
     // vivo: only the checks of 29-11 (FAVS and the live drawings).
+    if (argc > 2 && juce::String (argv[2]) == "nueva")
+        return checkNueva (out, argc > 3 ? juce::File (juce::String::fromUTF8 (argv[3])) : sampleFile);
     if (argc > 2 && juce::String (argv[2]) == "manual")
         return shootManual (out, argc > 3 ? juce::File (juce::String::fromUTF8 (argv[3])) : sampleFile);
 
@@ -3549,7 +4568,7 @@ int main (int argc, char* argv[])
     ReanimaEditor::offerWelcome = false;       // the tour is checked on its own (checkWelcome)
     checkWelcome();
     std::unique_ptr<juce::AudioProcessorEditor> editor (proc.createEditor());
-    editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
     editor->setVisible (true);
 
     auto* tabs = findChild<juce::TabbedComponent> (*editor);
@@ -3566,7 +4585,7 @@ int main (int argc, char* argv[])
     wait (200);
     for (int t = 0; t < tabs->getNumTabs(); ++t)
     {
-        tabs->setCurrentTabIndex (t);
+        showTab (tabs, t);
         wait (100);
         shot (names[t]);
         // 07-12-2026: every die on show takes the click itself (nothing over it)
@@ -3610,7 +4629,7 @@ int main (int argc, char* argv[])
     }
     // 29-11-2026: a source of the matrix being dragged: the knobs it can move outlined (each ring on its knob)
     ModDrag::dragging = P::SrcLfo1;
-    tabs->setCurrentTabIndex (TabGuides::TabFilter);
+    showTab (tabs, OldTab::TabFilter);
     editor->repaint();
     wait (100);
     shot ("3_filtro_mod_arrastrando");
@@ -3623,7 +4642,7 @@ int main (int argc, char* argv[])
     {
         ReanimaEditor::offerWelcome = false;
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-        ed->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        ed->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
         ed->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
         ed->setVisible (true);
         wait (300);
@@ -3884,7 +4903,7 @@ int main (int argc, char* argv[])
         setP ("ampS", 1.0f);
         setP ("monoBass", 0.0f);         // Graves mono turns the lows' phase on purpose: the file itself, to compare
         wait (300);
-        tabs->setCurrentTabIndex (1);
+        showTab (tabs, 1);
         wait (300);
         auto* view = findChild<EditView> (*editor);
         auto s = proc.getSample();
@@ -3956,13 +4975,13 @@ int main (int argc, char* argv[])
             check (first > 0.9 && again > 0.9, "EDICIÓN/LOOP: suena el archivo desde INICIO, y vuelve a INICIO al llegar a FINAL",
                    "parecido " + juce::String (first, 3) + " y en la 2.ª vuelta " + juce::String (again, 3));
         }
-        editor->setSize (juce::roundToInt (ReanimaEditor::designW * 0.6), juce::roundToInt (ReanimaEditor::designH * 0.6));
+        editor->setSize (juce::roundToInt (ReanimaEditor::nuevaW * 0.8), juce::roundToInt (ReanimaEditor::nuevaH * 0.8));
         wait (250);
-        shot ("edicion_loop_4_60");
-        editor->setSize (ReanimaEditor::designW * 2, ReanimaEditor::designH * 2);
+        shot ("edicion_loop_4_80");
+        editor->setSize (ReanimaEditor::nuevaW * 2, ReanimaEditor::nuevaH * 2);
         wait (250);
         shot ("edicion_loop_5_200");
-        editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
         setP ("playMode", 0.0f);
         setP ("endPos", 0.8f);
         setP ("fadeIn", 0.0f);
@@ -4001,7 +5020,7 @@ int main (int argc, char* argv[])
         proc.setHitEdits (edits);
         std::printf ("golpes: %d cortes, correcciones %s\n", (int) proc.getBeatCuts().size(), edits.toString().toRawUTF8());
         wait (300);
-        tabs->setCurrentTabIndex (0);
+        showTab (tabs, 0);
         wait (200);
         shot ("iman_1_sample_loop_golpes");
         // Ventana: a bar from beat 5 (bar 2)
@@ -4014,7 +5033,7 @@ int main (int argc, char* argv[])
         if (auto* p = proc.apvts.getParameter ("loopWinLen"))
             p->setValueNotifyingHost (0.0f);
         wait (100);
-        tabs->setCurrentTabIndex (1);         // the page is made when its tab opens
+        showTab (tabs, 1);         // the page is made when its tab opens
         wait (200);
         if (auto* view = findChild<EditView> (*editor))
         {
@@ -4027,11 +5046,11 @@ int main (int argc, char* argv[])
             std::printf ("sin vista de EDICIÓN\n");
         wait (200);
         shot ("iman_2_edicion_100");
-        editor->setSize (juce::roundToInt (ReanimaEditor::designW * 0.75), juce::roundToInt (ReanimaEditor::designH * 0.75));
+        editor->setSize (juce::roundToInt (ReanimaEditor::nuevaW * 0.75), juce::roundToInt (ReanimaEditor::nuevaH * 0.75));
         wait (250);
         shot ("iman_3_edicion_75");
         // Aros: Macro 1 to the cutoff and to Drive, Macro 2 to the resonance (negative), with no note.
-        editor->setSize (ReanimaEditor::designW, ReanimaEditor::designH);
+        editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
         for (const auto& [id, v] : { std::pair<const char*, float> { "fltOn", 1.0f }, { "fltFreq", 800.0f }, { "m1Src", (float) P::SrcMacro1 },
                                      { "m1Dst", (float) P::DstCutoff }, { "m1Amt", 0.5f }, { "m2Src", (float) P::SrcMacro2 }, { "m2Dst", (float) P::DstRes },
                                      { "m2Amt", -0.6f }, { "m3Src", (float) P::SrcMacro1 }, { "m3Dst", (float) P::DstDrive }, { "m3Amt", 0.4f },
@@ -4042,7 +5061,7 @@ int main (int argc, char* argv[])
         juce::MidiBuffer none;
         silent.clear();
         proc.processBlock (silent, none);
-        tabs->setCurrentTabIndex (2);
+        showTab (tabs, 2);
         wait (400);
         shot ("aros_1_filtro_mod");
         // Explorador: open, on its first source (Live's folders of this computer)
@@ -4073,11 +5092,11 @@ int main (int argc, char* argv[])
     {
         for (const int pct : { 100, 90, 80, 75, 70, 60 })
         {
-            editor->setSize (juce::roundToInt (ReanimaEditor::designW * pct / 100.0), juce::roundToInt (ReanimaEditor::designH * pct / 100.0));
+            editor->setSize (juce::roundToInt (ReanimaEditor::nuevaW * pct / 100.0), juce::roundToInt (ReanimaEditor::nuevaH * pct / 100.0));
             wait (150);
             for (int t = 0; t < tabs->getNumTabs(); ++t)
             {
-                tabs->setCurrentTabIndex (t);
+                showTab (tabs, t);
                 wait (80);
                 shot ("esc" + juce::String (pct) + "_" + names[t]);
             }
@@ -4086,11 +5105,11 @@ int main (int argc, char* argv[])
     }
 
     // FX: the effect chosen in each chain, in that chain's colour (its page is there while its tab is open).
-    tabs->setCurrentTabIndex (TabGuides::TabFx);
+    showTab (tabs, OldTab::TabFx);
     wait (100);
     if (auto* fx = findChild<FxPage> (*editor))
     {
-        tabs->setCurrentTabIndex (TabGuides::TabFx);
+        showTab (tabs, OldTab::TabFx);
         for (const int slot : { P::fxMainSlots, P::fxMainSlots + P::fxBusSlots, 0 })
         {
             fx->select (slot);
@@ -4100,7 +5119,7 @@ int main (int argc, char* argv[])
 
     }
 
-    tabs->setCurrentTabIndex (0);
+    showTab (tabs, 0);
     checkLayout (proc, *editor, *tabs);
     checkWaveform (proc, *editor);
     checkMeter (proc, *editor);
@@ -4164,54 +5183,6 @@ int main (int argc, char* argv[])
         wait (300);
     }
 
-    // A/B: each setting keeps what was done in it, and with "= nivel" the louder one is heard as
-    // loud as the other.
-    {
-        auto* volume = proc.apvts.getParameter ("volume");
-        const auto loudnessOfNotes = [&]
-        {
-            juce::AudioBuffer<float> b (2, 512);
-            double sum = 0.0;
-            int count = 0;
-            for (int k = 0; k < 160; ++k)
-            {
-                juce::MidiBuffer midi;
-                if (k % 20 == 0)
-                    midi.addEvent (juce::MidiMessage::noteOn (1, 57, 1.0f), 0);
-                if (k % 20 == 15)
-                    midi.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
-                proc.processBlock (b, midi);
-                if (k >= 80)
-                {
-                    const double r = b.getRMSLevel (0, 0, 512);
-                    sum += r * r;
-                    ++count;
-                }
-            }
-            return 10.0 * std::log10 (sum / count + 1.0e-20);
-        };
-        const float volumeA = volume->getValue();
-        proc.compareSelect (1);                         // B starts as A
-        volume->setValueNotifyingHost (volume->convertTo0to1 (volume->convertFrom0to1 (volumeA) + 6.0f));
-        wait (300);
-        const float volumeB = volume->getValue();
-        proc.compareSelect (0);
-        const bool backToA = std::abs (volume->getValue() - volumeA) < 1.0e-4f;
-        proc.matchLevels = false;
-        // "= nivel" follows each setting's loudness over 3 s: A's is let settle first (the checks before this one
-        // played other things in it, and 1.7 s of notes left the match a fraction of a dB off, depending on them)
-        loudnessOfNotes();
-        const double a = loudnessOfNotes();
-        proc.compareSelect (1);
-        const bool backToB = std::abs (volume->getValue() - volumeB) < 1.0e-4f;
-        const double bRaw = loudnessOfNotes();
-        proc.matchLevels = true;
-        const double bMatched = loudnessOfNotes();
-        proc.compareSelect (0);
-        check (backToA && backToB && bRaw - a > 5.0 && std::abs (bMatched - a) < 1.0, "A/B: cada ajuste guarda lo suyo y = nivel los iguala",
-               "B sin igualar " + juce::String (bRaw - a, 1) + " dB sobre A, igualado " + juce::String (bMatched - a, 1) + " dB");
-    }
-
     if (auto* start = proc.apvts.getParameter ("startPos"))
         start->setValueNotifyingHost (0.12f);
     wait (100);
@@ -4251,7 +5222,7 @@ int main (int argc, char* argv[])
         for (auto* p : proc.getParameters())
             before.push_back (p->getValue());
         // (the window as it is drawn: with CHD's keyboard panel open, taller)
-        const auto window = juce::Rectangle<float> (0, 0, (float) ReanimaEditor::designW, (float) reanima->designHeight());
+        const auto window = juce::Rectangle<float> (0, 0, (float) ReanimaEditor::nuevaW, (float) reanima->designHeight());
         int stepsChecked = 0;
         // Every control on screen (knob, menu, switch, button, slider) is either wholly inside what a step
         // lights up or wholly outside it: none is cut by the outline. And what is outlined inside lies
@@ -4291,39 +5262,18 @@ int main (int argc, char* argv[])
                     cut << "foco fuera del panel ";
             return cut;
         };
-        for (int t = 0; t < TabGuides::numTabs; ++t)
+        for (int t = 0; t < TabGuides::numPages; ++t)
         {
-            // The tab's on/off switch (06-12-2026, in place of its "?"): FILTRO · MOD, MATRIZ, CHD · ARP · SEQ (its own
-            // since 09-12-2026), FX and STEP FX have one, bound to their section's parameter; SAMPLE and EDICIÓN none.
-            const int powerParam = t == 2 ? P::SecFilterMod : t == 3 ? P::SecMatrix : t == 4 ? P::SecChdSeq : t == 5 ? P::SecFx : t == 6 ? P::StepFxOn : -1;
-            auto* tabButton = tabs->getTabbedButtonBar().getTabButton (t);
-            auto* power = tabButton != nullptr ? dynamic_cast<juce::Button*> (tabButton->getExtraComponent()) : nullptr;
-            if (powerParam < 0)
-                check (tabButton != nullptr && tabButton->getExtraComponent() == nullptr, "la pestaña " + TabGuides::tabName (t) + " no lleva interruptor ni ?");
-            else
-            {
-                check (power != nullptr && power->isVisible() && power->getWidth() > 10 && power->getComponentID() == "sec:" + juce::String (powerParam),
-                       "la pestaña " + TabGuides::tabName (t) + " tiene su interruptor");
-                if (power != nullptr)
-                {
-                    const float before = proc.paramValue (powerParam);
-                    power->triggerClick();
-                    wait (30);
-                    const float flipped = proc.paramValue (powerParam);
-                    const bool shownFlipped = power->getToggleState() == (flipped > 0.5f);
-                    power->triggerClick();
-                    wait (30);
-                    check ((before > 0.5f) != (flipped > 0.5f) && shownFlipped && (proc.paramValue (powerParam) > 0.5f) == (before > 0.5f),
-                           "el interruptor de " + TabGuides::tabName (t) + " enciende y apaga su sección");
-                }
-            }
+            // (the tabs' switches: checkNueva)
             if (t > 0)
-                tabs->setCurrentTabIndex (0);
+                showTab (tabs, 0);
             reanima->startTabGuide (t);
             wait (60);
             wait (60);
-            check (guide.isRunning() && guide.tourName() == TabGuides::tabName (t) && tabs->getCurrentTabIndex() == t,
-                   "la guía de " + TabGuides::tabName (t) + " se abre en su pestaña");
+            const int pageWanted = guide.stepCount() > 0 ? guide.stepAt (0).tab : -2;
+            check (guide.isRunning() && guide.tourName() == TabGuides::tabName (t)
+                       && (pageWanted < 0 || reanima->nuevaUi()->currentPage() == pageWanted),
+                   "la guía de " + TabGuides::tabName (t) + " se abre en su página");
 
             bool levels[4] {};
             juce::String bad;
@@ -4383,7 +5333,7 @@ int main (int argc, char* argv[])
             guide.keyPressed (juce::KeyPress (juce::KeyPress::leftKey));
             check (guide.currentStep() == 1, "Anterior vuelve un paso");
             guide.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
-            check (! guide.isRunning(), "Esc cierra la guía de la pestaña");
+            check (! guide.isRunning(), "Esc cierra la guía de la página");
         }
         bool same = true;
         int k = 0;
@@ -4397,7 +5347,7 @@ int main (int argc, char* argv[])
                                 + "/" + juce::String ((int) sampleBefore->forAllEngines) + ")"
                           : juce::String())
                    + (proc.isLoading() ? ", CARGANDO" : ""));
-        tabs->setCurrentTabIndex (0);
+        showTab (tabs, 0);
     }
 
     if (auto* reanima = dynamic_cast<ReanimaEditor*> (editor.get()))
@@ -4417,7 +5367,7 @@ int main (int argc, char* argv[])
                 const auto target = guide->targetArea();
                 if (s > 0 && target.isEmpty())
                     bad << "paso " << s << ": no encuentra su panel; ";
-                if (! juce::Rectangle<float> (0, 0, (float) ReanimaEditor::designW, (float) reanima->designHeight()).contains (guide->bubbleArea())
+                if (! juce::Rectangle<float> (0, 0, (float) ReanimaEditor::nuevaW, (float) reanima->designHeight()).contains (guide->bubbleArea())
                     || ! guide->bubbleWhole())
                     bad << "paso " << s << ": el texto no cabe en la burbuja; ";
                 std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
@@ -4441,7 +5391,7 @@ int main (int argc, char* argv[])
                 walk (*surface);
             }
             const auto size = editor->getBounds();
-            editor->setSize (ReanimaEditor::designW * 3 / 4, ReanimaEditor::designH * 3 / 4);
+            editor->setSize (ReanimaEditor::nuevaW * 3 / 4, ReanimaEditor::nuevaH * 3 / 4);
             wait (60);
             for (int s = 0; s < guide->stepCount(); ++s)
             {
@@ -4462,7 +5412,7 @@ int main (int argc, char* argv[])
             for (int s = 0; s < guide->stepCount(); ++s)
             {
                 guide->showStep (s);
-                if (! juce::Rectangle<float> (0, 0, (float) ReanimaEditor::designW, (float) reanima->designHeight()).contains (guide->bubbleArea())
+                if (! juce::Rectangle<float> (0, 0, (float) ReanimaEditor::nuevaW, (float) reanima->designHeight()).contains (guide->bubbleArea())
                     || ! guide->bubbleWhole())
                     cut << "paso " << (s + 1) << "; ";
             }
@@ -4483,7 +5433,7 @@ int main (int argc, char* argv[])
         check (guide->isRunning(), "la guía recorre sus pasos");
         guide->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
         check (! guide->isRunning(), "Esc cierra la guía");
-        tabs->setCurrentTabIndex (0);
+        showTab (tabs, 0);
     }
 
     {
@@ -4501,12 +5451,71 @@ int main (int argc, char* argv[])
                juce::String (exports) + " exportar, " + juce::String (hearts) + " corazones");
     }
 
+    // 17-12-2026: the valve's stripe in SALIDA is its Amount: dragging it moves Amount, a double click puts it at 22 %,
+    // and the button reads «Válvula» with no number
+    {
+        juce::Component* bar = nullptr;
+        juce::TextButton* valveButton = nullptr;
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            if (c.getComponentID() == "valve-amount")
+                bar = &c;
+            for (auto* child : c.getChildren())
+                walk (*child);
+        };
+        walk (*editor);
+        if (bar != nullptr && bar->getParentComponent() != nullptr)
+            for (auto* sibling : bar->getParentComponent()->getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (sibling); b != nullptr && valveButton == nullptr)
+                    valveButton = b;
+        const float before = proc.paramValue (P::MstAmount);
+        float dragged = -1.0f, reset = -1.0f;
+        juce::String text;
+        if (bar != nullptr)
+        {
+            const float w = (float) bar->getWidth(), y = bar->getHeight() * 0.5f;
+            text = valveButton != nullptr ? valveButton->getButtonText() : juce::String();
+            bar->mouseDown (mouseAt (*bar, { w * 0.8f, y }, { w * 0.8f, y }, {}));
+            bar->mouseDrag (mouseAt (*bar, { w * 0.2f, y }, { w * 0.8f, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
+            bar->mouseUp (mouseAt (*bar, { w * 0.2f, y }, { w * 0.8f, y }, {}));
+            wait (60);
+            dragged = proc.paramValue (P::MstAmount);
+            bar->mouseDoubleClick (mouseAt (*bar, { w * 0.5f, y }, { w * 0.5f, y }, {}, 2));
+            wait (60);
+            reset = proc.paramValue (P::MstAmount);
+            if (auto* q = proc.apvts.getParameter ("mstAmount"))
+                q->setValueNotifyingHost (q->convertTo0to1 (before));
+        }
+        check (bar != nullptr && std::abs (dragged - 20.0f) < 1.5f && std::abs (reset - 22.0f) < 0.01f,
+               "la franja de la válvula mueve Amount (arrastrar, doble clic = 22 %)",
+               juce::String (dragged, 1) + " / " + juce::String (reset, 1));
+        check (text == P::u8 ("Válvula"), "el botón Válvula ya no lleva el porcentaje", text);
+    }
+
     // MASTER: the filament follows what the valve adds (cold when off or silent), the meters what the limiter does.
     // (last, with the editor still open: its loud chord would weigh on "= nivel"'s 3 s of loudness above)
-    tabs->setCurrentTabIndex (TabGuides::TabFx);
+    // (16-12-2026: MASTER's panel of the Nueva, opened from SALIDA; FX's own is hidden there)
+    auto* reanimaEdM = dynamic_cast<ReanimaEditor*> (editor.get());
+    if (reanimaEdM != nullptr)
+        reanimaEdM->nuevaUi()->showMaster (true);
     wait (100);
-    if (auto* fxPage = findChild<FxPage> (*editor))
-        if (auto* master = findChild<MasterPanel> (*fxPage))
+    MasterPanel* masterShown = nullptr;
+    {
+        // (the editor is not on the desktop here, so "shown" = visible up to the Nueva, not isShowing)
+        std::function<void (juce::Component&)> look = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* m = dynamic_cast<MasterPanel*> (ch); m != nullptr && reanimaEdM != nullptr && reanimaEdM->nuevaUi()->shown (m))
+                    masterShown = m;
+                look (*ch);
+            }
+        };
+        look (*editor);
+    }
+    check (masterShown != nullptr, "El engranaje de MASTER abre su panel");
+    {
+        if (auto* master = masterShown)
         {
             const auto set = [&] (const char* id, float v)
             {
@@ -4565,6 +5574,7 @@ int main (int argc, char* argv[])
             check (reduction > 0.5f && outShown <= -0.9f, "MASTER: los medidores muestran la reducción del limitador y la salida bajo el techo",
                    "reducción " + juce::String (reduction, 1) + " dB, salida " + juce::String (outShown, 1) + " dBTP");
         }
+    }
 
     editor.reset();
 

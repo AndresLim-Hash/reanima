@@ -11,8 +11,8 @@ Cada texto tiene un dueño. Si cambias un control, cambia el texto en su sitio; 
 |---|---|---|
 | Tooltips de parámetros y efectos | `Source/HelpText.cpp` | El plugin los muestra; el **Apéndice A** de la Guía completa los copia al construirla (`construir.py`, `referencia()`); `ayuda_integrada.md` los lista. |
 | Tooltips de botones, dibujos y medidores | junto a cada control (`setTooltip` en `Source/*.cpp`) | `ayuda_integrada.md`, sección 3. |
-| Guías de pestaña (Fundamentos, Práctica, Avanzado) | `Source/TabGuides.cpp` | `ayuda_integrada.md`, sección 4. |
-| Bienvenida y Guía rápida integrada | `Source/PluginEditor.cpp` (`startWelcome`, `buildGuide`) | `ayuda_integrada.md`, sección 4. |
+| Guías de página (Fundamentos, Práctica, Avanzado) | `Source/TabGuides.cpp` | `ayuda_integrada.md`, sección 4. |
+| Bienvenida y Guía rápida integrada | `Source/NuevaUi.cpp` (`tourSteps`, `quickSteps`) | `ayuda_integrada.md`, sección 4. |
 | Manuales PDF | `guia_rapida.html`, `guia_completa.html`, `estilo.css`, `diagramas/*.svg` | `construir.py`. |
 | Capturas | `ReanimaSnapshot <carpeta> manual` (`tests/UiSnapshot.cpp`, `shootManual`) | `capturas/*.png` y `capturas/secciones.json`. |
 
@@ -22,7 +22,7 @@ Papeles, para que no se repitan:
   que lo dice («Motores B y D, con Sustain Sostenido.»). Dos o tres frases.
 - **Bienvenida:** dónde está cada cosa. Nada más.
 - **Guía rápida integrada:** el primer sonido haciendo: cada paso con *Pruébalo* y *Resultado*.
-- **Guía de pestaña:** para qué sirve cada panel, con una acción y su resultado; no repite el tooltip.
+- **Guía de página:** para qué sirve cada panel, con una acción y su resultado; no repite el tooltip.
 - **Guía rápida PDF:** el camino corto, visual. **Guía completa PDF:** todo, en tres niveles, más la referencia.
 
 ## Qué contenido depende de qué función

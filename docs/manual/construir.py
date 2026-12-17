@@ -34,7 +34,7 @@ CAPTURAS = AQUI / "capturas"
 SALIDA = AQUI / "_construido"
 CHROME = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 FUENTE = Path(r"C:\Windows\Fonts\segoeui.ttf")
-DISENO = (1180, 760)        # ReanimaEditor::designW, designH; las capturas son el doble
+DISENO = (1280, 800)        # ReanimaEditor::nuevaW, nuevaH (la interfaz Nueva); las capturas son el doble
 
 DOCUMENTOS = {
     "rapida": ("guia_rapida.html", "Reanima — Guía rápida.pdf", "Reanima · Guía rápida",
@@ -45,8 +45,8 @@ DOCUMENTOS = {
 
 # Recortes: nombre -> (captura, rectángulo en unidades de la ventana, o claves de secciones.json a unir)
 RECORTES = {
-    "cabecera": ("sample_motor_a", (0, 0, 1180, 60)),
-    "cabecera_pestanas": ("sample_motor_a", (0, 0, 1180, 92)),
+    "cabecera": ("sample_motor_a", (0, 0, 1280, 56)),
+    "cabecera_pestanas": ("sample_motor_a", (0, 0, 1280, 100)),
     "filtro_lfo1": ("filtro_mod", ["s:FILTRO", "s:ENV 2", "s:LFO 1"]),
     "motor_a": ("sample_motor_a", ["s:MOTOR"]),
     "motor_b": ("sample_motor_b", ["s:MOTOR"]),
@@ -59,20 +59,22 @@ RECORTES = {
     "envolvente": ("sample_motor_a", ["s:ENVOLVENTE"]),
     "voz": ("sample_motor_a", ["s:VOZ · AFINACIÓN"]),
     "salida": ("sample_motor_a", ["s:SALIDA"]),
-    "forma_onda": ("sample_motor_a", (8, 84, 912, 316)),
+    "forma_onda": ("sample_motor_a", (8, 104, 1164, 346)),
     "filtro": ("filtro_mod", ["s:FILTRO"]),
-    "lfos": ("filtro_mod", ["s:LFO 1", "s:LFO 2", "s:LFO 3"]),
+    "lfos": ("filtro_mod", ["s:LFO 1"]),
     "macros_expresion": ("filtro_mod", ["s:MACROS", "s:EXPRESIÓN MIDI"]),
-    "matriz": ("matriz", ["s:MATRIZ DE MODULACIÓN", "s:SIDECHAIN"]),
-    "master": ("fx", ["s:MASTER"]),
+    "matriz": ("matriz", ["s:MATRIZ"]),
+    "sidechain": ("sidechain", ["s:SIDECHAIN"]),
+    "master": ("master", ["s:MASTER"]),
     "cadenas": ("fx", ["s:MAIN", "s:BUS 1", "s:BUS 2"]),
+    "step_fx_panel": ("step_fx", ["s:STEP FX"]),
     "loop_normal_motor": ("loop_normal", ["s:MOTOR"]),
     "loop_slice_motor": ("loop_slice", ["s:MOTOR"]),
     "tonalidad": ("arp_seq", ["s:TONALIDAD"]),
     "arpegiador": ("arp_seq", ["s:ARPEGIADOR · SECUENCIADOR"]),
     "edicion_paneles": ("edicion", ["s:RECORTE Y NIVEL", "s:BUCLE", "s:ENVOLVENTE DE PITCH"]),
-    "calibrado": ("calibrar_teclado", (0, 86, 1180, 600)),
-    "guia_burbuja": ("guia_pestana", (0, 0, 1180, 760)),
+    "calibrado": ("calibrar_teclado", (0, 100, 1280, 600)),
+    "guia_burbuja": ("guia_pestana", (0, 0, 1280, 800)),
 }
 
 
@@ -88,8 +90,8 @@ GRUPOS = [
     ("TIMBRE", "verde", "velBright bow relDark bits downsample mechType relNoise mechDown mechUp mechAdapt mechOn mechPerHit"),
     ("ENVOLVENTE", "naranja", "envMode envLock ampA ampCurve ampD ampS ampFade ampR velAmp velAttack punch"),
     ("VOZ · AFINACIÓN", "violeta", "polyMode glide transpose fine unison uniDetune uniBlend uniWidth"),
-    ("SALIDA", "plata", "volume pan monoBass monoOut"),
-    ("EDICIÓN", "azul", "endPos fadeIn fadeOut sampleGain normalize loopOn loopStart loopEnd loopXfade pitchEnvAmt pitchEnvTime"),
+    ("SALIDA", "plata", "volume stereoWidth monoBass monoOut"),
+    ("EDITAR (en SONIDO)", "azul", "endPos fadeIn fadeOut sampleGain normalize loopOn loopStart loopEnd loopXfade pitchEnvAmt pitchEnvTime"),
     ("FILTRO", "azul", "fltOn fltType fltSlope fltCircuit fltFreq fltRes fltDrive fltMorph fltHarmGain fltHarmRegion fltKey fltEnvAmt fltFollow fltFolAtk fltFolRel fltMix"),
     ("ENV 2", "naranja", "e2A e2D e2S e2R"),
     ("LFO 1, 2 y 3", "violeta", "lfo1Shape lfo1Rate lfo1Sync lfo1Div lfo1Retrig lfo1Smooth"),
@@ -102,9 +104,9 @@ GRUPOS = [
                        "chdHumanize chdBass chdBassOct chdStrumDir"),
     ("ARPEGIADOR · SECUENCIADOR", "azul", "arpOn arpMode arpStyle seqDir arpRate arpOctaves arpSwing arpGate arpLatch arpSync arpBpm arpDensity"),
     ("FX · cadenas", "azul", "fxMainLevel fxBus1Send fxBus1Level fxBus1ToMain"),
-    ("FX · MASTER", "plata", "mstValveOn mstCircuit mstColour mstAmount mstCharacter mstOutput mstLimiterOn mstCeiling mstDirect"),
+    ("MASTER (en SALIDA)", "plata", "mstValveOn mstCircuit mstColour mstAmount mstCharacter mstOutput mstLimiter mstCeiling"),
     ("STEP FX", "rosa", "stepFxOn stepFxStart stepFxX stepFxY"),
-    ("Encendido de las pestañas", "plata", "secFilterMod secMatrix secChdSeq secFx"),
+    ("Encendido de las páginas", "plata", "secFilterMod secMatrix secChdSeq secFx"),
 ]
 # El nombre que se ve en la ventana cuando no es el del parámetro (el del parámetro es el que ve el DAW).
 EN_PANTALLA = {
@@ -115,7 +117,7 @@ EN_PANTALLA = {
     "lfo1Shape": "Forma", "e2A": "Ataque (ENV 2)", "e2D": "Decay (ENV 2)", "e2S": "Sustain (ENV 2)", "e2R": "Release (ENV 2)",
     "scSens": "Sensibilidad", "scAttack": "Ataque (SIDECHAIN)", "scRelease": "Release (SIDECHAIN)", "mstCircuit": "Circuito (válvula)",
     "mstColour": "Color (válvula Denso)", "stepFxOn": "Encendido de STEP FX", "stepFxX": "XY: X", "stepFxY": "XY: Y",
-    "secFilterMod": "Encendido de FILTRO · MOD", "secMatrix": "Encendido de MATRIZ", "secChdSeq": "Encendido de CHD · ARP · SEQ",
+    "secFilterMod": "Encendido de MOVIMIENTO", "secMatrix": "Encendido de MATRIZ", "secChdSeq": "Encendido de GENERADOR",
     "secFx": "Encendido de FX", "chdOn": "CHD",
 }
 # Los que no salen en la tabla porque repiten otro (LFO 2-3, Macro 2-4, filas 2-16, BUS 2).
@@ -206,7 +208,10 @@ def colocar_marcas(texto: str, mapa: dict) -> str:
             left = (cx - base[0]) / base[2] * 100
             top = (cy - base[1]) / base[3] * 100
             return f'<span class="marca" style="left:{left:.2f}%;top:{top:.2f}%">{mm.group(2)}</span>'
-        return re.sub(r'<span class="marca" data-en="([^"]+)">([^<]+)</span>', marca, bloque)
+        marcas = [marca(mm) for mm in re.finditer(r'<span class="marca" data-en="([^"]+)">([^<]+)</span>', bloque)]
+        bloque = re.sub(r'\s*<span class="marca" data-en="[^"]+">[^<]+</span>', "", bloque)
+        # las marcas, en % de la imagen sola (no de la figura con su pie)
+        return re.sub(r'(<img[^>]*>)', lambda im: '<div class="lienzo">' + im.group(1) + "".join(marcas) + "</div>", bloque, count=1)
     return re.sub(r'<figure class="anotada">.*?</figure>', figura, texto, flags=re.S)
 
 

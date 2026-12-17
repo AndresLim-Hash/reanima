@@ -81,6 +81,7 @@ public:
 
 private:
     void timerCallback() override;
+    static std::vector<MasterPanel*>& panels();
 
     ReanimaProcessor& proc;
     Valve* valve = nullptr;
@@ -263,6 +264,10 @@ public:
 
     // Shared with the titles above the columns.
     static constexpr int numberWidth = 42, boxWidth = 300, arrowWidth = 40, margin = 10;
+    // Two lines (the Nueva's MATRIZ, 16-12-2026): number, source → destination; under them, the amount.
+    void setCompact (bool on) { compact = on; resized(); repaint(); }
+    bool isCompact() const noexcept { return compact; }
+    bool inUse() const;                 // a source or a destination chosen
 
 private:
     juce::Rectangle<float> liveBar() const;
@@ -271,7 +276,7 @@ private:
     Choice source, destination;
     Knob amount;
     float liveValue = 0.0f;
-    bool liveOn = false, flashing = false;
+    bool liveOn = false, flashing = false, compact = false;
     static inline int flashSlot = -1;
     static inline double flashAt = 0.0;
 };

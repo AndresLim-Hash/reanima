@@ -517,7 +517,7 @@ juce::String EditView::getTooltip()
         case SelStart:
         case SelEnd:       return P::u8 ("Borde de la selección: arrástralo para ajustarla (con Imán, a la rejilla; con Alt, libre).");
         case Hit:          return hoverHitIsCut ? P::u8 ("Golpe que corta el loop: clic lo apaga (deja de cortar y de reiniciar las envolventes con "
-                                                         "Por golpe). Doble clic en un hueco de esta franja añade uno. Lo mismo que en SAMPLE.")
+                                                         "Por golpe). Doble clic en un hueco de esta franja añade uno. Lo mismo que en la onda de SONIDO.")
                                                 : P::u8 ("Golpe apagado: clic lo vuelve a encender.");
         default:           return sample != nullptr ? P::u8 ("Rueda: zoom. Arrastra las líneas para el inicio, el fin, los fundidos y el bucle.") : juce::String();
     }
@@ -802,7 +802,7 @@ void EditView::paint (juce::Graphics& g)
     {
         const double len = std::max (1, sample->length);
         const double from = std::ceil ((first * len - gr.origin) / gr.step), to = ((first + shown) * len - gr.origin) / gr.step;
-        g.setFont (Theme::font (10.0f));
+        g.setFont (Theme::font (10.5f));
         float lastLabel = -1000.0f;
         for (double k = from; k <= to && k - from < 4000.0; k += 1.0)
         {
@@ -830,7 +830,7 @@ void EditView::paint (juce::Graphics& g)
         double step = 60;
         for (const double st : steps)
             if (shown * seconds / st <= 12.0) { step = st; break; }
-        g.setFont (Theme::font (10.0f));
+        g.setFont (Theme::font (10.5f));
         for (double t = std::ceil (first * seconds / step) * step; t <= (first + shown) * seconds; t += step)
         {
             const float x = xFor (t / seconds);
@@ -926,7 +926,7 @@ void EditView::paint (juce::Graphics& g)
         g.setColour (active ? colour.brighter (0.25f) : colour);
         g.fillRoundedRectangle (tab, 3.0f);
         g.setColour (Theme::well);
-        g.setFont (Theme::caps (9.5f));
+        g.setFont (Theme::caps (10.0f));
         g.drawText (names[m], tab, juce::Justification::centred);
     };
     if (loop)

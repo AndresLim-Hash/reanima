@@ -3,8 +3,8 @@
 #include "Look.h"
 #include <functional>
 
-// Guided tours over the real window: the quick guide of the whole plugin (header "?") and one guide per
-// tab (from the general "?" menu, see TabGuides). Each step dims everything except the control it
+// Guided tours over the real window: the welcome tour, the quick guide of the whole plugin and one guide per
+// page (all from the "?" menu, see TabGuides). Each step dims everything except the control it
 // talks about, outlines it with a slow pulse and explains it in a bubble placed beside it. The control
 // stays usable: clicks inside the outline reach it, so one learns by doing while the guide goes on. The
 // guide never changes a parameter itself. Esc closes it, the arrows move through it.
@@ -15,7 +15,7 @@ public:
     {
         juce::String title, text;
         std::function<juce::Rectangle<int>()> target;     // in the overlay's coordinates; empty: the whole window
-        int tab = -1;                                       // tab to show first, or -1
+        int tab = -1;                                       // page to show first, or -1
         int level = 0;                                      // 1 fundamentos, 2 aplicación práctica, 3 avanzado; 0: none
         juce::String action;                                // "Pruébalo": what to do with the control now
         juce::String tip;                                   // "Para empezar": a good first setting
@@ -25,13 +25,15 @@ public:
         // 08-12-2026: the line of the story (Reanima brings a sound back to life), above the text, in the tint. The
         // text under it says what the step is for, as before.
         juce::String motto;
+        juce::String view;          // 16-12-2026: what to open on the page (TabGuides: "editar", "lfo2", "master"...)
     };
 
     // The colour of each level (0: the quick guide): Fundamentos green, Práctica blue, Avanzado orange,
     // the plugin's own three accents.
     static juce::Colour levelColour (int level) noexcept;
 
-    explicit GuideOverlay (std::function<void (int)> showTab);
+    // showStep: before each step, the window shows its page and view (called for every step, also with no page).
+    explicit GuideOverlay (std::function<void (const Step&)> showStep);
 
     // Opens a tour (replacing the one shown, if any) from its first step.
     void start (std::vector<Step> steps, const juce::String& name, bool offerDontShow = false);
@@ -69,7 +71,7 @@ private:
     int firstOfLevel (int level) const noexcept;
 
     std::vector<Step> steps;
-    std::function<void (int)> showTab;
+    std::function<void (const Step&)> showTab;
     juce::String name;
     int current = 0;
     float pulse = 0.0f;
