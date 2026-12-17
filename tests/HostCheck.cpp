@@ -850,6 +850,92 @@ int recordRaw (juce::VST3PluginFormat& format, const juce::PluginDescription& de
     return 0;
 }
 
+// reinicio-latencia <vst3> (17-12-2026, the user: the valve, LIMITER or DIRECT cut the note held with ARP · SEQ on).
+// Those switches change the delay; Live restarts the plugin (setActive off and on: releaseResources, prepareToPlay).
+// A key held with the arpeggiator must go on sounding through each switch and its restart, without pressing it again.
+// The control: a restart that no delay change asked for still clears everything, as before.
+int latencyRestart (juce::VST3PluginFormat& format, const juce::PluginDescription& desc)
+{
+    auto p = open (format, desc, 48000.0, 64);
+    if (p == nullptr)
+        return 1;
+    p->prepareToPlay (48000.0, 64);
+    wait (2500);
+    const auto byName = [&] (const juce::String& name) -> juce::AudioProcessorParameter*
+    {
+        for (auto* param : p->getParameters())
+            if (param->getName (64) == name)
+                return param;
+        return nullptr;
+    };
+    auto* arpOn = byName ("Arp/Seq");
+    auto* valve = byName (juce::String::fromUTF8 ("Master Válvula"));
+    auto* limiter = byName ("Master Limitador");
+    check (arpOn != nullptr && valve != nullptr && limiter != nullptr, "encuentra Arp/Seq, Master Válvula y Master Limitador");
+    if (arpOn == nullptr || valve == nullptr || limiter == nullptr)
+        return 1;
+    arpOn->setValueNotifyingHost (1.0f);
+    wait (300);
+
+    juce::AudioBuffer<float> buffer (std::max (2, p->getTotalNumOutputChannels()), 64);
+    bool pressed = false, finite = true;
+    // plays `seconds` with the key held (pressed once, never released); the peak of the last half second
+    const auto run = [&] (double seconds)
+    {
+        const int blocks = (int) (seconds * 48000.0 / 64);
+        float lastPeak = 0.0f;
+        for (int b = 0; b < blocks; ++b)
+        {
+            buffer.clear();
+            juce::MidiBuffer midi;
+            if (! pressed)
+            {
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                pressed = true;
+            }
+            p->processBlock (buffer, midi);
+            if (b >= blocks - (int) (0.5 * 48000.0 / 64))
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        finite = finite && std::isfinite (buffer.getSample (ch, i));
+                        lastPeak = std::max (lastPeak, std::abs (buffer.getSample (ch, i)));
+                    }
+        }
+        return lastPeak;
+    };
+    const float before = run (1.5);
+    check (before > 0.01f, "la tecla sostenida suena con el arpegiador", juce::String (before, 4));
+    const int startLatency = p->getLatencySamples();
+    struct Step { const char* what; juce::AudioProcessorParameter* param; float value; };
+    const Step steps[] { { "encender la válvula", valve, 1.0f }, { "apagar LIMITER", limiter, 0.0f }, { "DIRECT", limiter, 1.0f },
+                         { "LIMITER", limiter, 0.5f }, { "apagar la válvula", valve, 0.0f } };
+    int lastLatency = startLatency;
+    for (const auto& step : steps)
+    {
+        step.param->setValueNotifyingHost (step.value);
+        run (0.1);
+        wait (300);                                   // the timer tells the host the new delay
+        const int latency = p->getLatencySamples();
+        // as Live does when the delay changes
+        p->releaseResources();
+        p->prepareToPlay (48000.0, 64);
+        const float after = run (1.0);
+        check (after > 0.01f, juce::String ("sigue sonando sin volver a pulsar tras ") + step.what + " y el reinicio del host",
+               juce::String (lastLatency) + " -> " + juce::String (latency) + " muestras, pico " + juce::String (after, 4));
+        lastLatency = latency;
+    }
+    check (finite, "todo es un número finito");
+    // control: a restart nobody asked for (same rate) clears the held key, as before
+    p->releaseResources();
+    p->prepareToPlay (48000.0, 64);
+    const float control = run (1.0);
+    check (control < 1.0e-4f, "control: un reinicio sin cambio de retardo lo limpia todo, como antes", juce::String (control, 5));
+    p->releaseResources();
+    std::printf ("%s\n", failures == 0 ? "REINICIO OK" : "REINICIO CON FALLOS");
+    return failures == 0 ? 0 : 1;
+}
+
 int compatOpen (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, const juce::File& folder)
 {
     auto files = folder.findChildFiles (juce::File::findFiles, false, "*.state");
@@ -953,6 +1039,8 @@ int main (int argc, char* argv[])
         return recordRaw (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
     if (argc > 3 && juce::String (argv[2]) == "compat-diag")
         return compatDiag (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
+    if (argc > 2 && juce::String (argv[2]) == "reinicio-latencia")
+        return latencyRestart (format, desc);
     if (argc > 3 && juce::String (argv[2]) == "compat-abrir")
         return compatOpen (format, desc, juce::File (juce::String::fromUTF8 (argv[3])));
     if (argc > 4 && juce::String (argv[2]) == "resistencia")
@@ -966,7 +1054,8 @@ int main (int argc, char* argv[])
         // The MASTER stage (since 24-11-2026): its linear-phase oversampling (38 samples at 48 kHz) and the true peak
         // limiter's reading between the samples and lookahead (32 + 72): 142 samples, reported once the rate is known.
         p->prepareToPlay (48000.0, 512);
-        check (p->getLatencySamples() == 142, "latencia declarada (la etapa MASTER, 2,96 ms a 48 kHz)", juce::String (p->getLatencySamples()) + " muestras");
+        // since 3.3 (14-12-2026) only what is on: by default the limiter alone, 104 samples (2,17 ms); the valve adds 38
+        check (p->getLatencySamples() == 104, "latencia declarada (el limitador de MASTER, 2,17 ms a 48 kHz)", juce::String (p->getLatencySamples()) + " muestras");
         p->releaseResources();
         // one input: the sidechain (the key of another track), auxiliary for the host
         const auto* in = p->getBus (true, 0);

@@ -437,6 +437,14 @@ private:
     // the output stage in the path: 1 Modo directo, 2 the valve's oversampling, 4 the limiter's lookahead (14-12-2026:
     // off, they add no delay). masterNow: the audio thread's; masterShownKey: the one the host was told.
     int masterNow = 4, masterShownKey = -1;
+    // a restart of the host that only follows our own delay change keeps what plays (prepareToPlay, 17-12-2026)
+    std::atomic<int> latencyToldAt { 0 };
+    std::atomic<juce::uint32> latencyToldTime { 0 };
+    double preparedRate = 0.0;
+    int preparedBlock = 0;
+public:
+    std::atomic<int> restartsKept { 0 };        // how many (tests)
+private:
     static int masterKey (bool direct, bool valveOn, bool limiterOn) noexcept { return (direct ? 1 : 0) | (valveOn ? 2 : 0) | (limiterOn ? 4 : 0); }
     int masterLatencyFor (int key) const noexcept
     {

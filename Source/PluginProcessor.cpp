@@ -215,6 +215,21 @@ void ReanimaProcessor::applySectionBypass (ParamSnapshot& p, int numSamples) noe
 
 void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    // 17-12-2026, the user: switching the valve, LIMITER or DIRECT cut the note being held with ARP · SEQ on, and the key
+    // had to be pressed again. The delay those switches change is told to the host (timerCallback), and Live answers by
+    // restarting the plugin: this call. When that restart only follows our own delay change (same rate and block size,
+    // in real time, within a few seconds), everything that plays is kept: the keys held, the arpeggio, the voices and the
+    // MASTER stage on its way from one delay to the other. Any other restart clears everything, as before.
+    const bool ownDelayChange = latencyToldAt.exchange (0) != 0
+                             && juce::Time::getMillisecondCounter() - latencyToldTime.load() < 5000
+                             && preparedRate == sampleRate && samplesPerBlock <= preparedBlock && ! isNonRealtime();
+    if (ownDelayChange)
+    {
+        ++restartsKept;
+        return;
+    }
+    preparedRate = sampleRate;
+    preparedBlock = samplesPerBlock;
     sideRate.store (sampleRate);
     // Room for the blocks of an export too: some hosts render offline in blocks far larger than they announced
     // (with 4096, a bounce in blocks of 8192 played Impronta and the Sidechain source without their sidechain).
@@ -308,7 +323,13 @@ void ReanimaProcessor::timerCallback()
     if (const int key = masterKeyFromParams(); key != masterShownKey)
     {
         masterShownKey = key;
-        setLatencySamples (masterLatencyFor (key));
+        const int delay = masterLatencyFor (key);
+        if (delay != getLatencySamples())
+        {
+            latencyToldTime.store (juce::Time::getMillisecondCounter());
+            latencyToldAt.store (1);         // the host may restart the plugin now (prepareToPlay keeps what plays)
+        }
+        setLatencySamples (delay);
     }
 
     // Creates effect modules for newly chosen rack types (never on the audio thread).
