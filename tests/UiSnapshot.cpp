@@ -2013,7 +2013,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
         shot ("arp_seq_preset");
         {
             auto* menu = presetMenu ("Presets de ARP");
-            check (menu != nullptr && menu->getText() == PatternPresets::arp()[21].name && menu->getNumItems() == 200
+            check (menu != nullptr && menu->getText() == PatternPresets::arp()[21].name && menu->getNumItems() == (int) PatternPresets::arp().size()
                        && menu->getTooltip().contains (PatternPresets::arp()[21].why),
                    P::u8 ("ARP · SEQ: el menú de presets está en su pestaña y muestra el elegido"), menu != nullptr ? menu->getText() + ", " + juce::String (menu->getNumItems()) + " presets" : "no está");
             // two submenus, Arpegiador and Secuenciador, each with its categories and 100 presets
@@ -2027,8 +2027,34 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
                             n += in.getItem().itemID != 0 ? 1 : 0;
                     tops.add (it.getItem().text.upToFirstOccurrenceOf ("  (", false, false) + " " + juce::String (n));
                 }
-            check (tops.joinIntoString (", ") == "Arpegiador 100, Secuenciador 100",
-                   P::u8 ("ARP · SEQ: el menú se divide en Arpegiador y Secuenciador, con 100 presets cada uno"), tops.joinIntoString (", "));
+            check (tops.joinIntoString (", ") == "Arpegiador 122, Secuenciador 222",
+                   P::u8 ("ARP · SEQ: el menú se divide en Arpegiador y Secuenciador (122 y 222 presets desde los géneros del 17-12-2026)"), tops.joinIntoString (", "));
+            // 17-12-2026: in each, the first categories as they were, then Urbano and Electrónica with the genres
+            juce::StringArray inner;
+            if (menu != nullptr)
+                for (juce::PopupMenu::MenuItemIterator it (*menu->getRootMenu()); it.next();)
+                    if (auto* sub = it.getItem().subMenu.get())
+                    {
+                        juce::StringArray names;
+                        for (juce::PopupMenu::MenuItemIterator in (*sub); in.next();)
+                            if (in.getItem().subMenu != nullptr)
+                            {
+                                auto n = in.getItem().text.upToFirstOccurrenceOf ("  (", false, false);
+                                if (n == "Urbano" || n == P::u8 ("Electrónica"))
+                                {
+                                    int genres = 0;
+                                    for (juce::PopupMenu::MenuItemIterator g (*in.getItem().subMenu); g.next();)
+                                        genres += g.getItem().subMenu != nullptr ? 1 : 0;
+                                    n << " " << genres;
+                                }
+                                names.add (n);
+                            }
+                        inner.add (names.joinIntoString ("|"));
+                    }
+            const bool genresIn = inner.size() == 2 && inner[0].endsWith (P::u8 ("|Urbano 10|Electrónica 9")) && inner[1].endsWith (P::u8 ("|Urbano 10|Electrónica 9"))
+                                  && inner[0].startsWith ("Arpegios|") && inner[1].startsWith ("Bajos|");
+            check (genresIn, P::u8 ("ARP · SEQ: las categorías de antes siguen igual y detrás van Urbano (10 géneros) y Electrónica (9)"),
+                   inner.joinIntoString ("  //  "));
         }
         set (P::ArpOn, 0.0f);
         p.setSeqPattern (StepSeq::Pattern());

@@ -198,6 +198,7 @@ struct ArpBuilder
     ArpBuilder& swing (float s)                        { p.swing = s; return *this; }
     ArpBuilder& gate (float g)                         { p.gate = g; return *this; }
     ArpBuilder& why (const char* text)                 { p.why = juce::String::fromUTF8 (text); return *this; }
+    ArpBuilder& group (const char* g)                  { p.group = juce::String::fromUTF8 (g); return *this; }
 };
 
 // Estilo, Dirección and Ritmo in the order of their parameters' choices
@@ -211,6 +212,7 @@ std::vector<ArpPreset> makeArp()
     const auto add = [&list] (ArpBuilder& b) { list.push_back (b.p); };
 
    #include "PatternPresetsArp.inc"
+   #include "PatternPresetsGeneros.inc"     // 17-12-2026: 144 by genre, after the 200 (their places stay)
     return list;
 }
 }

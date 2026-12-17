@@ -177,7 +177,7 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
     addAndMakeVisible (search);
 
     listenButton.setButtonText (u8 ("Escuchar"));
-    listenButton.setTooltip (u8 ("Al seleccionar un archivo, se oye tal cual (sus primeros 15 s, a -6 dB), sin cambiar el sample cargado. "
+    listenButton.setTooltip (u8 ("Al seleccionar un archivo, se oye tal cual (sus primeros 15 s, al volumen de la barra de al lado), sin cambiar el sample cargado. "
                                  "Doble clic o Intro lo carga."));
     listenButton.setClickingTogglesState (true);
     listenButton.setToggleState (listen, juce::dontSendNotification);
@@ -189,6 +189,39 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
             proc.stopPreview();
     };
     addAndMakeVisible (listenButton);
+
+    // 17-12-2026: the preview's volume (the user asked for one, well in sight): -48 dB to +6 dB, silence at the left end
+    volumeLabel.setText (u8 ("Volumen"), juce::dontSendNotification);
+    volumeLabel.setFont (Theme::font (15.0f, true));
+    volumeLabel.setColour (juce::Label::textColourId, Theme::text);
+    volumeLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (volumeLabel);
+    volumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    volumeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 66, 22);
+    volumeSlider.setRange (0.0, 1.0, 0.0);
+    volumeSlider.setColour (juce::Slider::trackColourId, Theme::accent);
+    volumeSlider.textFromValueFunction = [] (double v)
+    {
+        const float db = volumeDb (v);
+        return db <= -99.0f ? juce::String::fromUTF8 ("Silencio") : juce::String (db, 1) + " dB";
+    };
+    volumeSlider.valueFromTextFunction = [] (const juce::String& t)
+    {
+        const auto db = juce::jlimit (-48.0, 6.0, t.retainCharacters ("-0123456789.,").replaceCharacter (',', '.').getDoubleValue());
+        return t.containsIgnoreCase ("sil") ? 0.0 : (db + 48.0) / 54.0;
+    };
+    const double defaultPosition = 42.0 / 54.0;      // -6 dB, the level the preview always had
+    volumeSlider.setDoubleClickReturnValue (true, defaultPosition);
+    volumeSlider.setValue (juce::jlimit (0.0, 1.0, prefs().getDoubleValue ("browserPreviewVolume", defaultPosition)), juce::dontSendNotification);
+    volumeSlider.setTooltip (u8 ("Volumen de la preescucha: lo fuerte que se oye cada archivo al seleccionarlo, de silencio a +6 dB "
+                                 "(doble clic: -6 dB). Solo cambia la preescucha, no el sample cargado ni la salida de Reanima. Se recuerda en todos los proyectos."));
+    volumeSlider.onValueChange = [this]
+    {
+        proc.setPreviewVolumeDb (volumeDb (volumeSlider.getValue()));
+        prefs().setValue ("browserPreviewVolume", volumeSlider.getValue());
+    };
+    proc.setPreviewVolumeDb (volumeDb (volumeSlider.getValue()));
+    addAndMakeVisible (volumeSlider);
 
     closeButton.onClick = [this] { proc.stopPreview(); if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
@@ -1176,6 +1209,9 @@ void SampleBrowser::resized()
     bottom.removeFromRight (6);
     listenButton.setBounds (bottom.removeFromRight (90));
     bottom.removeFromRight (6);
+    volumeSlider.setBounds (bottom.removeFromRight (220));
+    volumeLabel.setBounds (bottom.removeFromRight (64));
+    bottom.removeFromRight (10);
     latestButton.setBounds (bottom.removeFromRight (180));
     bottom.removeFromRight (6);
     errorsButton.setBounds (bottom.removeFromRight (110));

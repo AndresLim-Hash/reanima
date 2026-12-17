@@ -2426,6 +2426,7 @@ void ReanimaProcessor::mixPreview (juce::AudioBuffer<float>& buffer) noexcept
         previewPlaying = fresh;
         previewPos = 0.0;
         previewGain = 1.0f;
+        previewVolumeNow = previewVolume.load (std::memory_order_relaxed);     // a new file starts at the bar's volume
     }
     if (previewPlaying == nullptr || buffer.getNumChannels() < 2)
     {
@@ -2437,6 +2438,7 @@ void ReanimaProcessor::mixPreview (juce::AudioBuffer<float>& buffer) noexcept
     const double step = previewPlaying->rate / std::max (1.0, getSampleRate());
     const float fade = 1.0f / (float) std::max (1.0, 0.005 * getSampleRate());
     const bool stopping = previewStop.load (std::memory_order_acquire);
+    const float volume = previewVolume.load (std::memory_order_relaxed);
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getWritePointer (1);
     const float* l = a.getReadPointer (0);
@@ -2451,7 +2453,8 @@ void ReanimaProcessor::mixPreview (juce::AudioBuffer<float>& buffer) noexcept
         }
         if (stopping || k + (int) (0.005 * previewPlaying->rate) >= length)
             previewGain = std::max (0.0f, previewGain - fade);
-        const float f = (float) (previewPos - k), g = 0.5f * previewGain;      // -6 dB
+        previewVolumeNow += 0.002f * (volume - previewVolumeNow);              // ~10 ms glide
+        const float f = (float) (previewPos - k), g = previewVolumeNow * previewGain;      // the bar's volume (-6 dB by default)
         L[i] += g * (l[k] + f * (l[k + 1] - l[k]));
         R[i] += g * (r[k] + f * (r[k + 1] - r[k]));
         previewPos += step;

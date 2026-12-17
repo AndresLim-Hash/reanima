@@ -104,6 +104,10 @@ private:
     } sourceModel { *this };
 
     juce::TextButton upButton { juce::String::fromUTF8 ("\xe2\x86\x91") }, closeButton { "Cerrar" }, listenButton;
+    // 17-12-2026: the preview's volume, beside Escuchar (0: silence, 1: +6 dB; saved for every project)
+    juce::Slider volumeSlider;
+    juce::Label volumeLabel;
+    static float volumeDb (double position) noexcept { return position <= 0.0 ? -100.0f : (float) (-48.0 + 54.0 * position); }
     // 29-11-2026: whatever Live hands over when a sample of its Splice tab is dragged onto a plug-in, what it downloads
     // lands in a folder of Splice that this browser reads: the newest of them loads with one click.
     juce::TextButton latestButton;

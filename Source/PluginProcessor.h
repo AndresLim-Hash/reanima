@@ -256,6 +256,8 @@ public:
     void stopPreview() noexcept { ++previewRequest; previewStop.store (true, std::memory_order_release); }
     bool isPreviewDecoding() const noexcept { return previewDecoding.load() > 0; }
     bool isPreviewing() const noexcept { return previewOn.load (std::memory_order_acquire); }
+    // 17-12-2026: the preview's volume, in dB (the browser's bar; -48 or less is silence). Default -6 dB, as it always was.
+    void setPreviewVolumeDb (float db) noexcept { previewVolume.store (db <= -48.0f ? 0.0f : juce::Decibels::decibelsToGain (db), std::memory_order_relaxed); }
 
     // The key (message thread). What the sample says (its name, else its sound: worked out in the background
     // after each load), what the notes played say, and the one in use: by hand, or the estimate of the chosen
@@ -629,6 +631,8 @@ private:
     PreviewClip* previewPlaying = nullptr;      // audio thread
     double previewPos = 0.0;
     float previewGain = 0.0f;
+    std::atomic<float> previewVolume { 0.5f };     // linear, set by the browser's bar
+    float previewVolumeNow = 0.5f;                 // audio thread: glides to previewVolume (no clicks while dragging)
     std::atomic<bool> previewStop { false }, previewOn { false };
     std::atomic<int> previewRequest { 0 }, previewDecoding { 0 };
     juce::ThreadPool previewPool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima preview") };

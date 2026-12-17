@@ -5795,6 +5795,61 @@ void auditBrowser()
     }
     check (proc.isPreviewing(), "Escucha previa: un archivo tras otro, sin cortes ni acumulación", "");
     proc.stopPreview();
+    // 17-12-2026: the browser's Volumen bar. A file heard at -6 dB (the default), at 0 dB, at +6 dB and silenced: the
+    // level follows the bar, and moving it while a file plays glides (no step between two samples bigger than the tone's own).
+    {
+        const auto levelAt = [&] (float db)
+        {
+            proc.setPreviewVolumeDb (db);
+            proc.previewFile (tone);
+            ready();
+            double peak = 0.0;
+            for (int b = 0; b < 40; ++b)
+            {
+                buf.clear();
+                proc.processBlock (buf, none);
+                if (b >= 20)
+                    peak = std::max (peak, (double) buf.getMagnitude (0, 0, 256));
+            }
+            proc.stopPreview();
+            for (int b = 0; b < 20; ++b)
+            {
+                buf.clear();
+                proc.processBlock (buf, none);
+            }
+            return peak;
+        };
+        const double minus6 = levelAt (-6.0f), zero = levelAt (0.0f), plus6 = levelAt (6.0f), silent = levelAt (-100.0f);
+        // relative to the default (-6 dB): what follows the preview in the output (its fixed level) is the same for all
+        const auto dbOf = [&] (double x) { return juce::Decibels::gainToDecibels (x / std::max (1.0e-9, minus6)) - 6.0; };
+        const bool follows = std::abs (dbOf (zero)) < 0.3 && std::abs (dbOf (plus6) - 6.0) < 0.3 && silent < 1.0e-6 && minus6 > 0.05;
+        // a jump from -30 dB to +6 dB while it plays: the largest step between samples stays near the tone's own at +6 dB
+        proc.setPreviewVolumeDb (-30.0f);
+        proc.previewFile (tone);
+        ready();
+        double worstStep = 0.0;
+        float last = 0.0f;
+        for (int b = 0; b < 60; ++b)
+        {
+            if (b == 25)
+                proc.setPreviewVolumeDb (6.0f);
+            buf.clear();
+            proc.processBlock (buf, none);
+            for (int i = 0; i < 256; ++i)
+            {
+                const float v = buf.getSample (0, i);
+                if (b >= 20)
+                    worstStep = std::max (worstStep, (double) std::abs (v - last));
+                last = v;
+            }
+        }
+        proc.stopPreview();
+        const double toneStep = minus6 * 4.0 * 2.0 * juce::MathConstants<double>::pi * 440.0 / rate;   // the +6 dB tone (12 dB over -6) largest step
+        proc.setPreviewVolumeDb (-6.0f);
+        check (follows && worstStep < toneStep * 1.1, "Escucha previa: la barra Volumen manda (-6, 0 y +6 dB, silencio) y moverla no da saltos",
+               juce::String (dbOf (minus6), 1) + " / " + juce::String (dbOf (zero), 1) + " / " + juce::String (dbOf (plus6), 1) + " dB, silencio "
+                   + juce::String (silent, 6) + "; mayor salto " + juce::String (worstStep, 4) + " (el tono " + juce::String (toneStep, 4) + ")");
+    }
     // Many rows in a row (the arrow keys held), then a stop while the last is still being read: nothing sounds after it,
     // and the message thread never waits for a file.
     {
@@ -9213,8 +9268,9 @@ void auditSectionBypass()
 
 void auditPatternPresets()
 {
-    title ("Presets de STEP FX y ARP · SEQ (250 + 200) y guardado en dos versiones");
-    const int nFx = 250, nArp = 200;
+    title ("Presets de STEP FX y ARP · SEQ (250 + 344) y guardado en dos versiones");
+    // 17-12-2026: 200 + 144 by genre (122 Arp, 222 Seq: the genres bring 22 of chords to the Arpegiador)
+    const int nFx = 250, nArp = 344, nArpOld = 200, nArpMode = 122;
     const double rate = 48000.0;
     const auto setP = [] (ReanimaProcessor& p, int index, float v)
     {
@@ -9272,11 +9328,130 @@ void auditPatternPresets()
         for (const auto& p : fxList)
             described = described && p.why.length() > 20;
         check (described, "Cada preset de STEP FX y de ARP · SEQ tiene su descripción", "");
-        check (seqs == nArp / 2, "ARP · SEQ: tantos de Arp como de Seq", juce::String (nArp - seqs) + " Arp, " + juce::String (seqs) + " Seq");
+        check (seqs == nArp - nArpMode, "ARP · SEQ: 122 de Arp y 222 de Seq", juce::String (nArp - seqs) + " Arp, " + juce::String (seqs) + " Seq");
         check ((int) arpList.size() == nArp && names.size() == nArp && sets.size() == nArp,
-               "ARP · SEQ: 200 presets, nombres y ajustes distintos",
+               "ARP · SEQ: 344 presets, nombres y ajustes distintos",
                juce::String ((int) arpList.size()) + " presets, " + juce::String (names.size()) + " nombres, " + juce::String (sets.size()) + " distintos, "
                    + juce::String (categories.size()) + " categorías, " + juce::String (rates) + " de 12 ritmos");
+        // 17-12-2026: the first 200 keep their place and have no family; the 144 by genre are all after them, in
+        // Urbano or Electrónica, in 19 categories none of which is a name of the first ones
+        juce::StringArray oldCategories, genreCategories;
+        bool placed = true;
+        for (int i = 0; i < (int) arpList.size(); ++i)
+        {
+            const auto& a = arpList[(size_t) i];
+            if (i < nArpOld)
+            {
+                placed = placed && a.group.isEmpty();
+                oldCategories.addIfNotAlreadyThere (a.category);
+            }
+            else
+            {
+                placed = placed && (a.group == "Urbano" || a.group == juce::String::fromUTF8 ("Electrónica"));
+                genreCategories.addIfNotAlreadyThere (a.category);
+            }
+        }
+        bool apart = true;
+        for (const auto& c : genreCategories)
+            apart = apart && ! oldCategories.contains (c);
+        check (placed && apart && genreCategories.size() == 19, "ARP · SEQ: los 200 primeros en su sitio y sin familia; 144 por géneros en Urbano y Electrónica, 19 géneros",
+               juce::String (genreCategories.size()) + " géneros");
+    }
+
+    // --- 17-12-2026: each genre preset played by the step engine with the DAW at 90 and at 150 BPM, two bars: every
+    // note where its step (and its repeats) say, with the step's velocity and note in the key, and every note ended.
+    // Those with Probabilidad: no more notes than drawn, and some.
+    {
+        int exact = 0, chancy = 0, chancyOk = 0, ended = 0, played = 0;
+        juce::String firstBad;
+        for (int i = nArpOld; i < (int) arpList.size(); ++i)
+        {
+            const auto& a = arpList[(size_t) i];
+            bool chance = false;
+            for (int k = 0; k < a.pattern.length[StepSeq::Chance]; ++k)
+                chance = chance || a.pattern.at (StepSeq::Chance, k) < 0.999f;
+            bool allGood = true;
+            for (const double bpm : { 90.0, 150.0 })
+            {
+                StepSeq::Settings s;
+                s.on = true;
+                s.seq = a.mode == 1;
+                s.style = a.style;
+                s.direction = a.direction;
+                s.octaves = a.octaves;
+                s.stepBeats = StepSeq::rateBeats (a.rate);
+                s.swing = a.swing / 100.0f;
+                s.gate = a.gate / 100.0f;
+                s.keyRoot = 9;
+                s.keyScale = StepSeq::ScaleMinor;
+                StepSeq::Player player;
+                player.prepare (rate);
+                const std::initializer_list<int> keys = { 57, 60, 64 };
+                const std::initializer_list<int> one = { 57 };
+                const double bars = 2.0;
+                const auto events = runArp (player, s, a.pattern, s.seq ? one : keys, bars * 4.0 * 60.0 / bpm + 1.5, true, bpm, 0,
+                                           (juce::int64) ((bars * 4.0 * 60.0 / bpm + 0.5) * rate));     // let go, then every note must end
+                const auto ons = onsOf (events);
+                ended += balanced (events) ? 1 : 0;
+                // what the pattern says, in the first two bars
+                struct Want { juce::int64 at; int note; int velocity; };
+                std::vector<Want> want;
+                const double stepSamples = s.stepBeats * 60.0 / bpm * rate;
+                const int steps = (int) std::llround (bars * 4.0 / s.stepBeats);
+                for (int k = 0; k < steps; ++k)
+                {
+                    const auto lane = [&] (int l) { return a.pattern.at (l, k % a.pattern.length[(size_t) l]); };
+                    if (lane (StepSeq::On) < 0.5f)
+                        continue;
+                    const int reps = (int) lane (StepSeq::Ratchet);
+                    const double start = k * stepSamples + ((k & 1) != 0 ? s.swing * stepSamples / 3.0 : 0.0);
+                    const int degrees = (int) lane (StepSeq::Note), octave = (int) lane (StepSeq::Octave);
+                    for (int r = 0; r < reps; ++r)
+                    {
+                        const auto at = (juce::int64) std::llround (start + r * stepSamples / reps);
+                        if (s.seq)
+                            want.push_back ({ at, StepSeq::moveInKey (57, degrees, 9, (int) StepSeq::ScaleMinor) + 12 * octave, (int) lane (StepSeq::Velocity) });
+                        else
+                            for (const int k2 : keys)
+                                want.push_back ({ at, StepSeq::moveInKey (k2, degrees, 9, (int) StepSeq::ScaleMinor) + 12 * octave, (int) lane (StepSeq::Velocity) });
+                    }
+                }
+                const auto end = (juce::int64) std::llround (steps * stepSamples);
+                std::vector<ArpEvent> got;
+                for (const auto& e : ons)
+                    if (e.at < end - 2)
+                        got.push_back (e);
+                if (chance)
+                {
+                    allGood = allGood && ! got.empty() && got.size() <= want.size();
+                    continue;
+                }
+                bool same = got.size() == want.size();
+                for (size_t n = 0; same && n < want.size(); ++n)
+                {
+                    bool found = false;
+                    for (const auto& g : got)
+                        found = found || (std::abs (g.at - want[n].at) <= 2 && g.note == want[n].note && g.velocity == want[n].velocity);
+                    same = found;
+                }
+                allGood = allGood && same;
+                if (! same && firstBad.isEmpty())
+                    firstBad = a.category + " / " + a.name + " a " + juce::String (bpm, 0) + " BPM: " + juce::String ((int) got.size()) + " notas, se esperaban "
+                               + juce::String ((int) want.size());
+            }
+            ++played;
+            if (chance)
+            {
+                ++chancy;
+                chancyOk += allGood ? 1 : 0;
+            }
+            else
+                exact += allGood ? 1 : 0;
+        }
+        check (exact + chancyOk == played && played == nArp - nArpOld,
+               "ARP · SEQ por géneros: cada preset toca sus notas, silencios, acentos y repeticiones donde dice, a 90 y a 150 BPM",
+               juce::String (exact) + " exactos, " + juce::String (chancyOk) + "/" + juce::String (chancy) + " con Probabilidad" + (firstBad.isEmpty() ? juce::String() : "; " + firstBad));
+        check (ended == 2 * played, "ARP · SEQ por géneros: todas las notas terminan", juce::String (ended) + "/" + juce::String (2 * played));
     }
 
     // --- set and found again, also after the project's state goes to another instance

@@ -2299,11 +2299,32 @@ public:
             {
                 juce::PopupMenu modeMenu;
                 int n = 0;
+                // 17-12-2026: the genre presets go one level deeper, under their family (Urbano, Electrónica), after
+                // the first categories: the same order the arrows walk
+                std::vector<std::pair<juce::String, std::pair<juce::PopupMenu, int>>> groups;
                 for (auto& [category, menu] : categoryMenus (mode))
                 {
                     n += menu.getNumItems();
-                    modeMenu.addSubMenu (category + "  (" + juce::String (menu.getNumItems()) + ")", menu);
+                    const auto title = category + "  (" + juce::String (menu.getNumItems()) + ")";
+                    const auto group = groupOf (category, mode);
+                    if (group.isEmpty())
+                    {
+                        modeMenu.addSubMenu (title, menu);
+                        continue;
+                    }
+                    auto it = std::find_if (groups.begin(), groups.end(), [&] (const auto& g) { return g.first == group; });
+                    if (it == groups.end())
+                    {
+                        groups.push_back ({ group, {} });
+                        it = groups.end() - 1;
+                    }
+                    it->second.first.addSubMenu (title, menu);
+                    it->second.second += menu.getNumItems();
                 }
+                if (! groups.empty())
+                    modeMenu.addSeparator();
+                for (auto& [group, menu] : groups)
+                    modeMenu.addSubMenu (group + "  (" + juce::String (menu.second) + ")", menu.first);
                 root->addSubMenu ((mode == 0 ? P::u8 ("Arpegiador") : P::u8 ("Secuenciador")) + "  (" + juce::String (n) + ")", modeMenu);
             }
         }
@@ -2378,6 +2399,14 @@ private:
     juce::String nameOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].name : PatternPresets::arp()[(size_t) i].name; }
     juce::String categoryOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].category : PatternPresets::arp()[(size_t) i].category; }
     juce::String whyOf (int i) const { return kind == StepFxPresets ? PatternPresets::stepFx()[(size_t) i].why : PatternPresets::arp()[(size_t) i].why; }
+    // the family of an ARP · SEQ category in a mode (empty: a category of the first 200, straight in the mode's menu)
+    static juce::String groupOf (const juce::String& category, int mode)
+    {
+        for (const auto& a : PatternPresets::arp())
+            if (a.mode == mode && a.category == category)
+                return a.group;
+        return {};
+    }
     int current() const { return kind == StepFxPresets ? proc.currentStepFxPreset() : proc.currentArpPreset(); }
 
     void choose (int index)
