@@ -195,9 +195,9 @@ void WaveformView::Playheads::update()
 
 juce::Colour WaveformView::Playheads::colourFor (int slice) const
 {
-    static const juce::Colour colours[] = { Theme::accent, Theme::accent2, Theme::good, Theme::warning,
+    const juce::Colour colours[] = { Theme::accent, Theme::accent2, Theme::good, Theme::warning,
                                             juce::Colour (0xffd38bff), juce::Colour (0xffff6f91) };
-    return slice < 0 ? juce::Colours::white : colours[(size_t) slice % std::size (colours)];
+    return slice < 0 ? (Theme::isDayMode() ? Theme::text : juce::Colours::white) : colours[(size_t) slice % std::size (colours)];
 }
 
 void WaveformView::Playheads::paint (juce::Graphics& gfx)

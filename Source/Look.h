@@ -7,27 +7,115 @@
 // One colour per job: blue for the sound, orange for envelopes, green for modulation, violet for effects.
 namespace Theme
 {
-const juce::Colour bg        { 0xff0c0e12 };
-const juce::Colour panelTop  { 0xff1c2029 };
-const juce::Colour panel     { 0xff151820 };
-const juce::Colour panelEdge { 0xff2b313d };
-const juce::Colour well      { 0xff08090c };
-const juce::Colour text      { 0xffe6eaf1 };
-const juce::Colour dim       { 0xff8b94a6 };
-const juce::Colour accent    { 0xff3fc8ff };
-const juce::Colour accent2   { 0xffff9a3c };
-const juce::Colour good      { 0xff7be08a };
-const juce::Colour violet    { 0xffb79bff };
-const juce::Colour teal      { 0xff4fd8c4 };      // module colours (see docs/colores_modulos.md)
-const juce::Colour pink      { 0xffff86b4 };
-const juce::Colour silver    { 0xffc3cddd };
-const juce::Colour warning   { 0xffffd257 };
-const juce::Colour danger    { 0xffff4d4d };
+// Two palettes with the same idea (20-12-2026, the user: «modo día», a light version for bright rooms): the night one, dark
+// (the original), and the day one, light backgrounds with the same hues made deeper so lines and text read on them.
+// The colours below are the ones in use now: switching the mode (setDayMode) changes them all, and the editor repaints.
+struct Palette
+{
+    juce::Colour bg, panelTop, panel, panelEdge, well, text, dim,
+                 accent, accent2, good, violet, teal, pink, silver, warning, danger,
+                 knobTop, knobTopHot, knobBottom, knobEdge;          // the knob's cap
+};
+
+inline const Palette& nightPalette()
+{
+    static const Palette p { juce::Colour (0xff0c0e12), juce::Colour (0xff1c2029), juce::Colour (0xff151820), juce::Colour (0xff2b313d),
+                             juce::Colour (0xff08090c), juce::Colour (0xffe6eaf1), juce::Colour (0xff8b94a6),
+                             juce::Colour (0xff3fc8ff), juce::Colour (0xffff9a3c), juce::Colour (0xff7be08a), juce::Colour (0xffb79bff),
+                             juce::Colour (0xff4fd8c4), juce::Colour (0xffff86b4), juce::Colour (0xffc3cddd), juce::Colour (0xffffd257),
+                             juce::Colour (0xffff4d4d),
+                             juce::Colour (0xff303744), juce::Colour (0xff3a4252), juce::Colour (0xff171a21), juce::Colour (0x8c000000) };
+    return p;
+}
+
+inline const Palette& dayPalette()
+{
+    static const Palette p { juce::Colour (0xffe6e9ef), juce::Colour (0xfffbfcfd), juce::Colour (0xfff2f4f7), juce::Colour (0xffc3cad5),
+                             juce::Colour (0xffdbe0e8), juce::Colour (0xff161a22), juce::Colour (0xff586274),
+                             juce::Colour (0xff0a8ed4), juce::Colour (0xffe06c12), juce::Colour (0xff2c9a45), juce::Colour (0xff7552d6),
+                             juce::Colour (0xff0e9a87), juce::Colour (0xffd63f7c), juce::Colour (0xff687287), juce::Colour (0xffbf8a00),
+                             juce::Colour (0xffd62828),
+                             juce::Colour (0xfffdfdfe), juce::Colour (0xffffffff), juce::Colour (0xffcfd5de), juce::Colour (0x59000000) };
+    return p;
+}
+
+inline juce::Colour bg        = nightPalette().bg;
+inline juce::Colour panelTop  = nightPalette().panelTop;
+inline juce::Colour panel     = nightPalette().panel;
+inline juce::Colour panelEdge = nightPalette().panelEdge;
+inline juce::Colour well      = nightPalette().well;
+inline juce::Colour text      = nightPalette().text;
+inline juce::Colour dim       = nightPalette().dim;
+inline juce::Colour accent    = nightPalette().accent;
+inline juce::Colour accent2   = nightPalette().accent2;
+inline juce::Colour good      = nightPalette().good;
+inline juce::Colour violet    = nightPalette().violet;
+inline juce::Colour teal      = nightPalette().teal;      // module colours (see docs/colores_modulos.md)
+inline juce::Colour pink      = nightPalette().pink;
+inline juce::Colour silver    = nightPalette().silver;
+inline juce::Colour warning   = nightPalette().warning;
+inline juce::Colour danger    = nightPalette().danger;
+inline juce::Colour knobTop    = nightPalette().knobTop;
+inline juce::Colour knobTopHot = nightPalette().knobTopHot;
+inline juce::Colour knobBottom = nightPalette().knobBottom;
+inline juce::Colour knobEdge   = nightPalette().knobEdge;
+
+inline bool& dayModeFlag() { static bool day = false; return day; }
+inline bool isDayMode() noexcept { return dayModeFlag(); }
+// Bumped at every switch: what keeps a drawing as an image draws it again.
+inline int& generation() { static int g = 0; return g; }
+
+inline std::array<juce::Colour*, 20> liveColours()
+{
+    return { &bg, &panelTop, &panel, &panelEdge, &well, &text, &dim, &accent, &accent2, &good, &violet, &teal, &pink, &silver,
+             &warning, &danger, &knobTop, &knobTopHot, &knobBottom, &knobEdge };
+}
+inline std::array<juce::Colour, 20> coloursOf (const Palette& p)
+{
+    return { p.bg, p.panelTop, p.panel, p.panelEdge, p.well, p.text, p.dim, p.accent, p.accent2, p.good, p.violet, p.teal, p.pink,
+             p.silver, p.warning, p.danger, p.knobTop, p.knobTopHot, p.knobBottom, p.knobEdge };
+}
+
+// A colour kept from either palette (a control's colour, a panel's accent) as it is in the palette in use: the same role,
+// the same transparency. A colour of neither palette stays as it is.
+inline juce::Colour live (juce::Colour c) noexcept
+{
+    const auto rgb = c.getARGB() & 0x00ffffffu;
+    const auto now = coloursOf (isDayMode() ? dayPalette() : nightPalette());
+    for (const auto* p : { &nightPalette(), &dayPalette() })
+    {
+        const auto list = coloursOf (*p);
+        for (size_t i = 0; i < 16; ++i)             // the knob's cap is never kept anywhere
+            if ((list[i].getARGB() & 0x00ffffffu) == rgb)
+                return now[i].withAlpha (c.getFloatAlpha());
+    }
+    return c;
+}
+
+inline void setDayMode (bool day)
+{
+    dayModeFlag() = day;
+    const auto from = coloursOf (day ? dayPalette() : nightPalette());
+    auto to = liveColours();
+    for (size_t i = 0; i < to.size(); ++i)
+        *to[i] = from[i];
+    ++generation();
+}
+
+// A background or an edge picked out (under the mouse, every fourth step): lighter at night, a little darker by day,
+// so it stands out on either.
+inline juce::Colour lift (juce::Colour c, float amount) noexcept
+{
+    return isDayMode() ? c.darker (amount * 0.5f) : c.brighter (amount);
+}
+
 // MASTER's valve, one colour per circuit (16-12-2026, the user's choice): Suave fuchsia (turquoise until 17-12-2026), Intenso amber,
 // Denso green.
 // Only what is drawn: the circuit's sound is the same whatever its colour.
 inline juce::Colour circuitColour (int circuit) noexcept
 {
+    if (isDayMode())
+        return circuit <= 0 ? juce::Colour (0xffc22fa6) : circuit == 1 ? juce::Colour (0xffd9861a) : juce::Colour (0xff2c9a45);
     return circuit <= 0 ? juce::Colour (0xffff4fd8) : circuit == 1 ? juce::Colour (0xffffb347) : juce::Colour (0xff7be08a);
 }
 
@@ -55,7 +143,10 @@ inline juce::Font caps (float size) { return font (size, true).withExtraKerningF
 class ReanimaLook : public juce::LookAndFeel_V4
 {
 public:
-    ReanimaLook()
+    ReanimaLook() { applyColours(); }
+
+    // The colours of the palette in use (again after the day mode is switched).
+    void applyColours()
     {
         using namespace juce;
         setColour (ResizableWindow::backgroundColourId, Theme::bg);
@@ -74,7 +165,7 @@ public:
         setColour (PopupMenu::backgroundColourId, Theme::panel);
         setColour (PopupMenu::textColourId, Theme::text);
         setColour (PopupMenu::highlightedBackgroundColourId, Theme::accent.withAlpha (0.25f));
-        setColour (PopupMenu::highlightedTextColourId, Colours::white);
+        setColour (PopupMenu::highlightedTextColourId, Theme::isDayMode() ? Theme::text : Colours::white);
         setColour (TextButton::buttonColourId, Theme::well);
         setColour (TextButton::buttonOnColourId, Theme::accent.withAlpha (0.16f));
         setColour (TextButton::textColourOffId, Theme::dim);
@@ -147,10 +238,10 @@ public:
         const float body = radius - track * 2.4f;
         const auto cap = Rectangle<float> (body * 2.0f, body * 2.0f).withCentre (centre);
         const bool active = slider.isMouseOverOrDragging();
-        g.setGradientFill (ColourGradient (Colour (active ? 0xff3a4252 : 0xff303744), centre.x, cap.getY(),
-                                           Colour (0xff171a21), centre.x, cap.getBottom(), false));
+        g.setGradientFill (ColourGradient (active ? Theme::knobTopHot : Theme::knobTop, centre.x, cap.getY(),
+                                           Theme::knobBottom, centre.x, cap.getBottom(), false));
         g.fillEllipse (cap);
-        g.setColour (Colours::black.withAlpha (0.55f));
+        g.setColour (Theme::knobEdge);
         g.drawEllipse (cap, 1.0f);
 
         g.setColour (Theme::text);
@@ -805,7 +896,7 @@ public:
     }
 
     void setTitle (const juce::String& text) { title = text; repaint(); }
-    juce::Colour getAccent() const noexcept { return accent; }
+    juce::Colour getAccent() const noexcept { return Theme::live (accent); }
 
     // The module's colour on a control: knob arcs and values, buttons on, a menu's arrow and outline.
     static void tintWith (juce::Component& c, juce::Colour colour)
@@ -831,7 +922,7 @@ public:
             for (auto* child : c.getChildren())         // a display with its own knob (LFO's amount)
                 tintWith (*child, colour);
     }
-    void tint (juce::Component& c) { tintWith (c, accent); }
+    void tint (juce::Component& c) { tintWith (c, Theme::live (accent)); }
     void setAccent (juce::Colour c) { accent = c; repaint(); }
 
     void row (int fixedHeight = 0, float weight = 1.0f) { rows.push_back ({ fixedHeight, weight, {} }); }
@@ -878,7 +969,7 @@ public:
         g.drawRoundedRectangle (r, 7.0f, 1.0f);
         if (titleHeight < 24)       // no title (the Nueva's FX editor, inside its slot)
             return;
-        g.setColour (accent);
+        g.setColour (Theme::live (accent));
         g.fillRoundedRectangle (11.0f, 10.0f, 3.0f, 12.0f, 1.5f);
         g.setColour (Theme::text);
         g.setFont (Theme::caps (12.0f));
@@ -1104,6 +1195,7 @@ public:
             r = r.reduced (r.getWidth() * 0.12f);
             g.addTransform (juce::AffineTransform::rotation (turn, r.getCentreX(), r.getCentreY()));
         }
+        const auto colour = Theme::live (this->colour);
         g.setColour (colour.withAlpha (down ? 0.5f : over ? 0.3f : 0.15f));
         g.fillRoundedRectangle (r, 4.0f);
         g.setColour (over ? Theme::text : colour);

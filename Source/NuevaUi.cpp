@@ -67,6 +67,7 @@ public:
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         const bool on = getToggleState();
+        const auto colour = Theme::live (this->colour);       // the tab's colour in the palette in use (day or night)
         const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (14.0f, 14.0f);
         if (over || down)
         {
@@ -354,9 +355,9 @@ public:
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         const auto r = getLocalBounds().toFloat().reduced (1.0f);
-        g.setColour ((isOpen ? Theme::silver.withAlpha (0.22f) : Theme::panelTop).brighter (over ? 0.15f : 0.0f).darker (down ? 0.2f : 0.0f));
+        g.setColour (Theme::lift (isOpen ? Theme::silver.withAlpha (0.22f) : Theme::panelTop, over ? 0.15f : 0.0f).darker (down ? 0.2f : 0.0f));
         g.fillRoundedRectangle (r, 5.0f);
-        g.setColour (isOpen ? Theme::silver.withAlpha (0.8f) : Theme::panelEdge.brighter (over ? 0.6f : 0.3f));
+        g.setColour (isOpen ? Theme::silver.withAlpha (0.8f) : Theme::lift (Theme::panelEdge, over ? 0.6f : 0.3f));
         g.drawRoundedRectangle (r, 5.0f, 1.0f);
 
         const auto c = r.getCentre();
@@ -671,9 +672,9 @@ public:
     {
         const auto r = getLocalBounds().toFloat().reduced (1.0f);
         const bool on = getToggleState();
-        g.setColour ((on ? Theme::pink.withAlpha (0.2f) : Theme::panelTop).brighter (over ? 0.15f : 0.0f).darker (down ? 0.2f : 0.0f));
+        g.setColour (Theme::lift (on ? Theme::pink.withAlpha (0.2f) : Theme::panelTop, over ? 0.15f : 0.0f).darker (down ? 0.2f : 0.0f));
         g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (on ? Theme::pink.withAlpha (0.7f) : Theme::panelEdge.brighter (0.3f));
+        g.setColour (on ? Theme::pink.withAlpha (0.7f) : Theme::lift (Theme::panelEdge, 0.3f));
         g.drawRoundedRectangle (r, 6.0f, 1.0f);
 
         const auto c = r.getCentre();

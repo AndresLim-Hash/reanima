@@ -970,6 +970,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     keysButton.setToggleState (chdPanelShown, juce::dontSendNotification);
     // the interface: the Nueva, with the panels built above moved into its pages (16-12-2026)
     openNueva();
+    // day or night, as the user left it on this computer (the ? menu)
+    applyDayMode (settings().getBoolValue ("dayMode", false));
 
     setResizable (true, true);
     applySizeLimits();
@@ -2992,7 +2994,7 @@ private:
         const auto& lane = pattern.lane[(size_t) k];
         const bool inLength = i < lane.length;
         const auto colour = laneColour (k).withAlpha (lane.target == StepFx::Off ? 0.15f : (inLength ? 0.9f : 0.22f));
-        g.setColour (Theme::well.brighter (i % 4 == 0 ? 0.12f : 0.0f));
+        g.setColour (Theme::lift (Theme::well, i % 4 == 0 ? 0.12f : 0.0f));
         g.fillRect (r);
         if (playing)
         {
@@ -3373,7 +3375,7 @@ private:
         const float v = pattern.at (lane, k);
         const bool inLength = k < pattern.length[(size_t) lane];
         const auto colour = laneColour (lane).withAlpha (inLength ? 1.0f : 0.25f);
-        g.setColour (Theme::well.brighter (k % 4 == 0 ? 0.12f : 0.0f));
+        g.setColour (Theme::lift (Theme::well, k % 4 == 0 ? 0.12f : 0.0f));
         g.fillRoundedRectangle (r, 3.0f);
         if (playing)
         {
@@ -4417,7 +4419,7 @@ void ReanimaEditor::FolderButton::paintButton (juce::Graphics& g, bool over, boo
 {
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
     const bool on = getToggleState();
-    g.setColour (on ? Theme::accent.withAlpha (0.35f) : (over ? Theme::panelEdge.brighter (0.2f) : Theme::panelEdge));
+    g.setColour (on ? Theme::accent.withAlpha (0.35f) : (over ? Theme::lift (Theme::panelEdge, 0.2f) : Theme::panelEdge));
     g.fillRoundedRectangle (r, 4.0f);
     // a folder
     const auto f = r.reduced (r.getWidth() * 0.22f, r.getHeight() * 0.3f).translated (0.0f, down ? 1.0f : 0.0f);
@@ -4454,6 +4456,8 @@ void ReanimaEditor::showHelpMenu (juce::Component& target)
     menu.addSeparator();
     // The keyboard's calibration: velocity and pressure fitted to the user's keyboard, for every project.
     menu.addItem (3, P::u8 ("Calibrar teclado MIDI..."), true, calibrationShown());
+    // The light interface, for bright rooms (with a tick while it is on).
+    menu.addItem (6, P::u8 ("Modo día"), true, Theme::isDayMode());
     menu.addSeparator();
     menu.addItem (4, P::u8 (Diagnostics::unseen() ? "Abrir registro de errores  (hay una incidencia nueva)" : "Abrir registro de errores"));
     menu.addItem (5, P::u8 ("Abrir la carpeta del registro"));
@@ -4464,8 +4468,48 @@ void ReanimaEditor::showHelpMenu (juce::Component& target)
         else if (r == 4) Diagnostics::openLog();
         else if (r == 5) Diagnostics::openFolder();
         else if (r == 3) showCalibration (! calibrationShown());
+        else if (r == 6)
+        {
+            settings().setValue ("dayMode", ! Theme::isDayMode());
+            settings().saveIfNeeded();
+            applyDayMode (! Theme::isDayMode());
+        }
         else if (r >= 10) startTabGuide (r - 10);
     });
+}
+
+// The colours kept by the controls themselves (a label's text, a button's colour...) go to the palette in use, the
+// look and feel takes its colours again, and everything is drawn again.
+static void recolourTree (juce::Component& c)
+{
+    auto& props = c.getProperties();
+    juce::Array<std::pair<int, juce::Colour>> changed;
+    for (int i = 0; i < props.size(); ++i)
+    {
+        const auto name = props.getName (i).toString();
+        if (! name.startsWith ("jcclr_"))
+            continue;
+        const auto was = juce::Colour ((juce::uint32) (int) props.getValueAt (i));
+        const auto now = Theme::live (was);
+        if (now != was)
+            changed.add ({ name.substring (6).getHexValue32(), now });
+    }
+    for (const auto& [id, colour] : changed)
+        c.setColour (id, colour);
+    if (auto* te = dynamic_cast<juce::TextEditor*> (&c))
+        te->applyColourToAllText (te->findColour (juce::TextEditor::textColourId));
+    for (auto* child : c.getChildren())
+        recolourTree (*child);
+}
+
+void ReanimaEditor::applyDayMode (bool day)
+{
+    if (day != Theme::isDayMode())
+        Theme::setDayMode (day);
+    look.applyColours();
+    recolourTree (*this);
+    sendLookAndFeelChange();
+    repaint();
 }
 
 void ReanimaEditor::toggleKeysPanel()

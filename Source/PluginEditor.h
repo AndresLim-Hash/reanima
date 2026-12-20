@@ -335,6 +335,8 @@ private:
     std::unique_ptr<Section> nuevaStepFx;
     juce::Component* nuevaStepFxRoom = nullptr;
     void showHelpMenu (juce::Component& target);
+    // The day mode (20-12-2026): the light palette, for bright rooms. Kept on this computer for every project.
+    void applyDayMode (bool day);
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void updateModulationRings();

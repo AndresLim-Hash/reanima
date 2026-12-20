@@ -169,6 +169,7 @@ struct StillLayer
     juce::Image image;
     float scale = 0.0f;
     bool stale = true;
+    int themeGeneration = -1;       // the palette it was drawn in (day or night mode)
     int renders = 0, blits = 0;     // how often the still part was drawn again, and put back (for the tests)
 
     void invalidate() noexcept { stale = true; }
@@ -178,7 +179,7 @@ struct StillLayer
     {
         const float s = std::max (0.25f, g.getInternalContext().getPhysicalPixelScaleFactor());
         const int w = std::max (1, juce::roundToInt ((float) bounds.getWidth() * s)), h = std::max (1, juce::roundToInt ((float) bounds.getHeight() * s));
-        if (stale || image.isNull() || scale != s || image.getWidth() != w || image.getHeight() != h)
+        if (stale || themeGeneration != Theme::generation() || image.isNull() || scale != s || image.getWidth() != w || image.getHeight() != h)
         {
             image = juce::Image (juce::Image::ARGB, w, h, true);
             juce::Graphics ig (image);
@@ -186,6 +187,7 @@ struct StillLayer
             draw (ig);
             scale = s;
             stale = false;
+            themeGeneration = Theme::generation();
             ++renders;
         }
         if (w == bounds.getWidth() && h == bounds.getHeight())
@@ -256,7 +258,7 @@ struct NoteDots
     static juce::Colour colourFor (std::uint32_t order) noexcept
     {
         // none orange: the curves they run on are (white first, as the single dot was since 29-11-2026)
-        static const juce::Colour colours[] = { juce::Colour (0xfff4f7fb), Theme::accent, Theme::good, juce::Colour (0xffd38bff),
+        const juce::Colour colours[] = { Theme::isDayMode() ? Theme::text : juce::Colour (0xfff4f7fb), Theme::accent, Theme::good, juce::Colour (0xffd38bff),
                                                 Theme::warning, juce::Colour (0xffff6f91), juce::Colour (0xff6fe3d2), juce::Colour (0xffb0b8ff) };
         return colours[order % std::size (colours)];
     }
@@ -331,7 +333,7 @@ struct NoteDots
         g.setFont (Theme::font (labelFont));
         forEachLabel (area, [&g] (juce::Rectangle<float> box, const juce::String& text, juce::Colour c, float alpha)
         {
-            g.setColour (juce::Colour (0xff10141a).withAlpha (0.7f * alpha));
+            g.setColour ((Theme::isDayMode() ? Theme::panelTop : juce::Colour (0xff10141a)).withAlpha ((Theme::isDayMode() ? 0.85f : 0.7f) * alpha));
             g.fillRoundedRectangle (box, 3.0f);
             g.setColour (c.withAlpha (std::max (0.5f, alpha)));
             g.drawText (text, box, juce::Justification::centred, false);

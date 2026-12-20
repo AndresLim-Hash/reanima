@@ -640,7 +640,7 @@ void DroneCurveView::paint (juce::Graphics& g)
         g.drawText (hz >= 1000.0f ? juce::String ((int) (hz / 1000.0f)) + "k" : juce::String ((int) hz), (int) xFor (hz) + 3, (int) r.getBottom() - 13, 30, 12,
                     juce::Justification::centredLeft);
     }
-    g.setColour (Theme::panelEdge.brighter (0.2f));
+    g.setColour (Theme::lift (Theme::panelEdge, 0.2f));
     g.drawHorizontalLine ((int) yFor (0.0f), r.getX(), r.getRight());
 
     juce::Path line;
@@ -1405,11 +1405,11 @@ public:
         }
 
         // the outline of the glass and the base with its pins
-        g.setColour (lit ? Theme::silver.withAlpha (0.55f) : Theme::panelEdge.brighter (0.3f));
+        g.setColour (lit ? Theme::silver.withAlpha (0.55f) : Theme::lift (Theme::panelEdge, 0.3f));
         g.strokePath (envelope, juce::PathStrokeType (1.2f));
         g.setColour (juce::Colour (0xff262b33));
         g.fillRoundedRectangle (base, 2.5f);
-        g.setColour (Theme::panelEdge.brighter (0.2f));
+        g.setColour (Theme::lift (Theme::panelEdge, 0.2f));
         g.drawRoundedRectangle (base, 2.5f, 1.0f);
         g.setColour (Theme::dim.withAlpha (0.6f));
         for (int i = 0; i < 4; ++i)
