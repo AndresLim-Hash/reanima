@@ -4350,6 +4350,7 @@ void ReanimaEditor::timerCallback()
     if (loading != wasLoading)
     {
         wasLoading = loading;
+        waveform.setAnalysing (loading);
         updateSampleInfo();
     }
 

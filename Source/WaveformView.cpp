@@ -1083,6 +1083,22 @@ void WaveformView::paintStart (juce::Graphics& gfx, const SampleData& s, const G
     }
 }
 
+void WaveformView::paintOverChildren (juce::Graphics& gfx)
+{
+    if (! analysing)
+        return;
+    const auto bounds = getLocalBounds().toFloat();
+    gfx.setColour (Theme::well.withAlpha (0.72f));
+    gfx.fillRoundedRectangle (bounds.reduced (1.0f), 6.0f);
+    auto text = getLocalBounds().withSizeKeepingCentre (getWidth(), 80);
+    gfx.setColour (Theme::danger);
+    gfx.setFont (Theme::font (38.0f, true).withExtraKerningFactor (0.12f));
+    gfx.drawText (P::u8 ("ANALIZANDO"), text.removeFromTop (50), juce::Justification::centred);
+    gfx.setColour (Theme::dim);
+    gfx.setFont (Theme::font (13.0f));
+    gfx.drawText (P::u8 ("Espera unos segundos."), text, juce::Justification::centred);
+}
+
 void WaveformView::paint (juce::Graphics& gfx)
 {
     const auto bounds = getLocalBounds().toFloat();
@@ -1093,6 +1109,8 @@ void WaveformView::paint (juce::Graphics& gfx)
 
     if (sample == nullptr)
     {
+        if (analysing)
+            return;     // paintOverChildren says ANALIZANDO
         gfx.setColour (Theme::dim);
         gfx.setFont (Theme::font (16.0f));
         gfx.drawText (P::u8 ("Arrastra aquí un sample (WAV, AIFF, FLAC, MP3, OGG) o pulsa \"Cargar\""),

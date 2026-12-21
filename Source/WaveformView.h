@@ -60,6 +60,9 @@ public:
     void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
 
     void setDropHighlight (bool on) { if (dropHighlight != on) { dropHighlight = on; repaint(); } }
+    // 21-12-2026, the user: while a sample is analysed, a big red ANALIZANDO in the middle, so nobody worries and waits
+    void setAnalysing (bool on) { if (analysing != on) { analysing = on; repaint(); } }
+    void paintOverChildren (juce::Graphics& g) override;
 
     // What the notes' labels say (NoteDots::Show: MIDI, SONIDO, GRADO), from the selector in the header; the editor keeps
     // the choice as a preference of the user (all projects). Shown where the notes have dots (ONE SHOT, Trozo ONE SHOT).
@@ -119,6 +122,7 @@ private:
     float dragStartValue = 0.0f;
     double panFrom = 0.0;
     bool dropHighlight = false;
+    bool analysing = false;
 
     // SLICE: the marker under the mouse (its index in the slices; the first, at 0, never moves).
     bool slicing() const;
