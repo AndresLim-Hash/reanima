@@ -1825,6 +1825,7 @@ void NuevaUi::tick()
     syncLabel (sampleName, ed.sampleLabel);
     syncLabel (sampleNote, ed.rootLabel);
     engineChoice->setAlpha (ed.engineChoice->getAlpha());       // LOOP plays without the engine (Trozo ONE SHOT with it)
+    colourEngine();
     for (int i = 0; i < numPages; ++i)
         if (tabInfo[i].power >= 0)
             pages[(size_t) i]->setOff (proc.paramValue (tabInfo[i].power) < 0.5f);
@@ -1848,13 +1849,50 @@ void NuevaUi::tick()
     }
 }
 
+// A blue, B green, C violet, D orange, E teal, F pink: the palette's colours, by day and by night.
+static juce::Colour engineColourFor (int engine)
+{
+    switch (engine)
+    {
+        case 1:  return Theme::good;
+        case 2:  return Theme::violet;
+        case 3:  return Theme::accent2;
+        case 4:  return Theme::teal;
+        case 5:  return Theme::pink;
+        default: return Theme::accent;
+    }
+}
+
+void NuevaUi::colourEngine()
+{
+    const int engine = juce::jlimit (0, 5, (int) proc.paramValue (P::Engine));
+    if (engine == engineShown && Theme::generation() == engineThemeGeneration)
+        return;
+    engineShown = engine;
+    engineThemeGeneration = Theme::generation();
+    engineColour = engineColourFor (engine);
+
+    auto& box = engineChoice->box;
+    box.setColour (juce::ComboBox::textColourId, engineColour);
+    box.setColour (juce::ComboBox::arrowColourId, engineColour);
+    box.setColour (juce::ComboBox::outlineColourId, engineColour.withAlpha (0.55f));
+    box.setColour (juce::ComboBox::focusedOutlineColourId, engineColour.withAlpha (0.8f));
+    box.setColour (juce::ComboBox::backgroundColourId, Theme::well.interpolatedWith (engineColour, 0.10f));
+    // the list: each engine in its colour
+    if (auto* menu = box.getRootMenu())
+        for (juce::PopupMenu::MenuItemIterator it (*menu); it.next();)
+            if (it.getItem().itemID > 0)
+                it.getItem().colour = engineColourFor (it.getItem().itemID - 1);
+    repaint (engineCard);
+}
+
 void NuevaUi::paint (juce::Graphics& g)
 {
     g.fillAll (Theme::bg);
     HeaderBar::drawBrand (g);
     for (const auto card : { presetCard, sampleCard, engineCard })
         drawCard (g, card);
-    g.setColour (Theme::dim);
+    g.setColour (engineColour.isTransparent() ? Theme::dim : engineColour.withAlpha (0.85f));
     g.setFont (Theme::caps (11.5f));
     g.drawText ("MOTOR", engineCard.withWidth (engineLabelWidth).withTrimmedLeft (10), juce::Justification::centredLeft);
     // the line under the tabs

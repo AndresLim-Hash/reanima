@@ -116,6 +116,10 @@ private:
     } backdrop;
     std::unique_ptr<MasterPanel> master;
     int ticks = 0;
+    // 21-12-2026, the user: each engine in the header in its own colour of the palette
+    int engineShown = -1, engineThemeGeneration = -1;
+    juce::Colour engineColour;
+    void colourEngine();
     juce::TextButton editButton { "Editar" };
     int soundEngine = 0;
     std::unique_ptr<Section> matrix;
