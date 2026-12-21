@@ -140,6 +140,16 @@ public:
         return shown;
     }
     const juce::String& getSummary() const noexcept { return summary; }
+    // 21-12-2026, the user: the first item of the line in its own colour (SONIDO: the engine, in the engine's colour)
+    void setLead (const juce::String& text, juce::Colour c)
+    {
+        if (c != leadColour || text != leadText)
+        {
+            leadText = text;
+            leadColour = c;
+            repaint();
+        }
+    }
 
     void resized() override
     {
@@ -160,14 +170,26 @@ public:
         g.setColour (off ? colour.withAlpha (0.45f) : colour);
         g.setFont (Theme::caps (13.0f));
         g.drawText (P::u8 (info.name), 12, 3, nameWidth() + 2, 20, juce::Justification::centredLeft);
-        g.setColour (off ? Theme::dim.withAlpha (0.6f) : (chosen ? Theme::text.withAlpha (0.85f) : Theme::dim));
+        const auto normal = off ? Theme::dim.withAlpha (0.6f) : (chosen ? Theme::text.withAlpha (0.85f) : Theme::dim);
+        g.setColour (normal);
         g.setFont (Theme::font (12.5f));
         if (off)
             g.drawFittedText (P::u8 ("Apagado: el sonido pasa sin tocar"), 12, 21, getWidth() - 18, 16, juce::Justification::centredLeft, 1, 0.85f);
         else
         {
             const auto shown = fittedSummary (Theme::font (12.5f), (float) (getWidth() - 18));
-            g.drawText (shown, 12, 21, getWidth() - 18, 16, juce::Justification::centredLeft, false);
+            const auto& lead = leadText;
+            if (! leadColour.isTransparent() && lead.isNotEmpty() && shown.startsWith (lead))
+            {
+                const auto rest = shown.substring (lead.length());
+                const int leadWidth = (int) std::ceil (juce::GlyphArrangement::getStringWidth (Theme::font (12.5f), lead));
+                g.setColour (chosen ? leadColour : leadColour.withAlpha (0.75f));
+                g.drawText (lead, 12, 21, leadWidth + 1, 16, juce::Justification::centredLeft, false);
+                g.setColour (normal);
+                g.drawText (rest, 12 + leadWidth, 21, getWidth() - 18 - leadWidth, 16, juce::Justification::centredLeft, false);
+            }
+            else
+                g.drawText (shown, 12, 21, getWidth() - 18, 16, juce::Justification::centredLeft, false);
             const auto tip = P::u8 (info.tip) + (shown != summary && summary.isNotEmpty() ? P::u8 ("\n\nEncendido: ") + summary : juce::String());
             if (getTooltip() != tip)
                 setTooltip (tip);
@@ -195,6 +217,8 @@ private:
     const TabInfo& info;
     std::unique_ptr<TabPower> power;
     juce::String summary;
+    juce::Colour leadColour;
+    juce::String leadText;
 };
 
 //==============================================================================
@@ -1883,6 +1907,7 @@ void NuevaUi::colourEngine()
         for (juce::PopupMenu::MenuItemIterator it (*menu); it.next();)
             if (it.getItem().itemID > 0)
                 it.getItem().colour = engineColourFor (it.getItem().itemID - 1);
+    tabs[(size_t) Sonido]->setLead (valueText (P::Engine), engineColour);
     repaint (engineCard);
 }
 
