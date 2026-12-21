@@ -13325,12 +13325,18 @@ void auditErrorLog()
         juce::SharedResourcePointer<Diagnostics::Monitor> monitor;
         auto t = std::make_shared<Diagnostics::Telemetry>();
         monitor->add (t, "pruebas");
-        for (int k = 0; k < 20; ++k) t->blockDone (0.03, 512, 48000.0, false);
+        for (int k = 0; k < 20; ++k) t->blockDone (0.03, 0.03, 512, 48000.0, false);
         settle (p, 6500);
         check (count ("CPU_AUDIO") == 1 && log().contains ("281 %"), "Registro: los cortes de audio por falta de CPU se anotan");
-        for (int k = 0; k < 20; ++k) t->blockDone (0.03, 512, 48000.0, true);
+        for (int k = 0; k < 20; ++k) t->blockDone (0.03, 0.03, 512, 48000.0, true);
         settle (p, 6000);
         check (count ("CPU_AUDIO") == 1, "Registro: exportar despacio no es un corte");
+        // 21-12-2026: late because the thread was kept waiting (its own work, 1 ms of 10.7): not Reanima's CPU
+        for (int k = 0; k < 20; ++k) t->blockDone (0.03, 0.001, 512, 48000.0, false);
+        settle (p, 6500);
+        check (count ("CPU_AUDIO") == 1 && count ("AUDIO_EN_ESPERA") == 1 && log().contains ("del 9 %)"),
+               "Registro: un bloque tarde por esperar al sistema no es falta de CPU de Reanima");
+        check (Diagnostics::threadCpuSeconds() >= 0.0, "Registro: se puede medir el trabajo propio del hilo");
         monitor->remove (t);
 
         const double t0 = juce::Time::getMillisecondCounterHiRes();

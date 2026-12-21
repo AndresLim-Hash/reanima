@@ -1426,11 +1426,15 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         ReanimaProcessor& p;
         const int samples;
         const juce::int64 from = juce::Time::getHighResolutionTicks();
+        const double cpuFrom = Diagnostics::threadCpuSeconds();     // its own work, apart from the time it was kept waiting
         ~Stopwatch()
         {
             if (p.monitor != nullptr)
+            {
+                const double cpuTo = cpuFrom >= 0.0 ? Diagnostics::threadCpuSeconds() : -1.0;
                 p.diagnostics->blockDone (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - from),
-                                          samples, p.getSampleRate(), p.isNonRealtime());
+                                          cpuTo >= 0.0 ? cpuTo - cpuFrom : -1.0, samples, p.getSampleRate(), p.isNonRealtime());
+            }
         }
     };
     const Stopwatch stopwatch { *this, buffer.getNumSamples() };

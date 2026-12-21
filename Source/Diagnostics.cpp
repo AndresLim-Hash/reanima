@@ -6,7 +6,11 @@
  #define WIN32_LEAN_AND_MEAN
  #define NOMINMAX
  #include <windows.h>
+ #if defined (_M_X64) || defined (_M_IX86)
+  #include <intrin.h>
+ #endif
 #else
+ #include <time.h>
  #include <signal.h>
  #include <unistd.h>
  #include <errno.h>
@@ -28,6 +32,26 @@ constexpr double repeatMs = 60000.0;            // the same incident again withi
 
 juce::String u8 (const char* t) { return juce::String::fromUTF8 (t); }
 double nowMs() noexcept { return juce::Time::getMillisecondCounterHiRes(); }
+
+// Windows counts a thread's work in cycles of the time-stamp counter: its rate, measured once by the monitor.
+std::atomic<double> cyclesPerSecond { 0.0 };
+void measureCycles() noexcept
+{
+   #if JUCE_WINDOWS && (defined (_M_X64) || defined (_M_IX86))
+    if (cyclesPerSecond.load() > 0.0)
+        return;
+    LARGE_INTEGER f, q0, q1;
+    QueryPerformanceFrequency (&f);
+    QueryPerformanceCounter (&q0);
+    const auto c0 = __rdtsc();
+    Sleep (60);
+    QueryPerformanceCounter (&q1);
+    const auto c1 = __rdtsc();
+    const double s = (double) (q1.QuadPart - q0.QuadPart) / (double) f.QuadPart;
+    if (s > 0.0 && c1 > c0)
+        cyclesPerSecond.store ((double) (c1 - c0) / s);
+   #endif
+}
 
 // The last things that happened. Each slot is taken by its number, so any thread may write without waiting.
 struct Event { std::atomic<const char*> what { nullptr }; std::atomic<int> value { -1 }; std::atomic<double> when { 0.0 }; };
@@ -188,16 +212,53 @@ Operation::~Operation()
         incident (u8 ("OPERACION_LENTA"), u8 (name), u8 ("Tardó ") + juce::String (ms / 1000.0, 2) + u8 (" s en el hilo de la ventana (lo normal son milésimas)."));
 }
 
-void Telemetry::blockDone (double seconds, int samples, double sampleRate, bool isOffline) noexcept
+double threadCpuSeconds() noexcept
+{
+   #if JUCE_WINDOWS
+    const double rate = cyclesPerSecond.load (std::memory_order_relaxed);
+    ULONG64 cycles = 0;
+    if (rate <= 0.0 || ! QueryThreadCycleTime (GetCurrentThread(), &cycles))
+        return -1.0;
+    return (double) cycles / rate;
+   #elif defined (CLOCK_THREAD_CPUTIME_ID)
+    timespec t {};
+    if (clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t) != 0)
+        return -1.0;
+    return (double) t.tv_sec + (double) t.tv_nsec * 1.0e-9;
+   #else
+    return -1.0;
+   #endif
+}
+
+void Telemetry::blockDone (double seconds, double cpuSeconds, int samples, double sampleRate, bool isOffline) noexcept
 {
     if (samples <= 0 || sampleRate <= 0.0)
         return;
     const float share = (float) (seconds * sampleRate / samples);
     blocks.fetch_add (1, std::memory_order_relaxed);
-    if (! isOffline && share > 1.0f)
+    if (isOffline || share <= 1.0f)
+    {
+        rate.store (sampleRate, std::memory_order_relaxed);
+        blockSize.store (samples, std::memory_order_relaxed);
+        offline.store (isOffline, std::memory_order_relaxed);
+        return;
+    }
+    // late: Reanima's when its own work took most of the time (or it is unknown), the system's when it was kept waiting
+    const float own = cpuSeconds >= 0.0 ? (float) (cpuSeconds * sampleRate / samples) : share;
+    if (own > 0.8f)
+    {
         lateBlocks.fetch_add (1, std::memory_order_relaxed);
-    if (! isOffline && share > worst.load (std::memory_order_relaxed))
-        worst.store (share, std::memory_order_relaxed);
+        if (share > worst.load (std::memory_order_relaxed))
+            worst.store (share, std::memory_order_relaxed);
+    }
+    else
+    {
+        waitedBlocks.fetch_add (1, std::memory_order_relaxed);
+        if (share > worstWaited.load (std::memory_order_relaxed))
+            worstWaited.store (share, std::memory_order_relaxed);
+        if (own > worstOwnWaited.load (std::memory_order_relaxed))
+            worstOwnWaited.store (own, std::memory_order_relaxed);
+    }
     rate.store (sampleRate, std::memory_order_relaxed);
     blockSize.store (samples, std::memory_order_relaxed);
     offline.store (isOffline, std::memory_order_relaxed);
@@ -239,6 +300,7 @@ void Monitor::beat() noexcept { lastBeat.store (nowMs(), std::memory_order_relax
 void Monitor::run()
 {
     try { readOldSessions(); } catch (...) {}
+    measureCycles();
     while (! threadShouldExit())
     {
         try { look(); } catch (...) {}
@@ -265,25 +327,41 @@ void Monitor::look()
         const juce::ScopedLock sl (lock);
         all = instances;
     }
-    int late = 0, bad = 0;
-    float worst = 0.0f;
+    int late = 0, waited = 0, bad = 0;
+    float worst = 0.0f, worstW = 0.0f, worstOwnW = 0.0f;
     for (auto& t : all)
     {
         late += t->lateBlocks.exchange (0);
+        waited += t->waitedBlocks.exchange (0);
         bad += t->badSamples.exchange (0);
         worst = std::max (worst, t->worst.exchange (0.0f));
+        worstW = std::max (worstW, t->worstWaited.exchange (0.0f));
+        worstOwnW = std::max (worstOwnW, t->worstOwnWaited.exchange (0.0f));
         t->blocks = 0;
     }
     // a block late now and then is the system's; several in a few seconds are heard as cuts
     lateSeen += late;
+    waitedSeen += waited;
     worstSeen = std::max (worstSeen, worst);
+    worstWaitedSeen = std::max (worstWaitedSeen, worstW);
+    worstOwnWaitedSeen = std::max (worstOwnWaitedSeen, worstOwnW);
     if (now - lastAudioReport > 5000.0)
     {
         if (lateSeen >= 5)
-            incident (u8 ("CPU_AUDIO"), "Audio", juce::String (lateSeen) + u8 (" bloques de audio no llegaron a tiempo en 5 s (el peor tardó ")
-                                                + juce::String (juce::roundToInt (worstSeen * 100.0f)) + u8 (" % de lo que tenía). Puede oírse como cortes."));
+            incident (u8 ("CPU_AUDIO"), "Audio", juce::String (lateSeen) + u8 (" bloques de audio no llegaron a tiempo en 5 s por el trabajo de Reanima (el peor tardó ")
+                                                + juce::String (juce::roundToInt (worstSeen * 100.0f)) + u8 (" % de lo que tenía). Puede oírse como cortes. "
+                                                "Baja Voces, quita efectos o sube el buffer del DAW."));
+        // 21-12-2026: kept waiting by the system (another program, the DAW, a tiny buffer): told, but not as Reanima's fault
+        if (waitedSeen >= 5)
+            incident (u8 ("AUDIO_EN_ESPERA"), "Audio", juce::String (waitedSeen) + u8 (" bloques de audio llegaron tarde en 5 s porque el sistema tuvo esperando a Reanima "
+                                                "(el peor tardó ") + juce::String (juce::roundToInt (worstWaitedSeen * 100.0f))
+                                                + u8 (" % de su tiempo, y el trabajo de Reanima en ellos no pasó del ")
+                                                + juce::String (juce::roundToInt (worstOwnWaitedSeen * 100.0f))
+                                                + u8 (" %). Suele ser otro programa ocupando el ordenador o un buffer muy pequeño: si oyes cortes, sube el buffer del DAW."),
+                      Severity::Info);
         lateSeen = 0;
-        worstSeen = 0.0f;
+        waitedSeen = 0;
+        worstSeen = worstWaitedSeen = worstOwnWaitedSeen = 0.0f;
         lastAudioReport = now;
     }
     if (bad > 0)
