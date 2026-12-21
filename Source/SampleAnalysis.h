@@ -347,4 +347,8 @@ juce::String midiNoteName (float midi);   // Ableton naming: 60 = C3
 // loudest), on a mono signal, without the rest of the analysis: for the sample browser's catalogue. -1 when no pitch
 // holds (a sweep, a noise, a drum); `sure`: the share of the readings that agree (0..1).
 float quickNote (const float* mono, int numSamples, double sampleRate, float& sure);
+
+// One YIN reading of a window (the tuner of SALIDA, 21-12-2026): {frequency, aperiodicity}. Aperiodicity near 0 is
+// a clear pitch; above ~0.2 there is none to trust (noise, a chord, silence).
+std::pair<float, float> pitchOf (const float* x, int window, double sampleRate);
 }

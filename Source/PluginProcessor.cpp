@@ -252,6 +252,7 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.prepare (sampleRate);
     masterStage.prepare (sampleRate, std::max (64, samplesPerBlock));
     outputMeasure.prepare (sampleRate);
+    tunerCapture.prepare (sampleRate);
     // Modo directo (13-12-2026): its own stage, made ready here (nothing is made on the audio thread); the switch
     // between the two fades over 10 ms and the host is told the new delay from the message thread (timerCallback)
     masterDirect.prepare (sampleRate, std::max (64, samplesPerBlock), true);
@@ -1800,6 +1801,9 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
     measureOutput (buffer);     // 17-12-2026: the meter reads what leaves (after MASTER), no longer what enters it
+    if (buffer.getNumChannels() > 0)    // the tuner of SALIDA hears the same (21-12-2026)
+        tunerCapture.push (buffer.getReadPointer (0), buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr,
+                           buffer.getNumSamples());
     measureCorrelation (buffer);
     audioSamplesDone.fetch_add (buffer.getNumSamples(), std::memory_order_release);
 }

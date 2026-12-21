@@ -5,6 +5,7 @@
 #include "SampleAnalysis.h"
 #include "MasterStage.h"
 #include "OutputMeasure.h"
+#include "TunerCapture.h"
 #include "SynthEngine.h"
 #include "HitEdits.h"
 #include "KeyDetect.h"
@@ -125,6 +126,8 @@ public:
     // The rows that move a destination (in order), for the knob's menu.
     std::vector<int> modulationSlotsFor (int destination) const;
     MeterReading takeMeterReading();
+    // What leaves, for the tuner of SALIDA (21-12-2026): written by the audio thread while a tuner asks for it.
+    TunerCapture tunerCapture;
     // The MASTER stage's meters (the valve's activity, the true peak out, the limiter's reduction): the editor reads them.
     // The correlation of the plugin's output, L and R (16-12-2026: the bar under STEREO WIDTH): -1 to +1 over ~300 ms.
     struct Correlation { float value = 1.0f, levelDb = -120.0f; bool active = false; };

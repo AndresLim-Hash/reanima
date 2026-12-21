@@ -4361,11 +4361,13 @@ void ReanimaEditor::timerCallback()
 void ReanimaEditor::updateSampleInfo()
 {
     const auto s = proc.getSample();
-    rootLabel.setColour (juce::Label::textColourId, Theme::accent);
+    // 21-12-2026, the user: red while the sample is being analysed, green once it is done (it was blue all along)
+    rootLabel.setColour (juce::Label::textColourId, Theme::good);
 
     if (proc.isLoading())
     {
         sampleLabel.setText (proc.sampleFileName(), juce::dontSendNotification);
+        rootLabel.setColour (juce::Label::textColourId, Theme::danger);
         rootLabel.setText (P::u8 ("Analizando…"), juce::dontSendNotification);
         return;
     }

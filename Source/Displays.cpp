@@ -199,37 +199,65 @@ void OutputMeter::paint (juce::Graphics& g)
     stop (-0.05f, Theme::accent2);
     stop (0.0f, Theme::danger);
 
+    // 21-12-2026, the user: two continuous bars with rounded ends (no segments), in the line of the plugin
     for (int ch = 0; ch < 2; ++ch)
     {
         const auto& c = levels[(size_t) ch];
-        const auto bar = barArea (ch);
+        const auto bar = barArea (ch).reduced (1.5f, 0.0f);
+        const float round = bar.getWidth() * 0.5f;
 
+        // the track: a sunken pill
         g.setColour (Theme::well);
-        g.fillRoundedRectangle (bar, 2.5f);
+        g.fillRoundedRectangle (bar, round);
+        g.setColour (Theme::panelEdge.withAlpha (0.8f));
+        g.drawRoundedRectangle (bar.reduced (0.5f), round, 1.0f);
 
-        g.setGradientFill (colours);
-        g.setOpacity (0.42f);
-        g.fillRect (bar.withTop (yFor (c.peak)));
-        g.setOpacity (1.0f);
-        g.fillRect (bar.withTop (yFor (c.vu)));
-
-        // the segments of the bar
-        g.setColour (Theme::well);
-        for (float y = bar.getBottom() - 3.0f; y > bar.getY(); y -= 4.0f)
-            g.fillRect (bar.getX(), y, bar.getWidth(), 1.0f);
-
-        // 0 dBFS across the bar
-        g.setColour (Theme::text.withAlpha (0.55f));
-        g.fillRect (bar.getX(), yFor (0.0f), bar.getWidth(), 1.0f);
-
-        if (c.hold > minDb)
         {
+            // the levels, rounded at both ends and kept inside the track
+            const juce::Graphics::ScopedSaveState saved (g);
+            juce::Path track;
+            track.addRoundedRectangle (bar, round);
+            g.reduceClipRegion (track);
+
             g.setGradientFill (colours);
-            g.fillRect (bar.getX(), yFor (c.hold) - 1.0f, bar.getWidth(), 2.0f);
+            g.setOpacity (0.30f);
+            g.fillRoundedRectangle (bar.withTop (yFor (c.peak)).reduced (1.0f, 0.0f), round);       // the true peak, a glow
+            g.setOpacity (1.0f);
+            const auto rms = bar.withTop (yFor (c.vu)).reduced (2.0f, 1.0f).withBottom (bar.getBottom() - 1.5f);
+            if (rms.getHeight() > 0.5f)
+                g.fillRoundedRectangle (rms, rms.getWidth() * 0.5f);
+            // a soft light down its left side: a rounded body, not a flat strip
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (Theme::isDayMode() ? 0.25f : 0.16f), rms.getX(), 0.0f,
+                                                     juce::Colours::white.withAlpha (0.0f), rms.getCentreX(), 0.0f, false));
+            if (rms.getHeight() > 0.5f)
+                g.fillRoundedRectangle (rms, rms.getWidth() * 0.5f);
         }
 
+        // 0 dBFS: a short tick each side of the track
+        g.setColour (Theme::text.withAlpha (0.6f));
+        g.fillRoundedRectangle (bar.getX() - 1.5f, yFor (0.0f) - 0.5f, 3.0f, 1.0f, 0.5f);
+        g.fillRoundedRectangle (bar.getRight() - 1.5f, yFor (0.0f) - 0.5f, 3.0f, 1.0f, 0.5f);
+
+        // the highest of the last 2 s: a rounded dash in its colour
+        if (c.hold > minDb)
+        {
+            const float level = (bar.getBottom() - yFor (c.hold)) / std::max (1.0f, bar.getHeight());
+            const auto holdColour = colours.getColourAtPosition ((double) juce::jlimit (0.0f, 1.0f, level));
+            g.setColour (holdColour);
+            g.fillRoundedRectangle (bar.getX() + 2.0f, yFor (c.hold) - 1.25f, bar.getWidth() - 4.0f, 2.5f, 1.25f);
+        }
+
+        // OVER: a round light above the bar
+        const auto light = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ bar.getCentreX(), 5.5f });
+        if (c.clipped)
+        {
+            g.setColour (Theme::danger.withAlpha (0.3f));
+            g.fillEllipse (light.expanded (2.5f));
+        }
         g.setColour (c.clipped ? Theme::danger : Theme::well);
-        g.fillRoundedRectangle (bar.getX(), 2.0f, bar.getWidth(), 7.0f, 2.0f);
+        g.fillEllipse (light);
+        g.setColour (c.clipped ? Theme::danger.brighter (0.3f) : Theme::panelEdge);
+        g.drawEllipse (light.reduced (0.5f), 1.0f);
     }
 
     g.setFont (Theme::font (10.5f));

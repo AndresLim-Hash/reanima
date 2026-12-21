@@ -657,6 +657,212 @@ private:
     bool active = false;
     int drawnKey = -9999;
 };
+
+//==============================================================================
+// The tuner of SALIDA (21-12-2026, the user): under the meter, what sounds and how in tune it is, at La = 440 Hz.
+// No needle: the reading's colour says it (green in tune or very near, yellow a little off, orange more, red far off).
+// One note: its name and its cents, from the output itself (YIN on what leaves, after MASTER); when the sound gives no
+// clear pitch, from the note Reanima is playing. Several notes: the chord they make and its degree in the key in use
+// (from the notes playing: exact, whatever the effects), coloured by how in tune they are.
+class TunerStrip : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit TunerStrip (ReanimaProcessor& p) : proc (p)
+    {
+        setComponentID ("tuner");
+        setTooltip (P::u8 ("Afinador de la salida (La = 440 Hz). Una nota: su nombre y cuántos cents se desvía. Varias notas: el acorde "
+                           "y su grado en la tonalidad. El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco "
+                           "desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), «—»."));
+        startTimerHz (20);
+    }
+
+    ~TunerStrip() override { proc.tunerCapture.setWanted (false); }
+
+    // How far off (cents, either way) gives each colour.
+    static juce::Colour colourFor (float cents)
+    {
+        const float off = std::abs (cents);
+        return off <= 5.0f ? Theme::good : off <= 15.0f ? Theme::warning : off <= 30.0f ? Theme::accent2 : Theme::danger;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (2.0f, 2.0f);
+        const bool on = reading.main.isNotEmpty();
+        const auto colour = on && reading.hasCents ? colourFor (reading.cents) : Theme::text;
+        g.setColour (Theme::well);
+        g.fillRoundedRectangle (r, 5.0f);
+        if (on && reading.hasCents)
+        {
+            g.setColour (colour.withAlpha (0.16f));
+            g.fillRoundedRectangle (r, 5.0f);
+        }
+        g.setColour (on && reading.hasCents ? colour.withAlpha (0.8f) : Theme::panelEdge);
+        g.drawRoundedRectangle (r, 5.0f, 1.0f);
+
+        auto inner = r.reduced (7.0f, 2.0f);
+        if (! on)
+        {
+            g.setColour (Theme::dim);
+            g.setFont (Theme::caps (10.5f));
+            g.drawText (P::u8 ("AFINADOR  —"), inner, juce::Justification::centred);
+            return;
+        }
+        const auto right = inner.removeFromRight (std::min (64.0f, inner.getWidth() * 0.42f));
+        g.setColour (colour);
+        g.setFont (Theme::font (17.0f, true));
+        g.drawFittedText (reading.main, inner.toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
+
+        g.setFont (Theme::font (11.5f, true));
+        const juce::String cents = reading.hasCents ? (reading.cents >= 0.0f ? "+" : "") + juce::String (juce::roundToInt (reading.cents)) + " ct"
+                                                    : juce::String();
+        if (reading.degree.isNotEmpty())
+        {
+            const auto top = right.withHeight (right.getHeight() * 0.5f);
+            g.setColour (Theme::text);
+            g.drawFittedText (reading.degree, top.toNearestInt(), juce::Justification::centredRight, 1, 0.7f);
+            g.setColour (colour);
+            g.drawFittedText (cents, right.withTrimmedTop (top.getHeight()).toNearestInt(), juce::Justification::centredRight, 1, 0.7f);
+        }
+        else
+        {
+            g.setColour (colour);
+            g.drawFittedText (cents, right.toNearestInt(), juce::Justification::centredRight, 1, 0.7f);
+        }
+    }
+
+private:
+    struct Reading
+    {
+        juce::String main, degree;
+        float cents = 0.0f;
+        bool hasCents = false;
+        bool operator!= (const Reading& o) const
+        {
+            return main != o.main || degree != o.degree || hasCents != o.hasCents || juce::roundToInt (cents) != juce::roundToInt (o.cents);
+        }
+    };
+
+    void timerCallback() override
+    {
+        const bool showing = isShowing();
+        proc.tunerCapture.setWanted (showing);
+        if (! showing)
+            return;
+        if (keyTicks-- <= 0)
+        {
+            keyTicks = 10;
+            const auto k = proc.keyInUse();
+            keyRoot = k.doubtful ? -1 : k.root;     // a degree only in a key Reanima is sure of
+        }
+
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        Reading next;
+        if (measure (next, now))
+        {
+            // the cents settle (no flicker); a new note or chord shows at once
+            if (reading.main == next.main && reading.hasCents && next.hasCents)
+                next.cents = reading.cents + (next.cents - reading.cents) * 0.4f;
+            lastHeard = now;
+        }
+        else if (now - lastHeard < 400.0)
+            next = reading;         // a short gap (between two notes, a pause of the arp) keeps the last reading
+        if (next != reading)
+        {
+            reading = next;
+            repaint();
+        }
+    }
+
+    // What sounds now. False: nothing to read.
+    bool measure (Reading& out, double now)
+    {
+        // the notes Reanima is playing (as the voices move them: key, Snap a C, Transponer, Fino)
+        std::vector<int> keys;
+        std::vector<float> sureCents;
+        float single = -1.0f;
+        bool singleSure = false;
+        LiveTelemetry::Frame f;
+        if (proc.engine.live.read (f) && f.stampMs > 0.0 && now - f.stampMs < 250.0)
+            for (int i = 0; i < std::min (f.notes, LiveTelemetry::Frame::maxNotes); ++i)
+            {
+                const auto& n = f.note[(size_t) i];
+                if (n.ampLevel < 0.03f)
+                    continue;
+                const int key = juce::roundToInt (n.sounding);
+                if (std::find (keys.begin(), keys.end(), key) == keys.end())
+                    keys.push_back (key);
+                if (n.sure != 0)
+                    sureCents.push_back ((n.sounding - (float) key) * 100.0f);
+                single = n.sounding;
+                singleSure = n.sure != 0;
+            }
+
+        // several notes: the chord and its degree
+        if (keys.size() >= 2)
+        {
+            std::sort (keys.begin(), keys.end());
+            const auto chord = KeyDetect::chordFromNotes (keys);
+            out.main = chord.name();
+            if (out.main.isEmpty())
+            {
+                juce::StringArray names;
+                for (size_t i = 0; i < std::min<size_t> (keys.size(), 3); ++i)
+                    names.add (SampleAnalysis::midiNoteName ((float) keys[i]));
+                out.main = names.joinIntoString (P::u8 (" · "));
+            }
+            else if (keyRoot >= 0)
+                out.degree = chord.degreeIn (keyRoot);
+            if (! sureCents.empty())
+            {
+                float sum = 0.0f;
+                for (auto c : sureCents)
+                    sum += c;
+                out.cents = sum / (float) sureCents.size();
+                out.hasCents = true;
+            }
+            return true;
+        }
+
+        // one note (or a sound Reanima does not name): the pitch of what leaves
+        std::array<float, window> x {};
+        const double rate = proc.tunerCapture.read (x.data(), window);
+        double squares = 0.0;
+        for (auto v : x)
+            squares += (double) v * v;
+        if (squares / window > 1.0e-6)          // above -60 dB
+        {
+            const auto [hz, aperiodicity] = SampleAnalysis::pitchOf (x.data(), window, rate);
+            if (aperiodicity < 0.2f && hz >= 30.0f && hz <= 2000.0f)
+            {
+                const float midi = 69.0f + 12.0f * std::log2 (hz / 440.0f);
+                int note = juce::roundToInt (midi);
+                // the octave YIN may get wrong: the note Reanima plays says which, the sound says how in tune
+                if (singleSure && note != juce::roundToInt (single) && (note - juce::roundToInt (single)) % 12 == 0)
+                    note = juce::roundToInt (single);
+                out.main = SampleAnalysis::midiNoteName ((float) note);
+                out.cents = (midi - (float) juce::roundToInt (midi)) * 100.0f;
+                out.hasCents = true;
+                return true;
+            }
+        }
+        if (single >= 0.0f && singleSure)
+        {
+            const int note = juce::roundToInt (single);
+            out.main = SampleAnalysis::midiNoteName ((float) note);
+            out.cents = (single - (float) note) * 100.0f;
+            out.hasCents = true;
+            return true;
+        }
+        return false;
+    }
+
+    static constexpr int window = 2048;     // ~170 ms at 12 kHz: down to 30 Hz with room
+    ReanimaProcessor& proc;
+    Reading reading;
+    double lastHeard = 0.0;
+    int keyRoot = 0, keyTicks = 0;
+};
 }
 
 //==============================================================================
@@ -891,6 +1097,9 @@ NuevaUi::NuevaUi (ReanimaEditor& editor, ReanimaProcessor& p) : ed (editor), pro
     rail->add (std::make_unique<Knob> (st, P::Volume));
     rail->row();
     meter = &rail->add (std::make_unique<OutputMeter>());
+    // the tuner of what leaves, under its meter (21-12-2026)
+    rail->row (40);
+    rail->add (std::make_unique<TunerStrip> (proc));
     // (17-12-2026) in the order of the signal: STEREO WIDTH, then Graves mono (the lows mono however wide), Mono; the
     // correlation bar under the three, the reading of what they leave together
     rail->row (64);

@@ -3080,4 +3080,9 @@ juce::String midiNoteName (float midi)
     const int note = juce::roundToInt (midi);
     return juce::String (names[((note % 12) + 12) % 12]) + juce::String ((int) std::floor (note / 12.0) - 2);
 }
+
+std::pair<float, float> pitchOf (const float* x, int window, double sampleRate)
+{
+    return yin (x, window, sampleRate);
+}
 } // namespace SampleAnalysis
