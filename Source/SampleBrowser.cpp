@@ -178,7 +178,7 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
 
     listenButton.setButtonText (u8 ("Escuchar"));
     listenButton.setTooltip (u8 ("Al seleccionar un archivo, se oye tal cual (sus primeros 15 s, al volumen de la barra de al lado), sin cambiar el sample cargado. "
-                                 "Doble clic o Intro lo carga."));
+                                 "La flecha derecha lo vuelve a oír desde el principio. Doble clic o Intro lo carga."));
     listenButton.setClickingTogglesState (true);
     listenButton.setToggleState (listen, juce::dontSendNotification);
     listenButton.onClick = [this]
@@ -1059,10 +1059,22 @@ bool SampleBrowser::keyPressed (const juce::KeyPress& key)
             onClose();
         return true;
     }
-    if (key == juce::KeyPress::backspaceKey && ! search.hasKeyboardFocus (true) && ! bpmMin.hasKeyboardFocus (true) && ! bpmMax.hasKeyboardFocus (true))
+    const bool typing = search.hasKeyboardFocus (true) || bpmMin.hasKeyboardFocus (true) || bpmMax.hasKeyboardFocus (true);
+    if (key == juce::KeyPress::backspaceKey && ! typing)
     {
         upButton.triggerClick();
         return true;
+    }
+    // 21-12-2026, the user: the right arrow plays the chosen file again from its start (once it has ended, or at any
+    // time), also with Escuchar off
+    if (key == juce::KeyPress::rightKey && ! typing)
+    {
+        const int row = fileList.getSelectedRow();
+        if (row >= 0 && row < (int) rows.size() && ! rows[(size_t) row].folder)
+        {
+            proc.previewFile (rows[(size_t) row].file);
+            return true;
+        }
     }
     return false;
 }
