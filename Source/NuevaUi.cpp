@@ -670,9 +670,10 @@ public:
     explicit TunerStrip (ReanimaProcessor& p) : proc (p)
     {
         setComponentID ("tuner");
-        setTooltip (P::u8 ("Afinador de la salida (La = 440 Hz). Una nota: su nombre y cuántos cents se desvía. Varias notas: el acorde "
-                           "y su grado en la tonalidad. El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco "
-                           "desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), «—»."));
+        setTooltip (P::u8 ("Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias "
+                           "notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta "
+                           "5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota "
+                           "clara (ruido, percusión), no muestra nada."));
         startTimerHz (20);
     }
 
@@ -700,35 +701,36 @@ public:
         g.setColour (on && reading.hasCents ? colour.withAlpha (0.8f) : Theme::panelEdge);
         g.drawRoundedRectangle (r, 5.0f, 1.0f);
 
-        auto inner = r.reduced (7.0f, 2.0f);
+        // one line (21-12-2026, the user: the colour is enough, no cents): the note, or the chord and its degree
+        const auto inner = r.reduced (4.0f, 2.0f).toNearestInt();
         if (! on)
         {
             g.setColour (Theme::dim);
-            g.setFont (Theme::caps (10.5f));
-            g.drawText (P::u8 ("AFINADOR  —"), inner, juce::Justification::centred);
+            g.setFont (Theme::caps (9.5f));
+            g.drawFittedText (P::u8 ("AFINADOR"), inner, juce::Justification::centred, 1, 0.7f);
             return;
         }
-        const auto right = inner.removeFromRight (std::min (64.0f, inner.getWidth() * 0.42f));
         g.setColour (colour);
-        g.setFont (Theme::font (17.0f, true));
-        g.drawFittedText (reading.main, inner.toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
+        g.setFont (Theme::font (16.0f, true));
+        const auto text = reading.degree.isNotEmpty() ? reading.main + P::u8 (" · ") + reading.degree : reading.main;
+        g.drawFittedText (text, inner, juce::Justification::centred, 1, 0.6f);
+    }
 
-        g.setFont (Theme::font (11.5f, true));
-        const juce::String cents = reading.hasCents ? (reading.cents >= 0.0f ? "+" : "") + juce::String (juce::roundToInt (reading.cents)) + " ct"
-                                                    : juce::String();
-        if (reading.degree.isNotEmpty())
-        {
-            const auto top = right.withHeight (right.getHeight() * 0.5f);
-            g.setColour (Theme::text);
-            g.drawFittedText (reading.degree, top.toNearestInt(), juce::Justification::centredRight, 1, 0.7f);
-            g.setColour (colour);
-            g.drawFittedText (cents, right.withTrimmedTop (top.getHeight()).toNearestInt(), juce::Justification::centredRight, 1, 0.7f);
-        }
-        else
-        {
-            g.setColour (colour);
-            g.drawFittedText (cents, right.toNearestInt(), juce::Justification::centredRight, 1, 0.7f);
-        }
+    // American names (21-12-2026, the user): C, C#, D... with Ableton's octaves (60 = C3).
+    static juce::String noteName (int midi)
+    {
+        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        return juce::String (names[((midi % 12) + 12) % 12]) + juce::String ((int) std::floor (midi / 12.0) - 2);
+    }
+    static juce::String chordName (const KeyDetect::Chord& c)
+    {
+        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        if (c.root < 0)
+            return {};
+        juce::String s = juce::String (names[c.root % 12]) + KeyDetect::chordKinds()[(size_t) c.kind].suffix;
+        if (c.bass >= 0 && c.bass != c.root)
+            s << "/" << names[c.bass % 12];
+        return s;
     }
 
 private:
@@ -803,12 +805,12 @@ private:
         {
             std::sort (keys.begin(), keys.end());
             const auto chord = KeyDetect::chordFromNotes (keys);
-            out.main = chord.name();
+            out.main = chordName (chord);
             if (out.main.isEmpty())
             {
                 juce::StringArray names;
                 for (size_t i = 0; i < std::min<size_t> (keys.size(), 3); ++i)
-                    names.add (SampleAnalysis::midiNoteName ((float) keys[i]));
+                    names.add (noteName (keys[i]));
                 out.main = names.joinIntoString (P::u8 (" · "));
             }
             else if (keyRoot >= 0)
@@ -840,7 +842,7 @@ private:
                 // the octave YIN may get wrong: the note Reanima plays says which, the sound says how in tune
                 if (singleSure && note != juce::roundToInt (single) && (note - juce::roundToInt (single)) % 12 == 0)
                     note = juce::roundToInt (single);
-                out.main = SampleAnalysis::midiNoteName ((float) note);
+                out.main = noteName (note);
                 out.cents = (midi - (float) juce::roundToInt (midi)) * 100.0f;
                 out.hasCents = true;
                 return true;
@@ -849,7 +851,7 @@ private:
         if (single >= 0.0f && singleSure)
         {
             const int note = juce::roundToInt (single);
-            out.main = SampleAnalysis::midiNoteName ((float) note);
+            out.main = noteName (note);
             out.cents = (single - (float) note) * 100.0f;
             out.hasCents = true;
             return true;
