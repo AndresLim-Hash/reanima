@@ -97,7 +97,7 @@ completo, con seis maneras de rehacerlo.</p>
       valores (la línea «Detectado» encima de la forma de onda los muestra): con el motor A y esos valores, la nota suena exactamente como el archivo.</li>
   <li><strong>Loop o nota.</strong> Busca tempo y golpes. Si está claro que es un loop, pone <span class="ctl">LOOP</span> y lo ajusta al tempo; si hay duda, queda en ONE SHOT.</li>
   <li><strong>Tonalidad y gesto.</strong> Estima su tonalidad (para ARP · SEQ) y qué gesto de instrumento real (<span class="ctl">Mecanismo</span>) le encaja.</li>
-  <li><strong>Modelos de los motores.</strong> Prepara lo que necesitan B, C y D. Mientras tanto la cabecera dice «Analizando…» y el motor A ya suena.</li>
+  <li><strong>Modelos de los motores.</strong> Prepara lo que necesitan B, C y D. Mientras tanto la cabecera dice «Analizando…» en rojo y el motor A ya suena; al terminar, el resultado sale en verde.</li>
 </ul>
 <h3>Formatos e instalación</h3>
 <table>
@@ -137,7 +137,7 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
   <li><b class="k">7</b>Las cuatro páginas. Bajo cada nombre, una línea dice sólo lo que está encendido (vacía si no hay nada; «…» si no cabe todo, y la lista entera al pasar el ratón); MOVIMIENTO, GENERADOR y FX llevan su botón de encendido (MATRIZ y STEP FX, el suyo en su título).</li>
   <li><b class="k">8</b>Deshacer y Rehacer; a su derecha, el botón del teclado.</li>
   <li><b class="k">9</b>Ayuda: bienvenida, guía rápida, la guía de cada página y el calibrado del teclado MIDI.</li>
-  <li><b class="k">10</b>SALIDA: Volumen, medidor, Stereo Width, Graves mono, Mono y bajo ellos la barra de fase; el resumen de MASTER (su engranaje abre todos sus mandos) y el tamaño de la ventana (80 % a 200 %).</li>
+  <li><b class="k">10</b>SALIDA: Volumen, medidor, afinador, Stereo Width, Graves mono, Mono y bajo ellos la barra de fase; el resumen de MASTER (su engranaje abre todos sus mandos) y el tamaño de la ventana (80 % a 200 %).</li>
 </ul>
 <h3>Colores</h3>
 <table>
@@ -155,6 +155,10 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
 </table>
 <p>STEP FX da a cada uno de sus carriles su propio color (rosa, turquesa y amarillo), y el teclado de CHD usa violeta para los botones de
 acorde y naranja para lo que suena. El rojo queda para avisos: el piloto de pico de los medidores y CLIP de MASTER.</p>
+<h3>Modo día</h3>
+<p>El menú <kbd>?</kbd> › <strong>Modo día</strong> (bajo Calibrar teclado MIDI...) pone la ventana con fondo claro, para trabajar en sitios
+con mucha luz. Los colores de cada panel son los mismos, en una versión más oscura que se lee bien sobre blanco. Cambia al momento,
+se recuerda en el ordenador para todos los proyectos y vuelve al modo oscuro pulsándolo otra vez. Sólo cambia el dibujo: el sonido es el mismo.</p>
 <h3>Mandos visibles, ocultos y atenuados</h3>
 <ul>
   <li><strong>Ocultos:</strong> cada motor enseña sólo los mandos que usa. El panel <span class="tab">MOTOR</span> cambia al cambiar de motor, y en LOOP enseña los del reproductor de loops.</li>
@@ -351,6 +355,7 @@ termine. Al abrir un proyecto el historial empieza de cero. En el editor del sam
     <tr><td class="m">Guía rápida</td><td>Tu primer sonido haciendo: once pasos con acción y resultado.</td></tr>
     <tr><td class="m">Guía de página</td><td>En el menú del <kbd>?</kbd>: «Guía de …» para SONIDO, MOVIMIENTO, GENERADOR, FX y SALIDA Y MASTER, con niveles Fundamentos, Práctica y Avanzado. Cada paso abre lo que explica (Editar, un LFO, SIDECHAIN, MASTER).</td></tr>
     <tr><td class="m">Encendido de página</td><td>El botón de encendido junto al nombre de <span class="tab">MOVIMIENTO</span>, <span class="tab">GENERADOR</span> y <span class="tab">FX</span>, y el del título de <span class="tab">MATRIZ</span> y de <span class="tab">STEP FX</span>: apaga esa parte del sonido (bypass) con un fundido corto, sin clics. Apagada, se ve atenuada (sus mandos siguen funcionando).</td></tr>
+    <tr><td class="m">Modo día</td><td>En el menú del <kbd>?</kbd>, bajo Calibrar teclado MIDI...: fondo claro para sitios con mucha luz. Se recuerda para todos los proyectos.</td></tr>
     <tr><td class="m">Botón del teclado</td><td>Entre Rehacer y «?»: abre y cierra el teclado bajo la ventana. Se recuerda para todos los proyectos.</td></tr>
   </tbody>
 </table>
@@ -670,10 +675,17 @@ Para mover el sonido de lado a lado, usa el carril <span class="ctl">Panorama</s
 juntos (+1 es mono): seguro al sumar a mono. Cerca del centro en <strong>ámbar</strong>, lados muy distintos: estéreo muy abierto. A la izquierda en
 <strong>rojo</strong>, los lados van en contra: al sumar a mono se cancela parte del sonido. En silencio se apaga.</p>
 <div class="caja atencion"><span class="et">El medidor de SALIDA</span><p>Mide lo que sale de verdad de Reanima, después de MASTER (válvula, Output y limitador): la señal que recibe tu DAW, en dBFS.
-La barra clara es el pico real (true peak, entre muestras incluido, como pide la norma BS.1770) y su línea guarda el más alto 2 s; cae 20 dB en 1,7 s, como un medidor
-de pico digital (IEC 60268-18). La barra sólida es el nivel RMS de los últimos 300 ms. El piloto de arriba se enciende si un pico pasa de 0 dBFS.
+Son dos barras continuas con los extremos redondeados, una por canal. La barra sólida es el nivel RMS de los últimos 300 ms; detrás, el halo claro es el pico real
+(true peak, entre muestras incluido, como pide la norma BS.1770) y su raya guarda el más alto 2 s; cae 20 dB en 1,7 s, como un medidor
+de pico digital (IEC 60268-18). El piloto redondo de arriba se enciende si un pico pasa de 0 dBFS.
 Debajo, el pico real más alto (dBTP; clic para ponerlo a cero) y la sonoridad de los últimos 3 s en LUFS (EBU R128). La escala da más sitio a la parte de arriba:
 de -12 dB a +3 ocupa la mitad. Con el limitador puesto, el pico no pasa del Techo: si vive pegado a él, el limitador trabaja siempre; baja el Volumen o los efectos.</p></div>
+<h3>El afinador</h3>
+<p>Bajo el medidor de SALIDA, el afinador escucha lo que sale de Reanima, con el La a 440 Hz, y lo dice en notación americana. Una nota: su nombre
+(A3, C#4; C3 es el Do3 del resto de Reanima y de Ableton Live). Varias notas: el acorde y, si la tonalidad está clara, su grado (Am7 · vi7). No tiene aguja:
+su <strong>color</strong> es la afinación. <strong>Verde</strong>, afinado (hasta 5 cents); <strong>amarillo</strong>, un poco desviado (hasta 15);
+<strong>naranja</strong>, más (hasta 30); <strong>rojo</strong>, muy desviado. Con ruido o percusión, sin una nota clara, se queda en «AFINADOR».
+Sólo mide: no cambia el sonido ni gasta CPU cuando no se ve.</p>
 
 <h2 class="cap" id="stepfx"><span class="n">21</span>STEP FX</h2>
 <p class="entradilla">Tres carriles de pasos que mueven efectos a ritmo sobre todo lo que suena, después de FX y antes de MASTER.</p>
@@ -1023,7 +1035,7 @@ True Peak y la válvula encendidos:</p>
     <tr><td>El medidor de SALIDA está pegado al Techo o en rojo</td><td>Baja Volumen o los efectos; el limitador ya está bajando los picos (en rojo: el limitador está apagado y la salida pasa de 0 dBFS).</td></tr>
     <tr><td>No puedo arrastrar desde la pestaña Splice de Live</td><td>Límite de Live: usa el explorador de Reanima (Recientes de Splice).</td></tr>
     <tr><td>Una LFO no hace nada</td><td>Hay que conectarla en la MATRIZ o arrastrarla sobre un mando.</td></tr>
-    <tr><td>«Analizando…» en la cabecera</td><td>El análisis para B, C y D sigue en segundo plano; A ya suena. Espera unos segundos.</td></tr>
+    <tr><td>«Analizando…» en rojo en la cabecera</td><td>El análisis para B, C y D sigue en segundo plano; A ya suena. Espera unos segundos: al terminar se pone en verde.</td></tr>
     <tr><td>Clics al tocar mucho con F a 96 kHz</td><td>Sube el buffer del DAW a 128 o más.</td></tr>
     <tr><td>No aparece el teclado</td><td>Lo abre y lo cierra el botón del teclado, junto a «?»: púlsalo.</td></tr>
     <tr><td>Las teclas no hacen acordes</td><td>Enciende CHD, y comprueba que la página GENERADOR está encendida.</td></tr>

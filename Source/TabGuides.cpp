@@ -741,12 +741,19 @@ void salidaPage (Writer& w)
     w.level = 1;
     w.motto ("El despertar: el último paso antes de que vuelva a la vida.");
     w.add ("SALIDA",
-           "La columna de la derecha, siempre a la vista: el volumen final de Reanima con su medidor, Stereo Width, Graves mono y Mono, con la barra de fase bajo los tres. "
+           "La columna de la derecha, siempre a la vista: el volumen final de Reanima con su medidor y el afinador, Stereo Width, Graves mono y Mono, con la barra de fase bajo los tres. "
            "Debajo, el resumen de MASTER y el tamaño de la ventana.",
            w.section ("SALIDA"),
            "toca fuerte y mira el medidor.",
            "el medidor marca lo que sale de verdad (pico real y LUFS); si vive pegado al Techo, baja Volumen.",
            "Volumen empieza en -6 dB: deja margen.");
+    w.add ("El afinador",
+           "Bajo el medidor dice qué suena en notación americana (A3, C#4) y, con varias notas, el acorde y su grado (Am7 · vi7). "
+           "Su color es la afinación, con La a 440 Hz: verde afinado, amarillo un poco desviado, naranja más y rojo muy desviado.",
+           either (w.id ("tuner"), w.section ("SALIDA")),
+           "toca una nota y luego un acorde.",
+           "el afinador dice la nota y después el acorde; con Fino en 30 ct pasa de verde a naranja.",
+           "Verde: hasta 5 cents.");
     w.view = "master";
     w.add ("MASTER",
            "Lo último por lo que pasa todo: una válvula opcional, Output y un limitador que impide que nada pase del Techo. "

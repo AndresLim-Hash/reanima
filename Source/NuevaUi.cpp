@@ -1465,13 +1465,13 @@ std::vector<GuideOverlay::Step> NuevaUi::tourSteps()
             steps.push_back (std::move (step));
         }
     }
-    Step out { "SALIDA", P::u8 ("Volumen (empieza en -6 dB), su medidor, Stereo Width, Graves mono y Mono, y bajo los tres la barra de fase. "
+    Step out { "SALIDA", P::u8 ("Volumen (empieza en -6 dB), su medidor y el afinador (su color dice si está afinado), Stereo Width, Graves mono y Mono, y bajo los tres la barra de fase. "
                                 "Debajo, MASTER: la válvula (su color dice el circuito) y el limitador, LIMITER o DIRECT; "
                                 "el engranaje junto a MASTER abre todos sus mandos. El porcentaje cambia el tamaño de la ventana."),
                area (rail.get()), -1 };
     out.motto = P::u8 ("El despertar: el último paso antes de que vuelva a la vida.");
     steps.push_back (std::move (out));
-    steps.push_back ({ P::u8 ("Cómo seguir"), P::u8 ("? abre la Guía rápida (tu primer sonido, haciendo), la guía de cada página y el calibrado de tu teclado MIDI. "
+    steps.push_back ({ P::u8 ("Cómo seguir"), P::u8 ("? abre la Guía rápida (tu primer sonido, haciendo), la guía de cada página el calibrado de tu teclado MIDI y el Modo día (fondo claro). "
                                                     "El interruptor junto al nombre de MOVIMIENTO, GENERADOR y FX apaga esa parte (sus controles siguen funcionando). "
                                                     "Deshacer recupera cualquier cambio; el botón del teclado abre el teclado bajo la ventana."),
                        [this] { return undoButton.getBounds().getUnion (helpButton.getBounds()); }, -1 });

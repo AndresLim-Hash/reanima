@@ -232,7 +232,7 @@
       "id": "volume",
       "nombre": "Volumen",
       "opciones": "",
-      "ayuda": "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "ayuda": "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     },
     {
       "id": "stereoWidth",
@@ -2290,7 +2290,7 @@
     {
       "titulo": "SALIDA",
       "lema": "El despertar: el último paso antes de que vuelva a la vida.",
-      "texto": "Volumen (empieza en -6 dB), su medidor, Stereo Width, Graves mono y Mono, y bajo los tres la barra de fase. Debajo, MASTER: la válvula (su color dice el circuito) y el limitador, LIMITER o DIRECT; el engranaje junto a MASTER abre todos sus mandos. El porcentaje cambia el tamaño de la ventana.",
+      "texto": "Volumen (empieza en -6 dB), su medidor y el afinador (su color dice si está afinado), Stereo Width, Graves mono y Mono, y bajo los tres la barra de fase. Debajo, MASTER: la válvula (su color dice el circuito) y el limitador, LIMITER o DIRECT; el engranaje junto a MASTER abre todos sus mandos. El porcentaje cambia el tamaño de la ventana.",
       "nivel": 0,
       "pruebalo": "",
       "resultado": "",
@@ -2299,7 +2299,7 @@
     {
       "titulo": "Cómo seguir",
       "lema": "",
-      "texto": "? abre la Guía rápida (tu primer sonido, haciendo), la guía de cada página y el calibrado de tu teclado MIDI. El interruptor junto al nombre de MOVIMIENTO, GENERADOR y FX apaga esa parte (sus controles siguen funcionando). Deshacer recupera cualquier cambio; el botón del teclado abre el teclado bajo la ventana.",
+      "texto": "? abre la Guía rápida (tu primer sonido, haciendo), la guía de cada página el calibrado de tu teclado MIDI y el Modo día (fondo claro). El interruptor junto al nombre de MOVIMIENTO, GENERADOR y FX apaga esa parte (sus controles siguen funcionando). Deshacer recupera cualquier cambio; el botón del teclado abre el teclado bajo la ventana.",
       "nivel": 0,
       "pruebalo": "",
       "resultado": "",
@@ -3193,11 +3193,20 @@
     {
       "titulo": "SALIDA",
       "lema": "El despertar: el último paso antes de que vuelva a la vida.",
-      "texto": "La columna de la derecha, siempre a la vista: el volumen final de Reanima con su medidor, Stereo Width, Graves mono y Mono, con la barra de fase bajo los tres. Debajo, el resumen de MASTER y el tamaño de la ventana.",
+      "texto": "La columna de la derecha, siempre a la vista: el volumen final de Reanima con su medidor y el afinador, Stereo Width, Graves mono y Mono, con la barra de fase bajo los tres. Debajo, el resumen de MASTER y el tamaño de la ventana.",
       "nivel": 1,
       "pruebalo": "toca fuerte y mira el medidor.",
-      "resultado": "la barra sube con lo que suena; si se enciende arriba, baja Volumen.",
+      "resultado": "el medidor marca lo que sale de verdad (pico real y LUFS); si vive pegado al Techo, baja Volumen.",
       "para_empezar": "Volumen empieza en -6 dB: deja margen."
+    },
+    {
+      "titulo": "El afinador",
+      "lema": "",
+      "texto": "Bajo el medidor dice qué suena en notación americana (A3, C#4) y, con varias notas, el acorde y su grado (Am7 · vi7). Su color es la afinación, con La a 440 Hz: verde afinado, amarillo un poco desviado, naranja más y rojo muy desviado.",
+      "nivel": 1,
+      "pruebalo": "toca una nota y luego un acorde.",
+      "resultado": "el afinador dice la nota y después el acorde; con Fino en 30 ct pasa de verde a naranja.",
+      "para_empezar": "Verde: hasta 5 cents."
     },
     {
       "titulo": "MASTER",
@@ -6165,7 +6174,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -6401,15 +6410,19 @@
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."
+      "Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). Clic: pone a cero el pico más alto y apaga los pilotos."
+    ],
+    [
+      "tuner",
+      "Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), no muestra nada."
     ],
     [
       "",
@@ -6537,7 +6550,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -9561,7 +9574,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -9797,15 +9810,19 @@
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."
+      "Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). Clic: pone a cero el pico más alto y apaga los pilotos."
+    ],
+    [
+      "tuner",
+      "Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), no muestra nada."
     ],
     [
       "",
@@ -9933,7 +9950,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -12957,7 +12974,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -13193,15 +13210,19 @@
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."
+      "Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). Clic: pone a cero el pico más alto y apaga los pilotos."
+    ],
+    [
+      "tuner",
+      "Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), no muestra nada."
     ],
     [
       "",
@@ -13329,7 +13350,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -16353,7 +16374,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -16589,15 +16610,19 @@
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."
+      "Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). Clic: pone a cero el pico más alto y apaga los pilotos."
+    ],
+    [
+      "tuner",
+      "Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), no muestra nada."
     ],
     [
       "",
@@ -16725,7 +16750,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -19749,7 +19774,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -19985,15 +20010,19 @@
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."
+      "Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). Clic: pone a cero el pico más alto y apaga los pilotos."
+    ],
+    [
+      "tuner",
+      "Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), no muestra nada."
     ],
     [
       "",
@@ -20121,7 +20150,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -23145,7 +23174,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -23381,15 +23410,19 @@
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."
+      "Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). Clic: pone a cero el pico más alto y apaga los pilotos."
+    ],
+    [
+      "tuner",
+      "Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), no muestra nada."
     ],
     [
       "",
@@ -23517,7 +23550,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -26541,7 +26574,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",
@@ -26777,15 +26810,19 @@
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El 0 dB del medidor de SALIDA sale a -4 dBFS; por encima, el limitador de MASTER baja los picos hasta su Techo, sin recortar."
+      "Volumen general, después de los efectos y antes de MASTER (en SALIDA). Empieza en -6 dB para dejar sitio a acordes y efectos. El medidor de SALIDA muestra lo que sale de verdad, después de MASTER, en dBFS; el limitador de MASTER baja los picos hasta su Techo, sin recortar."
     ],
     [
       "",
-      "Nivel que entra en la etapa MASTER (válvula, Output y limitador: el engranaje de MASTER, en SALIDA). Su 0 dB sale a -4 dBFS si nada actúa; por encima, el limitador baja los picos hasta el techo sin recortar. La barra sólida es el nivel medio (VU), la clara el pico y la línea el último pico. El piloto rojo de arriba se enciende con un pico a 0 dB y se apaga solo 10 s después del último. Abajo, el pico más alto: clic para ponerlo a cero (y apagar los pilotos)."
+      "Lo que sale de verdad de Reanima: la señal final, después de MASTER (válvula, Output y limitador), en dBFS, la misma que recibe tu DAW. La barra clara es el pico real (true peak, entre muestras, como pide la norma BS.1770) y la línea encima guarda el más alto 2 s. La barra sólida es el nivel RMS de los últimos 300 ms. El piloto rojo de arriba se enciende si un pico pasa de 0 dBFS y se apaga solo 10 s después. Abajo: el pico real más alto (dBTP) y la sonoridad de los últimos 3 s (LUFS, como EBU R128). Clic: pone a cero el pico más alto y apaga los pilotos."
+    ],
+    [
+      "tuner",
+      "Afinador de la salida (A = 440 Hz), en notación americana. Una nota: su nombre (A3, C#4...). Varias notas: el acorde y su grado en la tonalidad (Am7 · vi7). El color dice la afinación: verde afinado (hasta 5 cents), amarillo un poco desviado (hasta 15), naranja más (hasta 30) y rojo muy desviado. Sin una nota clara (ruido, percusión), no muestra nada."
     ],
     [
       "",
@@ -26913,7 +26950,7 @@
     ],
     [
       "master-meters",
-      "Entrada: lo que llega a la etapa MASTER, como el vúmetro de SALIDA (su 0 dB sale a -4 dBFS si nada actúa).\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
+      "Entrada: lo que llega a la etapa MASTER (su 0 dB sale a -4 dBFS si nada actúa). El medidor de SALIDA muestra lo que sale.\nSalida: el pico real, entre muestras incluido, que sale (dBTP), con la línea del techo.\nReducción: cuánto baja el limitador ahora.\nCLIP se enciende si la salida pasa de 0 dBTP y se apaga solo 10 s después del último pico. Clic para apagarlo antes."
     ],
     [
       "",

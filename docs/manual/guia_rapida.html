@@ -123,7 +123,7 @@ el plugin y en esta guía.</p>
   <li><b class="k">8</b><strong>TIMBRE</strong> (verde): brillo, Mecanismo y color lo-fi.</li>
   <li><b class="k">9</b><strong>ENVOLVENTE</strong> (naranja): Ataque, Decay, Sustain, Release y su modo.</li>
   <li><b class="k">10</b><strong>VOZ · AFINACIÓN</strong> (violeta): Poly/Mono/Legato, Glide, transposición y Voces.</li>
-  <li><b class="k">11</b><strong>SALIDA</strong> (plata): Volumen y su medidor, Stereo Width, Graves mono, Mono y la barra de fase bajo ellos, el resumen de MASTER (su engranaje abre todos sus mandos) y el tamaño de la ventana (80 % a 200 %).</li>
+  <li><b class="k">11</b><strong>SALIDA</strong> (plata): Volumen, su medidor y el afinador, Stereo Width, Graves mono, Mono y la barra de fase bajo ellos, el resumen de MASTER (su engranaje abre todos sus mandos) y el tamaño de la ventana (80 % a 200 %).</li>
 </ul>
 
 <table>
@@ -133,7 +133,7 @@ el plugin y en esta guía.</p>
     <tr><td class="m">MOVIMIENTO</td><td>Filtrar y crear movimiento; conectar fuentes con destinos.</td><td>FILTRO · ENV 2 · LFO 1 · 2 · 3 (un bloque con pestañas) · MATRIZ (las filas en uso y una libre; ⚙ abre SIDECHAIN) · MACROS · EXPRESIÓN MIDI</td></tr>
     <tr><td class="m">GENERADOR</td><td>Tonalidad, acordes con una tecla, arpegiador y secuenciador. El teclado bajo la ventana se abre y se cierra con el botón del teclado.</td><td>TONALIDAD · DETECCIÓN · CHD · ARPEGIADOR · SECUENCIADOR · teclado de CHD</td></tr>
     <tr><td class="m">FX</td><td>Efectos, y efectos a ritmo: filtros, volumen, panorama, color, repeticiones, ecos y reverb.</td><td>MAIN · BUS 1 · BUS 2 (el editor del efecto se abre en su ranura) · STEP FX: tres carriles de pasos, pad XY, presets y dado</td></tr>
-    <tr><td class="m">SALIDA</td><td>Siempre a la vista: el final de todo.</td><td>Volumen · medidor · Stereo Width · Graves mono · Mono · barra de fase · MASTER (engranaje) · tamaño</td></tr>
+    <tr><td class="m">SALIDA</td><td>Siempre a la vista: el final de todo.</td><td>Volumen · medidor · afinador · Stereo Width · Graves mono · Mono · barra de fase · MASTER (engranaje) · tamaño</td></tr>
   </tbody>
 </table>
 
@@ -335,8 +335,8 @@ Pasa el ratón sobre el nombre de un preset para ver para qué está pensado. AR
 </div>
 <div>
 <div class="caja consejo"><span class="et">Lejos de la nota original</span><p>Para notas con tono claro, <span class="ctl">Warp</span> en <span class="ctl">Tonos</span>; para pads y ruidos, <span class="ctl">Textura</span>.</p></div>
-<div class="caja consejo"><span class="et">Deja sitio</span><p>El Volumen empieza en -6 dB. El medidor de SALIDA marca lo que sale de verdad, después del limitador: si vive pegado al Techo (-1 dB), el limitador está trabajando todo el rato.</p></div>
-<div class="caja consejo"><span class="et">Calibra tu teclado</span><p>El menú <kbd>?</kbd> › Calibrar teclado MIDI adapta la velocidad y la presión de tu teclado MIDI a Reanima, para todos los proyectos.</p></div>
+<div class="caja consejo"><span class="et">Deja sitio</span><p>El Volumen empieza en -6 dB. El medidor de SALIDA marca lo que sale de verdad, después del limitador: si vive pegado al Techo (-1 dB), el limitador está trabajando todo el rato. Debajo, el afinador dice la nota o el acorde (A3, Am7 · vi7) y su color, si está afinado: verde, amarillo, naranja o rojo.</p></div>
+<div class="caja consejo"><span class="et">Calibra tu teclado</span><p>El menú <kbd>?</kbd> › Calibrar teclado MIDI adapta la velocidad y la presión de tu teclado MIDI a Reanima, para todos los proyectos. Justo debajo, <strong>Modo día</strong> pone la ventana con fondo claro para sitios con mucha luz.</p></div>
 <div class="caja consejo"><span class="et">Ahorra CPU</span><p>Menos <span class="ctl">Voces</span>, el filtro apagado si no lo usas y, en el motor C, menos <span class="ctl">Parciales</span>.</p></div>
 </div>
 </div>
