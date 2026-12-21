@@ -363,8 +363,8 @@
                 { main1 + 1, Fx::Reverb, 0.12f, { { 0, 2.0f }, { 1, 0.7f }, { 2, 1.0f }, { 3, 20.0f } } } } },
         { "Órgano de soplo", "Híbrido", "Un órgano resintetizado al que se le oye el aire, con un altavoz giratorio aproximado con chorus y trémolo.", "Soul, gospel, rock de los 60.",
           { { Engine, EngineResynth }, { EnvMode, EnvSynth }, { AmpA, 15.0f }, { AmpD, 100.0f }, { AmpS, 1.0f }, { AmpR, 250.0f }, { MechType, 4.0f }, { RelNoise, 0.4f }, { Lfo1Rate, 6.0f }, { Lfo1Shape, 0.0f }, { SampleGain, 5.5f } },
-          {}, { { main1 + 0, Fx::Chorus, 0.4f, { { 0, 5.5f }, { 1, 3.0f }, { 2, 5.0f }, { 3, 0.3f }, { 4, 0.1f } } },
-                { main1 + 1, Fx::Distortion, 0.3f, { { 0, 0.0f }, { 1, 0.25f } } } }, nullptr, "Auto-pan lento" },
+          {}, { { main1 + 0, Fx::Chorus, 0.4f, { { 0, 5.5f }, { 1, 3.0f }, { 2, 5.0f }, { 3, 0.3f }, { 4, 0.1f } } } },   // 21-12-2026: no Distortion (a preset with a pattern stays clean)
+          nullptr, "Auto-pan lento" },
         { "Voz de cristal", "Híbrido", "El sample sostenido y armonizado con octava y quinta por arriba, con un shimmer.", "Voces etéreas, ambient vocal, pop atmosférico.",
           { { Engine, EngineDrone }, { GrainPos, 0.3f }, { DroneStretch, 10.0f }, { DroneUp1, 0.5f }, { DroneFifth, 0.3f }, { DroneTonal, 0.4f }, { AmpA, 300.0f }, { AmpS, 1.0f }, { AmpR, 2500.0f }, { SampleGain, 5.4f } },
           {}, { { main1 + 0, Fx::Chorus, 0.3f, { { 0, 0.3f }, { 1, 7.0f }, { 2, 11.0f }, { 3, 0.4f }, { 4, 0.1f } } },

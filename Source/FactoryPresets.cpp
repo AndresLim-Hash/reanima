@@ -438,7 +438,7 @@ const std::vector<Preset>& presets()
           "Fills, diseño sonoro, ritmos rotos.",
           { { Engine, EngineGranular }, { GrainPos, 0.2f }, { GrainMs, 30.0f }, { GrainDensity, 40.0f }, { Spray, 0.9f },
             { GrainPitch, 7.0f }, { GrainReverse, 0.4f }, { GrainWidth, 1.0f }, { AmpA, 5.0f }, { AmpS, 1.0f }, { AmpR, 600.0f },
-            { Bits, 12.0f }, { SampleGain, 4.3f } },
+            { SampleGain, 4.3f } },        // 21-12-2026: no Bits (a preset with a pattern stays clean)
           { { Fx::Delay, 0.3f } }, {}, nullptr, "Paneo al azar rápido" },
         { "Al revés", "Experimental", "El sample tocado del final al principio, con una cola de eco y reverb: crece hacia la nota.",
           "Transiciones, efectos psicodélicos, swells.",
