@@ -92,6 +92,7 @@ std::array<Def, Count> buildDefs()
     f (LoopXfade, "loopXfade", "Cruce", 0, 500, 30, 60, "ms");
     f (SampleGain, "sampleGain", "Ganancia", -24, 24, 0, 0, "dB");
     b (Normalize, "normalize", "Normalizar", false);
+    c (SampleAuto, "sampleAuto", "Auto Gain", "Apagado|Sample|Por trozo");
     f (PitchEnvAmt, "pitchEnvAmt", "Pitch env.", -48, 48, 0, 0, "st");
     f (PitchEnvTime, "pitchEnvTime", "Tiempo pitch", 1, 5000, 120, 200, "ms");
     c (MechType, "mechType", "Tipo mecanismo", "Piano|Púa|Arco|Tecla|Soplo|Del sample|Piano real|Pulsado real|Arco real|Soplo real|Púa guitarra");
@@ -343,7 +344,7 @@ static juce::String hostName (int index)
         return name + " (tipo)";
     if (index == PolyMode)
         return "Voces " + name;
-    if (index == SampleGain || index == StartPos || index == EndPos)
+    if (index == SampleGain || index == SampleAuto || index == StartPos || index == EndPos)
         return "Sample " + name;
     if (index >= MstValveOn && index <= MstCeiling || index == MstCircuit || index == MstColour)
         return "Master " + name;

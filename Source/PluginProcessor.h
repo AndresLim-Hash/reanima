@@ -169,6 +169,7 @@ public:
     static juce::String presetVersionName (const juce::String& base, bool withSample);
     juce::Array<juce::File> presetVersionFiles (const juce::String& base, bool settingsOnly, bool withSample) const;
     bool savePresetVersions (const juce::String& base, bool settingsOnly, bool withSample, juce::StringArray* written = nullptr);
+    float autoGainNow() const;
     bool hasSampleLoaded() const noexcept { return rawAudio != nullptr; }
     // What a preset load found. sampleMissing: the preset names a sample file that is not there and has no audio of its
     // own; its settings were set on the sample that is loaded (as a settings-only preset), the sample left as it was.
@@ -544,6 +545,7 @@ private:
     std::shared_ptr<const SampleData> lingering;    // an analysis notes still play: freed here once they end
 
     std::shared_ptr<const SampleData> uiSample;
+    std::vector<float> sliceGains;                  // Auto Gain of each slice (dB), in the file's order
     std::shared_ptr<const juce::AudioBuffer<float>> rawAudio;
     double rawRate = 44100.0;
     juce::File sampleFile;

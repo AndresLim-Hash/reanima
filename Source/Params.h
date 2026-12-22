@@ -132,6 +132,9 @@ enum Id : int
     // 13-12-2026: Trozo ONE SHOT's Sostener: off (Tal cual, the default), a slice ends where it ends, as a sampler plays
     // it (its copy has no beds: ready in milliseconds); on, engine A holds it past its end with its beds, as before.
     SliceShotHold,
+    // 22-12-2026: Auto Gain, every sample at one loudness: Apagado (as before), Sample (one gain for all of it) or Por
+    // trozo (in LOOP · Slice and Trozo ONE SHOT, each slice its own). A fixed gain per note, measured by the analysis.
+    SampleAuto,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase
@@ -162,6 +165,7 @@ constexpr int matrixPartOf (int index) noexcept { return matrixRowOf (index) < 0
 constexpr int diceSlots = 8;        // the dice's rolls use the first 8 rows, as they always did
 
 enum EngineMode { EngineRebuild, EngineReenvelope, EngineResynth, EngineHybrid, EngineGranular, EngineDrone };
+enum AutoGainMode { AutoGainOff, AutoGainSample, AutoGainSlice };
 enum SustainTypeId { SustainNatural, SustainHold };
 enum SustainModeId { SustainLoop, SustainGranular, SustainFreeze };
 enum EnvModeId { EnvReshape, EnvSynth };

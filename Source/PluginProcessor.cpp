@@ -617,7 +617,31 @@ void ReanimaProcessor::updateSlices()
         for (size_t k = 0; k < points.size(); ++k)
             sliceOrder[k] = (int) k;
     }
-    engine.setSlices (points, sliceOrder);
+    sliceGains.clear();             // Auto Gain · Por trozo
+    if (data != nullptr)
+        for (size_t k = 0; k < points.size(); ++k)
+            sliceGains.push_back (data->autoGainFor (points[k], k + 1 < points.size() ? points[k + 1] : data->length));
+    engine.setSlices (points, sliceOrder, sliceGains);
+}
+
+// The gain Auto Gain gives now, in dB, as its control shows it: the sample's, or that of the slice last played.
+float ReanimaProcessor::autoGainNow() const
+{
+    const int mode = juce::roundToInt (paramValue (P::SampleAuto));
+    if (mode == P::AutoGainOff || uiSample == nullptr)
+        return 0.0f;
+    if (mode == P::AutoGainSlice && shotModeOn())
+    {
+        const auto shot = shotSounding();
+        return shot != nullptr ? shot->autoGain : uiSample->autoGain;
+    }
+    if (mode == P::AutoGainSlice && (int) paramValue (P::PlayMode) == P::PlayLoop && (int) paramValue (P::LoopKind) == P::LoopSlice && ! sliceGains.empty())
+    {
+        const int played = juce::jlimit (0, (int) sliceGains.size() - 1, engine.lastSliceIndex.load (std::memory_order_relaxed));
+        const int slice = (size_t) played < sliceOrder.size() ? sliceOrder[(size_t) played] : played;
+        return sliceGains[(size_t) juce::jlimit (0, (int) sliceGains.size() - 1, slice)];
+    }
+    return uiSample->autoGain;
 }
 
 void ReanimaProcessor::setSliceOrder (const std::vector<int>& order)
@@ -1068,7 +1092,7 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
     for (size_t i = 0; i < curve.size(); ++i)
         curve[i] = droneCurve[i].load (std::memory_order_relaxed);
     e.setDroneCurve (curve.data());
-    e.setSlices (slicePoints, sliceOrder);
+    e.setSlices (slicePoints, sliceOrder, sliceGains);
     e.setBeatCuts (data.get(), beatPoints);
     e.hitStrengthRef.store (engine.hitStrengthRef.load (std::memory_order_relaxed), std::memory_order_relaxed);
     constexpr int block = 256;
@@ -3123,7 +3147,8 @@ void ReanimaProcessor::applyDetected (const SampleData& data)
 void ReanimaProcessor::startFresh()
 {
     constexpr int keep[] = { P::Volume, P::Width, P::MonoOut, P::MonoBass, P::SnapC, P::EnvLock,
-                             P::PolyMode, P::Glide, P::BendRange, P::AtAmount, P::VibDepth, P::VibRate, P::VelAmp };
+                             P::PolyMode, P::Glide, P::BendRange, P::AtAmount, P::VibDepth, P::VibRate, P::VelAmp,
+                             P::SampleAuto };       // (on, it is for whatever sample comes)
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
     const bool lockEnvelope = paramValue (P::EnvLock) > 0.5f;
     const auto kept = [&] (int i)
@@ -4327,7 +4352,7 @@ void setupWith (Get&& get, Set&& set, Type&& setType, const SampleData* sample, 
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
                              P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv, P::SliceShot, P::SliceShotPick, P::SliceShotHold,
                              // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
-                             P::ExprCC, P::KeySnap,
+                             P::ExprCC, P::KeySnap, P::SampleAuto,
                              // the key of the song: a preset or the dice play in it (one that names a key still sets it)
                              P::KeySource, P::KeyRoot, P::KeyScale };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };
@@ -4978,6 +5003,14 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
             density.setProperty ("value", 0.0f, nullptr);
     if (version < 7)
         upgradeToVersion7 (state);
+    // Saved before Auto Gain (22-12-2026): a project sounds as it did, without it; a preset leaves it as it is.
+    if (! state.getChildWithProperty ("id", P::defs()[P::SampleAuto].id).isValid())
+    {
+        juce::ValueTree automatic ("PARAM");
+        automatic.setProperty ("id", P::defs()[P::SampleAuto].id, nullptr);
+        automatic.setProperty ("value", presetLoading ? paramValue (P::SampleAuto) : 0.0f, nullptr);
+        state.appendChild (automatic, nullptr);
+    }
     apvts.replaceState (state);
     // STEP FX's lanes for the audio thread now (an offline render may start before the timer runs), templates too
     stepFxText = apvts.state.getProperty ("stepFxPattern").toString();

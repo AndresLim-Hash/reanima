@@ -288,7 +288,7 @@ void editPage (Writer& w)
            "vuelve lo que borraste.",
            "edita sin miedo.");
     w.add ("Recorte y nivel",
-           "Final y los fundidos recortan el sample sin editarlo (motores A a D; en LOOP, INICIO y FINAL son la Ventana); Ganancia y Normalizar ajustan su nivel antes de todo.",
+           "Final y los fundidos recortan el sample sin editarlo (motores A a D; en LOOP, INICIO y FINAL son la Ventana); Ganancia y Normalizar ajustan su nivel antes de todo. Auto Gain iguala el volumen de cualquier sample o de cada trozo.",
            w.section ("RECORTE Y NIVEL"),
            "sube Fundido entrada a 5 ms.",
            "desaparece el clic al empezar una nota a mitad de un sonido.");

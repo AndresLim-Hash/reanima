@@ -2287,7 +2287,9 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     set (P::SliceBy, (float) P::SliceGrid);
     shot ("loop_slice");
     showTab (tabs, OldTab::TabEdit);
+    set (P::SampleAuto, (float) P::AutoGainSlice);
     shot ("edicion_slice");
+    set (P::SampleAuto, (float) P::AutoGainOff);
 
     // back to the note, for the calibration and the guides
     p.loadSampleNow (sampleFile);

@@ -266,7 +266,11 @@ const char* controlHelp (int index)
                                    "En LOOP, el cruce de la Ventana al volver de FINAL a INICIO (el asa verde antes de FINAL en el editor).\n"
                                    "Motor A con Bucle On (en B, C y D lo funden sus granos), y LOOP Normal con Ventana.";
         case SampleGain:    return "Ganancia: volumen del sample antes de todo lo demás.";
-        case Normalize:     return "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.";
+        case Normalize:     return "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado.";
+        case SampleAuto:    return "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\n"
+                                   "Sample: una sola para todo el sample; un loop conserva su dinámica.\n"
+                                   "Por trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\n"
+                                   "Sube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada.";
         case PitchEnvAmt:   return "Pitch env.: cuántos semitonos se desplaza el tono al empezar la nota antes de volver a su sitio. "
                                    "Positivo cae como un 808 o un tom; negativo, sube.";
         case PitchEnvTime:  return "Tiempo pitch: lo que tarda el tono en volver a su sitio.\nCon Pitch env. distinto de 0.";

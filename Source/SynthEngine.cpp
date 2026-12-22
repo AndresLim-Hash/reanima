@@ -1866,6 +1866,8 @@ public:
         sliceFrom = sliceTo = 0.0;
         looping = (int) p[P::PlayMode] == P::PlayLoop;
         sliceIndex = -1;
+        sliceAuto = 0.0f;
+        wholeAuto = engine.sample != nullptr ? engine.sample->autoGain : 0.0f;
         transport = transportTuned = false;
         rubberMix = 0.0f;
         lastRendered = nullptr;
@@ -1892,6 +1894,7 @@ public:
                 sliceTo = end >= 0 && p[P::SliceThru] < 0.5f ? end : len;
                 loopRead = sliceFrom;
                 sliceIndex = engine.sliceOriginal[(size_t) index].load (std::memory_order_relaxed);
+                sliceAuto = engine.sliceAutoGain[(size_t) index].load (std::memory_order_relaxed);
             }
             engine.lastSliceIndex.store (index >= 0 && index < count ? index : -1, std::memory_order_relaxed);
             engine.lastSliceFrom.store ((int) sliceFrom, std::memory_order_relaxed);
@@ -4696,7 +4699,14 @@ private:
         const float quant = std::exp2 ((float) bits - 1.0f) / std::max (1.0e-3f, s.peakRms);   // relative to the sample: a quiet one is not erased
 
         const float velGain = 1.0f - p[P::VelAmp] * (1.0f - velocity);
-        const float sampleGain = dbToGain (p[P::SampleGain]) / (p[P::Normalize] > 0.5f ? s.peakLevel : 1.0f);
+        // Auto Gain: one gain for the note (that of the sample, or of the slice it plays); it takes Normalizar's place
+        const int autoMode = juce::roundToInt (p[P::SampleAuto]);
+        float autoDb = 0.0f;
+        if (autoMode == P::AutoGainSlice && slicing && sliceIndex >= 0)
+            autoDb = sliceAuto;
+        else if (autoMode != P::AutoGainOff)
+            autoDb = autoMode == P::AutoGainSample && own != nullptr ? wholeAuto : s.autoGain;
+        const float sampleGain = dbToGain (p[P::SampleGain] + autoDb) / (autoMode == P::AutoGainOff && p[P::Normalize] > 0.5f ? s.peakLevel : 1.0f);
         const float voiceGain = velGain * variationGain * sampleGain * dbToGain (24.0f * mod[P::DstVolume] + 4.0f * pressing);
         float targetL, targetR;
         // (16-12-2026: each note's pan from the matrix went away; the centre's gains are kept, so every note is
@@ -4986,6 +4996,8 @@ private:
     alignas (16) float rubberCoefs[128] {};
     bool stretcherBungee = false;
     int sliceIndex = -1;
+    float wholeAuto = 0.0f;             // that of the whole sample, when the note plays a slice's own copy (Trozo ONE SHOT)
+    float sliceAuto = 0.0f;             // Auto Gain · Por trozo: the gain of the slice this note plays (dB)
     double stretcherFeed = 0.0, stretcherCarry = 0.0, sliceFrom = 0.0, sliceTo = 0.0;
     int stretcherAge = 0;
     float loopFadeGain = 0.0f, loopSliceGain = 1.0f, loopRise = 1.0f;
@@ -5165,7 +5177,7 @@ LoopStretcher* SynthEngine::acquireStretcher() noexcept
     return nullptr;
 }
 
-void SynthEngine::setSlices (const std::vector<int>& cuts, const std::vector<int>& order) noexcept
+void SynthEngine::setSlices (const std::vector<int>& cuts, const std::vector<int>& order, const std::vector<float>& gains) noexcept
 {
     const int n = std::min (maxSlices, (int) cuts.size());
     slicesUsed.store (0, std::memory_order_release);
@@ -5176,6 +5188,7 @@ void SynthEngine::setSlices (const std::vector<int>& cuts, const std::vector<int
         sliceStarts[(size_t) i].store (cuts[(size_t) k], std::memory_order_relaxed);
         sliceEnds[(size_t) i].store (k + 1 < n ? cuts[(size_t) k + 1] : -1, std::memory_order_relaxed);
         sliceOriginal[(size_t) i].store (k, std::memory_order_relaxed);
+        sliceAutoGain[(size_t) i].store (k < (int) gains.size() ? gains[(size_t) k] : 0.0f, std::memory_order_relaxed);
     }
     slicesUsed.store (n, std::memory_order_release);
 }

@@ -2,6 +2,7 @@
 #include <condition_variable>
 #include <mutex>
 #include "SampleAnalysis.h"
+#include "OutputMeasure.h"
 #include <complex>
 #include "Reconstruct.h"
 #include "SynthEngine.h"
@@ -44,6 +45,52 @@ float SampleData::envAt (double pos) const noexcept
 int SampleData::nearestC() const noexcept
 {
     return (int) std::floor (rootMidi / 12.0f + 0.5f - 1.0e-4f) * 12;
+}
+
+void SampleData::measureLoudness()
+{
+    loudHop = std::max (1, (int) std::lround (0.001 * sampleRate));
+    const int n = std::min (length, audio.getNumSamples()), hops = (n + loudHop - 1) / loudHop;
+    loudSum.assign ((size_t) hops + 1, 0.0);
+    loudPeak.assign ((size_t) hops, 0.0f);
+    OutputMeasure measure;
+    measure.prepare (sampleRate);
+    for (int h = 0; h < hops; ++h)
+    {
+        const int at = h * loudHop, count = std::min (loudHop, n - at);
+        double sum = 0.0;
+        for (int ch = 0; ch < 2; ++ch)          // (a mono file plays on both sides)
+        {
+            const int from = std::min (ch, audio.getNumChannels() - 1);
+            sum += measure.kSquares (ch, audio.getReadPointer (from, at), count);
+            loudPeak[(size_t) h] = std::max (loudPeak[(size_t) h], audio.getMagnitude (from, at, count));
+        }
+        loudSum[(size_t) h + 1] = loudSum[(size_t) h] + sum;
+    }
+    autoGain = autoGainFor (0, n);
+}
+
+// The loudest 400 ms of the part (a hit shorter than that, over the 400 ms: the ear hears it that much softer) to the
+// common level; within 18 dB, and never the peak over full scale. Silence is left alone.
+float SampleData::autoGainFor (int from, int to) const noexcept
+{
+    const int hops = (int) loudPeak.size();
+    const int first = juce::jlimit (0, hops, from / std::max (1, loudHop)), last = juce::jlimit (first, hops, (to + loudHop - 1) / std::max (1, loudHop));
+    if (last <= first)
+        return 0.0f;
+    const int window = std::max (1, (int) std::lround (0.4 * sampleRate / loudHop));
+    double most = 0.0;
+    float peak = 0.0f;
+    for (int h = first; h < last; ++h)
+    {
+        most = std::max (most, loudSum[(size_t) std::min (last, h + window)] - loudSum[(size_t) h]);
+        peak = std::max (peak, loudPeak[(size_t) h]);
+    }
+    const float loud = OutputMeasure::lufs (most / ((double) window * loudHop));
+    if (loud < -70.0f || peak <= 1.0e-5f)
+        return 0.0f;
+    const float room = -juce::Decibels::gainToDecibels (peak, -100.0f);
+    return juce::jlimit (-autoGainMost, autoGainMost, std::min (autoGainTarget - loud, room));
 }
 
 namespace SampleAnalysis
@@ -2643,6 +2690,8 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
     for (int i = 0; i < n; ++i)
         mono[(size_t) i] = 0.5f * (d->audio.getSample (0, i) + d->audio.getSample (1, i));
     d->peakLevel = std::max ({ 1.0e-6f, d->audio.getMagnitude (0, 0, n), d->audio.getMagnitude (1, 0, n) });
+
+    d->measureLoudness();
 
     // Onset: first sample above -45 dB of the absolute peak.
     float maxAbs = 0.0f;

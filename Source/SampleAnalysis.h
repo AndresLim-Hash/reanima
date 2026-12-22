@@ -25,6 +25,16 @@ struct SampleData
     float peakLevel = 1.0f;             // largest absolute sample
     double sampleRate = 44100.0;
     juce::String name;
+
+    // Auto Gain (22-12-2026): how loud it is (K-weighted energy added up, and the peak, every loudHop samples), and the
+    // gain in dB that brings a part of it to the common level. autoGain: that of all of it.
+    int loudHop = 48;
+    std::vector<double> loudSum;
+    std::vector<float> loudPeak;
+    float autoGain = 0.0f;
+    static constexpr float autoGainTarget = -16.0f, autoGainMost = 18.0f;       // LUFS (its loudest 400 ms), dB
+    void measureLoudness();
+    float autoGainFor (int from, int to) const noexcept;
     bool reversed = false;
     bool forAllEngines = false;         // has the models of engines B, C and D too
 

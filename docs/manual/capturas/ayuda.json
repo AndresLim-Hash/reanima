@@ -376,7 +376,7 @@
       "id": "normalize",
       "nombre": "Normalizar",
       "opciones": "",
-      "ayuda": "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "ayuda": "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
     },
     {
       "id": "pitchEnvAmt",
@@ -1607,6 +1607,12 @@
       "nombre": "Sostener",
       "opciones": "",
       "ayuda": "Trozo ONE SHOT. Apagado (Tal cual): cada trozo suena como es, con su propia forma, y termina donde termina, aunque mantengas la tecla; el Release dice cómo acaba si la sueltas antes. Los mandos del ADSR muestran esa forma, y los trozos están listos en milisegundos.\nEncendido (Sostener): el motor A lo sostiene con su cama mientras pulsas y tu ADSR lo remodela, como en ONE SHOT; cada trozo tarda 1-2 s en prepararse. Se enciende solo al mover Ataque, Decay, Sustain, Curva o Fundido; Detectado vuelve a Tal cual."
+    },
+    {
+      "id": "sampleAuto",
+      "nombre": "Auto Gain",
+      "opciones": "Apagado|Sample|Por trozo",
+      "ayuda": "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     }
   ],
   "efectos": [
@@ -2492,7 +2498,7 @@
     {
       "titulo": "Recorte y nivel",
       "lema": "",
-      "texto": "Final y los fundidos recortan el sample sin editarlo (motores A a D; en LOOP, INICIO y FINAL son la Ventana); Ganancia y Normalizar ajustan su nivel antes de todo.",
+      "texto": "Final y los fundidos recortan el sample sin editarlo (motores A a D; en LOOP, INICIO y FINAL son la Ventana); Ganancia y Normalizar ajustan su nivel antes de todo. Auto Gain iguala el volumen de cualquier sample o de cada trozo.",
       "nivel": 1,
       "pruebalo": "sube Fundido entrada a 5 ms.",
       "resultado": "desaparece el clic al empezar una nota a mitad de un sonido.",
@@ -3998,7 +4004,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -4238,7 +4244,19 @@
     ],
     [
       "Normalizar",
-      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
+    ],
+    [
+      "Off",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Sample",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Por trozo",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     ],
     [
       "",
@@ -7398,7 +7416,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -7638,7 +7656,19 @@
     ],
     [
       "Normalizar",
-      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
+    ],
+    [
+      "Off",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Sample",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Por trozo",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     ],
     [
       "",
@@ -10798,7 +10828,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -11038,7 +11068,19 @@
     ],
     [
       "Normalizar",
-      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
+    ],
+    [
+      "Off",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Sample",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Por trozo",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     ],
     [
       "",
@@ -14198,7 +14240,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -14438,7 +14480,19 @@
     ],
     [
       "Normalizar",
-      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
+    ],
+    [
+      "Off",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Sample",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Por trozo",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     ],
     [
       "",
@@ -17598,7 +17652,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -17838,7 +17892,19 @@
     ],
     [
       "Normalizar",
-      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
+    ],
+    [
+      "Off",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Sample",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Por trozo",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     ],
     [
       "",
@@ -20998,7 +21064,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -21238,7 +21304,19 @@
     ],
     [
       "Normalizar",
-      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
+    ],
+    [
+      "Off",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Sample",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Por trozo",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     ],
     [
       "",
@@ -24398,7 +24476,7 @@
     ],
     [
       "",
-      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -24638,7 +24716,19 @@
     ],
     [
       "Normalizar",
-      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB."
+      "Normalizar: sube o baja el sample para que su pico llegue a 0 dB.\nCon Auto Gain apagado."
+    ],
+    [
+      "Off",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Sample",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    ],
+    [
+      "Por trozo",
+      "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
     ],
     [
       "",

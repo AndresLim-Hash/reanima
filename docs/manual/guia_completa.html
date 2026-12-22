@@ -530,6 +530,10 @@ más cercano para que no haya clic, y <span class="ctl">Imán</span> (<kbd>G</kb
 <h3>Paneles</h3>
 <ul>
   <li><span class="tab">RECORTE Y NIVEL</span>: <span class="ctl">Final</span>, fundidos de entrada y salida (motores A a D; en LOOP, INICIO y FINAL son la Ventana y el asa verde su Cruce), <span class="ctl">Ganancia</span> y <span class="ctl">Normalizar</span>.</li>
+  <li><span class="ctl">Auto Gain</span> (en RECORTE Y NIVEL) iguala el volumen que se percibe de cualquier sample sin tocar su audio, y enseña los dB que aplica.
+  <strong>Off</strong>: apagado. <strong>Sample</strong>: una sola ganancia para todo el sample; un loop conserva su dinámica.
+  <strong>Por trozo</strong>: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya. Sube o baja 18 dB como mucho y no lleva el pico por encima de 0 dB,
+  así que un golpe muy corto puede quedarse algo por debajo. Mientras actúa, Normalizar no hace nada.</li>
   <li><span class="tab">BUCLE</span> (motor A): repite una zona mientras sostienes la nota; <span class="ctl">Bucle sin costura</span> escribe su fundido en el audio para que funcione en cualquier motor.</li>
   <li><span class="tab">ENVOLVENTE DE PITCH</span>: el tono arranca desplazado y vuelve (808, toms). Su dibujo sigue la última nota.</li>
   <li>Con LOOP en Slice, la tira de <strong>orden de los trozos</strong> y el botón <span class="ctl">EXPORTAR ▾</span> (Remuestrear, arrastrar el sonido, guardar audio o MIDI) (capítulo <a href="#exportar">Exportar</a>).</li>

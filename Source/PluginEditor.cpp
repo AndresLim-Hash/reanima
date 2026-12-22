@@ -1520,6 +1520,71 @@ struct MidiDrag : juce::TextButton
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
+// Auto Gain (22-12-2026): its three positions side by side, and the gain it gives now.
+struct AutoGainBar : juce::Component, juce::SettableTooltipClient, juce::Timer
+{
+    explicit AutoGainBar (ReanimaProcessor& p) : proc (p)
+    {
+        setComponentID ("p:" + juce::String ((int) P::SampleAuto));
+        setTooltip (Help::forParam (P::SampleAuto));
+        const char* const names[] = { "Off", "Sample", "Por trozo" };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& b = buttons[(size_t) i];
+            b.setButtonText (P::u8 (names[i]));
+            b.setTooltip (getTooltip());
+            b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+            b.onClick = [this, i]
+            {
+                if (auto* param = proc.apvts.getParameter (P::defs()[P::SampleAuto].id))
+                {
+                    param->beginChangeGesture();
+                    param->setValueNotifyingHost (param->convertTo0to1 ((float) i));
+                    param->endChangeGesture();
+                }
+                timerCallback();
+            };
+            addAndMakeVisible (b);
+        }
+        startTimerHz (10);
+        timerCallback();
+    }
+    void timerCallback() override
+    {
+        const int mode = juce::roundToInt (proc.paramValue (P::SampleAuto));
+        for (int i = 0; i < 3; ++i)
+            buttons[(size_t) i].setToggleState (i == mode, juce::dontSendNotification);
+        const float db = proc.autoGainNow();
+        const auto text = mode == P::AutoGainOff || proc.getSample() == nullptr ? juce::String()
+                                                                                : (db >= 0.05f ? "+" : "") + juce::String (std::abs (db) < 0.05f ? 0.0f : db, 1) + " dB";
+        if (text != shown)
+        {
+            shown = text;
+            repaint();
+        }
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (0, 1).withTrimmedLeft (labelWidth).withTrimmedRight (valueWidth);
+        const int w = r.getWidth();
+        buttons[0].setBounds (r.removeFromLeft (w * 24 / 100));
+        buttons[1].setBounds (r.removeFromLeft (w * 34 / 100));
+        buttons[2].setBounds (r);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        g.setFont (Theme::font (12.0f));
+        g.setColour (Theme::dim);
+        g.drawText ("Auto Gain", 2, 0, labelWidth - 2, getHeight(), juce::Justification::centredLeft);
+        g.setColour (Theme::text);
+        g.drawText (shown, getWidth() - valueWidth, 0, valueWidth - 2, getHeight(), juce::Justification::centredRight);
+    }
+    static constexpr int labelWidth = 62, valueWidth = 58;
+    ReanimaProcessor& proc;
+    std::array<juce::TextButton, 3> buttons;
+    juce::String shown;
+};
+
 // EDICIÓN: the slices in the order the keys play them (Primera nota upwards), one tile each: drag a tile to
 // another place to change the order; double click: the file's order again. The order is what the keys, the
 // MIDI clip and the exported audio use.
@@ -1789,7 +1854,9 @@ void ReanimaEditor::buildEditPage()
     constexpr int trimWidth = 410, loopWidth = 330;
     auto& trim = addSection (editPage, "RECORTE Y NIVEL", { margin, panelsY, trimWidth, panelsHeight });
     editTrimPanel = &trim;
-    trim.addToTitle (make<Toggle> (st, P::Normalize), 90);
+    dimUnless (trim.addToTitle (make<Toggle> (st, P::Normalize), 90), [this] { return proc.paramValue (P::SampleAuto) < 0.5f; });
+    trim.row (24);
+    trim.add (std::make_unique<AutoGainBar> (proc), 1.0f);
     trim.row();
     // 30-11-2026: Final and the fades act in engines A to D (EditPlan in B, C, D), not in E and F (Posición) nor in LOOP
     // (where INICIO and FINAL are the Ventana)

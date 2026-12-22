@@ -91,7 +91,7 @@ GRUPOS = [
     ("ENVOLVENTE", "naranja", "envMode envLock ampA ampCurve ampD ampS ampFade ampR velAmp velAttack punch"),
     ("VOZ · AFINACIÓN", "violeta", "polyMode glide transpose fine unison uniDetune uniBlend uniWidth"),
     ("SALIDA", "plata", "volume stereoWidth monoBass monoOut"),
-    ("EDITAR (en SONIDO)", "azul", "endPos fadeIn fadeOut sampleGain normalize loopOn loopStart loopEnd loopXfade pitchEnvAmt pitchEnvTime"),
+    ("EDITAR (en SONIDO)", "azul", "endPos fadeIn fadeOut sampleGain normalize sampleAuto loopOn loopStart loopEnd loopXfade pitchEnvAmt pitchEnvTime"),
     ("FILTRO", "azul", "fltOn fltType fltSlope fltCircuit fltFreq fltRes fltDrive fltMorph fltHarmGain fltHarmRegion fltKey fltEnvAmt fltFollow fltFolAtk fltFolRel fltMix"),
     ("ENV 2", "naranja", "e2A e2D e2S e2R"),
     ("LFO 1, 2 y 3", "violeta", "lfo1Shape lfo1Rate lfo1Sync lfo1Div lfo1Retrig lfo1Smooth"),

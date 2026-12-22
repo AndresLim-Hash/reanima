@@ -195,7 +195,7 @@ public:
     static constexpr int maxSlices = 128;
     void setSlices (const std::vector<int>& starts) noexcept;
     // The cuts in time order, and which slice each key plays (slot k from Primera nota: slice order[k]).
-    void setSlices (const std::vector<int>& cuts, const std::vector<int>& order) noexcept;
+    void setSlices (const std::vector<int>& cuts, const std::vector<int>& order, const std::vector<float>& gains = {}) noexcept;      // gains: Auto Gain's of each cut, in dB
     int sliceCount() const noexcept { return slicesUsed.load (std::memory_order_acquire); }
     // LOOP Beats: its cuts as the user left them (hits turned off or added, HitEdits), for the sample they were
     // worked out on; empty: the analysis's own (SampleData::LoopInfo::slices). Message thread.
@@ -289,6 +289,7 @@ private:
     std::atomic<bool> dronesReady { false };
     std::array<float, 16> droneCurve {};
     std::array<std::atomic<int>, maxSlices> sliceStarts {};
+    std::array<std::atomic<float>, maxSlices> sliceAutoGain {};
     std::array<std::atomic<int>, maxSlices> sliceEnds {}, sliceOriginal {}, cutPoints {};      // end -1: the sample's end
     std::atomic<int> slicesUsed { 0 };
     // Beats's cuts: written on the message thread under a sequence number (odd while writing), copied by the

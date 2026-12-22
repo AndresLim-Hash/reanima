@@ -117,6 +117,19 @@ public:
         return r;
     }
 
+    // Only the K-weighted squares (the analysis of a sample: no true peak).
+    double kSquares (int channel, const float* x, int n) noexcept
+    {
+        auto& c = channels[(size_t) (channel & 1)];
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double y = biquad (highPass, c.highPassState, biquad (shelf, c.shelfState, (double) x[i]));
+            sum += y * y;
+        }
+        return sum;
+    }
+
     double sampleRate() const noexcept { return rate; }
 
     // Loudness of a mean square (summed over the channels, each with weight 1): LUFS

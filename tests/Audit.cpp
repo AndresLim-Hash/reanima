@@ -14804,6 +14804,183 @@ void auditResample()
 // 22-12-2026, the general review: a project saved while its sample is still being analysed keeps the sample; a file that
 // cannot be read leaves everything as it was; EXPORTAR and Remuestrear play what the plug-in plays (MATRIZ and
 // MOVIMIENTO switched off, STEP FX's own steps, Snap a C by the name).
+// Auto Gain (22-12-2026): every sample, or every slice, at one loudness.
+void auditAutoGain()
+{
+    title ("AUTO GAIN: Apagado, Sample y Por trozo");
+    constexpr double rate = 48000.0;
+    const auto pi2 = 2.0 * juce::MathConstants<double>::pi;
+    const auto loudest = [&] (const Audio& y, int from, int to)     // LUFS of the loudest 400 ms
+    {
+        OutputMeasure m;
+        m.prepare (rate);
+        std::vector<double> sums;
+        const int hop = 480;
+        for (int i = from; i + hop <= std::min (to, y.getNumSamples()); i += hop)
+            sums.push_back (m.kSquares (0, y.getReadPointer (0, i), hop) + m.kSquares (1, y.getReadPointer (1, i), hop));
+        double most = 0.0;
+        for (size_t i = 0; i < sums.size(); ++i)
+        {
+            double sum = 0.0;
+            for (size_t k = i; k < std::min (sums.size(), i + 40); ++k)
+                sum += sums[k];
+            most = std::max (most, sum);
+        }
+        return (double) OutputMeasure::lufs (most / (40.0 * hop));
+    };
+    const auto steady = [&] (float level, double hz)
+    {
+        auto t = tone (hz, 1.5, rate, level);
+        Audio st (2, t.getNumSamples());
+        for (int c = 0; c < 2; ++c)
+            st.copyFrom (c, 0, t, 0, 0, t.getNumSamples());
+        return st;
+    };
+
+    // 1. The gain measured
+    const auto soft = SampleAnalysis::analyse (steady (0.05f, 220.0), rate, "flojo", false), loud = SampleAnalysis::analyse (steady (0.8f, 220.0), rate, "fuerte", false);
+    check (std::abs ((soft->autoGain - loud->autoGain) - 20.0 * std::log10 (16.0)) < 0.1 || std::abs (soft->autoGain - 18.0f) < 1.0e-4f,
+           "Un sample flojo recibe la diferencia (o el tope)", db (soft->autoGain) + " y " + db (loud->autoGain));
+    const auto tiny = SampleAnalysis::analyse (steady (0.0008f, 220.0), rate, "casi nada", false);
+    check (tiny->autoGain <= 18.0f, "Nunca sube más de 18 dB", db (tiny->autoGain));
+    Audio click (2, (int) rate);
+    click.clear();
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 200; ++i)
+            click.setSample (c, 100 + i, 0.5f * (float) (std::exp (-i / 40.0) * std::cos (0.3 * i)));
+    const auto hit = SampleAnalysis::analyse (click, rate, "golpe", false);
+    check (std::abs (toDb (hit->peakLevel) + hit->autoGain) < 0.05, "Un golpe corto se queda con el pico en 0 dB, no lo pasa", db (toDb (hit->peakLevel) + hit->autoGain));
+    Audio nothing (2, (int) rate);
+    nothing.clear();
+    check (SampleAnalysis::analyse (nothing, rate, "silencio", false)->autoGain == 0.0f, "El silencio no se toca");
+
+    // 2. What sounds, every engine: the two samples end at the same loudness, and off it is what it was
+    const char* const names = "ABCDEF";
+    const int engines[] = { P::EngineRebuild, P::EngineReenvelope, P::EngineResynth, P::EngineHybrid, P::EngineGranular, P::EngineDrone };
+    const auto quiet = SampleAnalysis::analyse (steady (0.15f, 220.0), rate, "flojo", false);
+    for (int k = 0; k < 6; ++k)
+    {
+        const auto play = [&] (const Sample& s, float mode, float normalize)
+        {
+            auto p = paramsFor (*s);
+            p[P::Engine] = (float) engines[k];
+            p[P::SampleAuto] = mode;
+            p[P::Normalize] = normalize;
+            return render (s, p, SynthEngine::rootKey, rate, 1.4, 1.4);
+        };
+        const auto a = play (quiet, 1.0f, 0.0f), b = play (loud, 1.0f, 0.0f), off = play (quiet, 0.0f, 0.0f), normal = play (quiet, 1.0f, 1.0f);
+        const double la = loudest (a, 0, a.getNumSamples()), lb = loudest (b, 0, b.getNumSamples()), lo = loudest (off, 0, off.getNumSamples());
+        const juce::String tag = juce::String ("Motor ") + names[k];
+        check (std::abs (la - lb) < 1.0, tag + ": flojo y fuerte suenan igual de fuertes", juce::String (la, 1) + " y " + juce::String (lb, 1) + " LUFS");
+        check (std::abs ((la - lo) - quiet->autoGain) < 0.6, tag + ": la ganancia aplicada es la que se enseña", db (la - lo) + ", medida " + db (quiet->autoGain));
+        double diff = 0.0;
+        for (int i = 0; i < a.getNumSamples(); ++i)
+            diff = std::max (diff, (double) std::abs (a.getSample (0, i) - normal.getSample (0, i)));
+        check (diff == 0.0, tag + ": con Auto Gain, Normalizar no actúa", juce::String (diff, 8));
+    }
+
+    // 3. Slices: four notes at four levels
+    constexpr int slices = 4;
+    const float levels[slices] = { 0.5f, 0.2f, 0.12f, 0.35f };
+    const int seg = (int) (0.5 * rate);
+    Audio loop (2, slices * seg);
+    for (int s = 0; s < slices; ++s)
+        for (int i = 0; i < seg; ++i)
+            for (int c = 0; c < 2; ++c)
+                loop.setSample (c, s * seg + i, levels[s] * (float) (std::exp (-i / rate / 0.25) * std::sin (pi2 * 330.0 * i / rate + 0.5)));
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Auto gain 120bpm.wav");
+    CatalogTest::writeWav (file, loop, rate);
+    const auto set = [] (ReanimaProcessor& proc, int id, float v)
+    {
+        auto* param = proc.apvts.getParameter (P::defs()[(size_t) id].id);
+        param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    auto proc = state2311::make (rate);
+    proc->loadSampleNow (file);
+    state2311::waitLoad (*proc);
+    for (const auto& [id, v] : { std::pair<int, float> { P::PlayMode, 1.0f }, { P::LoopKind, 1.0f }, { P::SliceBy, (float) P::SliceGrid }, { P::SliceDivision, 2.0f },
+                                 { P::MstLimiter, 0.0f }, { P::Volume, 0.0f }, { P::MonoBass, 0.0f }, { P::Variation, 0.0f } })
+        set (*proc, id, v);
+    proc->serviceMessageThread();
+    const auto levelsOf = [&] (float mode)
+    {
+        set (*proc, P::SampleAuto, mode);
+        proc->serviceMessageThread();
+        juce::String error;
+        Audio y;
+        std::vector<double> out;
+        if (proc->renderSound (rate, y, error))
+            for (int s = 0; s < slices; ++s)
+                out.push_back (loudest (y, s * seg, (s + 1) * seg));
+        out.resize (slices, -200.0);
+        return out;
+    };
+    const auto text = [] (const std::vector<double>& v) { juce::String t; for (const double x : v) t << juce::String (x, 1) << " "; return t + "LUFS"; };
+    const auto spread = [] (const std::vector<double>& v) { return *std::max_element (v.begin(), v.end()) - *std::min_element (v.begin(), v.end()); };
+    const auto off = levelsOf (0.0f), whole = levelsOf (1.0f), each = levelsOf (2.0f);
+    check ((int) proc->getSlices().size() == slices, "El loop tiene sus cuatro trozos", juce::String ((int) proc->getSlices().size()));
+    bool kept = true;
+    for (int s = 1; s < slices; ++s)
+        kept = kept && std::abs ((whole[(size_t) s] - whole[0]) - (off[(size_t) s] - off[0])) < 0.05;
+    check (kept && std::abs (whole[0] - off[0]) > 0.3, "Sample: el loop conserva su dinámica", text (off) + " -> " + text (whole));
+    check (spread (off) > 10.0 && spread (each) < 1.0, "Por trozo: todos los trozos igual de fuertes", text (each));
+
+    // Trozo ONE SHOT: Sample keeps the slice where it was in the loop, Por trozo levels it
+    const auto shotLevel = [&] (float mode, int pick)
+    {
+        set (*proc, P::SampleAuto, mode);
+        set (*proc, P::SliceShotPick, (float) pick);
+        proc->setShotOn (true);
+        proc->serviceMessageThread();
+        for (int k = 0; k < 2000 && (proc->shotsBusy() || proc->shotSounding() == nullptr || proc->shotSounding() != proc->shotChosen()); ++k)
+        {
+            juce::Thread::sleep (5);
+            proc->serviceMessageThread();
+        }
+        Audio y (2, 256 * 100), buf (2, 256);
+        for (int b = 0; b < 100; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, SynthEngine::rootKey, 1.0f), 0);
+            if (b == 94)
+                midi.addEvent (juce::MidiMessage::noteOff (1, SynthEngine::rootKey), 0);
+            buf.clear();
+            proc->processBlock (buf, midi);
+            for (int c = 0; c < 2; ++c)
+                y.copyFrom (c, b * 256, buf, c, 0, 256);
+        }
+        for (int b = 0; b < 200; ++b)
+        {
+            juce::MidiBuffer none;
+            buf.clear();
+            proc->processBlock (buf, none);
+        }
+        return loudest (y, 0, y.getNumSamples());
+    };
+    shotLevel (0.0f, 1);        // the first note comes while Volumen still moves to where this test put it
+    const double off1 = shotLevel (0.0f, 1), off3 = shotLevel (0.0f, 3), whole1 = shotLevel (1.0f, 1), whole3 = shotLevel (1.0f, 3), each1 = shotLevel (2.0f, 1), each3 = shotLevel (2.0f, 3);
+    check (std::abs ((whole1 - whole3) - (off1 - off3)) < 0.1 && std::abs (whole1 - off1) > 0.3, "Trozo ONE SHOT, Sample: los trozos guardan su diferencia",
+           juce::String (off1 - off3, 1) + " dB antes, " + juce::String (whole1 - whole3, 1) + " después");
+    check (off1 - off3 > 8.0 && std::abs (each1 - each3) < 1.0, "Trozo ONE SHOT, Por trozo: igual de fuertes", juce::String (each1, 1) + " y " + juce::String (each3, 1) + " LUFS");
+
+    // 4. A project saved keeps it; one saved before it existed opens with it off, over an instance that had it on
+    juce::MemoryBlock project;
+    proc->getStateInformation (project);
+    auto again = state2311::make (rate);
+    again->setStateInformation (project.getData(), (int) project.getSize());
+    state2311::waitLoad (*again);
+    check (again->paramValue (P::SampleAuto) > 1.5f, "Un proyecto lo guarda");
+    auto tree = again->apvts.copyState();
+    tree.removeChild (tree.getChildWithProperty ("id", P::defs()[P::SampleAuto].id), nullptr);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+    again->setStateInformation (old.getData(), (int) old.getSize());
+    state2311::waitLoad (*again);
+    check (again->paramValue (P::SampleAuto) < 0.5f, "Un proyecto de antes se abre con Auto Gain apagado");
+    file.deleteFile();
+}
+
 void auditReview22()
 {
     title ("Revisión 22-12: guardar durante el análisis, archivo ilegible, exportar lo que suena");
@@ -16895,6 +17072,12 @@ int main (int argc, char* argv[])
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
+    if (argc > 1 && juce::String (argv[1]) == "autogain")
+    {
+        auditAutoGain();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "revision22")
     {
         auditReview22();
@@ -17236,66 +17419,78 @@ int main (int argc, char* argv[])
         return failures == 0 ? 0 : 1;
     }
 
-    auditHelp();
-    auditRealTime();
-    auditDelayLine();
-    auditPlayback();
-    auditEngineLatency();
-    auditMidiReset();
-    auditNonFiniteGuard();
-    auditSilence();
-    auditPlayModeSwitch();
-    auditPresetsWithSample();
-    auditPatternPresets();
-    auditSectionBypass();
-    auditStereo();
-    auditEnvelope();
-    auditRelease();
-    auditVariation();
-    auditOutputMode();
-    auditSynthEnvelope();
-    auditExpression();
-    auditGranular();
-    auditDrone();
-    auditSampleEdit();
-    auditStartPoint();
-    auditEdgeCases();
-    auditSmoothness();
-    auditFx();
-    auditFxSwitching();
-    auditQuality();
-    auditWarpDuration();
-    auditLoops();
-    auditSliceMidi();
-    auditResample();
-    auditReview22();
-    for (const auto* what : { "rejilla", "menu", "guardar", "nan" })
-        auditClosing (what);
-    auditSliceShot();
-    auditShotReshape();
-    auditTransport();
-    auditSliceEdit();
-    auditHitEdits();
-    auditOnsetOnTail();
-    auditMagnet();
-    auditTimbreHits();
-    auditLoopWindow();
-    auditEditRegion();
-    auditModRings();
-    auditBrowser();
-    auditCatalogue();
-    auditTonal();
-    auditKey();
-    auditChords();
-    auditArp();
-    auditRubber();
-    auditMaster();
-    auditOutputMeter();
-    auditStereoWidth();
-    auditAudit18();
-    auditParameters();
-    auditFuzz (fast ? 10.0 : 120.0);
-    if (! fast)
+    // The complete run, one check after another; "partes <from> <to>" only those (0 the first), so that several
+    // processes share them. The CPU's measure is always the last, alone.
+    const std::vector<std::function<void()>> all {
+        [&] { auditHelp(); },
+        [&] { auditRealTime(); },
+        [&] { auditDelayLine(); },
+        [&] { auditPlayback(); },
+        [&] { auditEngineLatency(); },
+        [&] { auditMidiReset(); },
+        [&] { auditNonFiniteGuard(); },
+        [&] { auditSilence(); },
+        [&] { auditPlayModeSwitch(); },
+        [&] { auditPresetsWithSample(); },
+        [&] { auditPatternPresets(); },
+        [&] { auditSectionBypass(); },
+        [&] { auditStereo(); },
+        [&] { auditEnvelope(); },
+        [&] { auditRelease(); },
+        [&] { auditVariation(); },
+        [&] { auditOutputMode(); },
+        [&] { auditSynthEnvelope(); },
+        [&] { auditExpression(); },
+        [&] { auditGranular(); },
+        [&] { auditDrone(); },
+        [&] { auditSampleEdit(); },
+        [&] { auditStartPoint(); },
+        [&] { auditEdgeCases(); },
+        [&] { auditSmoothness(); },
+        [&] { auditFx(); },
+        [&] { auditFxSwitching(); },
+        [&] { auditQuality(); },
+        [&] { auditWarpDuration(); },
+        [&] { auditLoops(); },
+        [&] { auditSliceMidi(); },
+        [&] { auditResample(); },
+        [&] { auditReview22(); },
+        [&] { auditAutoGain(); },
+        [&] { for (const auto* what : { "rejilla", "menu", "guardar", "nan" }) auditClosing (what); },
+        [&] { auditSliceShot(); },
+        [&] { auditShotReshape(); },
+        [&] { auditTransport(); },
+        [&] { auditSliceEdit(); },
+        [&] { auditHitEdits(); },
+        [&] { auditOnsetOnTail(); },
+        [&] { auditMagnet(); },
+        [&] { auditTimbreHits(); },
+        [&] { auditLoopWindow(); },
+        [&] { auditEditRegion(); },
+        [&] { auditModRings(); },
+        [&] { auditBrowser(); },
+        [&] { auditCatalogue(); },
+        [&] { auditTonal(); },
+        [&] { auditKey(); },
+        [&] { auditChords(); },
+        [&] { auditArp(); },
+        [&] { auditRubber(); },
+        [&] { auditMaster(); },
+        [&] { auditOutputMeter(); },
+        [&] { auditStereoWidth(); },
+        [&] { auditAudit18(); },
+        [&] { auditParameters(); },
+        [&] { auditFuzz (fast ? 10.0 : 120.0); },
+    };
+    const bool parts = argc > 3 && juce::String (argv[1]) == "partes";
+    const int from = parts ? juce::String (argv[2]).getIntValue() : 0, to = parts ? juce::String (argv[3]).getIntValue() : (int) all.size();
+    for (int k = from; k < std::min (to, (int) all.size()); ++k)
+    {
+        const double began = juce::Time::getMillisecondCounterHiRes();
+        all[(size_t) k]();
+        std::printf ("   (parte %d de %d: %.1f s)\n", k, (int) all.size(), 0.001 * (juce::Time::getMillisecondCounterHiRes() - began));
+    }
+    if (! fast && (! parts || to > (int) all.size()))
         auditCpu();
 
     std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
