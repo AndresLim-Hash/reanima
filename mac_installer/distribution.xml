@@ -8,7 +8,7 @@
     <options customize="allow" require-scripts="false" hostArchitectures="x86_64,arm64" rootVolumeOnly="true"/>
     <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
     <allowed-os-versions>
-        <os-version min="10.13"/>
+        <os-version min="11.0"/>
     </allowed-os-versions>
     <choices-outline>
         <line choice="vst3"/>

@@ -295,6 +295,8 @@ void setLoopReleaseFromHits (bool on) noexcept;
 void setSustainNoAntiphase (bool on) noexcept;
 
 // Reads an audio file (max 2 channels, max 2 minutes). Returns false on failure.
+// Samples that are not numbers (NaN, infinite), as silence.
+void onlyNumbers (juce::AudioBuffer<float>& audio) noexcept;
 bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate);
 // A reader for a file, by its name and, if that fails, by its content: a FLAC saved as .wav (14-12-2026, Kick_04.wav
 // of the library) did not load, because the format was chosen only by the extension.

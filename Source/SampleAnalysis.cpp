@@ -1594,6 +1594,19 @@ std::unique_ptr<juce::AudioFormatReader> openReader (juce::AudioFormatManager& f
     return reader;
 }
 
+// A damaged file can hold samples that are not numbers (NaN, infinite), and one of them silences everything after it:
+// they are left as silence (22-12-2026).
+void onlyNumbers (juce::AudioBuffer<float>& audio) noexcept
+{
+    for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+    {
+        float* x = audio.getWritePointer (ch);
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+            if (! std::isfinite (x[i]))
+                x[i] = 0.0f;
+    }
+}
+
 bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate)
 {
     juce::AudioFormatManager fm;
@@ -1609,6 +1622,7 @@ bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sa
 
     out.setSize (ch, len);
     reader->read (&out, 0, len, 0, true, ch > 1);
+    onlyNumbers (out);
     sampleRate = reader->sampleRate;
     return true;
 }

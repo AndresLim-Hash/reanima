@@ -1046,10 +1046,10 @@ EditToolbar::EditToolbar (ReanimaProcessor& p, EditView& v) : proc (p), view (v)
         const float steps[] = { 6.0f, 3.0f, 1.0f, -1.0f, -3.0f, -6.0f, -12.0f };
         for (int i = 0; i < (int) std::size (steps); ++i)
             menu.addItem (i + 1, (steps[i] > 0.0f ? "+" : "") + juce::String ((int) steps[i]) + " dB");
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (gain), [this, steps] (int r)
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (gain), [safe = juce::Component::SafePointer<EditToolbar> (this), steps] (int r)
         {
-            if (r > 0)
-                view.runEdit (ReanimaProcessor::Edit::Gain, steps[r - 1]);
+            if (r > 0 && safe != nullptr)
+                safe->view.runEdit (ReanimaProcessor::Edit::Gain, steps[r - 1]);
         });
     }, 1.15f);
     seamless = &add ("Bucle sin costura", "Escribe en el audio el fundido cruzado del bucle (con la duración de Cruce), para que el salto no se oiga en ningún "
@@ -1075,11 +1075,13 @@ EditToolbar::EditToolbar (ReanimaProcessor& p, EditView& v) : proc (p), view (v)
             menu.addItem (i + 2, P::u8 (choices[(size_t) i].name), musical, view.gridChoice() == i + 1);
         if (! musical)
             menu.addSectionHeader (P::u8 ("Sin tempo: rejilla de tiempo según el zoom"));
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (gridMenu), [this] (int r)
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (gridMenu), [safe = juce::Component::SafePointer<EditToolbar> (this)] (int r)
         {
+            if (safe == nullptr)        // the window closed with the menu open: its answer comes afterwards
+                return;
             if (r > 0)
-                view.setGridChoice (r - 1);
-            refresh();
+                safe->view.setGridChoice (r - 1);
+            safe->refresh();
         });
     }, 1.0f);
     view.onMagnetChanged = [this] { refresh(); };

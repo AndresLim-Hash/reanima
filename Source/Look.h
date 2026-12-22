@@ -1195,10 +1195,10 @@ public:
             r = r.reduced (r.getWidth() * 0.12f);
             g.addTransform (juce::AffineTransform::rotation (turn, r.getCentreX(), r.getCentreY()));
         }
-        const auto colour = Theme::live (this->colour);
-        g.setColour (colour.withAlpha (down ? 0.5f : over ? 0.3f : 0.15f));
+        const auto ink = Theme::live (colour);
+        g.setColour (ink.withAlpha (down ? 0.5f : over ? 0.3f : 0.15f));
         g.fillRoundedRectangle (r, 4.0f);
-        g.setColour (over ? Theme::text : colour);
+        g.setColour (over ? Theme::text : ink);
         g.drawRoundedRectangle (r, 4.0f, 1.2f);
         const float d = r.getWidth() * 0.13f;
         for (const auto [x, y] : { std::pair { 0.27f, 0.27f }, { 0.73f, 0.27f }, { 0.5f, 0.5f }, { 0.27f, 0.73f }, { 0.73f, 0.73f } })

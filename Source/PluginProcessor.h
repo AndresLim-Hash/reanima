@@ -392,9 +392,28 @@ private:
         double rateBefore = 44100.0;
         juce::String nameBefore;
         juce::File fileBefore;
-        bool editedBefore = false;
+        bool editedBefore = false, nameRootBefore = false;
         std::shared_ptr<SampleData> data;
     };
+
+    // The sample being analysed (22-12-2026): until its analysis ends, a project saved keeps this one, not the one it
+    // replaces (or none). Kept from startLoad to finishLoad; guarded by savedLock.
+    struct Arriving
+    {
+        bool active = false, fresh = false, applyDetected = false;
+        bool replacing = false;                                 // over another sample, still the one in rawAudio
+        juce::File file;
+        juce::String name, encoded;
+        Audio audio;
+        double rate = 44100.0;
+        juce::File fileBefore;                                  // the one it replaces, if it cannot be read
+        juce::String nameBefore;
+        bool editedBefore = false, nameRootBefore = false;
+    } arriving;
+    void writeSample (juce::ValueTree& state);
+    void unloadSample();
+    static void sectionBypass (ParamSnapshot& p, float filterGain, float matrixGain) noexcept;
+    static void settledSections (ParamSnapshot& p) noexcept;
 
     juce::AudioBuffer<float> shownAudio() const;
     void rememberCurrentSample (Load& load) const;
@@ -402,7 +421,7 @@ private:
     bool envelopeIsDetected() const;
     static juce::String encodeAudio (const juce::AudioBuffer<float>& audio, double rate);
     static bool decodeAudio (const juce::String& text, juce::AudioBuffer<float>& audio, double& rate);
-    juce::String savedAudio();
+    juce::String savedAudio (const Audio& audio, double rate);
     void encodeInBackground();
 
     bool needsAllEngines() const;

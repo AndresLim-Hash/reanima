@@ -167,6 +167,17 @@ PresetBar::PresetBar (ReanimaProcessor& p) : proc (p)
     refresh();
 }
 
+// The window closed with "Guardar preset" open, or while a preset's sample is looked for (22-12-2026): neither outlives it.
+PresetBar::~PresetBar()
+{
+    if (saveDialog != nullptr)
+        saveDialog->exitModalState (0);
+    if (searchStop != nullptr)
+        searchStop->store (true);
+    if (searchPool != nullptr)
+        searchPool->removeAllJobs (true, 10000);
+}
+
 void PresetBar::showRisk()
 {
     const int risk = proc.diceRisk.load();
@@ -414,27 +425,30 @@ void PresetBar::showMenu()
     tidyUsage (presets);
     const auto favs = favourites();
     auto menu = buildMenu (favs, presets);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name), [this, presets, favs] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name),
+                        [safe = juce::Component::SafePointer<PresetBar> (this), presets, favs] (int result)
     {
+        if (safe == nullptr)        // the window closed with the menu open: its answer comes afterwards
+            return;
         if (result >= 5000 && result < 5000 + favs.size())
-            apply (favs[result - 5000]);
+            safe->apply (favs[result - 5000]);
         else if (result == 4999)
         {
             settings().setValue ("autoFavourites", ! autoFavourites());
             settings().saveIfNeeded();
         }
         else if (result >= 1 && result <= presets.size())
-            openPreset (presets[result - 1]);
+            safe->openPreset (presets[result - 1]);
         else if (result >= 2000 && result < 2000 + (int) Factory::presets().size())
-            proc.applyFactoryPreset (result - 2000);
+            safe->proc.applyFactoryPreset (result - 2000);
         else if (result == 1000)
-            askName();
+            safe->askName();
         else if (result == 1001)
         {
-            proc.getPresetFolder().createDirectory();
-            proc.getPresetFolder().startAsProcess();
+            safe->proc.getPresetFolder().createDirectory();
+            safe->proc.getPresetFolder().startAsProcess();
         }
-        refresh();
+        safe->refresh();
     });
 }
 
@@ -675,9 +689,10 @@ void PresetBar::askName()
     update();
     window->addButton ("Guardar", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    window->enterModalState (true, juce::ModalCallbackFunction::create ([this, window, versions, hasSample] (int result)
+    saveDialog = window;
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<PresetBar> (this), window, versions, hasSample] (int result)
     {
-        if (result != 1)
+        if (result != 1 || safe == nullptr)
             return;
         const auto name = window->getTextEditorContents ("name");
         const bool settingsOnly = versions->settingsBox.getToggleState();
@@ -694,7 +709,7 @@ void PresetBar::askName()
             settings().setValue ("presetSaveSample", withSample);
         settings().saveIfNeeded();
 
-        const auto save = [safe = juce::Component::SafePointer<PresetBar> (this), name, settingsOnly, withSample]
+        const auto save = [safe, name, settingsOnly, withSample]
         {
             if (safe == nullptr)
                 return;
@@ -704,7 +719,7 @@ void PresetBar::askName()
         };
         // a version that is there already is replaced only when said so
         juce::StringArray existing;
-        for (const auto& f : proc.presetVersionFiles (name, settingsOnly, withSample))
+        for (const auto& f : safe->proc.presetVersionFiles (name, settingsOnly, withSample))
             if (f.existsAsFile())
                 existing.add (P::u8 ("«") + f.getFileNameWithoutExtension() + P::u8 ("»"));
         if (existing.isEmpty())
@@ -715,7 +730,7 @@ void PresetBar::askName()
         auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, P::u8 ("Ya existe"),
                            (existing.size() == 1 ? P::u8 ("Ya hay un preset ") : P::u8 ("Ya hay presets ")) + existing.joinIntoString (P::u8 (" y "))
                                + P::u8 (".\n\n¿Reemplazarlo") + (existing.size() == 1 ? juce::String() : juce::String ("s")) + "?",
-                           P::u8 ("Reemplazar"), P::u8 ("Cancelar"), this);
+                           P::u8 ("Reemplazar"), P::u8 ("Cancelar"), safe.getComponent());
         juce::AlertWindow::showAsync (options, [save] (int answer) { if (answer == 1) save(); });
     }), true);
 }
@@ -757,14 +772,24 @@ void PresetBar::searchSample (const juce::File& preset, const ReanimaProcessor::
     if (found.samplePath.getParentDirectory().isDirectory())
         roots.insert (roots.begin(), found.samplePath.getParentDirectory());
     const auto wanted = found.samplePath.getFileName();
-    juce::Thread::launch ([safe = juce::Component::SafePointer<PresetBar> (this), preset, found, roots, wanted]
+    if (searchStop != nullptr)
+        searchStop->store (true);           // a search before this one
+    searchStop = std::make_shared<std::atomic<bool>> (false);
+    if (searchPool == nullptr)
+        searchPool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima buscar sample"));
+    searchPool->addJob ([safe = juce::Component::SafePointer<PresetBar> (this), stop = searchStop, preset, found, roots, wanted]
     {
         juce::File hit;
         for (const auto& root : roots)
         {
-            for (const auto& entry : juce::RangedDirectoryIterator (root, true, wanted, juce::File::findFiles))
+            // (every file, not only those of that name: so that a closing window stops it at once)
+            for (const auto& entry : juce::RangedDirectoryIterator (root, true, "*", juce::File::findFiles))
             {
+                if (stop->load())
+                    return;
                 const auto f = entry.getFile();
+                if (! f.getFileName().equalsIgnoreCase (wanted))
+                    continue;
                 if (found.samplePrint == 0 || Catalog::printOfFile (f) == found.samplePrint)
                 {
                     hit = f;
@@ -3889,14 +3914,16 @@ void ReanimaEditor::showSizeMenu (juce::Component* target)
     const int sizes[] = { 80, 90, 100, 125, 150, 200 };
     for (const int s : sizes)
         menu.addItem (100 + s, juce::String (s) + " %", true, std::abs (current * 100.0f - (float) s) < 0.5f);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target), [this] (int r)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target), [safe = juce::Component::SafePointer<ReanimaEditor> (this)] (int r)
     {
+        if (safe == nullptr)
+            return;
         if (r == 1)
-            setScale (screenFitScale(), true);
+            safe->setScale (safe->screenFitScale(), true);
         else if (r == 2)
-            toggleFullHeight();
+            safe->toggleFullHeight();
         else if (r > 100)
-            setScale ((float) (r - 100) / 100.0f, true);
+            safe->setScale ((float) (r - 100) / 100.0f, true);
     });
 }
 
@@ -4464,20 +4491,22 @@ void ReanimaEditor::showHelpMenu (juce::Component& target)
     menu.addSeparator();
     menu.addItem (4, P::u8 (Diagnostics::unseen() ? "Abrir registro de errores  (hay una incidencia nueva)" : "Abrir registro de errores"));
     menu.addItem (5, P::u8 ("Abrir la carpeta del registro"));
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [this] (int r)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe = juce::Component::SafePointer<ReanimaEditor> (this)] (int r)
     {
-        if (r == 1) startWelcome();
-        else if (r == 2) startQuickGuide();
+        if (safe == nullptr)
+            return;
+        if (r == 1) safe->startWelcome();
+        else if (r == 2) safe->startQuickGuide();
         else if (r == 4) Diagnostics::openLog();
         else if (r == 5) Diagnostics::openFolder();
-        else if (r == 3) showCalibration (! calibrationShown());
+        else if (r == 3) safe->showCalibration (! safe->calibrationShown());
         else if (r == 6)
         {
             settings().setValue ("dayMode", ! Theme::isDayMode());
             settings().saveIfNeeded();
-            applyDayMode (! Theme::isDayMode());
+            safe->applyDayMode (! Theme::isDayMode());
         }
-        else if (r >= 10) startTabGuide (r - 10);
+        else if (r >= 10) safe->startTabGuide (r - 10);
     });
 }
 

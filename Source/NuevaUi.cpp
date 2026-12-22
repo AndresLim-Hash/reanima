@@ -67,14 +67,14 @@ public:
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         const bool on = getToggleState();
-        const auto colour = Theme::live (this->colour);       // the tab's colour in the palette in use (day or night)
+        const auto ink = Theme::live (colour);       // the tab's colour in the palette in use (day or night)
         const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (14.0f, 14.0f);
         if (over || down)
         {
-            g.setColour ((on ? colour : Theme::text).withAlpha (down ? 0.35f : 0.16f));
+            g.setColour ((on ? ink : Theme::text).withAlpha (down ? 0.35f : 0.16f));
             g.fillEllipse (r.expanded (2.0f));
         }
-        g.setColour (on ? colour : (over ? Theme::text : Theme::dim.withAlpha (0.75f)));
+        g.setColour (on ? ink : (over ? Theme::text : Theme::dim.withAlpha (0.75f)));
         const auto c = r.getCentre();
         const float radius = 5.5f;
         juce::Path ring;

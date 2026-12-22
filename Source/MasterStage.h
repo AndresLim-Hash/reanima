@@ -272,15 +272,16 @@ private:
     // A fixed-size deque without allocation.
     struct Ring
     {
-        std::array<std::pair<long long, float>, 1024> items {};
+        static constexpr int size = 2048;        // the look-ahead at up to 1.3 MHz (1024 fell short from 680 kHz)
+        std::array<std::pair<long long, float>, size> items {};
         int head = 0, count = 0;
         bool empty() const noexcept { return count == 0; }
         void clear() noexcept { head = count = 0; }
         std::pair<long long, float>& front() noexcept { return items[(size_t) head]; }
-        std::pair<long long, float>& back() noexcept { return items[(size_t) ((head + count - 1) & 1023)]; }
-        void push_back (std::pair<long long, float> v) noexcept { items[(size_t) ((head + count) & 1023)] = v; ++count; }
+        std::pair<long long, float>& back() noexcept { return items[(size_t) ((head + count - 1) & (size - 1))]; }
+        void push_back (std::pair<long long, float> v) noexcept { items[(size_t) ((head + count) & (size - 1))] = v; ++count; }
         void pop_back() noexcept { --count; }
-        void pop_front() noexcept { head = (head + 1) & 1023; --count; }
+        void pop_front() noexcept { head = (head + 1) & (size - 1); --count; }
     };
 
     double rate = 48000.0;
@@ -531,7 +532,7 @@ public:
                             v.powIn += ((double) e * e - v.powIn) * levelCoef;
                             v.powOut += (shapedOut * shapedOut - v.powOut) * levelCoef;
                             const float levelTarget = juce::jlimit (0.5f, 2.0f, (float) std::sqrt ((v.powIn + 1.0e-12) / (v.powOut + 1.0e-12)));
-                            v.levelGain += (levelTarget - v.levelGain) * levelCoef;
+                            v.levelGain = (float) (v.levelGain + (levelTarget - v.levelGain) * levelCoef);
                             const double y = v.post.process (shapedOut, postShelf) * ((1.0f - im) * makeup + im * v.levelGain);
                             residualSum += blended * blended;
                             levelSum += (double) s * s;

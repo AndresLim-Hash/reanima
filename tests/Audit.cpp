@@ -7,6 +7,7 @@
 #include "Params.h"
 #include "SampleAnalysis.h"
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "MasterStage.h"
 #include "Mechanism.h"
 #include "MasterStageLegacy.h"
@@ -1874,11 +1875,14 @@ void auditParameters()
 }
 
 //==============================================================================
-void auditFuzz (double seconds)
+// only: one of the rates (0 is all of them), so that they can run side by side
+void auditFuzz (double seconds, double only = 0.0)
 {
     title ("Prueba de resistencia: automatización y MIDI aleatorios");
     for (const double rate : rates)
     {
+        if (only > 0.0 && rate != only)
+            continue;
         juce::Random rng ((juce::int64) rate);
         Sample s = SampleAnalysis::analyse (pluck (110.0, 1.0, rate), rate, "fuzz", false);
         SynthEngine e;
@@ -14796,6 +14800,306 @@ void auditResample()
     file.deleteFile();
 }
 
+//==============================================================================
+// 22-12-2026, the general review: a project saved while its sample is still being analysed keeps the sample; a file that
+// cannot be read leaves everything as it was; EXPORTAR and Remuestrear play what the plug-in plays (MATRIZ and
+// MOVIMIENTO switched off, STEP FX's own steps, Snap a C by the name).
+void auditReview22()
+{
+    title ("Revisión 22-12: guardar durante el análisis, archivo ilegible, exportar lo que suena");
+    const double rate = 48000.0;
+    const auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory);
+    const auto set = [] (ReanimaProcessor& p, int id, float v)
+    {
+        if (auto* param = p.apvts.getParameter (P::defs()[(size_t) id].id))
+            param->setValueNotifyingHost (param->convertTo0to1 (v));
+    };
+    const auto writeTone = [&] (const juce::File& f, double hz, double seconds, bool ramp = false)
+    {
+        auto t = tone (hz, seconds, rate, 0.4f);
+        if (ramp)       // a shape that is not the same backwards
+            t.applyGainRamp (0, t.getNumSamples(), 1.0f, 0.05f);
+        Audio st (2, t.getNumSamples());
+        st.copyFrom (0, 0, t, 0, 0, t.getNumSamples());
+        st.copyFrom (1, 0, t, 0, 0, t.getNumSamples());
+        CatalogTest::writeWav (f, st, rate);
+    };
+    const auto one = temp.getChildFile ("reanima_revision_uno.wav"), two = temp.getChildFile ("reanima_revision_dos.wav"),
+               bad = temp.getChildFile ("reanima_revision_roto.wav");
+    writeTone (one, 220.0, 1.0, true);
+    writeTone (two, 330.0, 0.6);
+    bad.replaceWithText ("esto no es un archivo de audio");
+    const auto lengthOf = [] (ReanimaProcessor& p) { return p.getSample() != nullptr ? p.getSample()->length : 0; };
+    const auto reopen = [&] (const juce::MemoryBlock& mb)
+    {
+        auto q = state2311::make (rate);
+        q->setStateInformation (mb.getData(), (int) mb.getSize());
+        state2311::waitLoad (*q);
+        return q;
+    };
+
+    // 1. opened and saved again before the analysis ends, the original file gone
+    juce::MemoryBlock project;
+    int length = 0;
+    {
+        auto p = state2311::make (rate);
+        p->loadSampleNow (one);
+        state2311::waitLoad (*p);
+        length = lengthOf (*p);
+        p->getStateInformation (project);
+    }
+    one.deleteFile();
+    {
+        auto p = state2311::make (rate);
+        p->setStateInformation (project.getData(), (int) project.getSize());
+        const bool still = p->isLoading();
+        juce::MemoryBlock again;
+        p->getStateInformation (again);
+        auto q = reopen (again);
+        check (still && length > 0 && lengthOf (*q) == length, "Un proyecto abierto y guardado mientras se analiza su sample no lo pierde",
+               juce::String (lengthOf (*q)) + " muestras (el sample: " + juce::String (length) + ")");
+    }
+    // 2. a new sample over another, saved before its analysis ends: the project has the new one
+    writeTone (one, 220.0, 1.0, true);
+    {
+        auto p = state2311::make (rate);
+        p->loadSampleNow (one);
+        state2311::waitLoad (*p);
+        p->loadSample (two);
+        const bool still = p->isLoading();
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        state2311::waitLoad (*p);
+        const int wanted = lengthOf (*p);
+        auto q = reopen (mb);
+        check (still && wanted > 0 && wanted != length && lengthOf (*q) == wanted, "Guardar mientras se analiza un sample nuevo guarda el nuevo, no el de antes",
+               juce::String (lengthOf (*q)) + " muestras (el nuevo: " + juce::String (wanted) + ", el de antes: " + juce::String (length) + ")");
+    }
+    // 3. a file that cannot be read over a sample played backwards
+    {
+        auto p = state2311::make (rate);
+        p->loadSampleNow (one);
+        state2311::waitLoad (*p);
+        set (*p, P::Reverse, 1.0f);
+        state2311::waitLoad (*p);
+        const bool before = p->getSample() != nullptr && p->getSample()->reversed;
+        p->loadSample (bad);
+        state2311::waitLoad (*p);
+        const auto s = p->getSample();
+        const bool knob = p->paramValue (P::Reverse) > 0.5f;
+        check (before && s != nullptr && s->reversed == knob && knob && p->sampleFileName() == one.getFileName(),
+               "Un archivo ilegible deja el sample de antes entero: su Reverse y su nombre",
+               p->sampleFileName() + ", Reverse " + (knob ? "puesto" : "quitado") + ", suena " + (s != nullptr && s->reversed ? P::u8 ("al revés") : juce::String ("normal")));
+    }
+    // 4. EXPORTAR: the switches of the tabs and STEP FX's steps
+    {
+        auto p = state2311::make (rate);
+        p->loadSampleNow (one);
+        state2311::waitLoad (*p);
+        const auto render = [&]
+        {
+            p->serviceMessageThread();
+            Audio out;
+            juce::String error;
+            p->renderSound (rate, out, error);
+            return out;
+        };
+        const auto diffDb = [] (const Audio& a, const Audio& b)
+        {
+            double d = 0.0, r = 0.0;
+            for (int i = 0; i < std::min (a.getNumSamples(), b.getNumSamples()); ++i)
+            {
+                d += juce::square ((double) a.getSample (0, i) - b.getSample (0, i));
+                r += juce::square ((double) a.getSample (0, i));
+            }
+            return 10.0 * std::log10 (std::max (1.0e-15, d) / std::max (1.0e-15, r));
+        };
+        const auto plain = render();
+        const int row = P::slotBase (0);
+        set (*p, row, (float) P::SrcVelocity);
+        set (*p, row + 1, (float) P::DstVolume);
+        set (*p, row + 2, -0.5f);
+        const auto modulated = render();
+        set (*p, P::SecMatrix, 0.0f);
+        const auto matrixOff = render();
+        check (diffDb (plain, modulated) > -20.0 && diffDb (plain, matrixOff) < -80.0, P::u8 ("Exportar con MATRIZ apagada: sin su modulación, como suena"),
+               "con la matriz " + juce::String (diffDb (plain, modulated), 1) + " dB de diferencia; apagada " + juce::String (diffDb (plain, matrixOff), 1) + " dB");
+        set (*p, P::SecMatrix, 1.0f);
+        set (*p, row + 2, 0.0f);
+
+        StepFx::Pattern steps;
+        steps.lane[0].target = StepFx::Volume;
+        for (size_t k = 0; k < steps.lane[0].value.size(); ++k)
+            steps.lane[0].value[k] = k % 2 == 0 ? StepFx::neutralValue (StepFx::Volume) : 0.0f;
+        p->setStepFxPattern (steps);
+        set (*p, P::StepFxOn, 1.0f);
+        const auto stepped = render();
+        check (diffDb (plain, stepped) > -20.0, P::u8 ("Exportar con STEP FX: con los pasos dibujados, no los de fábrica"),
+               juce::String (diffDb (plain, stepped), 1) + " dB de diferencia con el sonido sin STEP FX");
+    }
+    // 5. a first sample undone: none again, and Rehacer brings it back
+    {
+        auto p = state2311::make (rate);
+        p->loadSample (one);
+        state2311::waitLoad (*p);
+        const bool loaded = p->getSample() != nullptr;
+        p->undo();
+        state2311::waitLoad (*p);
+        const bool gone = p->getSample() == nullptr && ! p->hasSampleLoaded() && p->sampleFileName().isEmpty();
+        Audio b (2, 512);
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+        b.clear();
+        p->processBlock (b, m);
+        p->serviceMessageThread();
+        const float silent = b.getMagnitude (0, 512);
+        p->redo();
+        state2311::waitLoad (*p);
+        check (loaded && gone && silent < 1.0e-4f && lengthOf (*p) == length, "Deshacer el primer sample lo quita, y Rehacer lo devuelve",
+               juce::String (loaded ? "cargado, " : "sin cargar, ") + (gone ? "quitado, " : "sigue, ") + juce::String (lengthOf (*p)) + " muestras al rehacer");
+    }
+    // 6. a bad file chosen while another is still being read: the sample that played stays, with its own name
+    {
+        auto p = state2311::make (rate);
+        p->loadSampleNow (one);
+        state2311::waitLoad (*p);
+        p->loadSample (two);
+        p->loadSample (bad);
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        state2311::waitLoad (*p);
+        auto q = reopen (mb);
+        check (p->sampleFileName() == one.getFileName() && lengthOf (*p) == length && lengthOf (*q) == length && q->sampleFileName() == one.getFileName(),
+               P::u8 ("Un archivo ilegible elegido mientras se leía otro: sigue el que sonaba, también en el proyecto"),
+               p->sampleFileName() + ", " + juce::String (lengthOf (*q)) + " muestras en el proyecto");
+    }
+    // 7. a new sample's project saved early opens as the sample does once analysed (its envelope, its start)
+    {
+        auto p = state2311::make (rate);
+        p->loadSample (one);
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        state2311::waitLoad (*p);
+        auto q = reopen (mb);
+        float worst = 0.0f;
+        int which = 0;
+        for (const int id : { (int) P::AmpA, (int) P::AmpD, (int) P::AmpS, (int) P::AmpR, (int) P::StartPos, (int) P::PlayMode, (int) P::TransientMs })
+            if (const float d = std::abs (p->paramValue (id) - q->paramValue (id)); d > worst)
+            {
+                worst = d;
+                which = id;
+            }
+        check (worst < 1.0e-3f && lengthOf (*q) == length, P::u8 ("Un proyecto guardado durante el análisis se abre con la envolvente del sample"),
+               "diferencia " + juce::String (worst, 5) + (worst > 0.0f ? juce::String (" en ") + P::defs()[(size_t) which].id : juce::String()));
+    }
+    // 8. an export that cannot be written leaves the file that was there
+    {
+        const auto kept = temp.getChildFile ("reanima_revision_export.flac");
+        kept.replaceWithText ("lo que habia");
+        Audio sound (2, 1000);
+        sound.clear();
+        juce::String error;
+        const bool failed = ! ReanimaProcessor::writeAudioFile (kept, sound, 2, 1.0e7, 24, error);       // FLAC has no such rate
+        const bool intact = kept.loadFileAsString() == "lo que habia";
+        const bool written = ReanimaProcessor::writeAudioFile (kept, sound, 2, 48000.0, 24, error) && kept.getSize() > 20;
+        check (failed && intact && written, P::u8 ("Una exportación que falla no borra el archivo que había"),
+               juce::String (failed ? "falla, " : "no falla, ") + (intact ? "intacto, " : "perdido, ") + (written ? "y se escribe bien" : "y no se escribe"));
+        kept.deleteFile();
+    }
+    for (const auto& f : { one, two, bad })
+        f.deleteFile();
+}
+
+// 22-12-2026: the window closed with a menu or a dialog of its own still open (as the hosts do: the menus dismissed, then the
+// editor deleted; what a menu answers arrives afterwards). For AddressSanitizer: what is touched after the window is gone shows.
+void auditClosing (const juce::String& what)
+{
+    title (("Cerrar la ventana con algo abierto: " + what).toRawUTF8());
+    const auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+    ReanimaProcessor proc;
+    proc.prepareToPlay (48000.0, 512);
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_revision_cierre.wav");
+    {
+        auto t = tone (220.0, 0.6, 48000.0, 0.4f);
+        Audio st (2, t.getNumSamples());
+        st.copyFrom (0, 0, t, 0, 0, t.getNumSamples());
+        st.copyFrom (1, 0, t, 0, 0, t.getNumSamples());
+        if (what == "nan")
+            for (int i = 4000; i < 4010; ++i)
+                st.setSample (0, i, i % 2 == 0 ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity());
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (stream.get(), 48000.0, 2, 32, {}, 0));
+        stream.release();
+        writer->writeFromAudioSampleBuffer (st, 0, st.getNumSamples());
+    }
+    proc.loadSampleNow (file);
+    state2311::waitLoad (proc);
+    if (what == "nan")
+    {
+        float peak = 0.0f;
+        Audio b (2, 512);
+        for (int k = 0; k < 100; ++k)
+        {
+            juce::MidiBuffer m;
+            if (k == 0)
+                m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+            b.clear();
+            proc.processBlock (b, m);
+            peak = std::max (peak, b.getMagnitude (0, 512));
+        }
+        check (proc.nonFiniteBlocks.load() == 0 && peak > 0.05f, P::u8 ("Un WAV con muestras dañadas (NaN, infinito) suena"),
+               juce::String ((int) proc.nonFiniteBlocks.load()) + " bloques silenciados de 100, pico " + juce::String (peak, 3));
+        file.deleteFile();
+        return;
+    }
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditorAndMakeActive());
+    ed->addToDesktop (0);
+    ed->setVisible (true);
+    pump (200);
+    juce::Button* target = nullptr;
+    std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (auto* bar = dynamic_cast<PresetBar*> (ch); bar != nullptr && target == nullptr && what != "rejilla")
+                target = dynamic_cast<juce::Button*> (bar->getChildComponent (what == "menu" ? 1 : 3));
+            if (auto* b = dynamic_cast<juce::Button*> (ch); b != nullptr && what == "rejilla" && b->getButtonText() == P::u8 ("Auto ▾"))
+                target = b;
+            walk (*ch);
+        }
+    };
+    walk (*ed);
+    check (target != nullptr, P::u8 ("El control está"));
+    if (target == nullptr)
+        return;
+    target->triggerClick();
+    // as soon as it is open: a menu closes by itself when this program is not the one in front (late in a long run)
+    juce::Component* modal = nullptr;
+    for (int k = 0; k < 500 && modal == nullptr; ++k)
+    {
+        pump (2);
+        modal = juce::ModalComponentManager::getInstance()->getModalComponent (0);
+    }
+    juce::Component::SafePointer<juce::Component> open (modal);
+    check (open != nullptr, "Se abre");
+    juce::PopupMenu::dismissAllActiveMenus();
+    proc.editorBeingDeleted (ed.get());
+    ed.reset();
+    const bool stays = open != nullptr && open->isCurrentlyModal();
+    std::printf ("  sigue abierto sin la ventana: %s\n", stays ? "si" : "no");
+    if (auto* w = dynamic_cast<juce::AlertWindow*> (open.getComponent()); stays && w != nullptr)
+    {
+        if (auto* name = w->getTextEditor ("name"))
+            name->setText ("reanima_revision_cierre", juce::dontSendNotification);
+        w->exitModalState (1);       // its Guardar button
+    }
+    pump (300);
+    check (true, "Cerrado sin tocar memoria liberada (con AddressSanitizer)");
+    file.deleteFile();
+}
+
 // 16-12-2026: MASTER · STEREO WIDTH (instead of Pan), the correlation bar's measure, the limiter's three modes (Apagado /
 // True Peak / Directo, one parameter), the old projects' conversion, and the presets and the dice with STEP FX's Panorama.
 void auditStereoWidth()
@@ -16096,7 +16400,7 @@ int main (int argc, char* argv[])
 
     if (argc > 1 && juce::String (argv[1]) == "fuzz")
     {
-        auditFuzz (argc > 2 ? juce::String (argv[2]).getDoubleValue() : 60.0);
+        auditFuzz (argc > 2 ? juce::String (argv[2]).getDoubleValue() : 60.0, argc > 3 ? juce::String (argv[3]).getDoubleValue() : 0.0);
         std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
         return failures == 0 ? 0 : 1;
     }
@@ -16585,6 +16889,18 @@ int main (int argc, char* argv[])
         renderDirectAB (juce::File (juce::String::fromUTF8 (argv[2])));
         return 0;
     }
+    if (argc > 2 && juce::String (argv[1]) == "cierre")
+    {
+        auditClosing (argv[2]);
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "revision22")
+    {
+        auditReview22();
+        std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "remuestrear")
     {
         auditResample();
@@ -16952,6 +17268,9 @@ int main (int argc, char* argv[])
     auditLoops();
     auditSliceMidi();
     auditResample();
+    auditReview22();
+    for (const auto* what : { "rejilla", "menu", "guardar", "nan" })
+        auditClosing (what);
     auditSliceShot();
     auditShotReshape();
     auditTransport();

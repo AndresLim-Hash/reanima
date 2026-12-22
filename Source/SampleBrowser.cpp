@@ -343,7 +343,8 @@ SampleBrowser::~SampleBrowser()
     if (activeInCatalogue)
         catalogue->setActive (false);
     cancel->store (true);
-    pool.removeAllJobs (true, 2000);
+    closing->store (true);
+    pool.removeAllJobs (true, 10000);
     proc.stopPreview();
 }
 
@@ -413,17 +414,21 @@ void SampleBrowser::loadLatestSplice()
         return;
     status.setText (u8 ("Buscando el último de Splice..."), juce::dontSendNotification);
     juce::Component::SafePointer<SampleBrowser> self (this);
-    pool.addJob ([self, roots]
+    pool.addJob ([self, roots, stop = closing]
     {
         juce::File newest;
         juce::Time when;
         for (const auto& r : roots)
             for (const auto& entry : juce::RangedDirectoryIterator (r, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+            {
+                if (stop->load())       // the window closed: nothing waits for the rest of the disk
+                    return;
                 if (SampleAnalysis::isAudioFile (entry.getFile()) && entry.getModificationTime() > when)
                 {
                     when = entry.getModificationTime();
                     newest = entry.getFile();
                 }
+            }
         juce::MessageManager::callAsync ([self, newest]
         {
             if (self == nullptr)
@@ -515,6 +520,11 @@ void SampleBrowser::refreshRows()
     const int library = libraryOfSource (currentSource);
     if (recentMode && ! searching())
     {
+        if (rowsAreResults)         // the last filter taken off: the recent files again, not what it had found (22-12-2026)
+        {
+            startRecent();
+            return;
+        }
         fillKnown();
         countTags();
         fileList.updateContent();
@@ -522,6 +532,7 @@ void SampleBrowser::refreshRows()
         return;
     }
     rows.clear();
+    rowsAreResults = searching();
     if (! searching())
     {
         cancel->store (true);
@@ -544,7 +555,8 @@ void SampleBrowser::refreshRows()
     else
     {
         auto f = filter;
-        f.library = scope == ScopeAll ? -1 : library;
+        // the errors are those of the library shown, as their button says (22-12-2026: with "todas", those of all)
+        f.library = scope == ScopeAll && ! (showingErrors && library >= 0) ? -1 : library;
         if (scope == ScopeFolder && library >= 0 && folder != root)
             f.folder = folder.getRelativePathFrom (root).replaceCharacter ('\\', '/');
         else
@@ -652,6 +664,7 @@ void SampleBrowser::startRecent()
     auto stop = cancel = std::make_shared<std::atomic<bool>> (false);
     std::vector<juce::File> roots = spliceRoots();
     recentMode = true;
+    rowsAreResults = false;
     rows.clear();
     fileList.updateContent();
     pathLabel.setText (u8 ("Recientes de Splice"), juce::dontSendNotification);
@@ -674,7 +687,7 @@ void SampleBrowser::startRecent()
             all.resize (100);
         juce::MessageManager::callAsync ([self, stop, all]
         {
-            if (self == nullptr || stop->load())
+            if (self == nullptr || stop->load() || self->rowsAreResults)      // (a search made meanwhile stays)
                 return;
             self->rows.clear();
             for (const auto& [when, f] : all)
@@ -725,6 +738,8 @@ void SampleBrowser::showSourceMenu (int index)
             self->catalogue->rescan (self->libraryOfSource (index));
         else if (r == 3)
         {
+            if (index != self->currentSource)
+                self->openSource (index);       // the library the menu was opened on
             self->errorsButton.setToggleState (true, juce::dontSendNotification);
             self->showingErrors = true;
             self->refreshRows();

@@ -5792,22 +5792,22 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         rackModulated = rackModulated || globalNow[(size_t) d] != 0.0f;
     if (rackModulated)
     {
-        auto& rackParams = *this->rackParams;
-        rackParams = p;
+        auto& moved = *rackParams;
+        moved = p;
         for (const int id : { (int) P::FxMainLevel, (int) P::FxBus1Send, (int) P::FxBus2Send, (int) P::FxBus1Level, (int) P::FxBus2Level })
-            rackParams[(size_t) id] = modulated (id, p[(size_t) id], globalNow[(size_t) destOf (id)]);
-        fx->process (buffer, rackParams, bpm);
+            moved[(size_t) id] = modulated (id, p[(size_t) id], globalNow[(size_t) destOf (id)]);
+        fx->process (buffer, moved, bpm);
     }
     else
         fx->process (buffer, p, bpm);
     {
         stepFx.exactClock = fixedGrid.load (std::memory_order_relaxed);        // A/B 08-12-2026 (off: as before)
-        StepFx::Clock clock;
-        clock.playing = hostPlaying;
-        clock.ppq = hostPlaying ? hostPpq : -1.0;
-        clock.bpm = tempoKnown ? bpm : 120.0;
+        StepFx::Clock stepClock;
+        stepClock.playing = hostPlaying;
+        stepClock.ppq = hostPlaying ? hostPpq : -1.0;
+        stepClock.bpm = tempoKnown ? bpm : 120.0;
         const auto xy = std::pair<float, float> { globalNow[P::DstXyX], globalNow[P::DstXyY] };
-        stepFx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, p[P::StepFxOn] > 0.5f, (int) p[P::StepFxStart], clock, stepFxPattern,
+        stepFx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, p[P::StepFxOn] > 0.5f, (int) p[P::StepFxStart], stepClock, stepFxPattern,
                         modulated (P::StepFxX, p[P::StepFxX], xy.first), modulated (P::StepFxY, p[P::StepFxY], xy.second));
     }
     if (originalVoices)
@@ -5960,11 +5960,11 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         {
             if (! v->isActive() || v->isFading() || v->isReleased())
                 continue;
-            const int n = v->getNote();
-            if (n < 0 || n > 127)
+            const int key = v->getNote();
+            if (key < 0 || key > 127)
                 continue;
             const bool byPedal = v->pedalHeld || (v->sostenutoHeld && v->sostenutoKeyUp);
-            (byPedal ? held : playing)[n / 64] |= std::uint64_t (1) << (n % 64);
+            (byPedal ? held : playing)[key / 64] |= std::uint64_t (1) << (key % 64);
         }
         for (int i = 0; i < 2; ++i)
         {

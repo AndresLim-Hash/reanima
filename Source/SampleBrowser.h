@@ -154,6 +154,8 @@ private:
     // Searches and the list of recent files run on a thread of their own; their result comes back by message.
     juce::ThreadPool pool { 1 };
     std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>> (false);
+    std::shared_ptr<std::atomic<bool>> closing = std::make_shared<std::atomic<bool>> (false);      // set as it is deleted: every job stops
+    bool rowsAreResults = false;            // the rows are what the filters found, not the folder or the recent files
     juce::String loadedPath;
     bool activeInCatalogue = false;
 
