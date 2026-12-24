@@ -1,0 +1,92 @@
+# The extreme audit (24-12-2026), what the Windows computer cannot tell: the dice on three systems, the MIDI clip and the long run on the
+# Mac, an export to a disk that fills up, and everything with JUCE's own assertions on. Only on the audit branch, only synthetic sounds.
+name: Mas
+
+on:
+  push:
+    branches: [auditoria-extrema]
+    paths: ['tests/lanzar_mas.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mas-linux,       type: RelWithDebInfo, flags: "-g" }
+          - { name: mas-aserciones,  type: Debug,          flags: "-g -O1 -DJUCE_LOG_ASSERTIONS=1 -D_GLIBCXX_ASSERTIONS" }
+    env: { CC: clang-18, CXX: clang++-18 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build xvfb clang-18 libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxi-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libxrender-dev libgl1-mesa-dev
+      - name: Build
+        run: |
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.type }} -DREANIMA_ONE_ARCH=ON -DCMAKE_C_FLAGS="${{ matrix.flags }}" -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+          cmake --build b --target ReanimaEstres
+          mkdir -p registros
+      - name: Run
+        run: |
+          set +e
+          E=$(find b/ReanimaEstres_artefacts -name ReanimaEstres -type f | head -1)
+          one() { local n=$1 s=$2; shift 2; local t=$(date +%s); xvfb-run -a timeout -k 20 $s "$E" "$@" > "registros/$n.txt" 2>&1; echo "$n salida=$? segundos=$(( $(date +%s) - t )) aserciones=$(grep -ac 'JUCE Assertion' registros/$n.txt)" | tee -a registros/resumen.txt; }
+          sudo mkdir -p /mnt/lleno && sudo mount -t tmpfs -o size=300k,mode=777 tmpfs /mnt/lleno
+          export REANIMA_LLENO=/mnt/lleno
+          for c in SEQ-12 EST-17 MOT1-08 UI-24 ANA-11 SEQ-19; do one confirma_$c 900 confirma $c; done
+          one clip_140 20 confirma SEQ-22
+          REANIMA_BPM=125 one clip_125 60 confirma SEQ-22
+          if [ "${{ matrix.type }}" = Debug ]; then
+            for s in 1 2 3 4; do REANIMA_LIBERADA=guarda one rt_$s 420 rt 240 $s; done
+            for s in 1 2; do REANIMA_LIBERADA=guarda one caos_$s 1200 caos 600 $s; done
+            REANIMA_LIBERADA=guarda one archivos 1800 archivos
+            for c in UI-10 UI-12 UI-18 AUD-11 AUD-18 EST-12 EXP-07 SEQ-10 FX-06 LOOP-01 MOT2-10; do REANIMA_LIBERADA=guarda one confirma_$c 600 confirma $c; done
+          fi
+          cat registros/*.txt | grep -a 'JUCE Assertion' | sort | uniq -c | sort -rn | head -60
+          grep -ahE '^DADO' registros/confirma_SEQ-12.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "registros-${{ matrix.name }}", path: registros }
+
+  mac:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mas-mac-arm,   os: macos-15 }
+          - { name: mas-mac-intel, os: macos-15-intel }
+    env: { REANIMA_ESTRES_SIN_ESPERAR: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          brew install ninja coreutils > /dev/null 2>&1 || true
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DREANIMA_ONE_ARCH=ON
+          cmake --build b --target ReanimaEstres
+          mkdir -p registros
+      - name: Run
+        run: |
+          set +e
+          E=$(find b/ReanimaEstres_artefacts -name ReanimaEstres -type f | head -1)
+          one() { local n=$1 s=$2; shift 2; local t=$(date +%s); gtimeout -k 20 $s "$E" "$@" > "registros/$n.txt" 2>&1; echo "$n salida=$? segundos=$(( $(date +%s) - t ))" | tee -a registros/resumen.txt; }
+          one confirma_SEQ-12 600 confirma SEQ-12
+          one clip_140 20 confirma SEQ-22
+          REANIMA_BPM=125 one clip_125 60 confirma SEQ-22
+          for s in 1 2 3 4 5 6; do one rt_$s 330 rt 240 $s; done
+          REANIMA_LIBERADA=7e one rt_basura 330 rt 120 2
+          grep -ahE '^DADO' registros/confirma_SEQ-12.txt
+          sleep 20; cp ~/Library/Logs/DiagnosticReports/ReanimaEstres* registros/ 2>/dev/null; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "registros-${{ matrix.name }}", path: registros }

@@ -1017,6 +1017,8 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               }
               for (int p = 0; p < P::Count; ++p) b.norm (p, was[(size_t) p]);
               b.wait();
+              for (int p = 0; p < P::Count; ++p) b.norm (p, was[(size_t) p]);         // (a change of mode or an analysis sets the detected envelope, as it must)
+              b.wait();
               for (int n = 48; n < 72; ++n) b.play (0.01, key (false, n));
               const double end = after (b, 8.0);
               const auto then = b.play (0.6, key (true));

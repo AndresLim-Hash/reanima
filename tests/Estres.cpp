@@ -1242,8 +1242,45 @@ int damagedRate (juce::uint32 rateInFile, bool alsoSave)
 }
 } // namespace
 
+#if defined (_WIN32)
+#ifndef NOMINMAX
+ #define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#pragma comment (lib, "psapi.lib")
+double memoryMB() { PROCESS_MEMORY_COUNTERS_EX m {}; m.cb = sizeof (m); return GetProcessMemoryInfo (GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*) &m, sizeof (m)) ? (double) m.PrivateUsage / 1048576.0 : 0.0; }
+#else
+double memoryMB() { return 0.0; }
+#endif
+#if defined (_WIN32) && ! defined (__SANITIZE_ADDRESS__)
+#ifndef NOMINMAX
+ #define NOMINMAX
+#endif
+#include <windows.h>
+// Where it died, for donde.py and the linker's map: the code of the exception and the addresses of its calls in this program
+LONG WINAPI died (EXCEPTION_POINTERS* e)
+{
+    std::printf ("\nCIERRE %08lx:", e->ExceptionRecord->ExceptionCode);
+    CONTEXT c = *e->ContextRecord;
+    const auto base0 = (DWORD64) GetModuleHandleW (nullptr);
+    for (int i = 0; i < 30 && c.Rip != 0; ++i)
+    {
+        std::printf (" %llx", (unsigned long long) (c.Rip - base0));
+        DWORD64 base = 0, frame = 0; void* handler = nullptr;
+        if (auto* f = RtlLookupFunctionEntry (c.Rip, &base, nullptr)) RtlVirtualUnwind (UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &handler, &frame, nullptr);
+        else { c.Rip = *(DWORD64*) c.Rsp; c.Rsp += 8; }
+    }
+    std::printf ("\n"); std::fflush (stdout);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 int main (int argc, char* argv[])
 {
+   #if defined (_WIN32) && ! defined (__SANITIZE_ADDRESS__)
+    SetUnhandledExceptionFilter (died);
+   #endif
     juce::ScopedJuceInitialiser_GUI juce;
     ReanimaProcessor::loadKeyboardCalibration = false;
     ReanimaProcessor::offerDemo = false;

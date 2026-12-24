@@ -5,7 +5,7 @@ name: Cierre
 on:
   push:
     branches: [auditoria-extrema]
-    paths: ['.github/workflows/cierre.yml', 'tests/Estres.cpp']
+    paths: ['tests/lanzar_cierre.txt']        # changed on purpose to run it again
 
 permissions:
   contents: read
