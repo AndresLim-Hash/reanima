@@ -1253,6 +1253,7 @@ double memoryMB() { PROCESS_MEMORY_COUNTERS_EX m {}; m.cb = sizeof (m); return G
 #else
 double memoryMB() { return 0.0; }
 #endif
+int night (double seconds, int scenario);        // Noche.cpp
 #if defined (_WIN32) && ! defined (__SANITIZE_ADDRESS__)
 #ifndef NOMINMAX
  #define NOMINMAX
@@ -1291,6 +1292,7 @@ int main (int argc, char* argv[])
     else if (mode == "rt")        realtime (a, (juce::int64) b);
     else if (mode == "caos")      chaos ((juce::int64) a, (int) b);
     else if (mode == "archivos")  files ((juce::int64) a, (int) b);
+    else if (mode == "noche")     night (a, (int) b);
     else if (mode == "confirma")
     {
         Folder folder (1);
