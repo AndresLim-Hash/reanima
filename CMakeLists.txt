@@ -6,8 +6,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # macOS: one binary for Apple Silicon and Intel, from macOS 11 on, with an Audio Unit as well.
+option(REANIMA_ONE_ARCH "macOS: only the architecture of this computer (the sanitizers of the audit)" OFF)
 if(APPLE)
-    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
+    if(NOT REANIMA_ONE_ARCH)
+        set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
+    endif()
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
     set(REANIMA_FORMATS VST3 AU Standalone)
 else()
@@ -735,6 +738,62 @@ target_link_options(ReanimaAudit PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:167772
 target_compile_definitions(ReanimaAudit PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
 
 target_link_libraries(ReanimaAudit
+    PRIVATE
+        ReanimaMechanism
+        signalsmith_stretch
+        juce::juce_audio_utils
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# The stress program of the extreme audit (24-12-2026): threads, real time, chaos, damaged files; synthetic sounds only.
+juce_add_console_app(ReanimaEstres PRODUCT_NAME "ReanimaEstres")
+
+target_sources(ReanimaEstres
+    PRIVATE
+        tests/Estres.cpp
+        tests/Confirma.cpp
+        Source/Params.cpp
+        Source/PluginProcessor.cpp
+        Source/FactoryPresets.cpp
+        Source/Randomizer.cpp
+        Source/Dice.cpp
+        Source/Diagnostics.cpp
+        Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
+        Source/HostWindow.cpp
+        Source/PresetUsage.cpp
+        Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
+        Source/TonalAnalysis.cpp
+        Source/CalibrationPanel.cpp
+        Source/Displays.cpp
+        Source/EditPage.cpp
+        Source/Guide.cpp
+        Source/TabGuides.cpp
+        Source/FxPage.cpp
+        Source/FxRack.cpp
+        Source/HelpText.cpp
+        Source/Reconstruct.cpp
+        Source/SampleAnalysis.cpp
+        Source/KeyDetect.cpp
+        Source/StepSeq.cpp
+        Source/ChordGen.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
+        Source/SynthEngine.cpp
+        Source/Mechanism.cpp
+        Source/DroneStretch.cpp
+        Source/WaveformView.cpp)
+
+target_include_directories(ReanimaEstres PRIVATE Source)
+target_compile_options(ReanimaEstres PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(ReanimaEstres PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
+
+target_link_libraries(ReanimaEstres
     PRIVATE
         ReanimaMechanism
         signalsmith_stretch

@@ -1,0 +1,83 @@
+# The extreme audit (24-12-2026): what Windows cannot run. Data races, leaks, what is not allowed on the audio thread, and
+# reads of memory never written. Only on the audit branch, only synthetic sounds. A job goes red when a tool finds something.
+name: Auditoria
+
+on:
+  push:
+    branches: [auditoria-extrema]
+  workflow_dispatch:
+
+concurrency:
+  group: auditoria-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  estres:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-hilos,     os: ubuntu-24.04, cxx: clang-18, flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
+          - { name: linux-memoria,   os: ubuntu-24.04, cxx: clang-18, flags: "-fsanitize=address,undefined", seconds: 600, rounds: 20, files: 120 }
+          - { name: linux-real,      os: ubuntu-24.04, cxx: clang-20, flags: "-fsanitize=realtime",          seconds: 300, rounds: 0,  files: 0 }
+          - { name: linux-valgrind,  os: ubuntu-24.04, cxx: clang-18, flags: "",                             seconds: 40,  rounds: 1,  files: 6 }
+          - { name: mac-arm-hilos,   os: macos-15,     cxx: apple,    flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
+          - { name: mac-arm-memoria, os: macos-15,     cxx: apple,    flags: "-fsanitize=address,undefined", seconds: 600, rounds: 20, files: 120 }
+          - { name: mac-arm-fugas,   os: macos-15,     cxx: apple,    flags: "",                             seconds: 120, rounds: 3,  files: 20 }
+    env:
+      TSAN_OPTIONS: "halt_on_error=0:second_deadlock_stack=1:history_size=7:exitcode=66"
+      ASAN_OPTIONS: "halt_on_error=1:detect_stack_use_after_return=1:strict_string_checks=1"
+      UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=0"
+      RTSAN_OPTIONS: "halt_on_error=0:print_stats_on_exit=1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build xvfb valgrind ${{ matrix.cxx }} libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libxrender-dev libgl1-mesa-dev
+          sudo sysctl vm.mmap_rnd_bits=28
+          echo "CXX=${{ matrix.cxx }}" | sed 's/clang-/clang++-/' >> "$GITHUB_ENV"
+          echo "CC=${{ matrix.cxx }}" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          command -v ninja || brew install ninja
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DREANIMA_ONE_ARCH=ON \
+            -DCMAKE_C_FLAGS="${{ matrix.flags }} -g -fno-omit-frame-pointer" -DCMAKE_CXX_FLAGS="${{ matrix.flags }} -g -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.flags }}"
+          cmake --build b --target ReanimaEstres
+          mkdir -p registros
+
+      - name: Run
+        run: |
+          E=$(find b/ReanimaEstres_artefacts -name ReanimaEstres -type f | head -1)
+          W=""
+          [ "${{ runner.os }}" = Linux ] && W="xvfb-run -a"
+          [ "${{ matrix.name }}" = linux-valgrind ] && W="$W valgrind --error-exitcode=67 --track-origins=yes --num-callers=30 --leak-check=full --errors-for-leak-kinds=none"
+          [ "${{ matrix.name }}" = mac-arm-fugas ] && W="leaks --atExit --"
+          bad=0
+          go() { local n="$1"; shift; local t=$(date +%s); $W "$E" "$@" > "registros/$n.txt" 2>&1; local x=$?; echo "$n salida=$x segundos=$(( $(date +%s) - t ))" | tee -a registros/resumen.txt; tail -4 "registros/$n.txt" | cut -c1-300; [ $x -eq 0 ] || bad=1; }
+          if [ "${{ matrix.name }}" = linux-real ]; then
+            for s in 1 2 3; do go "rt_$s" rt ${{ matrix.seconds }} $s; done
+          else
+            for s in 1 2; do go "hilos_$s" hilos ${{ matrix.seconds }} $s; done
+            go caos caos 1 ${{ matrix.rounds }}
+            go archivos archivos 1 ${{ matrix.files }}
+          fi
+          grep -hE "^(WARNING: ThreadSanitizer|SUMMARY:|ERROR: |==[0-9]+==ERROR|.*runtime error:|Process [0-9]+: [0-9]+ leaks)" registros/*.txt | sort | uniq -c | sort -rn | head -60 | tee registros/hallazgos.txt
+          exit $bad
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registros-${{ matrix.name }}
+          path: registros
