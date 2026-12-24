@@ -33,6 +33,8 @@
 #include <new>
 #include <thread>
 
+int threadsOverNormal();         // Noche.cpp
+
 #if JUCE_WINDOWS
 extern "C" __declspec(dllimport) int __stdcall CreateDirectoryW (const wchar_t*, void*);
 extern "C" __declspec(dllimport) int __stdcall CopyFileW (const wchar_t*, const wchar_t*, int);
@@ -5883,7 +5885,142 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           juce::Random rng (2); const auto t0 = juce::Time::getMillisecondCounter(); while (juce::Time::getMillisecondCounter() - t0 < 60000u) { r.set (P::LoopBpm, 80.0f + (float) rng.nextInt (80)); if (rng.nextInt (3) == 0) r.set (P::Transpose, (float) (rng.nextInt (13) - 6)); messages (30 + rng.nextInt (200)); r.proc.serviceMessageThread(); }
           stop.store (true); audio.join(); check (good.load() && blocks.load() > 10, "AUD-14: bloques de un segundo con Rubber Band cambiando debajo", juce::String (blocks.load()) + " bloques");
       } },
-    { "COMB-02-48", []
+    { "ANA-20", []
+      {
+          // While the suggested engine is looked for: does any thread of the program run over the normal priority that was not doing so before?
+          Rig r; r.proc.loadSampleNow (sound ("sine")); r.wait(); for (int i = 0; i < 200; ++i) { r.proc.serviceMessageThread(); juce::Thread::sleep (5); }       // (not asked for yet)
+          const auto high = [] { return threadsOverNormal(); };
+          const int before = high(); int most = 0, looks = 0, over = 0; const auto t0 = juce::Time::getMillisecondCounter(); r.proc.engineAdvice();
+          const auto done = [&] { const auto& a = r.proc.engineAdvice(); return a.engine >= 0 || a.why.isNotEmpty(); };
+          while (! done() && juce::Time::getMillisecondCounter() - t0 < 900000u) { r.proc.serviceMessageThread(); const int n = high(); most = std::max (most, n); ++looks; over += n > before ? 1 : 0; juce::Thread::sleep (2); }
+          check (done() && most <= before, "ANA-20: buscar el motor sugerido no arranca hilos con prioridad alta", juce::String (done() ? "" : "NO ACABA, no vale; ") + "motor " + juce::String (r.proc.engineAdvice().engine) + "; hilos por encima de la normal: antes " + juce::String (before) + ", mientras busca " + juce::String (most) + " (en " + juce::String (over) + " de " + juce::String (looks) + " miradas, " + juce::String ((juce::Time::getMillisecondCounter() - t0) / 1000.0, 1) + " s)");
+      } },
+    { "ANA-21", []
+      {
+          // A file longer than two minutes: how much of it is loaded, and is anything said about the rest?
+          const auto lengthy = folder.getChildFile ("ciento_treinta.wav");
+          { Audio t (1, 22050 * 130); for (int i = 0; i < t.getNumSamples(); ++i) t.setSample (0, i, 0.3f * (float) std::sin (i * 0.05)); lengthy.deleteFile(); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (lengthy), 22050.0, 1u, 16, {}, 0)); if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples()); }
+          Rig r; r.proc.loadSampleNow (lengthy); r.wait (300000); const auto d = r.proc.getSample(); const double got = d != nullptr ? d->audio.getNumSamples() / d->sampleRate : 0.0; const auto said = r.proc.takeLoadError();
+          check (got > 129.9 || said.isNotEmpty(), "ANA-21: un sample de 130 s entra entero o se avisa de lo que falta", "entran " + juce::String (got, 1) + " s; aviso: " + (said.isEmpty() ? juce::String ("ninguno") : said));
+      } },
+    { "TONO-ALTO", []
+      {
+          // MOT1-05 and MOT2-13 where they can happen: a note that sounds at its own pitch and, at a stroke of a macro, is thrown to the top of what the matrix can add, and back.
+          const char* only = std::getenv ("REANIMA_SOLO");
+          for (int e = 0; e < 6; ++e)
+          {
+              if (only != nullptr && std::atoi (only) != e) continue;
+              for (const int rows : { 2, 4, 8, 12, 16 })
+              {
+                  std::printf ("  motor %d, %d filas a Tono: +%d semitonos (si acaba aqui, es el cierre)\n", e, rows, rows * 24); std::fflush (stdout);
+                  auto r = std::make_unique<Rig>(); r->proc.loadSampleNow (sound ("saw")); r->wait(); r->sustained(); r->set (P::Engine, (float) e); r->set (P::WarpMode, (float) P::WarpRepitch); r->wait();
+                  for (int k = 0; k < rows; ++k) { const int b = P::slotBase (k); r->set (b, (float) P::SrcMacro1); r->set (b + 1, (float) P::DstPitch); r->set (b + 2, 1000.0f); }
+                  r->set (P::Macro1, 0.0f); const auto plain = r->run (0.5, { { 0.02, on (1, 72) }, { 0.02, on (1, 96) } }); double up = -120.0, back = -120.0;
+                  for (int turn = 0; turn < 40; ++turn) { r->set (P::Macro1, 1000.0f); up = std::max (up, db (r->run (0.03, {}), 0.0, 0.03, 48000.0)); r->set (P::Macro1, 0.0f); back = db (r->run (0.05, {}), 0.02, 0.05, 48000.0); }
+                  check (r->proc.nonFiniteBlocks.load() == 0, juce::String ("TONO-ALTO: motor ") + juce::String (e) + ", " + juce::String (rows) + " filas", "suena a " + juce::String (db (plain, 0.2, 0.5, 48000.0), 1) + " dB; arriba, " + juce::String (up, 1) + "; al volver, " + juce::String (back, 1)
+                         + "; bloques silenciados " + juce::String ((int) r->proc.nonFiniteBlocks.load()));
+              }
+          }
+      } },
+    { "TONO-CAMA", []
+      {
+          // The fewest semitones over the sample's own note that throw engine A's bed out of its place, for samples of several lengths; and whether that note does end the program.
+          // REANIMA_SOLO: only that sample, and the note is played for real (it may end the program).
+          const char* only = std::getenv ("REANIMA_SOLO"); int k = 0;
+          for (const double seconds : { 0.03, 0.15, 0.6, 3.0, 20.0, 100.0 })
+          {
+              const int mine = k++; if (only != nullptr && std::atoi (only) != mine) continue;
+              const auto file = folder.getChildFile ("cama_" + juce::String (mine) + ".wav");
+              { Audio t (1, (int) (44100 * seconds)); for (int i = 0; i < t.getNumSamples(); ++i) { double x = 0.0; for (int h = 1; h < 12; ++h) x += std::sin (i * 0.0372765 * h) / h; t.setSample (0, i, (float) (0.25 * x * std::min (1.0, (t.getNumSamples() - i) / 200.0))); }
+                file.deleteFile(); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), 44100.0, 1u, 16, {}, 0)); if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples()); }
+              auto r = std::make_unique<Rig>(); r->proc.loadSampleNow (file); r->wait (300000); r->sustained(); r->set (P::Engine, 0.0f); r->set (P::WarpMode, (float) P::WarpRepitch); r->wait (300000);
+              const auto d = r->proc.getSample(); const double least = d != nullptr && d->bedBright.length > 0 ? 12.0 * std::log2 (d->bedBright.length * 48000.0 / d->sampleRate) : 0.0;
+              std::printf ("  sample de %.2f s: cama de %d muestras, desde +%.0f semitonos\n", seconds, d != nullptr ? d->bedBright.length : 0, least); std::fflush (stdout);
+              if (only == nullptr || least <= 0.0) continue;
+              const int rows = 16; for (int q = 0; q < rows; ++q) { const int b = P::slotBase (q); r->set (b, (float) P::SrcMacro1); r->set (b + 1, (float) P::DstPitch); r->set (b + 2, (float) ((least + 24.0) / (24.0 * rows))); }
+              r->set (P::Macro1, 0.0f); r->run (0.5, { { 0.02, on (1, 60) } }); r->set (P::Macro1, 1.0f); const auto a = r->run (2.0, {});
+              check (r->proc.nonFiniteBlocks.load() == 0, "TONO-CAMA: 24 semitonos por encima del minimo no se cierra", "suena a " + juce::String (db (a, 0.5, 2.0, 48000.0), 1) + " dB; bloques silenciados " + juce::String ((int) r->proc.nonFiniteBlocks.load()));
+          }
+          check (true, "TONO-CAMA: acaba", "");
+      } },
+    { "SALTO-HOST", []
+      {
+          // MOT2-09 where it can happen: the loop has a tempo, so the host's position rules it. Jumps to another place of the loop, against jumps of whole turns (nothing moves then).
+          struct Head : juce::AudioPlayHead
+          {
+              double ppq = 0.0;
+              juce::Optional<PositionInfo> getPosition() const override
+              { PositionInfo p; p.setBpm (120.0); p.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 }); p.setPpqPosition (ppq); p.setTimeInSamples ((juce::int64) (ppq * 24000.0)); p.setIsPlaying (true); return p; }
+          };
+          double worst[3] {}; juce::String text; const auto file = folder.getChildFile ("sin_costura.wav");       // 500 whole cycles in two seconds: the loop has no seam
+          { Audio t (1, 96000); for (int i = 0; i < 96000; ++i) t.setSample (0, i, 0.4f * (float) std::sin (juce::MathConstants<double>::twoPi * 250.0 * i / 48000.0)); file.deleteFile();
+            std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), 48000.0, 1u, 24, {}, 0)); if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, 96000); }
+          for (int k = 0; k < 3; ++k)                     // 0: another place; 1: whole turns; 2: no jump
+          {
+              Head head; auto r = std::make_unique<Rig>(); r->proc.loadSampleNow (file); r->wait(); r->sustained();
+              r->set (P::PlayMode, (float) P::PlayLoop); r->set (P::LoopWarp, 0.0f); r->set (P::LoopBpm, 120.0f); r->set (P::LoopPlay, 1.0f); r->proc.setPlayHead (&head);
+              const auto d = r->proc.getSample(); const double turn = d->audio.getNumSamples() / d->sampleRate * 2.0;        // beats of a turn at 120
+              Audio b (4, 128), out (2, 128 * 4000); int jumps = 0; std::vector<int> where;
+              for (int i = 0; i < 4000; ++i)
+              {
+                  if (i >= 800 && i % 300 == 0) { where.push_back (i * 128); if (k == 0) head.ppq += 0.3713 * turn; else if (k == 1) head.ppq += turn; ++jumps; }
+                  Audio v (b.getArrayOfWritePointers(), std::max (2, r->proc.getTotalNumInputChannels()), 128); v.clear(); juce::MidiBuffer m; if (i == 4) m.addEvent (on (1, 60), 0);
+                  r->proc.processBlock (v, m); for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, i * 128, v, ch, 0, 128); if (i % 32 == 0) r->proc.serviceMessageThread(); head.ppq += 128.0 / 24000.0;
+              }
+              for (const int w : where) { const double at = w / 48000.0; worst[k] = std::max (worst[k], corner (out, at - 0.01, at + 0.02, 48000.0) / std::max (1.0e-9, corner (out, at - 0.2, at - 0.05, 48000.0))); }
+              text << (k == 0 ? "a otro sitio " : k == 1 ? "; vueltas enteras " : "; sin salto ") << times (worst[k]) << " (" << jumps << " saltos, suena a " << juce::String (db (out, 1.0, 10.0, 48000.0), 1) << " dB)"; r->proc.setPlayHead (nullptr);
+          }
+          check (worst[0] < 4.0, "MOT2-09: Play con el host, saltos del transporte sin chasquido", text);
+      } },
+    { "PANICO", []
+      {
+          // T0188: a note left hanging by the two pedals (MOT2-05), and then the host's panic (CC 123 and CC 120 on the 16 channels): does it stop? Without ARP and with it.
+          for (const bool arp : { false, true })
+              for (const bool both : { false, true })
+              {
+                  Rig r; r.proc.loadSampleNow (sound ("sine")); r.wait(); r.sustained(); r.set (P::ArpOn, arp ? 1.0f : 0.0f); r.set (P::ArpLatch, 0.0f); r.run (0.1, {});
+                  std::vector<Event> e; const auto cc = [] (int n, int v) { return juce::MidiMessage::controllerEvent (1, n, v); };
+                  if (both) e = { { 0.1, cc (64, 127) }, { 0.2, on (1, 60) }, { 0.7, off (1, 60) }, { 0.9, cc (66, 127) }, { 1.1, cc (64, 0) }, { 1.3, cc (66, 0) } };
+                  else e = { { 0.2, on (1, 60) }, { 0.7, off (1, 60) } };
+                  std::stable_sort (e.begin(), e.end(), [] (const Event& a, const Event& b) { return a.at < b.at; });
+                  const auto a = r.run (3.0, e); std::vector<Event> panic; for (int ch = 1; ch <= 16; ++ch) { panic.push_back ({ 0.01, juce::MidiMessage::allNotesOff (ch) }); panic.push_back ({ 0.01, juce::MidiMessage::allSoundOff (ch) }); }
+                  const auto b = r.run (3.0, panic); const double left = db (a, 2.5, 3.0, r.rate), after = db (b, 2.5, 3.0, r.rate);
+                  check (after < -70.0, juce::String ("PANICO: ") + (arp ? "con ARP" : "sin ARP") + (both ? ", tras los dos pedales" : ", nota normal"), "1,3 s despues de soltarlo todo, " + juce::String (left, 1) + " dB; 2,5 s despues del panico, " + juce::String (after, 1) + " dB");
+              }
+      } },
+    { "TROZO-F", []
+      {
+          // T0180: Trozo ONE SHOT plays the slice to its end after the key goes up. With engine F frozen, or stretched a lot, does that end ever come? And does the host's panic stop it?
+          struct What { const char* name; float freeze, stretch; int engine; };
+          for (const auto w : { What { "motor F, Estirar 8 (de serie)", 0.0f, 8.0f, 5 }, What { "motor F, Congelar", 1.0f, 8.0f, 5 }, What { "motor F, Estirar 1000", 0.0f, 1000.0f, 5 }, What { "motor A", 0.0f, 8.0f, 0 } })
+          {
+              Rig r; r.proc.loadSampleNow (sound ("saw")); r.wait(); r.sustained(); r.set (P::Engine, (float) w.engine); r.set (P::DroneFreeze, w.freeze); r.set (P::DroneStretch, w.stretch);
+              r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopKind, (float) P::LoopSlice); r.set (P::SliceShot, 1.0f); r.wait(); for (int i = 0; i < 400; ++i) { r.proc.serviceMessageThread(); juce::Thread::sleep (10); }
+              r.run (0.2, {}); juce::String levels; double last = 0.0; const auto a = r.run (1.0, { { 0.05, on (1, 60) }, { 0.4, off (1, 60) } }); const double sounds = db (a, 0.1, 0.4, r.rate);
+              for (int k = 0; k < 4; ++k) { const auto b = r.run (15.0, {}); last = db (b, 14.0, 15.0, r.rate); levels << (k > 0 ? ", " : "") << (k + 1) * 15 << " s " << juce::String (last, 1); }
+              const int alive = r.voices(); std::vector<Event> panic; for (int ch = 1; ch <= 16; ++ch) { panic.push_back ({ 0.01, juce::MidiMessage::allNotesOff (ch) }); panic.push_back ({ 0.01, juce::MidiMessage::allSoundOff (ch) }); }
+              const auto c = r.run (3.0, panic); check (last < -70.0 && sounds > -60.0, juce::String ("TROZO-F: ") + w.name + ", Trozo ONE SHOT, acaba tras soltar", "la nota " + juce::String (sounds, 1) + " dB; tras soltar: " + levels + " dB, " + juce::String (alive) + " voces; tras el panico " + juce::String (db (c, 2.0, 3.0, r.rate), 1) + " dB, " + juce::String (r.voices()) + " voces");
+          }
+      } },
+    { "DADO-ARP", []
+      {
+          // As it is used: keys held, the ARP die rolled (20 rolls, each in a new Reanima), the keys let go. Does a note stay? And after the host's panic? In LOOP and in ONE SHOT held.
+          for (const bool loop : { true, false })
+          {
+              int hung = 0, afterPanic = 0, on1 = 0; double worst = -120.0;
+              for (int roll = 0; roll < 20; ++roll)
+              {
+                  auto r = std::make_unique<Rig>(); r->proc.loadSampleNow (sound ("saw")); r->wait(); r->sustained(); if (loop) r->set (P::PlayMode, (float) P::PlayLoop); r->run (0.1, {});
+                  r->run (0.5, { { 0.05, on (1, 60) }, { 0.05, on (1, 64) }, { 0.05, on (1, 67) } }); r->proc.rollArp(); for (int k = 0; k < 200 && r->proc.isRolling(); ++k) { r->proc.serviceMessageThread(); juce::Thread::sleep (5); }
+                  on1 += r->proc.paramValue (P::ArpOn) > 0.5f ? 1 : 0; r->set (P::ArpLatch, 0.0f); r->run (1.0, {}); r->run (0.2, { { 0.05, off (1, 60) }, { 0.05, off (1, 64) }, { 0.05, off (1, 67) } });
+                  const double left = db (r->run (6.0, {}), 5.0, 6.0, r->rate); hung += left > -70.0 ? 1 : 0; worst = std::max (worst, left);
+                  std::vector<Event> panic; for (int ch = 1; ch <= 16; ++ch) { panic.push_back ({ 0.01, juce::MidiMessage::allNotesOff (ch) }); panic.push_back ({ 0.01, juce::MidiMessage::allSoundOff (ch) }); }
+                  afterPanic += db (r->run (3.0, panic), 2.0, 3.0, r->rate) > -70.0 ? 1 : 0;
+              }
+              check (hung == 0, juce::String ("DADO-ARP: tirar el dado de ARP con tres teclas pulsadas y soltarlas, ") + (loop ? "en LOOP" : "en ONE SHOT sostenido"), "siguen sonando 5 s despues " + juce::String (hung) + " de 20 (ARP encendido en " + juce::String (on1) + "; la mas fuerte, " + juce::String (worst, 1) + " dB); tras el panico del host, " + juce::String (afterPanic));
+          }
+      } },
+    { "COMB-03-48", []
       {
           // LOOP with Por golpe and Mecanismo por golpe, and the mechanism taken from the sample: nothing else touched. Does it read before the sample at each turn of the loop?
           const double rate = 48000.0; const auto file = folder.getChildFile ("golpes_48.wav");
@@ -5899,10 +6036,10 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
                   Rig r (rate, 128); r.tempo.playing = true; r.proc.setPlayHead (&r.tempo); r.proc.loadSampleNow (file); r.wait(); r.set (P::Engine, (float) engine); r.wait();
                   r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, (float) algo); r.set (P::LoopHitEnv, 1.0f); r.set (P::MechPerHit, 1.0f); r.set (P::MechOn, 1.0f); r.set (P::MechType, 5.0f); r.set (P::RelNoise, 0.5f); r.wait();
                   bool good = true; const auto a = r.run (20.0, { { 0.0, on (1, 60) }, { 19.0, off (1, 60) } }); for (int i = 0; i < a.getNumSamples(); ++i) good = good && std::isfinite (a.getSample (0, i));
-                  check (good && a.getMagnitude (0, a.getNumSamples()) > 0.01f, "COMB-02: LOOP con Mecanismo por golpe Del sample, 20 s", "motor " + juce::String (engine) + ", calidad " + juce::String (algo) + ", a " + juce::String ((int) rate) + " Hz, pico " + juce::String (a.getMagnitude (0, a.getNumSamples()), 2));
+                  check (good && a.getMagnitude (0, a.getNumSamples()) > 0.01f, "COMB-03: LOOP con Mecanismo por golpe Del sample, 20 s", "motor " + juce::String (engine) + ", calidad " + juce::String (algo) + ", a " + juce::String ((int) rate) + " Hz, pico " + juce::String (a.getMagnitude (0, a.getNumSamples()), 2));
               }
       } },
-    { "COMB-02-96", []
+    { "COMB-03-96", []
       {
           // LOOP with Por golpe and Mecanismo por golpe, and the mechanism taken from the sample: nothing else touched. Does it read before the sample at each turn of the loop?
           const double rate = 96000.0; const auto file = folder.getChildFile ("golpes_96.wav");
@@ -5918,7 +6055,7 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
                   Rig r (rate, 128); r.tempo.playing = true; r.proc.setPlayHead (&r.tempo); r.proc.loadSampleNow (file); r.wait(); r.set (P::Engine, (float) engine); r.wait();
                   r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, (float) algo); r.set (P::LoopHitEnv, 1.0f); r.set (P::MechPerHit, 1.0f); r.set (P::MechOn, 1.0f); r.set (P::MechType, 5.0f); r.set (P::RelNoise, 0.5f); r.wait();
                   bool good = true; const auto a = r.run (20.0, { { 0.0, on (1, 60) }, { 19.0, off (1, 60) } }); for (int i = 0; i < a.getNumSamples(); ++i) good = good && std::isfinite (a.getSample (0, i));
-                  check (good && a.getMagnitude (0, a.getNumSamples()) > 0.01f, "COMB-02: LOOP con Mecanismo por golpe Del sample, 20 s", "motor " + juce::String (engine) + ", calidad " + juce::String (algo) + ", a " + juce::String ((int) rate) + " Hz, pico " + juce::String (a.getMagnitude (0, a.getNumSamples()), 2));
+                  check (good && a.getMagnitude (0, a.getNumSamples()) > 0.01f, "COMB-03: LOOP con Mecanismo por golpe Del sample, 20 s", "motor " + juce::String (engine) + ", calidad " + juce::String (algo) + ", a " + juce::String ((int) rate) + " Hz, pico " + juce::String (a.getMagnitude (0, a.getNumSamples()), 2));
               }
       } },
     };

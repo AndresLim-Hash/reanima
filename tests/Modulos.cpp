@@ -1593,7 +1593,7 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
           const char* names[] { "ONE SHOT", "LOOP", "Slice", "Trozo" };
           const auto put = [] (Bench& b, int mode) { b.set (P::PlayMode, mode == 0 ? 0.0f : 1.0f); b.set (P::LoopKind, mode >= 2 ? 1.0f : 0.0f); b.set (P::SliceShot, mode == 3 ? 1.0f : 0.0f); b.set (P::LoopPlay, 0.0f); b.wait(); };
           const auto one = juce::SystemStats::getEnvironmentVariable ("REANIMA_SOLO", {});
-          for (const int e : { 0, 3, 5 })
+          for (int e = 0; e < 6; ++e)
           {
               if (one.isNotEmpty() && one.getIntValue() != e) continue;
               std::vector<Audio> fresh;

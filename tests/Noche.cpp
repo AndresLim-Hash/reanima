@@ -33,6 +33,28 @@
 void check (bool ok, const juce::String& what, const juce::String& detail);
 double memoryMB();
 
+// How many threads of this program run over the normal priority (0 where it is not Windows).
+int threadsOverNormal();
+int threadsOverNormal()
+{
+    int n = 0;
+   #if JUCE_WINDOWS
+    const auto snap = CreateToolhelp32Snapshot (TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 t {};
+    t.dwSize = sizeof (t);
+    for (BOOL more = Thread32First (snap, &t); more; more = Thread32Next (snap, &t))
+        if (t.th32OwnerProcessID == GetCurrentProcessId())
+            if (const auto h = OpenThread (THREAD_QUERY_INFORMATION, FALSE, t.th32ThreadID))
+            {
+                const int p = GetThreadPriority (h);
+                n += p > THREAD_PRIORITY_NORMAL && p != THREAD_PRIORITY_ERROR_RETURN ? 1 : 0;
+                CloseHandle (h);
+            }
+    CloseHandle (snap);
+   #endif
+    return n;
+}
+
 namespace
 {
 using Audio = juce::AudioBuffer<float>;

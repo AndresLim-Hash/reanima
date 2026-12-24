@@ -92,11 +92,12 @@ void combinationsOfRest (const juce::File& table, int first, int rows, const juc
         const bool ready = wait (240000); loaded = loaded && ready;
 
         // the piece: six seconds with what the row says going on, and then everything let go
-        const double body = 6.0; const juce::int64 end = (juce::int64) (body * rate), longest = end + (juce::int64) (14.0 * rate);
+        const double body = 6.0; const juce::int64 end = (juce::int64) (body * rate), longest = end + (juce::int64) ((std::getenv ("REANIMA_SEGUNDOS") != nullptr ? std::atof (std::getenv ("REANIMA_SEGUNDOS")) : 14.0) * rate);
         Audio all (2, (int) longest), buf (4, block); all.clear(); juce::int64 done = 0, bad = 0, quiet = 0; bool half = false, third = false, later = false; int stuck = 0; const int before = p.nonFiniteBlocks.load();
         double nextNote = 0.05, nextOff = 0.0; int voice = 0; std::vector<std::pair<int, int>> down; juce::StringArray said; const auto t0 = juce::Time::getMillisecondCounterHiRes();
         std::vector<int> moved; if (is ("automatizacion", "8 mandos")) for (int i = 0; i < 8; ++i) moved.push_back (rng.nextInt (P::Count)); else if (is ("automatizacion", "todos")) for (int i = 0; i < P::Count; ++i) moved.push_back (i);
         const auto kept = [] (int k) { return k == P::LoopPlay || k == P::MstCeiling || k == P::MstLimiter || k == P::ArpLatch || k == P::MstOutput || k == P::NewEngines; };       // (what would take the measure away, not what is measured)
+        const auto fixed = juce::StringArray::fromTokens (std::getenv ("REANIMA_FIJOS") != nullptr ? std::getenv ("REANIMA_FIJOS") : "", ",", "");
         while (done + block <= longest && ! (done > end && quiet > (juce::int64) (0.5 * rate)))
         {
             const double t = done / rate; juce::MidiBuffer m; const bool on = done < end;
@@ -110,7 +111,8 @@ void combinationsOfRest (const juce::File& table, int first, int rows, const juc
             if (on && is ("midi", "CC en cada muestra")) for (int i = 0; i < block; ++i) m.addEvent (Midi::controllerEvent (1, std::array<int, 4> { 1, 11, 7, 74 }[(size_t) (i % 4)], rng.nextInt (128)), i);
             if (on && is ("midi", "pedal") && (done / block) % 200 == 0) { m.addEvent (Midi::controllerEvent (1, 64, (done / block) % 400 == 0 ? 127 : 0), 0); m.addEvent (Midi::controllerEvent (1, 66, (done / block) % 600 == 0 ? 127 : 0), 0); }
             if (on && is ("midi", "bend")) m.addEvent (Midi::pitchWheel (1, (int) (8192 + 8000 * std::sin (t * 9.0))), 0);
-            if (on) for (const int k : moved) if (! kept (k)) par (k)->setValueNotifyingHost (rng.nextFloat());
+            // REANIMA_FIJOS: ids left as they are while all the others move exactly as before (to find which one matters)
+            if (on) for (const int k : moved) if (! kept (k)) { const float v = rng.nextFloat(); if (! fixed.contains (P::defs()[(size_t) k].id)) par (k)->setValueNotifyingHost (v); }
             if (on && ! third && t > body / 3)
             {
                 third = true;
@@ -135,10 +137,13 @@ void combinationsOfRest (const juce::File& table, int first, int rows, const juc
                 for (int ch = 1; ch <= 16; ++ch) { for (const int cc : { 64, 66 }) m.addEvent (Midi::controllerEvent (ch, cc, 0), 0); m.addEvent (Midi::pitchWheel (ch, 8192), 0); m.addEvent (Midi::allNotesOff (ch), 0); }
                 for (const auto& [ch, n] : down) m.addEvent (Midi::noteOff (ch, n), 0);
                 p.stopPreview(); set (P::LoopPlay, 0.0f); set (P::ArpLatch, 0.0f); host.playing = false;
+                if (std::getenv ("REANIMA_COLA") != nullptr) for (int k = 0; k < P::Count; ++k) if (std::abs (p.paramValue (k) - P::defs()[(size_t) k].def) > 1.0e-4f) std::printf ("AL SOLTAR|%s|%.4f\n", P::defs()[(size_t) k].id, p.paramValue (k));
             }
             Audio view (buf.getArrayOfWritePointers(), std::max (2, p.getTotalNumInputChannels()), block); view.clear(); p.processBlock (view, m);
             float loud = 0.0f; for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < block; ++i) { const float v = view.getSample (ch, i); if (! std::isfinite (v)) { ++bad; continue; } all.setSample (ch, (int) done + i, v); loud = std::max (loud, std::abs (v)); }
             quiet = loud < 1.0e-4f ? quiet + block : 0; done += block; host.samples = done;
+            if (std::getenv ("REANIMA_COLA") != nullptr && ! on && (done / block) % (int) (rate / block) == 0)
+            { int n = 0; for (const auto& h : p.engine.playheads) n += h.load() >= 0.0f ? 1 : 0; std::printf ("TRAS|%.0f s|%.1f dB|%d voces|cargando %d|dado %d|ampS %.2f ampR %.0f ampA %.1f modo %.0f motor %.0f arp %.0f loopPlay %.0f|tono %.0f bpm %.0f slice %.0f shot %.0f warp %.0f congelar %.0f estirar %.0f|cabeza %.4f\n", (done - end) / rate, dB (loud), n, (int) p.isLoading(), (int) p.isRolling(), p.paramValue (P::AmpS), p.paramValue (P::AmpR), p.paramValue (P::AmpA), p.paramValue (P::PlayMode), p.paramValue (P::Engine), p.paramValue (P::ArpOn), p.paramValue (P::LoopPlay), p.paramValue (P::Transpose), p.paramValue (P::LoopBpm), p.paramValue (P::LoopKind), p.paramValue (P::SliceShot), p.paramValue (P::LoopWarp), p.paramValue (P::DroneFreeze), p.paramValue (P::DroneStretch), [&p] { float x = -1.0f; for (const auto& h : p.engine.playheads) x = std::max (x, h.load()); return x; }()); }
             if (! is ("transporte", "parado") && host.playing) host.ppq += block / rate * host.bpm / 60.0;
             if (is ("transporte", "bucle") && host.ppq >= 4.0) host.ppq -= 4.0;
             if (is ("transporte", "saltos") && on && rng.nextInt (std::max (1, (int) (0.4 * rate / block))) == 0) { host.ppq = rng.nextFloat() * 64.0; host.bpm = 60.0 + rng.nextInt (120); host.playing = rng.nextInt (4) != 0; }
@@ -153,12 +158,18 @@ void combinationsOfRest (const juce::File& table, int first, int rows, const juc
         const double last = dB (std::max (all.getMagnitude (0, (int) done - endN, endN), all.getMagnitude (1, (int) done - endN, endN))); double e = 0.0; for (int i = 0; i < (int) std::min (end, done); ++i) e += all.getSample (0, i) * (double) all.getSample (0, i);
         const double rms = dB (std::sqrt (e / (double) std::max ((juce::int64) 1, std::min (end, done))));
 
+        const bool trace = std::getenv ("REANIMA_COLA") != nullptr;
+        if (trace)                      // second by second, from the moment everything is let go
+        {
+            for (int at = 0; end + (juce::int64) ((at + 1) * rate) <= done; ++at) { const int from = (int) (end + (juce::int64) (at * rate)); std::printf ("COLA|%d s|%.1f dB\n", at, dB (std::max (all.getMagnitude (0, from, (int) rate), all.getMagnitude (1, from, (int) rate)))); }
+            for (int k = 0; k < P::Count; ++k) if (std::abs (p.paramValue (k) - P::defs()[(size_t) k].def) > 1.0e-4f) std::printf ("MANDO|%s|%.4f\n", P::defs()[(size_t) k].id, p.paramValue (k));
+        }
         juce::String tail;              // what still sounds: does it die away, or stay?
         if (last > -60.0 && stuck == 0)
             for (int turn = 1; turn < 4; ++turn)
             {
                 const int blocks = (int) (20.0 * rate / block); float loud = 0.0f; double beats = 0.0;
-                for (int b = 0; b < blocks; ++b) { Audio view (buf.getArrayOfWritePointers(), std::max (2, p.getTotalNumInputChannels()), block); view.clear(); juce::MidiBuffer none; p.processBlock (view, none); if (b > blocks - (int) (rate / block)) loud = std::max (loud, view.getMagnitude (0, block)); if (b % 16 == 0) p.serviceMessageThread(); }
+                for (int b = 0; b < blocks; ++b) { Audio view (buf.getArrayOfWritePointers(), std::max (2, p.getTotalNumInputChannels()), block); view.clear(); juce::MidiBuffer none; if (trace && std::atoi (std::getenv ("REANIMA_COLA")) == 2 && b % 32 == 0) p.serviceMessageThread(); p.processBlock (view, none); if (trace && b % (int) (rate / block) == 0) { int n = 0; for (const auto& h : p.engine.playheads) n += h.load() >= 0.0f ? 1 : 0; std::printf ("COLA|%d s|%.1f dB|%d voces\n", 14 + 20 * (turn - 1) + (int) (b * block / rate), dB (view.getMagnitude (0, block)), n); } if (b > blocks - (int) (rate / block)) loud = std::max (loud, view.getMagnitude (0, block)); if (b % 16 == 0) p.serviceMessageThread(); }
                 int voices = 0; for (const auto& h : p.engine.playheads) voices += h.load() >= 0.0f ? 1 : 0;
                 juce::ignoreUnused (beats); tail << ", " << 14 + 20 * turn << " s: " << juce::String (dB (loud), 1) << " dB, " << voices << " voces";
             }
