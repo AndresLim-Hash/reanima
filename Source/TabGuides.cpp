@@ -166,7 +166,8 @@ void samplePage (Writer& w)
            "deja INICIO justo antes del golpe.");
     w.motto ("El ritual: de qué forma vuelve a la vida.");
     w.add ("El motor",
-           "Elige cómo se rehace el sample. Cada motor enseña sólo los mandos que usa, así que el panel MOTOR cambia al elegir otro.",
+           "Elige cómo se rehace el sample. Cada motor enseña sólo los mandos que usa, así que el panel MOTOR cambia al elegir otro. "
+           "Sugerido es el que más se acerca a tu sample: un clic lo pone. Con Auto, cada sample nuevo ya viene con él.",
            w.area ("engineCard"),
            "toca una nota con el motor A y luego la misma con el D y con el C.",
            "A suena como el original; D conserva el golpe y estira el resto; C suena más sintético.",
@@ -231,6 +232,13 @@ void samplePage (Writer& w)
            "con el motor B y Sostenido, mantén una nota y cambia entre Loop, Granular y Freeze.",
            "la cola sostenida cambia de carácter: estable, granulada o congelada.",
            "Granular con Movimiento al 50 % para cuerdas y pianos.");
+    w.add ("Motor D: tono, golpe y ruido",
+           "El motor D separa el sample en lo que tiene nota, lo que golpea y lo que es aire o roce, cada parte con su volumen. "
+           "Con las tres a 0 dB suena el sample.",
+           either (w.params ({ P::ToneGain, P::TransientGain, P::AirGain, P::HitPitch }), w.area ("engineCard")),
+           "elige el motor D con un sample pulsado y baja Tono al mínimo.",
+           "quedan sólo la púa o el macillo y el roce, sin la nota.",
+           "Golpe en Tono original para tocar lejos de la nota del sample sin que el ataque cambie.");
     w.add ("Motor E: la nube de granos",
            "El motor E deshace el sample en granos. Posición elige de dónde salen; Densidad, Grano y Spray, cómo es la nube; "
            "Deriva, si avanza por el sample.",
@@ -252,8 +260,9 @@ void samplePage (Writer& w)
            "oyes sólo el gesto de Mecanismo, sin la nota.",
            "vuelve a Oír todo antes de seguir.");
     w.add ("Vida en cada nota",
-           "Variación hace cada repetición algo distinta; Respiración mueve despacio la nota mantenida; Textura mezcla granos del propio sample.",
-           either (w.params ({ P::Variation, P::Breath, P::GrainMix }), w.section ("MOTOR")),
+           "Variación hace cada repetición algo distinta; Respiración mueve despacio la nota mantenida; Vida, en el motor A, la mueve como se movía el sample; "
+           "Textura mezcla granos del propio sample.",
+           either (w.params ({ P::Variation, P::Breath, P::BedLife, P::GrainMix }), w.section ("MOTOR")),
            "sube Variación al 20 % y repite la misma nota.",
            "las repeticiones dejan de sonar idénticas.");
     w.add ("Color lo-fi",

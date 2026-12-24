@@ -175,7 +175,7 @@ PresetBar::~PresetBar()
     if (searchStop != nullptr)
         searchStop->store (true);
     if (searchPool != nullptr)
-        searchPool->removeAllJobs (true, 10000);
+        searchPool->finish();
 }
 
 void PresetBar::showRisk()
@@ -776,7 +776,7 @@ void PresetBar::searchSample (const juce::File& preset, const ReanimaProcessor::
         searchStop->store (true);           // a search before this one
     searchStop = std::make_shared<std::atomic<bool>> (false);
     if (searchPool == nullptr)
-        searchPool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima buscar sample"));
+        searchPool = std::make_unique<JobPool> ("Reanima buscar sample");
     searchPool->addJob ([safe = juce::Component::SafePointer<PresetBar> (this), stop = searchStop, preset, found, roots, wanted]
     {
         juce::File hit;
@@ -1238,6 +1238,8 @@ void ReanimaEditor::buildSamplePage()
     auto& motor = addSection (samplePage, "MOTOR", {});
     motorPanel = &motor;
     playToggle = &motor.addToTitle (make<Toggle> (st, P::PlayMode, "ONE SHOT"), 86);
+    // Motores nuevos (23-12-2026): on in every new sound; a project or preset saved before opens with it off
+    onlyFor (motor.addToTitle (make<Toggle> (st, P::NewEngines), 116), { B, C, D, F });
     motor.row (46);
     // In E Warp only sets how fast the cloud travels: dimmed while it stands still.
     warpChoice = &motor.add (make<Choice> (st, P::WarpMode));
@@ -1260,13 +1262,24 @@ void ReanimaEditor::buildSamplePage()
     onlyFor (motor.add (make<Toggle> (st, P::Stretch)), { B, C, D });      // C reads it too (30-11-2026: shown there)
     motor.row();
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::Breath)), { A, B, C, D }), sustained);
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::BedLife)), { A }), sustained);        // Vida, 23-12-2026
     onlyFor (motor.add (make<Knob> (st, P::Variation)), { A, B, C, D });
     onlyFor (motor.add (make<Knob> (st, P::StartPos)), { A, B, C, D });
     // Transitorio (ms) only in C: in D it mixes two readings of the same audio and was measured to change nothing
-    // (29-11-2026, 0.06 dB median); hidden there by the user's choice (30-11-2026). Gan. trans. acts in both.
+    // (29-11-2026, 0.06 dB median); hidden there by the user's choice (30-11-2026). Golpe (Gan. trans. until 23-12-2026) acts in both.
     onlyFor (motor.add (make<Knob> (st, P::TransientMs)), { C });
-    onlyFor (motor.add (make<Knob> (st, P::TransientGain)), { C, D });
+    onlyFor (motor.add (make<Knob> (st, P::TransientGain, juce::String ("Golpe"))), { C });
     onlyFor (motor.add (make<Knob> (st, P::GrainMix)), { A, B, C, D });
+    // Engine D: the sample in three, each at its level (23-12-2026). A sample not taken apart (a sound saved before, one of
+    // more than 30 s) has only its Golpe, the level of its first moments.
+    const auto inParts = [this] { const auto s = proc.getSample(); return s == nullptr || s->parts.valid(); };
+    // (a pad or a choir strikes nothing: its Golpe and what it does on other notes are dimmed)
+    const auto strikes = [this] { const auto s = proc.getSample(); return s == nullptr || ! s->parts.valid() || s->parts.struck; };
+    motor.row();
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::ToneGain, juce::String ("Tono"))), { D }), inParts);
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::TransientGain, juce::String ("Golpe"))), { D }), strikes);
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::AirGain, juce::String ("Ruido"))), { D }), inParts);
+    dimUnless (onlyFor (motor.add (make<Choice> (st, P::HitPitch), 1.9f), { D }), [inParts, strikes] { return inParts() && strikes(); });
     motor.row();
     // The sustain's own knobs act only when the note holds on (Sostenido): dimmed in Natural (30-11-2026).
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::GrainMs)), { B, D }), sustained);
@@ -1284,7 +1297,7 @@ void ReanimaEditor::buildSamplePage()
     // Engine E: the grain cloud.
     motor.row();
     onlyFor (motor.add (make<Knob> (st, P::GrainPos)), { E, F });
-    for (const int id : { P::GrainMs, P::GrainDensity, P::Spray })
+    for (const int id : { P::GrainMs, P::GrainShape, P::GrainDensity, P::Spray })
         onlyFor (motor.add (make<Knob> (st, id)), { E });
     // Ritmo beside Densidad, Coherente at the end of the next row: on one row with the four knobs neither fitted its text
     // («Cohere…», Ritmo empty; 17-12-2026)
@@ -1297,6 +1310,7 @@ void ReanimaEditor::buildSamplePage()
     // Engine F: how the sample is read. Its spectrum has a panel of its own, beside the waveform.
     dimUnless (onlyFor (motor.add (make<Knob> (st, P::DroneStretch)), { F }), [this] { return proc.paramValue (P::DroneFreeze) < 0.5f; });
     onlyFor (motor.add (make<Knob> (st, P::DroneWidth)), { F });
+    dimUnless (onlyFor (motor.add (make<Knob> (st, P::AirGain, juce::String ("Ruido"))), { F }), inParts);
     motor.row (46);
     onlyFor (motor.add (make<Choice> (st, P::WarpMode)), { F });   // F has room for it here, beside its size
     onlyFor (motor.add (make<Choice> (st, P::DroneSize)), { F });

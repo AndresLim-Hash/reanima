@@ -62,9 +62,9 @@
     },
     {
       "id": "transientGain",
-      "nombre": "Gan. trans.",
+      "nombre": "Golpe (C, D)",
       "opciones": "",
-      "ayuda": "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "ayuda": "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     },
     {
       "id": "startPos",
@@ -765,7 +765,7 @@
     {
       "id": "m1Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -783,7 +783,7 @@
     {
       "id": "m2Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -801,7 +801,7 @@
     {
       "id": "m3Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -819,7 +819,7 @@
     {
       "id": "m4Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -837,7 +837,7 @@
     {
       "id": "m5Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -855,7 +855,7 @@
     {
       "id": "m6Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -873,7 +873,7 @@
     {
       "id": "m7Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -891,7 +891,7 @@
     {
       "id": "m8Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1162,7 +1162,7 @@
       "id": "grainCoherent",
       "nombre": "Coherente",
       "opciones": "",
-      "ayuda": "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "ayuda": "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     },
     {
       "id": "fltHarmGain",
@@ -1455,7 +1455,7 @@
     {
       "id": "m9Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1473,7 +1473,7 @@
     {
       "id": "m10Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1491,7 +1491,7 @@
     {
       "id": "m11Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1509,7 +1509,7 @@
     {
       "id": "m12Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1527,7 +1527,7 @@
     {
       "id": "m13Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1545,7 +1545,7 @@
     {
       "id": "m14Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1563,7 +1563,7 @@
     {
       "id": "m15Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1581,7 +1581,7 @@
     {
       "id": "m16Dst",
       "nombre": "Destino",
-      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character",
+      "opciones": "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)",
       "ayuda": "Destino: lo que se mueve. Spray, Grano y Transitorio no actúan en el motor A. Tono fino mueve la afinación ±100 cents, para derivas sutiles. Al final de la lista: Dry/Wet y Env 2 del filtro, velocidad del LFO 3, las texturas de los motores B a F (granos, Movimiento, Mezcla gran., Ruido, Armónicos, Tono/ruido, Estéreo), los niveles y envíos de FX, Gate, Swing y Densidad de ARP · SEQ, y Amount y Character del MASTER (estos últimos siguen a la nota más reciente)."
     },
     {
@@ -1613,6 +1613,42 @@
       "nombre": "Auto Gain",
       "opciones": "Apagado|Sample|Por trozo",
       "ayuda": "Auto Gain: iguala el volumen que se percibe de cualquier sample, sin tocar su audio. A la derecha, la ganancia que aplica.\nSample: una sola para todo el sample; un loop conserva su dinámica.\nPor trozo: en LOOP con Slice y en Trozo ONE SHOT, cada trozo la suya (en un loop de batería sube también los golpes flojos).\nSube o baja 18 dB como mucho y nunca lleva el pico por encima de 0 dB. Mientras actúa, Normalizar no hace nada."
+    },
+    {
+      "id": "bedLife",
+      "nombre": "Vida",
+      "opciones": "",
+      "ayuda": "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    },
+    {
+      "id": "grainShape",
+      "nombre": "Forma",
+      "opciones": "",
+      "ayuda": "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    },
+    {
+      "id": "newEngines",
+      "nombre": "Motores nuevos",
+      "opciones": "",
+      "ayuda": "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    },
+    {
+      "id": "toneGain",
+      "nombre": "Tono (D)",
+      "opciones": "",
+      "ayuda": "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    },
+    {
+      "id": "airGain",
+      "nombre": "Ruido (D, F)",
+      "opciones": "",
+      "ayuda": "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    },
+    {
+      "id": "hitPitch",
+      "nombre": "Golpe al transponer",
+      "opciones": "Sigue la nota|Tono original",
+      "ayuda": "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     }
   ],
   "efectos": [
@@ -2215,7 +2251,7 @@
     {
       "titulo": "El motor",
       "lema": "El ritual: de qué forma vuelve a la vida.",
-      "texto": "Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, E · Granular y F · Drone Maker.",
+      "texto": "Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, E · Granular y F · Drone Maker. Sugerido dice cuál se acerca más a tu sample, y Auto lo pone solo al cargar.",
       "nivel": 0,
       "pruebalo": "",
       "resultado": "",
@@ -2352,7 +2388,7 @@
     {
       "titulo": "4 · Elige el motor",
       "lema": "El ritual: de qué forma vuelve a la vida.",
-      "texto": "Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F).",
+      "texto": "Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F). Sugerido, a la derecha, dice cuál se acerca más a tu sample.",
       "nivel": 0,
       "pruebalo": "cambia el motor a D y luego a F y toca la misma nota.",
       "resultado": "D conserva el golpe y estira el resto; F lo convierte en un drone continuo.",
@@ -2444,7 +2480,7 @@
     {
       "titulo": "El motor",
       "lema": "El ritual: de qué forma vuelve a la vida.",
-      "texto": "Elige cómo se rehace el sample. Cada motor enseña sólo los mandos que usa, así que el panel MOTOR cambia al elegir otro.",
+      "texto": "Elige cómo se rehace el sample. Cada motor enseña sólo los mandos que usa, así que el panel MOTOR cambia al elegir otro. Sugerido es el que más se acerca a tu sample: un clic lo pone. Con Auto, cada sample nuevo ya viene con él.",
       "nivel": 1,
       "pruebalo": "toca una nota con el motor A y luego la misma con el D y con el C.",
       "resultado": "A suena como el original; D conserva el golpe y estira el resto; C suena más sintético.",
@@ -2604,6 +2640,15 @@
       "para_empezar": "Granular con Movimiento al 50 % para cuerdas y pianos."
     },
     {
+      "titulo": "Motor D: tono, golpe y ruido",
+      "lema": "",
+      "texto": "El motor D separa el sample en lo que tiene nota, lo que golpea y lo que es aire o roce, cada parte con su volumen. Con las tres a 0 dB suena el sample.",
+      "nivel": 3,
+      "pruebalo": "elige el motor D con un sample pulsado y baja Tono al mínimo.",
+      "resultado": "quedan sólo la púa o el macillo y el roce, sin la nota.",
+      "para_empezar": "Golpe en Tono original para tocar lejos de la nota del sample sin que el ataque cambie."
+    },
+    {
       "titulo": "Motor E: la nube de granos",
       "lema": "",
       "texto": "El motor E deshace el sample en granos. Posición elige de dónde salen; Densidad, Grano y Spray, cómo es la nube; Deriva, si avanza por el sample.",
@@ -2633,7 +2678,7 @@
     {
       "titulo": "Vida en cada nota",
       "lema": "",
-      "texto": "Variación hace cada repetición algo distinta; Respiración mueve despacio la nota mantenida; Textura mezcla granos del propio sample.",
+      "texto": "Variación hace cada repetición algo distinta; Respiración mueve despacio la nota mantenida; Vida, en el motor A, la mueve como se movía el sample; Textura mezcla granos del propio sample.",
       "nivel": 3,
       "pruebalo": "sube Variación al 20 % y repite la misma nota.",
       "resultado": "las repeticiones dejan de sonar idénticas.",
@@ -3323,6 +3368,14 @@
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
     [
+      "engineAdvice",
+      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+    ],
+    [
+      "Auto",
+      "Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."
+    ],
+    [
       "tab:SONIDO",
       "El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos)."
     ],
@@ -3455,6 +3508,10 @@
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
     [
+      "Motores nuevos",
+      "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    ],
+    [
       "",
       "Qué pasa al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo, más rápido y más corto.\nTonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEn el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0)."
     ],
@@ -3524,6 +3581,14 @@
     ],
     [
       "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
       "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.\nMotores A, B, C y D."
     ],
     [
@@ -3548,11 +3613,15 @@
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
     ],
     [
       "",
@@ -3560,7 +3629,39 @@
     ],
     [
       "",
-      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     ],
     [
       "",
@@ -3649,6 +3750,14 @@
     [
       "",
       "Duración de cada grano. Corto suena más granulado; largo, más suave.\nMotores B, D y E (en B y D se nota sobre todo con Sustain Sostenido)."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
     ],
     [
       "",
@@ -3712,7 +3821,7 @@
     ],
     [
       "Coherente",
-      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     ],
     [
       "",
@@ -3729,6 +3838,14 @@
     [
       "",
       "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\nMotor F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
     ],
     [
       "",
@@ -4004,7 +4121,7 @@
     ],
     [
       "",
-      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -6735,6 +6852,14 @@
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
     [
+      "engineAdvice",
+      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+    ],
+    [
+      "Auto",
+      "Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."
+    ],
+    [
       "tab:SONIDO",
       "El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos)."
     ],
@@ -6867,6 +6992,10 @@
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
     [
+      "Motores nuevos",
+      "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    ],
+    [
       "",
       "Qué pasa al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo, más rápido y más corto.\nTonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEn el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0)."
     ],
@@ -6936,6 +7065,14 @@
     ],
     [
       "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
       "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.\nMotores A, B, C y D."
     ],
     [
@@ -6960,11 +7097,15 @@
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
     ],
     [
       "",
@@ -6972,7 +7113,39 @@
     ],
     [
       "",
-      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     ],
     [
       "",
@@ -7061,6 +7234,14 @@
     [
       "",
       "Duración de cada grano. Corto suena más granulado; largo, más suave.\nMotores B, D y E (en B y D se nota sobre todo con Sustain Sostenido)."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
     ],
     [
       "",
@@ -7124,7 +7305,7 @@
     ],
     [
       "Coherente",
-      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     ],
     [
       "",
@@ -7141,6 +7322,14 @@
     [
       "",
       "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\nMotor F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
     ],
     [
       "",
@@ -7416,7 +7605,7 @@
     ],
     [
       "",
-      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -10147,6 +10336,14 @@
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
     [
+      "engineAdvice",
+      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+    ],
+    [
+      "Auto",
+      "Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."
+    ],
+    [
       "tab:SONIDO",
       "El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos)."
     ],
@@ -10279,6 +10476,10 @@
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
     [
+      "Motores nuevos",
+      "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    ],
+    [
       "",
       "Qué pasa al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo, más rápido y más corto.\nTonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEn el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0)."
     ],
@@ -10348,6 +10549,14 @@
     ],
     [
       "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
       "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.\nMotores A, B, C y D."
     ],
     [
@@ -10372,11 +10581,15 @@
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
     ],
     [
       "",
@@ -10384,7 +10597,39 @@
     ],
     [
       "",
-      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     ],
     [
       "",
@@ -10473,6 +10718,14 @@
     [
       "",
       "Duración de cada grano. Corto suena más granulado; largo, más suave.\nMotores B, D y E (en B y D se nota sobre todo con Sustain Sostenido)."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
     ],
     [
       "",
@@ -10536,7 +10789,7 @@
     ],
     [
       "Coherente",
-      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     ],
     [
       "",
@@ -10553,6 +10806,14 @@
     [
       "",
       "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\nMotor F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
     ],
     [
       "",
@@ -10828,7 +11089,7 @@
     ],
     [
       "",
-      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -13559,6 +13820,14 @@
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
     [
+      "engineAdvice",
+      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+    ],
+    [
+      "Auto",
+      "Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."
+    ],
+    [
       "tab:SONIDO",
       "El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos)."
     ],
@@ -13691,6 +13960,10 @@
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
     [
+      "Motores nuevos",
+      "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    ],
+    [
       "",
       "Qué pasa al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo, más rápido y más corto.\nTonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEn el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0)."
     ],
@@ -13760,6 +14033,14 @@
     ],
     [
       "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
       "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.\nMotores A, B, C y D."
     ],
     [
@@ -13784,11 +14065,15 @@
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
     ],
     [
       "",
@@ -13796,7 +14081,39 @@
     ],
     [
       "",
-      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     ],
     [
       "",
@@ -13885,6 +14202,14 @@
     [
       "",
       "Duración de cada grano. Corto suena más granulado; largo, más suave.\nMotores B, D y E (en B y D se nota sobre todo con Sustain Sostenido)."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
     ],
     [
       "",
@@ -13948,7 +14273,7 @@
     ],
     [
       "Coherente",
-      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     ],
     [
       "",
@@ -13965,6 +14290,14 @@
     [
       "",
       "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\nMotor F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
     ],
     [
       "",
@@ -14240,7 +14573,7 @@
     ],
     [
       "",
-      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -16971,6 +17304,14 @@
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
     [
+      "engineAdvice",
+      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+    ],
+    [
+      "Auto",
+      "Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."
+    ],
+    [
       "tab:SONIDO",
       "El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos)."
     ],
@@ -17103,6 +17444,10 @@
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
     [
+      "Motores nuevos",
+      "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    ],
+    [
       "",
       "Qué pasa al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo, más rápido y más corto.\nTonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEn el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0)."
     ],
@@ -17172,6 +17517,14 @@
     ],
     [
       "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
       "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.\nMotores A, B, C y D."
     ],
     [
@@ -17196,11 +17549,15 @@
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
     ],
     [
       "",
@@ -17208,7 +17565,39 @@
     ],
     [
       "",
-      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     ],
     [
       "",
@@ -17297,6 +17686,14 @@
     [
       "",
       "Duración de cada grano. Corto suena más granulado; largo, más suave.\nMotores B, D y E (en B y D se nota sobre todo con Sustain Sostenido)."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
     ],
     [
       "",
@@ -17360,7 +17757,7 @@
     ],
     [
       "Coherente",
-      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     ],
     [
       "",
@@ -17377,6 +17774,14 @@
     [
       "",
       "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\nMotor F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
     ],
     [
       "",
@@ -17652,7 +18057,7 @@
     ],
     [
       "",
-      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -20383,6 +20788,14 @@
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
     [
+      "engineAdvice",
+      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+    ],
+    [
+      "Auto",
+      "Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."
+    ],
+    [
       "tab:SONIDO",
       "El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos)."
     ],
@@ -20515,6 +20928,10 @@
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
     [
+      "Motores nuevos",
+      "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    ],
+    [
       "",
       "Qué pasa al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo, más rápido y más corto.\nTonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEn el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0)."
     ],
@@ -20584,6 +21001,14 @@
     ],
     [
       "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
       "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.\nMotores A, B, C y D."
     ],
     [
@@ -20608,11 +21033,15 @@
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
     ],
     [
       "",
@@ -20620,7 +21049,39 @@
     ],
     [
       "",
-      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     ],
     [
       "",
@@ -20709,6 +21170,14 @@
     [
       "",
       "Duración de cada grano. Corto suena más granulado; largo, más suave.\nMotores B, D y E (en B y D se nota sobre todo con Sustain Sostenido)."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
     ],
     [
       "",
@@ -20772,7 +21241,7 @@
     ],
     [
       "Coherente",
-      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     ],
     [
       "",
@@ -20789,6 +21258,14 @@
     [
       "",
       "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\nMotor F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
     ],
     [
       "",
@@ -21064,7 +21541,7 @@
     ],
     [
       "",
-      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",
@@ -23795,6 +24272,14 @@
       "Cómo rehace Reanima tu sample.\nA · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.\nB · Reenvolvente: lo estira con granos para que siga tu envolvente.\nC · Resíntesis: lo rehace con senos y ruido.\nD · Híbrido: como B, pero conserva el golpe original.\nE · Granular: una nube de granos.\nF · Drone Maker: lo estira hasta mil veces y lo vuelve un drone."
     ],
     [
+      "engineAdvice",
+      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+    ],
+    [
+      "Auto",
+      "Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."
+    ],
+    [
       "tab:SONIDO",
       "El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos)."
     ],
@@ -23927,6 +24412,10 @@
       "ONE SHOT: el sample suena como una nota, con el motor elegido.\nLOOP: el sample suena como un loop a tempo (Normal) o cortado en trozos, uno por tecla (Slice). Al cargar un sample se elige solo cuando está claro que es un loop."
     ],
     [
+      "Motores nuevos",
+      "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora."
+    ],
+    [
       "",
       "Qué pasa al tocar lejos de la nota del sample.\nRe-Pitch: sampler clásico; más agudo, más rápido y más corto.\nTonos: misma duración y mismo timbre. Para notas con tono claro (voces, vientos, cuerdas, bajos, teclas). Si el sample es un acorde o no tiene un tono estable, Reanima usa Textura y el menú dice «Tonos → Textura».\nTextura: misma duración; el timbre sube y baja con la nota. Para pads, acordes y ruidos.\nEn el motor E sólo actúa mientras la nube avanza (Deriva distinta de 0)."
     ],
@@ -23996,6 +24485,14 @@
     ],
     [
       "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
+      "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample (su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\nMotor A."
+    ],
+    [
+      "",
       "Hace cada nota algo distinta en afinación, volumen y brillo, para que las repeticiones no suenen idénticas. No toca el ataque ni la envolvente.\nMotores A, B, C y D."
     ],
     [
@@ -24020,11 +24517,15 @@
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
     ],
     [
       "",
-      "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\nMotores C y D."
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
     ],
     [
       "",
@@ -24032,7 +24533,39 @@
     ],
     [
       "",
-      "Textura: mezcla una nube de granos del propio sample con la nota, sin cambiar de motor. Sigue a la nota y a tu envolvente.\nMotores A, B, C y D."
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\nMotor D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\nMotores C y D."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    ],
+    [
+      "",
+      "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
     ],
     [
       "",
@@ -24121,6 +24654,14 @@
     [
       "",
       "Duración de cada grano. Corto suena más granulado; largo, más suave.\nMotores B, D y E (en B y D se nota sobre todo con Sustain Sostenido)."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
+    ],
+    [
+      "",
+      "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\nMotor E."
     ],
     [
       "",
@@ -24184,7 +24725,7 @@
     ],
     [
       "Coherente",
-      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\nMotor E."
+      "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia (un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. Al cargar un sample con una nota clara se enciende solo.\nMotor E."
     ],
     [
       "",
@@ -24201,6 +24742,14 @@
     [
       "",
       "Estéreo: a 0, los dos canales comparten fase y el drone suena igual en mono; a 100 %, son independientes y muy anchos.\nMotor F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
+    ],
+    [
+      "",
+      "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\nMotores D y F."
     ],
     [
       "",
@@ -24476,7 +25025,7 @@
     ],
     [
       "",
-      "Recomendado: Piano (100 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
+      "Recomendado: Arco (99 %)\n\nCuánto encaja cada gesto de Mecanismo con este sample y con el ataque que le das: mira el ataque, si el sonido se sostiene, si tiene golpe propio, tono o ruido, y su registro. Es una guía: cualquier gesto se puede elegir."
     ],
     [
       "On",

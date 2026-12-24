@@ -646,7 +646,7 @@ Catalogue::~Catalogue()
     cancel = true;
     signalThreadShouldExit();
     wake.signal();
-    stopThread (10000);
+    stopThread();           // waited for, never killed (see JobPool.h)
     // a library whose catalogue was never read from disk (closed at once) is not written: it would be written empty
     for (int i = 0; i < (int) libs.size(); ++i)
         if (! needsLoad[(size_t) i])

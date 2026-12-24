@@ -148,6 +148,8 @@ public:
     static constexpr float tonesPass = 0.7f;     // least share on the right harmonics (set on 176 one shots of the library)
 
     // Under Warp Tonos, whether this sample is played as Textura instead (engines A, B and D).
+    // One note, clear: its cycles repeat and most of its energy is on its harmonics (engine E starts with Coherente on).
+    static bool clearNote (const SampleData& s) noexcept;
     static bool tonesFallBack (const SampleData& s, int engine) noexcept;
 
     // LOOP Normal's Ventana: the part of the loop that plays (samples of the file), from its length in beats and its
@@ -174,7 +176,7 @@ public:
     // 13-12-2026: the destinations that act after the voices (the XY pad, the rack's levels and sends, ARP · SEQ, MASTER):
     // the newest note's modulation, or with none the sources that need no note. All zero when no row goes to them.
     void globalModulation (const ParamSnapshot& p, std::array<float, P::NumDests>& out) const noexcept;
-    static bool isGlobalDest (int dst) noexcept { return dst == P::DstXyX || dst == P::DstXyY || dst >= P::DstFxMain; }
+    static bool isGlobalDest (int dst) noexcept { return dst == P::DstXyX || dst == P::DstXyY || (dst >= P::DstFxMain && dst <= P::DstMstCharacter); }
     // ARP · SEQ's and MASTER's, for the processor (they act outside the engine): the last block's. Audio thread.
     std::array<float, P::NumDests> globalModNow {};
 private:

@@ -138,6 +138,7 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
         case EngineRebuild:
             if (g.chance (0.3f)) g.set (GrainMix, g.uni (0.1f, 0.45f));
             if (g.chance (0.35f)) g.set (Punch, g.uni (0.3f, 0.95f));
+            if (g.chance (0.35f)) g.set (BedLife, g.uni (20, 100));
             break;
         case EngineReenvelope:
             g.set (SustainMode, (float) g.rng.nextInt (3));
@@ -154,6 +155,9 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
         case EngineHybrid:
             g.set (TransientMs, g.logu (10, 80));
             g.set (TransientGain, g.uni (-6, 8));
+            if (g.chance (0.4f)) g.set (AirGain, g.uni (-18, 8));
+            if (g.chance (0.2f)) g.set (ToneGain, g.uni (-9, 3));
+            if (g.chance (0.3f)) g.set (HitPitch, HitKeeps);
             g.set (SustainMode, (float) g.rng.nextInt (3));
             if (g.chance (0.4f)) g.set (GrainMix, g.uni (0.1f, 0.5f));
             if (g.chance (0.4f)) g.set (SustainMotion, g.uni (0.2f, 1.0f));
@@ -169,6 +173,7 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
             g.set (GrainReverse, g.chance (0.6f) ? 0.0f : g.uni (0, 0.5f));
             g.set (GrainWidth, g.uni (0.5f, 1));
             if (g.chance (0.4f)) g.set (GrainCoherent, 1);
+            if (g.chance (0.5f)) g.set (GrainShape, g.uni (-100, 100));
             if (kind == Rhythm || g.chance (0.15f)) g.set (GrainSync, (float) g.pick ({ 1, 2, 3, 4, 5 }));
             break;
         case EngineDrone:
@@ -180,6 +185,7 @@ Result make (juce::Random& rng, bool keepEnvelope, int engines, Dice::Signature*
             g.set (DroneTonal, g.uni (-0.6f, 0.6f));
             g.set (DroneSpread, g.uni (0, 0.6f));
             g.set (DroneWidth, g.uni (0.5f, 1.0f));
+            if (g.chance (0.4f)) g.set (AirGain, g.uni (-18, 9));
             g.set (DroneSub1, g.chance (0.5f) ? g.uni (0, 0.6f) : 0.0f);
             g.set (DroneSub2, g.chance (0.3f) ? g.uni (0, 0.4f) : 0.0f);
             g.set (DroneFifth, g.chance (0.3f) ? g.uni (0, 0.4f) : 0.0f);

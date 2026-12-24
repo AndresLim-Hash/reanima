@@ -26,3 +26,6 @@ Fundido
 Mezcla
 Vel → Atq
 Tempo DAW
+Sugerido
+MOTOR
+Ruido

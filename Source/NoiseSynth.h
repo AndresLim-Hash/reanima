@@ -2,6 +2,7 @@
 
 #include "DspUtil.h"
 #include <juce_dsp/juce_dsp.h>
+#include "RealFft.h"
 
 // Real-time stereo noise shaped by band amplitudes: overlap-add of random-phase
 // spectra (Hann windows, 75 % overlap). Band amplitudes are the per-bin RMS
@@ -60,9 +61,16 @@ public:
         return w;
     }
 
+    // The analysis's transform (it measures the bands with it).
     static const juce::dsp::FFT& fft()
     {
         static const juce::dsp::FFT f (order);
+        return f;
+    }
+
+    static const RealFft& inverseFft()
+    {
+        static const RealFft f (size);
         return f;
     }
 
@@ -89,15 +97,22 @@ private:
             work[(size_t) k * 2 + 1] = amp * sn (ph);
         }
 
-        fft().performRealOnlyInverseTransform (work.data());
+        inverseFft().inverse (work.data(), wave.data(), scratch.data());
 
+        // windowed into the ring, in its two stretches; a bin's half of the transform (twice its real part) over size
         const auto& w = window();
-        for (int i = 0; i < size; ++i)
-            acc[(size_t) ((readPos + i) & (size - 1))] += work[(size_t) i] * w[(size_t) i];
+        const float scale = 1.0f / (float) size;
+        const int first = size - readPos;
+        float* ring = acc.data() + readPos;
+        for (int i = 0; i < first; ++i)
+            ring[i] += wave[(size_t) i] * scale * w[(size_t) i];
+        ring = acc.data() - first;
+        for (int i = first; i < size; ++i)
+            ring[i] += wave[(size_t) i] * scale * w[(size_t) i];
     }
 
     juce::Random rng;
     std::array<float, size> accL {}, accR {};
-    std::array<float, size * 2> work {};
+    alignas (16) std::array<float, size> work {}, wave {}, scratch {};
     int readPos = 0, untilNext = 0;
 };

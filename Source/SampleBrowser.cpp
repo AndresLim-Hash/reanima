@@ -344,7 +344,7 @@ SampleBrowser::~SampleBrowser()
         catalogue->setActive (false);
     cancel->store (true);
     closing->store (true);
-    pool.removeAllJobs (true, 10000);
+    pool.finish();
     proc.stopPreview();
 }
 

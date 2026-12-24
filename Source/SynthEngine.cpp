@@ -4,6 +4,7 @@
 #include "Mechanism.h"
 #include "FxRack.h"
 #include "NoiseSynth.h"
+#include "Life.h"
 #include "Stretch.h"
 #include "Reconstruct.h"
 #include <bungee/Bungee.h>
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #if defined (_MSC_VER)
  #include <intrin.h>
 #endif
@@ -600,6 +602,16 @@ inline float modelBelowFloor (const SampleData& s, double pos, float den, float 
     return std::max (1.0e-9f, std::min (den, s.modelAt (pos)));
 }
 
+// The same, at one place, for sounds whose grains tell what they read (23-12-2026, the new engines in B and D). While the
+// envelope is stretched the grains read ahead of the note, or behind: below the floor the model was taken where the note
+// was, above it where the grains were, and crossing it was a step (-6 dB in one sample, 25 ms into a choir with 600 ms of
+// Ataque). Now it is where they are all along.
+inline float modelWhereRead (const SampleData& s, double pos) noexcept
+{
+    const float model = s.modelFast (pos);
+    return model > 1.0001e-3f ? model : std::max (1.0e-9f, std::min (model, s.modelAt (pos)));
+}
+
 inline float blendDenominator (float model, float env, float flatten) noexcept
 {
     model = std::max (1.0e-3f, model);
@@ -636,13 +648,32 @@ struct GrainCloud
         return juce::jlimit (1.0f, 2.0f, std::sqrt ((powerRef + 1.0e-12f) / (powerOut + 1.0e-12f)));
     }
 
+    // Engine D (23-12-2026): the power of the sum against the power of what the grains read, each by its window. What
+    // meets in phase gives 1, noise 1.63, and what is in between (a voice, a wide pad) what it lost. The measure above, from
+    // sizes, saw a part of it: a held note had 1 to 3 dB less of its tone than of its breath.
+    float powerSum = 0.0f, powerRead = 0.0f;
+    float fullGain() const noexcept
+    {
+        return juce::jlimit (0.7f, 2.0f, std::sqrt ((powerRead + 1.0e-12f) / (powerSum + 1.0e-12f)));
+    }
+    // l, r: the sum of the grains by their windows; energy: that of the squares of both channels; weights: of the windows.
+    void weigh (float l, float r, float energy, float weights, float powerCoef) noexcept
+    {
+        if (weights < 1.0e-3f)
+            return;
+        // (over 80 ms: a low note beats inside anything shorter)
+        const float coef = 0.25f * powerCoef;
+        powerSum += (l * l + r * r - powerSum) * coef;
+        powerRead += (4.0f * energy / weights - powerRead) * coef;
+    }
+
     // Starts mid-stream (grains of different ages, all reading `pos`) so the
     // window sum is already constant at the first sample.
     void prime (double pos, int len) noexcept
     {
         for (auto& g : grains)
             g.active = false;
-        powerOut = powerRef = 0.0f;
+        powerOut = powerRef = powerSum = powerRead = 0.0f;
 
         const int hop = std::max (1, len / 4);
         for (int k = 0; k < 4; ++k)
@@ -676,8 +707,9 @@ struct GrainReader : GrainCloud
         return youngest->pos + std::round ((spawnPos - youngest->pos) / period) * period;
     }
 
+    // whole: the model below its floor too (modelWhereRead)
     void tick (const SampleData& s, double spawnPos, double step, int len, double period, bool wantEnv, float powerCoef,
-               float& outL, float& outR, float& denModel, float& denEnv) noexcept
+               float& outL, float& outR, float& denModel, float& denEnv, bool whole) noexcept
     {
         if (--countdown <= 0)
         {
@@ -702,9 +734,9 @@ struct GrainReader : GrainCloud
             r += w * xr;
             absSum += w * std::abs (xl + xr);
             wSum += w;
-            mSum += w * s.modelFast (g.pos);
+            mSum += w * (whole ? modelWhereRead (s, g.pos) : s.modelFast (g.pos));
             if (wantEnv)
-                eSum += w * std::max (1.0e-3f, s.envAt (g.pos));
+                eSum += w * std::max (1.0e-3f, s.levelAt (g.pos));
             g.pos += step;
 
             if (++g.age >= g.len)
@@ -725,8 +757,182 @@ struct GrainReader : GrainCloud
         }
         else
         {
-            denModel = s.modelFast (spawnPos);
-            denEnv = wantEnv ? std::max (1.0e-3f, s.envAt (spawnPos)) : 1.0f;
+            denModel = whole ? modelWhereRead (s, spawnPos) : s.modelFast (spawnPos);
+            denEnv = wantEnv ? std::max (1.0e-3f, s.levelAt (spawnPos)) : 1.0f;
+        }
+    }
+};
+
+// One of the parts of the sample in engine D (SampleData::Parts), read as GrainReader reads the whole. While its grains are
+// all in line (the note runs at the sample's own pace), which adds up to a plain reading, it is a plain reading: a quarter
+// of the work, and nothing is lost.
+struct PartGrains : GrainCloud
+{
+    bool inLine = true;
+    double head = 0.0;
+
+    void start (double pos, int len) noexcept
+    {
+        prime (pos, len);
+        inLine = true;
+        head = pos;
+    }
+
+    // at: where the note is; period: the grains start whole cycles apart; scatter: or anywhere this near (samples). den: the
+    // model (whole: below its floor too) and the level of the whole sample where the grains read, or null.
+    void tick (const SampleData& s, const juce::AudioBuffer<float>& part, double at, double step, int len, double period, double scatter,
+               juce::Random& rng, float powerCoef, float& outL, float& outR, float* den, bool whole) noexcept
+    {
+        const auto modelOf = [&] (double pos) { return whole ? modelWhereRead (s, pos) : s.modelFast (pos); };
+        if (--countdown <= 0)
+        {
+            const int hop = std::max (1, len / 4);
+            countdown += hop;
+            double from = at;
+            if (period > 0.0)
+            {
+                double last = head;
+                int age = std::numeric_limits<int>::max();
+                for (const auto& g : grains)
+                    if (! inLine && g.active && g.age < age)
+                    {
+                        age = g.age;
+                        last = g.pos;
+                    }
+                from = last + std::round ((at - last) / period) * period;
+            }
+            else if (scatter > 0.0)
+                from = std::max (s.onset, at + (rng.nextDouble() * 2.0 - 1.0) * scatter);
+
+            if (inLine && std::abs (from - head) > 1.0e-4)
+            {
+                for (auto& g : grains)
+                    g.active = false;
+                for (int k = 1; k < 4; ++k)
+                    grains[(size_t) k] = { head, k * hop, 4 * hop, true };
+                inLine = false;
+            }
+            if (! inLine)
+            {
+                bool all = true;
+                for (const auto& g : grains)
+                    all = all && (! g.active || std::abs (g.pos - from) < 1.0e-4);
+                spawn (from, 4 * hop);
+                if (all)
+                {
+                    inLine = true;
+                    head = from;
+                }
+            }
+        }
+
+        const float* a = part.getReadPointer (0);
+        const float* b = part.getReadPointer (1);
+        if (inLine)
+        {
+            readBandLimited (a, b, head, s.length, step, coefs, outL, outR);
+            weigh (2.0f * outL, 2.0f * outR, 2.0f * (outL * outL + outR * outR), 2.0f, powerCoef);
+            if (den != nullptr)
+            {
+                den[0] = modelOf (head);
+                den[1] = std::max (1.0e-3f, s.levelAt (head));
+            }
+            head += step;
+            return;
+        }
+
+        const auto& win = hann();
+        float l = 0.0f, r = 0.0f, wSum = 0.0f, mSum = 0.0f, eSum = 0.0f, energy = 0.0f;
+        for (auto& g : grains)
+        {
+            if (! g.active)
+                continue;
+            const float w = win.at ((float) g.age / (float) g.len);
+            float xl, xr;
+            readBandLimited (a, b, g.pos, s.length, step, coefs, xl, xr);
+            l += w * xl;
+            r += w * xr;
+            energy += w * (xl * xl + xr * xr);
+            wSum += w;
+            if (den != nullptr)
+            {
+                mSum += w * modelOf (g.pos);
+                eSum += w * std::max (1.0e-3f, s.levelAt (g.pos));
+            }
+            g.pos += step;
+            if (++g.age >= g.len)
+                g.active = false;
+        }
+        outL = l * 0.5f;
+        outR = r * 0.5f;
+        weigh (l, r, energy, wSum, powerCoef);
+        if (den != nullptr)
+        {
+            den[0] = wSum > 1.0e-4f ? mSum / wSum : modelOf (at);
+            den[1] = wSum > 1.0e-4f ? eSum / wSum : std::max (1.0e-3f, s.levelAt (at));
+        }
+    }
+};
+
+// The strikes of the sample in engine D: each played whole from where it begins, at the speed the hits have, whatever the
+// note's time does (stretched by the envelope, warped, going round a loop). In line with the note, a plain reading.
+struct HitReader
+{
+    double at = -1.0, before = 0.0;         // the reading, and the one it takes over from
+    size_t strike = 0;                      // the one the note's time is in
+    float turn = 1.0f, tail = 1.0f, beforeTail = 0.0f;
+    float enter = 0.0f;                     // 0 to 1 over the first half millisecond of the note, all its parts (renderParts)
+    float coefs[SincTable::maxTaps] {};
+
+    // pos: where the note is, moving `speed` samples of the source each time; step: how fast the strikes are read.
+    void tick (const SampleData& s, double pos, double speed, double step, bool jumped, float fadeStep, float& outL, float& outR) noexcept
+    {
+        const auto& cuts = s.parts.cuts;
+        if (at < 0.0 || jumped || pos >= cuts[strike + 1] || pos < cuts[strike])
+        {
+            strike = (size_t) std::clamp<std::ptrdiff_t> (std::distance (cuts.begin(), std::upper_bound (cuts.begin(), cuts.end(), pos)) - 1,
+                                                          0, (std::ptrdiff_t) cuts.size() - 2);
+            // Its loudest moment falls when the note gets there, whatever the two speeds.
+            const double rise = s.parts.rises[strike];
+            const double from = pos < rise && speed > 1.0e-6 ? rise - (rise - pos) * step / speed : pos;
+            if (at < 0.0)
+                at = pos;
+            else if (std::abs (at - from) > 1.0e-3)
+            {
+                before = at;
+                beforeTail = tail;
+                turn = 0.0f;
+                at = from;
+                tail = 1.0f;
+            }
+        }
+        // Ahead of the note (a longer attack, a higher note under Warp) it fades out before the next strike, whose turn has not come.
+        const float target = std::abs (at - pos) < 1.0e-3 ? 1.0f : (float) juce::jlimit (0.0, 1.0, (cuts[strike + 1] - at) / step * fadeStep);
+        tail += juce::jlimit (-fadeStep, fadeStep, target - tail);
+
+        outL = outR = 0.0f;
+        const float* a = s.parts.hit.getReadPointer (0);
+        const float* b = s.parts.hit.getReadPointer (1);
+        // (its beginning still to come, in a note slower than the strike: what is there is the end of the one before)
+        const bool begun = at >= cuts[strike];
+        if (begun && tail > 0.0f && at < s.length)
+        {
+            readBandLimited (a, b, at, s.length, step, coefs, outL, outR);
+            outL *= tail * turn;
+            outR *= tail * turn;
+        }
+        at += step;
+        if (turn < 1.0f)
+        {
+            if (beforeTail > 0.0f && before < s.length)
+            {
+                float l, r;
+                readBandLimited (a, b, before, s.length, step, coefs, l, r);
+                outL += l * beforeTail * (1.0f - turn);
+                outR += r * beforeTail * (1.0f - turn);
+            }
+            before += step;
+            turn = std::min (1.0f, turn + fadeStep);
         }
     }
 };
@@ -745,7 +951,10 @@ struct LoopGrains : GrainCloud
     static inline bool alwaysVaried = false;      // A/B: varied intervals for every sound, the period never used
     double carry = 0.0;
 
-    void tick (const juce::AudioBuffer<float>& buf, double centre, double step, int len, double spray, double period,
+    // aligned (23-12-2026, the new engines): each grain starts a whole number of cycles from where the last one is now. The
+    // place it reads moves slowly along the loop, and before, that alone took each grain a little out of phase with the
+    // last (half a cycle, in a bass: noise 25 dB under its harmonics).
+    void tick (const juce::AudioBuffer<float>& buf, double centre, double step, int len, double spray, double period, bool aligned,
                float powerCoef, juce::Random& rng, float& outL, float& outR) noexcept
     {
         const int bufLen = buf.getNumSamples();
@@ -754,7 +963,25 @@ struct LoopGrains : GrainCloud
             double jitter = spray > 0.0 ? (rng.nextDouble() * 2.0 - 1.0) * spray : 0.0;
             if (period > 0.0)
                 jitter = std::round (jitter / period) * period;
-            spawn (centre + jitter, len);
+            // (aligned: the scatter turns back at the loop's ends. Past its beginning lies its end, up to 1.5 s later in the
+            // sound: half the grains came from there, and the voices of a held chord, apart by then, met as noise)
+            if (aligned && (centre + jitter < 0.0 || centre + jitter >= bufLen))
+                jitter = -jitter;
+            double at = centre + jitter;
+            if (aligned && period > 0.0)
+            {
+                const Grain* youngest = nullptr;
+                for (const auto& g : grains)
+                    if (g.active && (youngest == nullptr || g.age < youngest->age))
+                        youngest = &g;
+                if (youngest != nullptr)
+                    at = youngest->pos + std::round ((at - youngest->pos) / period) * period;
+                while (at < 0.0)
+                    at += bufLen;
+                while (at >= bufLen)
+                    at -= bufLen;
+            }
+            spawn (at, len);
             if (! inTune)
                 countdown += std::max (1, len / 4);
             else
@@ -776,7 +1003,7 @@ struct LoopGrains : GrainCloud
         const float* a = buf.getReadPointer (0);
         const float* b = buf.getReadPointer (1);
         const auto& win = hann();
-        float l = 0.0f, r = 0.0f, absSum = 0.0f;
+        float l = 0.0f, r = 0.0f, absSum = 0.0f, energy = 0.0f, weights = 0.0f;
 
         for (auto& g : grains)
         {
@@ -788,6 +1015,8 @@ struct LoopGrains : GrainCloud
             l += w * xl;
             r += w * xr;
             absSum += w * std::abs (xl + xr);
+            energy += w * (xl * xl + xr * xr);
+            weights += w;
             g.pos += step;
             if (++g.age >= g.len)
                 g.active = false;
@@ -798,6 +1027,7 @@ struct LoopGrains : GrainCloud
         const float mono = l + r;
         powerOut += (mono * mono - powerOut) * powerCoef;
         powerRef += (absSum * absSum - powerRef) * powerCoef;
+        weigh (l, r, energy, weights, powerCoef);
     }
 };
 
@@ -1398,6 +1628,8 @@ struct CloudSettings
     float width = 0.0f;
     double period = 0.0;            // Coherente (engine E): the note's period in samples of the sample; 0 off
     bool regular = false;           // Ritmo (engine E): grains at exact intervals (on the tempo), no chance in them
+    float shape = 0.0f;             // Forma (engine E): -1 round, 0 the Hann window, 1 percussive (GrainShapes)
+    double rate = 48000.0;
 };
 
 // Twice the rate: a half-band interpolator (Kaiser, 95 taps on the fine grid). For engine F at 88.2/96 kHz, which
@@ -1434,9 +1666,106 @@ inline bool droneGrainStartOn = true;    // SynthEngine::setDroneGrainStart
 inline bool warpEndFade = false;         // SynthEngine::setWarpEndFade: X07's candidate, off (engine A untouched) until approved
 inline bool droneHitAsIs = false;        // SynthEngine::setDroneHitAsIs: engine F makes a clean drone of a low hit (user, 30-11-2026); true: as A does (A/B)
 
+// Forma, engine E (23-12-2026): the window of a grain, from round to percussive. In the middle it is the Hann window of
+// always (not read from here: bit for bit as before). To the left it fills out into half a sine, whose power stays level
+// where grains overlap by half: a smoother cloud. To the right its top moves to the front and it dies away as a struck
+// string does.
+struct GrainShapes
+{
+    static constexpr int rows = 65, middle = rows / 2, size = 512;
+    static constexpr int lags = 64;                 // of each window against itself, a 64th of the grain apart
+    std::vector<float> v, alike;
+    std::array<float, rows> power {};               // of each window: 3/8 in the middle
+
+    GrainShapes() : v ((size_t) rows * (size + 2)), alike ((size_t) rows * (lags + 1))
+    {
+        for (int row = 0; row < rows; ++row)
+        {
+            const double shape = (double) (row - middle) / middle;
+            float* w = v.data() + (size_t) row * (size + 2);
+            double squares = 0.0;
+            for (int i = 0; i <= size; ++i)
+            {
+                const double x = (double) i / size;
+                double y;
+                if (shape <= 0.0)
+                    y = std::pow (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * x), 1.0 + 0.5 * shape);
+                else
+                {
+                    const double top = 0.5 * std::pow (0.02, shape);         // from the middle to 1 % of the grain
+                    if (x < top)
+                        y = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * x / top);
+                    else
+                    {
+                        const double u = (x - top) / (1.0 - top);
+                        const double struck = (std::exp (-5.0 * u) - std::exp (-5.0)) / (1.0 - std::exp (-5.0));
+                        y = (1.0 - shape) * (0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * u)) + shape * struck;
+                    }
+                }
+                w[i] = (float) y;
+                squares += y * y / (size + 1);
+            }
+            w[size + 1] = w[size];
+            power[(size_t) row] = (float) squares;
+            for (int lag = 0; lag <= lags; ++lag)
+            {
+                double sum = 0.0;
+                for (int i = 0, apart = lag * size / lags; i + apart <= size; ++i)
+                    sum += (double) w[i] * w[i + apart];
+                alike[(size_t) (row * (lags + 1) + lag)] = (float) (sum / (size + 1));
+            }
+        }
+    }
+
+    // The power of grains added in phase (Coherente), one every `apart` of a grain.
+    float together (int row, float apart) const noexcept
+    {
+        const float* q = alike.data() + (size_t) (row * (lags + 1));
+        float sum = q[0];
+        apart = std::max (apart, 1.0f / 64.0f);
+        for (float at = apart; at < 1.0f; at += apart)
+        {
+            const int i = (int) (at * lags);
+            sum += 2.0f * (q[i] + (at * lags - (float) i) * (q[i + 1] - q[i]));
+        }
+        return sum;
+    }
+
+    // The window for a shape (-1 .. 1) of a grain of len samples, one every `interval`: its rise never under 1 ms (a
+    // click), and the level that leaves the cloud as loud as with the middle one. Null: the middle.
+    const float* window (float shape, int len, double interval, double rate, bool coherent, float& level) const noexcept
+    {
+        level = 1.0f;
+        if (shape > 0.0f)
+        {
+            const double least = std::min (0.5, 0.001 * rate / std::max (1, len));       // 0.5 * 0.02^shape >= least
+            shape = std::min (shape, (float) (std::log (least / 0.5) / std::log (0.02)));
+        }
+        const int row = juce::jlimit (0, rows - 1, middle + juce::roundToInt (shape * (float) middle));
+        if (row == middle)
+            return nullptr;
+        const float apart = (float) (interval / std::max (1, len));
+        level = coherent ? std::sqrt (together (middle, apart) / together (row, apart)) : std::sqrt (power[(size_t) middle] / power[(size_t) row]);
+        return v.data() + (size_t) row * (size + 2);
+    }
+
+    static float at (const float* w, float x01) noexcept
+    {
+        const float f = juce::jlimit (0.0f, 1.0f, x01) * size;
+        const int i = (int) f;
+        return w[i] + (f - (float) i) * (w[i + 1] - w[i]);
+    }
+};
+
+const GrainShapes& grainShapes()
+{
+    static const GrainShapes shapes;
+    return shapes;
+}
+
 struct GranularCloud
 {
-    struct Grain { double pos = 0, step = 1; int age = 0, len = 1; float gainL = 1, gainR = 1; bool active = false; };
+    struct Grain { double pos = 0, step = 1; int age = 0, len = 1; float gainL = 1, gainR = 1; bool active = false; const float* window = nullptr; };
     std::array<Grain, 64> grains {};
     std::uint64_t live = 0;         // bit i set: grains[i] sounds (visited in slot order, the free ones skipped)
     double untilNext = 0.0;
@@ -1463,14 +1792,19 @@ struct GranularCloud
         reading = -1.0;
     }
 
-    void spawn (double pos, double step, int len, float pan) noexcept
+    void spawn (double pos, double step, int len, float pan, const float* window = nullptr, float level = 1.0f) noexcept
     {
         if (live == ~std::uint64_t (0))
             return;
         const int i = lowestBit (~live);        // the first free slot
         auto& g = grains[(size_t) i];
-        g = { pos, step, 0, len, 1.0f, 1.0f, true };
+        g = { pos, step, 0, len, 1.0f, 1.0f, true, window };
         Dsp::panGains (pan, g.gainL, g.gainR);
+        if (window != nullptr)
+        {
+            g.gainL *= level;
+            g.gainR *= level;
+        }
         live |= std::uint64_t (1) << i;
     }
 
@@ -1508,8 +1842,10 @@ struct GranularCloud
                 const bool backwards = rng.nextFloat() < c.reverseChance;
                 if (coherent && ! backwards && c.pitchSpread <= 0.0f)
                     pos = reading + std::round ((pos - reading) / c.period) * c.period;
+                float level = 1.0f;
+                const float* window = c.shape != 0.0f ? grainShapes().window (c.shape, c.size, coherent ? interval : c.interval, c.rate, coherent, level) : nullptr;
                 spawn (backwards ? pos + grainStep * c.size : pos, backwards ? -grainStep : grainStep, c.size,
-                       c.width * (rng.nextFloat() * 2.0f - 1.0f));
+                       c.width * (rng.nextFloat() * 2.0f - 1.0f), window, level);
                 untilNext += coherent || c.regular ? interval : interval * (0.75 + 0.5 * rng.nextDouble());
             }
             if (coherent)
@@ -1520,7 +1856,8 @@ struct GranularCloud
             {
                 const int gi = lowestBit (m);
                 auto& g = grains[(size_t) gi];
-                const float w = win.at ((float) g.age / (float) g.len);
+                const float x01 = (float) g.age / (float) g.len;
+                const float w = g.window == nullptr ? win.at (x01) : GrainShapes::at (g.window, x01);
                 float xl, xr;
                 readBandLimited (a, b, g.pos, s.length, g.step, coefs, xl, xr);
                 l += w * g.gainL * xl;
@@ -1775,6 +2112,7 @@ public:
             drift[(size_t) l].start (rng.getSeed() * 31 + l * 7919 + 1);       // reads the seed, draws nothing
             lfoFresh[(size_t) l] = true;
         }
+        lifeRng.setSeed (rng.getSeed() * 37 + 104729);                          // as above: the other chances stay as they were
 
         mod.fill (0.0f);
         filter.reset();
@@ -1804,6 +2142,7 @@ public:
             }
         }
 
+        partGains.fill (-1.0f);
         numLanes = juce::jlimit (1, (int) lanes.size(), juce::roundToInt (p[P::Unison]));
         const double startPos = s.startPosition (p[P::StartPos] + mod[P::DstStart]);
         const int grainLen = grainLength (p);
@@ -1834,12 +2173,17 @@ public:
             ln.ratio = 1.0f;
             ln.step = laneStep (s, p, ln.offset);
             ln.grains.prime (ln.pos, grainLen);
+            ln.toneGrains.start (ln.pos, grainLen);
+            ln.airGrains.start (ln.pos, grainLen);
+            ln.hits = {};
             ln.warp.reset();
             ln.warpSrc.reset();
             ln.warpTrans.reset();
             ln.bedPos = i > 0 && laneSpread > 0.0 ? std::floor (rng.nextDouble() * bedLength)
                                                   : std::fmod (s.bedBright.origin + startPos + noteBedOffset (s, newNote, newOrder), bedLength);
             ln.synced = false;
+            ln.liveGain = -1.0f;
+            ln.living = {};
             ln.punchLow = {};
             ln.cloud.reset();
             if (granular)
@@ -1921,7 +2265,7 @@ public:
                 dronePreroll = droneGrainStartOn;
                 droneSpan = (1 << d.order) * d.rateRatio;
                 drone->lock();
-                drone->start (juce::jlimit (d.regionStart, d.regionEnd - 1.0, from), d.order, droneDelay, rng.nextInt64());
+                drone->start (juce::jlimit (d.regionStart, d.regionEnd - 1.0, from), d.order, droneDelay, rng.nextInt64(), d.air);
                 drone->unpublish();     // the worker waits for the note's first block: its pitch and settings are set then
                 drone->unlock();
             }
@@ -2249,7 +2593,8 @@ public:
         }
         else
         {
-            alive = renderSampled (s, p, num, user, hold || synth, flatten, breath);
+            alive = engineMode == P::EngineHybrid && s.parts.valid() ? renderParts (s, p, num, user, hold || synth, flatten, breath)
+                                                                    : renderSampled (s, p, num, user, hold || synth, flatten, breath);
             synthetic = lanes[0].srcMix;
         }
 
@@ -2316,6 +2661,12 @@ private:
         float grainCoh = -1.0f, srcCoh = -1.0f;      // the grains' level correction, as applied (moves per sample)
         double srcPos = 0.0;
         LoopGrains srcGrains;
+
+        // Engine D, the sample in its parts.
+        PartGrains toneGrains, airGrains;
+        HitReader hits;
+        double airPos = 0.0, strikePos = 0.0;       // in the held breath, and in the stretch whose strikes go on
+        float liveGain = -1.0f;         // engine C: 1 the sample as it goes, 0 what the held note rests on (-1: not started)
         Dsp::Drift breathAmp, breathPitch;
 
         // Engine E, and the granular texture of the others.
@@ -2324,6 +2675,20 @@ private:
 
         // Engine A: read position in the beds, and the low part removed from the punch.
         double bedPos = 0.0;
+
+        // Vida: where in the sample's movement this lane is, the jump under way to another part of it (so that the
+        // movement never comes round), its gains per band as applied, and its pitch in cents.
+        struct Living
+        {
+            double at = -1.0, before = 0.0;
+            float turn = 1.0f;
+            std::array<Life::Split, 2> split;
+            std::array<float, Life::bands> gain;
+            std::array<Dsp::Drift, Life::bands + 1> wander;
+            std::array<float, Life::bands> level { 1.0f, 1.0f, 1.0f, 1.0f };        // the power the movement leaves, over 2 s
+            float cents = 0.0f;
+            bool on = false;
+        } living;
 
         // Warp: the original and the beds read by the same grains, the pitch apart from the speed;
         // the sustain source and the transient of engines B, C, D by their own.
@@ -2589,6 +2954,8 @@ private:
         if (p[P::DroneFollow] > 0.0f && ! s.colourBands.empty())
             d.colour = followCurve.data();      // the sample's colour, set in render
         d.keepFormants = (int) p[P::WarpMode] == P::WarpTones && s.pitched;   // as in the other engines
+        d.air = s.parts.valid();
+        d.airGain = partGain (p, P::AirGain, P::DstAirGain);
 
         // (laneStep is at the host's rate; at half the rate the source moves twice as far per sample: the same pitch)
         const float ratio = (float) (laneStep (s, p, 0.0f) / d.rateRatio * (droneHalf ? 2.0 : 1.0));
@@ -2615,6 +2982,13 @@ private:
         return d;
     }
 
+    // Tono, Golpe and Ruido (engine D; Ruido in F too): the knob and its modulation; at the very bottom, nothing.
+    float partGain (const ParamSnapshot& p, int id, int dest) const noexcept
+    {
+        const float low = P::defs()[(size_t) id].min, db = SynthEngine::modulated (id, p[id], mod[(size_t) dest]);
+        return dbToGain (db) * juce::jlimit (0.0f, 1.0f, db - low);
+    }
+
     // 0 when the unison lanes are in tune and sum as one sound, 1 when they are independent.
     static float laneIndependence (const ParamSnapshot& p) noexcept { return juce::jlimit (0.0f, 1.0f, detuneCents (p, 0.0f) * 0.1f); }
 
@@ -2630,6 +3004,17 @@ private:
     {
         const float ms = juce::jlimit (5.0f, 1000.0f, p[P::GrainMs] * std::exp2 (2.0f * mod[P::DstGrain]));
         return std::max (8, (int) (ms * 0.001f * (float) hostRate));
+    }
+
+    // The grains of a held note, in the new engines (23-12-2026): three cycles of it at least. With 80 ms, a note of 16 Hz
+    // had one and a bit in each, and its harmonics came out up to 17 dB off. The short grains one asks for (30 ms or less)
+    // are left as they are, and the others grow 2.5 times at most.
+    static int heldGrain (const SampleData& s, const SampleData::SustainSource& src, int len, double period, double step, double rate) noexcept
+    {
+        if (! s.modern || src.middle < 0.0 || period <= 0.0 || step <= 0.0)
+            return len;
+        const double most = 1.0 + 1.5 * juce::jlimit (0.0, 1.0, (len / rate - 0.03) / 0.05);
+        return std::max (len, (int) std::ceil (std::min (3.0 * period / step, most * len)));
     }
 
     // Do3 plays the sample as it is; with Snap a C, moved to the C nearest its note.
@@ -2808,6 +3193,8 @@ private:
         c.pitchSpread = SynthEngine::modulated (P::GrainPitch, p[P::GrainPitch], mod[P::DstGrainPitch]);
         c.reverseChance = p[P::GrainReverse];
         c.width = SynthEngine::modulated (P::GrainWidth, p[P::GrainWidth], mod[P::DstGrainWidth]);
+        c.shape = 0.01f * SynthEngine::modulated (P::GrainShape, p[P::GrainShape], mod[P::DstGrainShape]);
+        c.rate = hostRate;
         // Coherente, and by itself on a low note (under 150 Hz): placed at random, grains of a sub cancel each
         // other and it sounds rough (heard on a sub-bass loop).
         const bool low = s.pitched && s.period > 1.0 && s.sampleRate / s.period < 150.0;
@@ -2980,6 +3367,106 @@ private:
             && same (user.sustain, det.sustain) && same (user.fadeDbPerSec, det.fadeDbPerSec);
     }
 
+    // Vida (23-12-2026, see Life.h): the bed's gains per band and its pitch for the next num samples. To the right, the
+    // movement measured in the sample, read at its own pace from a point drawn by chance and jumping to another before
+    // it ends, and more of it the further the knob goes; a sample that hardly moves gets a slow one made up. To the left,
+    // the bed's own movement undone. Only as much as the bed is what sounds. False: nothing to do (0 %), bit for bit.
+    juce::Random lifeRng;
+
+    bool advanceLife (const SampleData& s, Lane& ln, float amount, int num, std::array<float, Life::bands>& step) noexcept
+    {
+        auto& v = ln.living;
+        if (amount == 0.0f && ! v.on)
+            return false;
+        if (! v.on)
+        {
+            v.gain.fill (1.0f);
+            v.on = true;
+        }
+        const auto& life = s.life;
+        const float share = juce::jlimit (0.0f, 1.0f, synthetic);
+        std::array<float, Life::bands> db {};
+        float cents = 0.0f;
+        if (amount > 0.0f)
+        {
+            const double perBlock = num * s.sampleRate / hostRate / life.hop;
+            if (life.frames >= 16)
+            {
+                const double last = life.frames - 1.001;
+                if (v.at < 0.0)
+                    v.at = lifeRng.nextDouble() * 0.6 * last;
+                v.at += perBlock;
+                v.before = std::min (last, v.before + perBlock);
+                const float turnBy = (float) (perBlock / std::min (30.0, 0.25 * last));      // 0.3 s
+                v.turn = std::min (1.0f, v.turn + turnBy);
+                if (v.at >= last - 0.25 * last * lifeRng.nextFloat() - 1.0 && v.turn >= 1.0f)
+                {
+                    v.before = std::min (v.at, last);
+                    v.at = lifeRng.nextDouble() * 0.5 * last;
+                    v.turn = 0.0f;
+                }
+                v.at = std::min (v.at, last);
+                const auto read = [&life] (double at, int b)
+                {
+                    const int f = (int) at;
+                    const float x = (float) (at - f);
+                    const float* q = b < Life::bands ? life.db.data() + b : life.cents.data();
+                    const int stride = b < Life::bands ? Life::bands : 1;
+                    return q[(size_t) (f * stride)] + x * (q[(size_t) ((f + 1) * stride)] - q[(size_t) (f * stride)]);
+                };
+                const auto moved = [&] (int b) { return v.turn >= 1.0f ? read (v.at, b) : read (v.before, b) + v.turn * (read (v.at, b) - read (v.before, b)); };
+                const int q = std::min (3, (int) (4.0f * amount));
+                const float part = 4.0f * amount - (float) q;
+                for (int b = 0; b < Life::bands; ++b)
+                    db[(size_t) b] = amount * life.scale[(size_t) b] * moved (b) + life.even[(size_t) q][(size_t) b]
+                                   + part * (life.even[(size_t) q + 1][(size_t) b] - life.even[(size_t) q][(size_t) b]);
+                if (! life.cents.empty())
+                    cents = amount * life.centsScale * moved (Life::bands);
+            }
+            // By chance, where the sample does not move by itself (a wander is some 0.4 RMS).
+            for (int b = 0; b <= Life::bands; ++b)
+            {
+                v.wander[(size_t) b].tick (lifeRng, num, 2.0f + 0.55f * (float) b, hostRate);
+                if (b < Life::bands)
+                    db[(size_t) b] += 2.5f * amount * life.madeUp[(size_t) b] * v.wander[(size_t) b].value;
+                else if (s.pitched)
+                    cents += 2.5f * amount * life.centsMadeUp * v.wander[(size_t) b].value;
+            }
+            // and the level held: the stretch being read may be a little louder or softer than the whole
+            const float follow = 1.0f - std::exp (-(float) num / (2.0f * (float) hostRate));
+            for (int b = 0; b < Life::bands; ++b)
+            {
+                auto& level = v.level[(size_t) b];
+                level += follow * (std::exp (0.2302585f * db[(size_t) b]) - level);
+                db[(size_t) b] -= 4.342945f * std::log (std::max (level, 0.05f));
+            }
+        }
+        else if (amount < 0.0f && life.bedFrames > 4)
+        {
+            const double at = ln.bedPos / life.hop;
+            const int f = (int) at % life.bedFrames, g = (f + 1) % life.bedFrames;
+            const float x = (float) (at - std::floor (at));
+            for (int b = 0; b < Life::bands; ++b)
+            {
+                const float a0 = life.bedDb[(size_t) (f * Life::bands + b)], a1 = life.bedDb[(size_t) (g * Life::bands + b)];
+                db[(size_t) b] = amount * (a0 + x * (a1 - a0));
+            }
+            if (! life.bedCents.empty())
+                cents = amount * (life.bedCents[(size_t) f] + x * (life.bedCents[(size_t) g] - life.bedCents[(size_t) f]));
+        }
+        v.cents = cents * share;
+        bool still = amount == 0.0f;
+        for (int b = 0; b < Life::bands; ++b)
+        {
+            const float to = amount == 0.0f ? 1.0f : dbToGain (db[(size_t) b] * share);
+            step[(size_t) b] = (to - v.gain[(size_t) b]) / (float) num;
+            still = still && std::abs (to - v.gain[(size_t) b]) < 1.0e-6f;
+        }
+        if (still)
+            v.on = false;
+        return true;
+    }
+
     bool renderRebuild (const SampleData& s, const ParamSnapshot& p, int num, const AdsrShape& user, bool untouched, bool synth,
                         bool hold, float breath)
     {
@@ -3098,6 +3585,9 @@ private:
         const double timeStep = s.sampleRate / hostRate;
         const int textureLen = std::max (16, (int) (0.06 * hostRate));
         const float warpPower = 1.0f - std::exp (-1.0f / (0.02f * (float) hostRate));
+        const float lifeAmount = 0.01f * SynthEngine::modulated (P::BedLife, p[P::BedLife], mod[P::DstLife]);
+        // the bands go up and down with the note
+        const auto lifeBands = Life::Split::coefficients (hostRate, lanes[0].step * hostRate / s.sampleRate);
         WarpReader::Source warpSource;
         warpSource.channels = 6;
         const float* warpChannels[] { rawL, rawR, brightL, brightR, darkL, darkR };
@@ -3124,7 +3614,6 @@ private:
             auto& ln = lanes[(size_t) k];
             if (ln.done)
                 continue;
-            const double ratio = ln.step / timeStep;
             float warped[WarpReader::Source::maxChannels] {};
             // Past its end the original is never heard again (without a loop the time line only goes
             // forward): the grains stop reading it. Its level match is only ever used while it sounds.
@@ -3138,7 +3627,11 @@ private:
                 ln.breathPitch.tick (rng, num, 0.35f, hostRate);
             }
             const float breathGain = hold ? 1.0f + breath * 0.1f * ln.breathAmp.value : 1.0f;
-            const double bedStep = ln.step * (hold ? 1.0 + breath * 0.0012 * ln.breathPitch.value : 1.0);
+            std::array<float, Life::bands> lifeStep {};
+            const bool living = advanceLife (s, ln, lifeAmount, num, lifeStep);
+            const double lifeRatio = living && ln.living.cents != 0.0f ? std::exp2 (ln.living.cents / 1200.0) : 1.0;
+            const double bedStep = ln.step * (hold ? 1.0 + breath * 0.0012 * ln.breathPitch.value : 1.0) * lifeRatio;
+            const double ratio = ln.step / timeStep * lifeRatio;
             const int cut = SincTable::cutFor (ln.step);
             const int taps = interpolator.taps[(size_t) cut];
             const int back = taps / 2 - 1;
@@ -3236,6 +3729,9 @@ private:
                     r += (xr - ln.punchLow[1]) * punchArr[(size_t) i];
                 }
 
+                const float beforeL = l, beforeR = r;
+                if (living)
+                    l = r = 0.0f;               // the bed alone, for Vida
                 if (warping && (gb > 1.0e-6f || gd > 1.0e-6f))
                 {
                     const bool dark = warpSource.ch[4] != nullptr;
@@ -3269,6 +3765,22 @@ private:
                             l += a * gd;
                             r += b * gd;
                         }
+                    }
+                }
+
+                if (living)
+                {
+                    auto& v = ln.living;
+                    float xl[Life::bands], xr[Life::bands];
+                    v.split[0].process (l, lifeBands, xl);
+                    v.split[1].process (r, lifeBands, xr);
+                    l = beforeL;
+                    r = beforeR;
+                    for (int q = 0; q < Life::bands; ++q)
+                    {
+                        const float g = v.gain[(size_t) q] += lifeStep[(size_t) q];
+                        l += g * xl[q];
+                        r += g * xr[q];
                     }
                 }
 
@@ -3316,7 +3828,9 @@ private:
         const int loopLen = src.loop.getNumSamples();
         const int freezeLen = src.freeze.getNumSamples();
 
-        const double spray = juce::jlimit (0.0f, 1.0f, p[P::Spray] + mod[P::DstSpray]) * 0.5 * loopLen;
+        // (the loops of the new engines are longer, 1.5 s for 0.45: Spray scatters over as much time as it did)
+        const double scatter = src.middle >= 0.0 ? std::min ((double) loopLen, 0.45 * s.sampleRate) : (double) loopLen;
+        const double spray = juce::jlimit (0.0f, 1.0f, p[P::Spray] + mod[P::DstSpray]) * 0.5 * scatter;
         const int grainLen = grainLength (p);
         const float transGain = dbToGain (p[P::TransientGain] + 24.0f * mod[P::DstTransient]);
         const bool wantEnv = true;      // the measured level limits the boost, whatever Aplanar says
@@ -3353,6 +3867,7 @@ private:
         const float* rawR = s.audio.getReadPointer (1);
         bool anyAlive = false;
         const auto wp = warpPlan (s, p);
+        const bool whole = s.modern && ! wp.on && ! released && flatten <= 0.001f;     // (modelWhereRead)
         const auto rawSource = warpSourceOf (s.audio, s.length, false, warpAttackEnd (s), 1.0f / (0.01f * (float) hostRate));
         const auto loopSource = warpSourceOf (src.loop, std::max (1, loopLen), true);
         const auto freezeSource = warpSourceOf (src.freeze, std::max (1, freezeLen), true);
@@ -3375,11 +3890,14 @@ private:
             ln.breathPitch.tick (rng, num, 0.35f, hostRate);
             const float breathGain = hold ? 1.0f + breath * 0.15f * ln.breathAmp.value : 1.0f;
             const double srcStep = ln.step * (hold ? 1.0 + breath * 0.0025 * ln.breathPitch.value : 1.0);
+            const int heldLen = heldGrain (s, src, grainLen, src.period, ln.step, hostRate);
             const bool stretching = (ln.seg == SegAttack && std::abs (kA - 1.0) > 1.0e-3) || (ln.seg == SegDecay && std::abs (kD - 1.0) > 1.0e-3);
             const double period = (s.period > 0.0 && stretching) ? s.period : 0.0;
             // The level correction of the grains is measured once per block; it moves to it a sample at a
             // time (a step every 32 samples was a click in long attacks).
-            const float grainCohTarget = ln.grains.coherenceGain(), srcCohTarget = ln.srcGrains.coherenceGain();
+            // (the new engines, 23-12-2026: what the held grains lose is measured, not reckoned: a low note held came out 3.7 dB
+            // under itself)
+            const float grainCohTarget = ln.grains.coherenceGain(), srcCohTarget = s.modern ? ln.srcGrains.fullGain() : ln.srcGrains.coherenceGain();
             if (ln.grainCoh < 0.0f) ln.grainCoh = grainCohTarget;
             if (ln.srcCoh < 0.0f) ln.srcCoh = srcCohTarget;
             const float grainCohStep = (grainCohTarget - ln.grainCoh) / (float) num, srcCohStep = (srcCohTarget - ln.srcCoh) / (float) num;
@@ -3410,11 +3928,11 @@ private:
                         bl = warped[0];
                         br = warped[1];
                         dm = s.modelFast (ln.pos);
-                        de = wantEnv ? std::max (1.0e-3f, s.envAt (ln.pos)) : 1.0f;
+                        de = wantEnv ? std::max (1.0e-3f, s.levelAt (ln.pos)) : 1.0f;
                     }
                     else
-                        ln.grains.tick (s, ln.pos, ln.step, grainLen, period, wantEnv, powerCoef, bl, br, dm, de);
-                    const float den = modelBelowFloor (s, ln.pos, blendDenominator (dm, de, flatten), flatten, released);
+                        ln.grains.tick (s, ln.pos, ln.step, grainLen, period, wantEnv, powerCoef, bl, br, dm, de, whole);
+                    const float den = whole ? dm : modelBelowFloor (s, ln.pos, blendDenominator (dm, de, flatten), flatten, released);
                     ln.ratio = asRecorded && ln.seg != SegAttack && dm <= 1.0001e-3f ? relArr[(size_t) i] : u / den;
                     // Where the sample is louder than its model (a hit, a bump) it is not raised
                     // over the curve: the boost is only for what the sample lacks, as in engine A.
@@ -3446,7 +3964,7 @@ private:
                     }
                     else if (mode == P::SustainGranular)
                     {
-                        ln.srcGrains.tick (src.loop, ln.srcPos, srcStep, grainLen, spray, s.period, powerCoef, rng, xl, xr);
+                        ln.srcGrains.tick (src.loop, ln.srcPos, srcStep, heldLen, spray, s.modern ? src.period : s.period, src.middle >= 0.0, powerCoef, rng, xl, xr);
                         xl *= sourceCoherence;
                         xr *= sourceCoherence;
                         ln.srcPos += srcStep * granSpeed * 0.5;
@@ -3508,7 +4026,11 @@ private:
                     ln.seg = SegSustain;
                     ln.srcPos = mode == P::SustainFreeze ? rng.nextDouble() * freezeLen
                                                          : std::fmod (std::max (0.0, ln.pos - src.start), (double) loopLen);
-                    ln.srcGrains.prime (ln.srcPos, grainLen);
+                    if (mode == P::SustainGranular && src.middle >= 0.0 && ! wp.on)
+                        ln.srcPos = src.period > 0.0 ? std::fmod (ln.srcPos + std::ceil (std::max (0.0, src.middle - ln.srcPos) / src.period) * src.period
+                                                                      - std::floor (std::max (0.0, ln.srcPos - src.middle) / src.period) * src.period, (double) loopLen)
+                                                     : src.middle;
+                    ln.srcGrains.prime (ln.srcPos, heldLen);
                 }
                 if (ln.seg == SegSustain)
                     ln.srcMix += juce::jlimit (-srcRamp, srcRamp, srcTarget - ln.srcMix);
@@ -3554,6 +4076,335 @@ private:
             if (ln.seg != SegSustain && ln.pos > s.length + grainLen * ln.step && ln.transPos > s.length)
                 ln.done = true;
         }
+
+        if (moving)
+            applyMotion (s, p, num, hold, motionAmount);
+        return anyAlive;
+    }
+
+    // Engine D (23-12-2026): the sample in its three parts, each with its level and each treated as what it is. The notes are
+    // stretched by grains laid a whole number of cycles apart, the breath by grains laid at random, and the strikes are
+    // played whole. Held on, the notes go round their own loop (or frozen) and the breath is a noise that never comes round.
+    // With the three at 0 dB and nothing stretched it is the sample.
+    std::array<float, 3> partGains { -1.0f, -1.0f, -1.0f };     // Tono, Golpe, Ruido as applied (-1: not started)
+
+    bool renderParts (const SampleData& s, const ParamSnapshot& p, int num, const AdsrShape& user, bool hold, float flatten, float breath)
+    {
+        const bool asRecorded = flatten <= 0.001f && matchesSample (s, user, hold);        // (see renderSampled)
+        const bool stretch = p[P::Stretch] > 0.5f;
+        const float userA = std::max (1.0e-4f, p[P::AmpA] * 0.001f), userD = std::max (1.0e-3f, p[P::AmpD] * 0.001f);
+        const double kA = stretch ? (double) s.detected.attack / userA : 1.0;
+        const double kD = stretch ? (double) s.detected.decay / userD : 1.0;
+        const int mode = (int) p[P::SustainMode];
+        const auto& src = hold ? s.early : s.late;
+        const auto& held = s.parts.held[hold ? 0 : 1];
+        sustainSource = &src;
+        const int loopLen = held.loop.getNumSamples(), freezeLen = held.freeze.getNumSamples(), airLen = held.air.getNumSamples();
+        const bool hasSource = loopLen > 0 && freezeLen > 0;
+
+        const double scatter = held.middle >= 0.0 ? std::min ((double) loopLen, 0.45 * s.sampleRate) : (double) loopLen;
+        const double spray = juce::jlimit (0.0f, 1.0f, p[P::Spray] + mod[P::DstSpray]) * 0.5 * scatter;
+        const int grainLen = grainLength (p);
+        const float denSource = blendDenominator (src.model, src.env, flatten);
+        const float powerCoef = 1.0f - std::exp (-1.0f / (0.02f * (float) hostRate));
+        const float srcRamp = (float) (1.0 / (std::max (0.01f, p[P::GrainFade] * 0.001f) * hostRate));
+        const float srcTarget = juce::jlimit (0.0f, 1.0f, SynthEngine::modulated (P::GrainBlend, p[P::GrainBlend], mod[P::DstGrainBlend]));
+        const float granSpeed = p[P::GranSpeed];
+        const float motionAmount = juce::jlimit (0.0f, 1.0f, SynthEngine::modulated (P::SustainMotion, p[P::SustainMotion], mod[P::DstMotion]));
+        const bool moving = hasSource && s.colour.valid() && (motionAmount > 0.0f || motion.engaged());
+        if (moving)
+        {
+            std::fill (srcL.begin(), srcL.begin() + num, 0.0f);
+            std::fill (srcR.begin(), srcR.begin() + num, 0.0f);
+        }
+
+        // The three levels, moved a sample at a time.
+        const std::array<float, 3> wanted { partGain (p, P::ToneGain, P::DstToneGain), partGain (p, P::TransientGain, P::DstTransient),
+                                            partGain (p, P::AirGain, P::DstAirGain) };
+        std::array<float, 3> gainStep {};
+        for (size_t k = 0; k < 3; ++k)
+        {
+            if (partGains[k] < 0.0f)
+                partGains[k] = wanted[k];
+            gainStep[k] = (wanted[k] - partGains[k]) / (float) num;
+        }
+        const std::array<float, 3> gainFrom = partGains;
+
+        double entry = hold ? src.start : std::max (src.start, src.end - 0.15 * s.sampleRate);
+        const auto edit = editPlan (s, p);
+        const float editSlew = 1.0f / (float) std::max (1.0, 0.003 * hostRate);
+        if (edit.looping)
+            entry = std::numeric_limits<double>::max();
+        else if (edit.cut && hold)
+            entry = std::min (entry, std::max (s.onset, edit.end - edit.fadeOut - std::max (0.01f, p[P::GrainFade] * 0.001f) * s.sampleRate));
+        else if (edit.cut && edit.end <= entry)
+            entry = std::numeric_limits<double>::max();
+        bool anyAlive = false;
+        const auto wp = warpPlan (s, p);
+        const bool keepsPitch = (int) p[P::HitPitch] == P::HitKeeps;
+        const bool whole = ! wp.on && ! released && flatten <= 0.001f;
+        const double ownStep = s.sampleRate / hostRate;
+        const float hitFade = (float) (1.0 / std::max (1.0, 0.0025 * hostRate)), hitEnter = (float) (1.0 / std::max (1.0, 0.0005 * hostRate));
+        // Under Warp the notes and the breath are read by the same grains, four channels.
+        auto rawSource = warpSourceOf (s.parts.tone, s.length, false, warpAttackEnd (s), 1.0f / (0.01f * (float) hostRate));
+        rawSource.channels = 4;
+        for (int c = 0; c < 2; ++c)
+        {
+            rawSource.ch[2 + c] = s.parts.air.getReadPointer (c);
+            rawSource.length[2 + c] = s.length;
+            rawSource.group[2 + c] = 1;
+        }
+        const auto loopSource = warpSourceOf (held.loop, std::max (1, loopLen), true);
+        const auto freezeSource = warpSourceOf (held.freeze, std::max (1, freezeLen), true);
+        const float endFall = asRecorded ? s.endFallDbPerSec : 0.0f;
+
+        for (int k = 0; k < numLanes; ++k)
+        {
+            auto& ln = lanes[(size_t) k];
+            if (ln.done)
+                continue;
+            anyAlive = true;
+            const double warpRatio = ln.step / wp.timeStep;
+            float warped[WarpReader::Source::maxChannels] {};
+
+            ln.breathAmp.tick (rng, num, 0.6f, hostRate);
+            ln.breathPitch.tick (rng, num, 0.35f, hostRate);
+            const float breathGain = hold ? 1.0f + breath * 0.15f * ln.breathAmp.value : 1.0f;
+            const double srcStep = ln.step * (hold ? 1.0 + breath * 0.0025 * ln.breathPitch.value : 1.0);
+            const int heldLen = heldGrain (s, src, grainLen, held.period, ln.step, hostRate);
+            const bool stretching = (ln.seg == SegAttack && std::abs (kA - 1.0) > 1.0e-3) || (ln.seg == SegDecay && std::abs (kD - 1.0) > 1.0e-3);
+            const double period = (s.period > 0.0 && stretching) ? s.period : 0.0;
+            // (the breath's grains spread over half a hop either side: from one place they would repeat, and a repetition is a note)
+            const double airScatter = stretching ? 0.125 * grainLen * ln.step : 0.0;
+            const double hitStep = keepsPitch ? ownStep : ln.step;
+            const double heldStep = wp.on ? wp.timeStep : srcStep;
+            const float grainCohTarget = ln.toneGrains.fullGain(), srcCohTarget = ln.srcGrains.fullGain();
+            if (ln.grainCoh < 0.0f) ln.grainCoh = grainCohTarget;
+            if (ln.srcCoh < 0.0f) ln.srcCoh = srcCohTarget;
+            const float grainCohStep = (grainCohTarget - ln.grainCoh) / (float) num, srcCohStep = (srcCohTarget - ln.srcCoh) / (float) num;
+            if (! edit.on)
+                ln.editGain = 1.0f;
+            bool jumped = false;
+
+            for (int i = 0; i < num; ++i)
+            {
+                const float u = uArr[(size_t) i];
+                const float toneGain = gainFrom[0] + gainStep[0] * (float) (i + 1), hitGain = gainFrom[1] + gainStep[1] * (float) (i + 1),
+                            airGain = gainFrom[2] + gainStep[2] * (float) (i + 1);
+                float l = 0.0f, r = 0.0f;
+                float ml = 0.0f, mr = 0.0f;
+                if (ln.srcMix != ln.mixAt)
+                {
+                    ln.mixAt = ln.srcMix;
+                    ln.mixCos = std::cos (ln.srcMix * pi * 0.5f);
+                    ln.mixSin = std::sin (ln.srcMix * pi * 0.5f);
+                }
+                ln.grainCoh += grainCohStep;
+                ln.srcCoh += srcCohStep;
+
+                float hitLevel = 0.0f;
+                const bool strikesGoOn = held.strikes && ln.seg == SegSustain;
+                if (ln.srcMix < 1.0f)
+                {
+                    float tl, tr, al, ar, den[2];
+                    if (wp.on)
+                    {
+                        ln.warp.tick (rawSource, ln.pos, wp.timeStep, warpRatio, wp.cycles, &s.marks, (s.pitched ? s.cycle : 0.0), wp.textureLen, wp.power, warped);
+                        tl = warped[0];
+                        tr = warped[1];
+                        al = warped[2];
+                        ar = warped[3];
+                        den[0] = s.modelFast (ln.pos);
+                        den[1] = std::max (1.0e-3f, s.levelAt (ln.pos));
+                    }
+                    else
+                    {
+                        ln.toneGrains.tick (s, s.parts.tone, ln.pos, ln.step, grainLen, period, 0.0, rng, powerCoef, tl, tr, den, whole);
+                        ln.airGrains.tick (s, s.parts.air, ln.pos, ln.step, grainLen, 0.0, airScatter, rng, powerCoef, al, ar, nullptr, false);
+                        tl *= ln.grainCoh;
+                        tr *= ln.grainCoh;
+                        if (! ln.airGrains.inLine)
+                        {
+                            const float back = ln.airGrains.fullGain();
+                            al *= back;
+                            ar *= back;
+                        }
+                    }
+                    const float model = whole ? den[0] : modelBelowFloor (s, ln.pos, blendDenominator (den[0], den[1], flatten), flatten, released);
+                    ln.ratio = asRecorded && ln.seg != SegAttack && den[0] <= 1.0001e-3f ? relArr[(size_t) i] : u / model;
+                    hitLevel = std::min ({ maxBoost, ln.ratio, std::max (1.0f, u / den[1]) }) * ln.mixCos;
+                    // While the strike sounds as it is, so does what goes with it: raised to a quick Ataque, the faint beginning
+                    // of a piano came in at +24 dB, a click before its hammer. (A slow Ataque does lower it.)
+                    const float w = wTrans[(size_t) i], rel = relArr[(size_t) i];
+                    const float level = hitLevel > rel ? w * rel + (1.0f - w) * hitLevel : hitLevel;
+                    l = (tl * toneGain + al * airGain) * level;
+                    r = (tr * toneGain + ar * airGain) * level;
+                }
+
+                if (ln.srcMix > 0.0f)
+                {
+                    float xl = 0.0f, xr = 0.0f;
+                    if (wp.on && mode != P::SustainGranular)
+                    {
+                        const bool frozen = mode == P::SustainFreeze;
+                        const int length = frozen ? freezeLen : loopLen;
+                        ln.warpSrc.tick (frozen ? freezeSource : loopSource, ln.srcPos, wp.timeStep, warpRatio * (srcStep / ln.step),
+                                         wp.cycles, nullptr, (s.pitched ? s.cycle : 0.0), wp.textureLen, wp.power, warped);
+                        xl = warped[0];
+                        xr = warped[1];
+                        ln.srcPos += wp.timeStep;
+                        if (length > 0 && ln.srcPos >= length) ln.srcPos -= length;
+                    }
+                    else if (mode == P::SustainFreeze)
+                    {
+                        readBandLimitedWrap (held.freeze.getReadPointer (0), held.freeze.getReadPointer (1), ln.srcPos, freezeLen, srcStep, sincCoefs, xl, xr);
+                        ln.srcPos += srcStep;
+                        if (ln.srcPos >= freezeLen) ln.srcPos -= freezeLen;
+                    }
+                    else if (mode == P::SustainGranular)
+                    {
+                        ln.srcGrains.tick (held.loop, ln.srcPos, srcStep, heldLen, spray, held.period, held.middle >= 0.0, powerCoef, rng, xl, xr);
+                        xl *= ln.srcCoh;
+                        xr *= ln.srcCoh;
+                        ln.srcPos += srcStep * granSpeed * 0.5;
+                        if (ln.srcPos >= loopLen) ln.srcPos -= loopLen;
+                        if (ln.srcPos < 0.0) ln.srcPos += loopLen;
+                    }
+                    else
+                    {
+                        readBandLimitedWrap (held.loop.getReadPointer (0), held.loop.getReadPointer (1), ln.srcPos, loopLen, srcStep, sincCoefs, xl, xr);
+                        ln.srcPos += srcStep;
+                        if (ln.srcPos >= loopLen) ln.srcPos -= loopLen;
+                    }
+                    xl *= toneGain;
+                    xr *= toneGain;
+                    if (airLen > 0)
+                    {
+                        float al, ar;
+                        readBandLimitedWrap (held.air.getReadPointer (0), held.air.getReadPointer (1), ln.airPos, airLen, srcStep, sincCoefs, al, ar);
+                        ln.airPos += srcStep;
+                        if (ln.airPos >= airLen) ln.airPos -= airLen;
+                        xl += al * airGain;
+                        xr += ar * airGain;
+                    }
+
+                    const float ratio = u / denSource;
+                    if (ln.srcMix >= 1.0f)
+                        ln.ratio = ratio;
+                    const float g = std::min ({ maxBoost, ratio, std::max (1.0f, u / src.level) }) * breathGain * ln.mixSin;
+                    if (strikesGoOn)
+                        hitLevel += g;
+                    if (moving)
+                    {
+                        ml = xl * g;
+                        mr = xr * g;
+                    }
+                    else
+                    {
+                        l += xl * g;
+                        r += xr * g;
+                    }
+                }
+
+                // The strikes. For the first moments of the note they do not wait for the envelope: a slow Ataque over a
+                // plucked string keeps its pluck.
+                const float w = wTrans[(size_t) i];
+                if (w > 0.0f || hitLevel > 0.0f)
+                {
+                    float hl, hr;
+                    if (strikesGoOn)
+                        ln.hits.tick (s, ln.strikePos, heldStep, hitStep, jumped, hitFade, hl, hr);
+                    else
+                        ln.hits.tick (s, ln.pos, (wp.on ? wp.timeStep : ln.step) * (ln.seg == SegAttack ? kA : ln.seg == SegDecay ? kD : 1.0), hitStep, jumped, hitFade, hl, hr);
+                    const float g = hitGain * (w * relArr[(size_t) i] + (1.0f - w) * hitLevel);
+                    l += hl * g;
+                    r += hr * g;
+                }
+                jumped = false;
+                if (strikesGoOn)
+                {
+                    ln.strikePos += heldStep;
+                    if (ln.strikePos >= src.start + loopLen)
+                    {
+                        ln.strikePos -= loopLen;
+                        jumped = true;
+                    }
+                }
+
+                advanceWarped (ln, s, kA, kD, wp);
+                if (edit.looping)
+                {
+                    const double there = ln.pos;
+                    edit.wrap (ln.pos);
+                    jumped = ln.pos != there;
+                }
+                if (ln.seg != SegSustain && ln.seg != SegAttack && hasSource && ln.pos >= entry)
+                {
+                    ln.seg = SegSustain;
+                    ln.srcPos = mode == P::SustainFreeze ? rng.nextDouble() * freezeLen
+                                                         : std::fmod (std::max (0.0, ln.pos - src.start), (double) loopLen);
+                    if (mode == P::SustainGranular && held.middle >= 0.0 && ! wp.on)
+                        ln.srcPos = held.period > 0.0 ? std::fmod (ln.srcPos + std::ceil (std::max (0.0, held.middle - ln.srcPos) / held.period) * held.period
+                                                                       - std::floor (std::max (0.0, ln.srcPos - held.middle) / held.period) * held.period, (double) loopLen)
+                                                      : held.middle;
+                    ln.srcGrains.prime (ln.srcPos, heldLen);
+                    ln.airPos = rng.nextDouble() * airLen;
+                    ln.strikePos = src.start + std::fmod (std::max (0.0, ln.pos - src.start), (double) loopLen);
+                }
+                if (ln.seg == SegSustain)
+                    ln.srcMix += juce::jlimit (-srcRamp, srcRamp, srcTarget - ln.srcMix);
+
+                if (endFall > 0.0f && ln.pos > s.soundEnd)
+                {
+                    const float past = dbToGain (-endFall * (float) ((ln.pos - s.soundEnd) / s.sampleRate));
+                    l *= past;
+                    r *= past;
+                    ml *= past;
+                    mr *= past;
+                    if (past < 1.0e-5f)
+                        ln.done = true;
+                }
+                if (edit.on)
+                {
+                    const bool onSource = hold && ln.seg == SegSustain;
+                    const float target = onSource ? (edit.fadeIn > 0.0 ? EditPlan { true, false, false, edit.from, 0.0, edit.fadeIn }.gain (ln.pos) : 1.0f)
+                                                  : edit.gain (ln.pos);
+                    if (ln.editGain < 0.0f)
+                        ln.editGain = target;
+                    ln.editGain += juce::jlimit (-editSlew, editSlew, target - ln.editGain);
+                    const float eg = ln.editGain;
+                    l *= eg;
+                    r *= eg;
+                    ml *= eg;
+                    mr *= eg;
+                    if (edit.cut && ! onSource && ln.pos >= edit.end && ln.editGain <= 0.0f)
+                        ln.done = true;
+                }
+
+                // The parts come in over half a millisecond: at the edge of the sample they only add up to nothing at the
+                // levels they were recorded at, and under another envelope the note began in a step.
+                if (ln.hits.enter < 1.0f)
+                {
+                    ln.hits.enter = asRecorded ? 1.0f : std::min (1.0f, ln.hits.enter + hitEnter);
+                    l *= ln.hits.enter;
+                    r *= ln.hits.enter;
+                    ml *= ln.hits.enter;
+                    mr *= ln.hits.enter;
+                }
+
+                bufL[(size_t) i] += l * ln.gainL;
+                bufR[(size_t) i] += r * ln.gainR;
+                if (moving)
+                {
+                    srcL[(size_t) i] += ml * ln.gainL;
+                    srcR[(size_t) i] += mr * ln.gainR;
+                }
+            }
+
+            if (ln.seg != SegSustain && ln.pos > s.length + grainLen * ln.step && ln.hits.at > s.length)
+                ln.done = true;
+        }
+        partGains = wanted;
 
         if (moving)
             applyMotion (s, p, num, hold, motionAmount);
@@ -3713,7 +4564,7 @@ private:
             const int fBase = beyond ? pm.lastFrame : f0;
             const float pastEndDb = beyond && endFall > 0.0f ? endFall * (float) std::max (0.0, (ln.pos - s.soundEnd) / s.sampleRate) : 0.0f;
 
-            const float measured = std::max (1.0e-3f, s.envAt (ln.pos));
+            const float measured = std::max (1.0e-3f, s.levelAt (ln.pos));
             const float den = blendDenominator (s.modelFast (ln.pos), measured, flatten);
             // With the envelope the sample was found to have (and nothing flattened, nothing held), the partials and
             // the noise play at the levels they were measured at, as engine A plays the sample untouched: dividing the
@@ -3738,6 +4589,17 @@ private:
 
             // The partials of this frame. Under Tonos each one takes the level the frame has at the
             // frequency it now sounds at, so the formants stay where they were.
+            // The new engine C, held on or past the end: it settles in some 50 ms on what the sound was around there
+            // (PartialModel::rest), and what is not a tone goes to the noise.
+            const bool resting = pm.tracked && (beyond || (atHold && holdAt == s.sustainPos));
+            if (ln.liveGain < 0.0f)
+                ln.liveGain = resting ? 0.0f : 1.0f;
+            if (pm.tracked)
+                ln.liveGain += ((resting ? 0.0f : 1.0f) - ln.liveGain) * (1.0f - std::exp (-(float) num / (0.05f * (float) hostRate)));
+            const float liveGain = ln.liveGain < 1.0e-4f ? 0.0f : ln.liveGain, restGain = std::sqrt (std::max (0.0f, 1.0f - liveGain * liveGain));
+            const float unheard = std::sqrt (std::max (0.0f, 1.0f - noiseLevel * noiseLevel));
+            const SampleData::PartialModel::Rest* rest = pm.tracked && liveGain < 1.0f ? &pm.rest[beyond ? 1 : 0] : nullptr;
+
             std::array<float, maxPartials> frameAmp {}, frameFreq {};
             double holdPower = 0.0, nowPower = 0.0;         // past the end: the partials now against the last whole frame
             for (int q = 0; q < K; ++q)
@@ -3747,6 +4609,16 @@ private:
                 frameAmp[(size_t) q] = beyond ? pm.amp[i0] * dbToGain (-pm.decayDbPerSec[(size_t) q] * beyondSeconds - pastEndDb)
                                               : pm.amp[i0] + frac * (pm.amp[i1] - pm.amp[i0]);
                 frameFreq[(size_t) q] = beyond ? pm.freq[i0] : pm.freq[i0] + frac * (pm.freq[i1] - pm.freq[i0]);
+                if (rest != nullptr)
+                {
+                    const float fall = beyond ? dbToGain (-pm.decayDbPerSec[(size_t) q] * beyondSeconds - pastEndDb) : 1.0f;
+                    // (half a tone is held in the noise; as much of it as Ruido takes away, as a tone: a chord with a chorus
+                    // and little Ruido was left with its two lowest partials, 8 dB under itself)
+                    const float share = pm.loose[(size_t) q] == 2 ? unheard : 1.0f;
+                    frameAmp[(size_t) q] = liveGain * frameAmp[(size_t) q] + (1.0f - liveGain) * rest->amp[(size_t) q] * fall * share;
+                    if (rest->freq[(size_t) q] > 0.0f)
+                        frameFreq[(size_t) q] += (1.0f - liveGain) * (rest->freq[(size_t) q] - frameFreq[(size_t) q]);
+                }
                 const float held = pm.amp[(size_t) pm.holdFrame * pm.numPartials + q];
                 holdPower += (double) held * held;
                 nowPower += (double) frameAmp[(size_t) q] * frameAmp[(size_t) q];
@@ -3755,8 +4627,11 @@ private:
             // it runs out sooner): the noise is the last whole frame's, falling with the partials. The last frames'
             // windows hang over the end, and what the partials there leave out was taken for noise: a steady tone
             // played an octave up turned into a breath 18 dB under its harmonics (the sample: 80 dB under).
-            const bool cutEnd = beyond && pm.holdFrame < pm.lastFrame;
-            const float noiseFall = cutEnd && holdPower > 1.0e-20 ? (float) std::sqrt (std::min (1.0, nowPower / holdPower)) : 1.0f;
+            // (The new engine C: always so, and no slower than the sound was fading.)
+            const bool cutEnd = beyond && (pm.tracked || pm.holdFrame < pm.lastFrame);
+            float noiseFall = cutEnd && holdPower > 1.0e-20 ? (float) std::sqrt (std::min (1.0, nowPower / holdPower)) : 1.0f;
+            if (cutEnd && pm.tracked)
+                noiseFall = std::min (noiseFall, dbToGain (-std::max (3.0f, s.detected.fadeDbPerSec) * beyondSeconds - pastEndDb));
             // The spectral envelope of this frame, drawn through its harmonics only (in log level):
             // a weak partial between them, or below the fundamental, must not take the level of the
             // strong one it lands next to.
@@ -3765,8 +4640,13 @@ private:
             if (wp.on && wp.tonal && s.period > 1.0)
             {
                 const float fundamental = (float) (s.sampleRate / s.period);
-                for (int q = 0; q < K; ++q)
+                std::array<int, maxPartials> rising {};
+                std::iota (rising.begin(), rising.begin() + K, 0);
+                if (pm.tracked)         // (its partials come in order of weight)
+                    std::sort (rising.begin(), rising.begin() + K, [&frameFreq] (int a, int b) { return frameFreq[(size_t) a] < frameFreq[(size_t) b]; });
+                for (int j = 0; j < K; ++j)
                 {
+                    const int q = rising[(size_t) j];
                     const float f = frameFreq[(size_t) q], harmonic = std::round (f / fundamental);
                     if (harmonic < 1.0f || std::abs (f - harmonic * fundamental) > 0.2f * fundamental || frameAmp[(size_t) q] <= 1.0e-9f)
                         continue;
@@ -3865,9 +4745,14 @@ private:
                 {
                     const float a0 = pm.noise[(size_t) fBase * nb + b];
                     const float a1 = pm.noise[(size_t) f1 * nb + b];
-                    const float base = cutEnd ? pm.noise[(size_t) pm.holdFrame * nb + b] * noiseFall
+                    float base = cutEnd ? pm.noise[(size_t) pm.holdFrame * nb + b] * noiseFall
                                      : beyond ? a0 * dbToGain (-std::max (3.0f, s.detected.fadeDbPerSec) * beyondSeconds - pastEndDb)
                                               : a0 + frac * (a1 - a0);
+                    if (rest != nullptr)
+                    {
+                        const float held = rest->noise[(size_t) b] * noiseFall;
+                        base = std::sqrt (liveGain * liveGain * base * base + restGain * restGain * held * held);
+                    }
                     bandAmps[(size_t) b] = base * ratio * noiseLevel * air * rateFix * std::exp (bandBrightness[(size_t) b] * darkExp);
                     energy += bandAmps[(size_t) b];
                 }
@@ -5042,7 +5927,7 @@ SynthEngine::SynthEngine()
 SynthEngine::~SynthEngine()
 {
     if (droneWorker != nullptr)
-        droneWorker->stopThread (2000);
+        droneWorker->stopThread();        // waited for: a thread killed on its way out takes the host with it
 }
 
 namespace
@@ -5103,7 +5988,8 @@ void SynthEngine::prepare (double sr)
     sinc();
     Dsp::sine();
     NoiseSynth::window();
-    NoiseSynth::fft();
+    NoiseSynth::inverseFft();
+    grainShapes();
     MechanismLibrary::get();
 
     sampleRate = sr;
@@ -5462,6 +6348,10 @@ int SynthEngine::destOf (int id) noexcept
         case P::ArpDensity:     return P::DstArpDensity;
         case P::MstAmount:      return P::DstMstAmount;
         case P::MstCharacter:   return P::DstMstCharacter;
+        case P::BedLife:        return P::DstLife;
+        case P::GrainShape:     return P::DstGrainShape;
+        case P::ToneGain:       return P::DstToneGain;
+        case P::AirGain:        return P::DstAirGain;
         default:                return P::DstNone;
     }
 }
@@ -5476,6 +6366,8 @@ float SynthEngine::modulated (int id, float v, float m) noexcept
         case P::DstCutoff:      out = v * std::exp2 (5.0f * m); break;            // 60 semitones a unit
         case P::DstDrive:
         case P::DstVolume:
+        case P::DstToneGain:
+        case P::DstAirGain:
         case P::DstTransient:   out = v + 24.0f * m; break;                       // dB
         case P::DstPitch:       out = v + 24.0f * m; break;                       // semitones
         case P::DstFine:        out = v + 100.0f * m; break;                      // cents
@@ -5490,7 +6382,7 @@ float SynthEngine::modulated (int id, float v, float m) noexcept
         case P::DstFltMix: case P::DstFltEnv: case P::DstGrainPitch: case P::DstGrainWidth: case P::DstMotion: case P::DstGrainBlend:
         case P::DstNoise: case P::DstDroneHarm: case P::DstDroneTonal: case P::DstDroneWidth: case P::DstFxMain: case P::DstBus1Send:
         case P::DstBus2Send: case P::DstBus1Level: case P::DstBus2Level: case P::DstArpGate: case P::DstArpSwing: case P::DstArpDensity:
-        case P::DstMstAmount: case P::DstMstCharacter:
+        case P::DstMstAmount: case P::DstMstCharacter: case P::DstLife: case P::DstGrainShape:
                                 out = v + (d.max - d.min) * m; break;
         default:                out = v + m; break;                               // Res, Morph, Pan, Start, Spray, Bow, Breath
     }
@@ -5627,6 +6519,11 @@ void SynthEngine::checkTones (SampleData& s)
     }
     s.tonesGrid = worst;
     s.tonesHold = worst >= tonesPass;
+}
+
+bool SynthEngine::clearNote (const SampleData& s) noexcept
+{
+    return s.pitched && s.period > 1.0 && s.tonesHold && s.excitation.tonal >= 0.6f;
 }
 
 bool SynthEngine::tonesFallBack (const SampleData& s, int engine) noexcept

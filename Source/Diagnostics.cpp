@@ -275,7 +275,7 @@ Monitor::~Monitor()
 {
     signalThreadShouldExit();
     notify();
-    stopThread (4000);
+    stopThread();           // waited for, never killed (see JobPool.h)
     --monitors;
     try { sessionFile().deleteFile(); } catch (...) {}
 }

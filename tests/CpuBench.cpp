@@ -35,6 +35,8 @@ struct Bench
     int block;
     juce::AudioBuffer<float> buffer;
     FILE* dump = nullptr;
+    const bool paced = std::getenv ("CPUBENCH_PACED") != nullptr;      // CPUBENCH_PACED=1 (23-12-2026): in real time
+    double startedAt = 0.0;
 
     Bench (ReanimaProcessor& p, double r, int b) : proc (p), rate (r), block (b), buffer (2, b) {}
 
@@ -74,6 +76,14 @@ struct Bench
                 midi.addEvent (on ? juce::MidiMessage::noteOn (1, n, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, n), pos);
             }
             buffer.clear();
+            if (paced)      // no block before its time, as a host asks for them: what a worker thread prepares gets the time it would have
+            {
+                if (b == 0)
+                    startedAt = juce::Time::getMillisecondCounterHiRes();
+                while (juce::Time::getMillisecondCounterHiRes() < startedAt + b * blockMs)
+                    if (startedAt + b * blockMs - juce::Time::getMillisecondCounterHiRes() > 3.0)
+                        juce::Thread::sleep (1);
+            }
             const double s = juce::Time::getMillisecondCounterHiRes();
             proc.processBlock (buffer, midi);
             const double ms = juce::Time::getMillisecondCounterHiRes() - s;
@@ -567,8 +577,48 @@ int profile (int argc, char* argv[])
 }
 } // namespace
 
+#if JUCE_WINDOWS
+// A crash says where (23-12-2026: one of 24 runs at once crashed while closing, and said nothing).
+LONG WINAPI sayWhere (EXCEPTION_POINTERS* info)
+{
+    const HANDLE process = GetCurrentProcess();
+    SymSetOptions (SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+    SymInitialize (process, nullptr, TRUE);
+    std::printf ("CRASH code %08lx thread %lu\n", info->ExceptionRecord->ExceptionCode, GetCurrentThreadId());
+    CONTEXT context = *info->ContextRecord;
+    STACKFRAME64 frame {};
+    frame.AddrPC.Offset = context.Rip;
+    frame.AddrStack.Offset = context.Rsp;
+    frame.AddrFrame.Offset = context.Rbp;
+    frame.AddrPC.Mode = frame.AddrStack.Mode = frame.AddrFrame.Mode = AddrModeFlat;
+    for (int depth = 0; depth < 40; ++depth)
+    {
+        if (! StackWalk64 (IMAGE_FILE_MACHINE_AMD64, process, GetCurrentThread(), &frame, &context, nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr)
+            || frame.AddrPC.Offset == 0)
+            break;
+        alignas (SYMBOL_INFO) char room[sizeof (SYMBOL_INFO) + 512] {};
+        auto* symbol = reinterpret_cast<SYMBOL_INFO*> (room);
+        symbol->SizeOfStruct = sizeof (SYMBOL_INFO);
+        symbol->MaxNameLen = 511;
+        DWORD64 off = 0;
+        const bool named = SymFromAddr (process, frame.AddrPC.Offset, &off, symbol) != 0;
+        IMAGEHLP_LINE64 line {};
+        line.SizeOfStruct = sizeof (line);
+        DWORD lineOff = 0;
+        const bool lined = SymGetLineFromAddr64 (process, frame.AddrPC.Offset, &lineOff, &line) != 0;
+        std::printf ("  %2d %s +0x%llx  rva %llx  %s:%lu\n", depth, named ? symbol->Name : "?", (unsigned long long) off,
+                     (unsigned long long) (frame.AddrPC.Offset - SymGetModuleBase64 (process, frame.AddrPC.Offset)), lined ? line.FileName : "", lined ? line.LineNumber : 0);
+    }
+    std::fflush (stdout);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+
 int main (int argc, char* argv[])
 {
+   #if JUCE_WINDOWS
+    SetUnhandledExceptionFilter (sayWhere);
+   #endif
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     SynthEngine::fixedGridForTests = std::getenv ("SIN_REJILLA") == nullptr;   // SIN_REJILLA: the old control grid, for comparisons
     if (argc < 2)
@@ -685,6 +735,9 @@ int main (int argc, char* argv[])
         return 1;
     }
     Bench b (proc, rate, block);
+    std::unique_ptr<AudioPriority> priority;
+    if (b.paced)
+        priority = std::make_unique<AudioPriority>();
     proc.serviceMessageThread();
     b.set (P::Engine, (float) engine);
     b.set (P::Unison, (float) unison);
@@ -734,6 +787,8 @@ int main (int argc, char* argv[])
         return 0;
     }
     b.run ("1 voice, short", held ({ 60 }, 0.1, 0.4), 12);
+    if (std::getenv ("CPUBENCH_SHORT") != nullptr)      // CPUBENCH_SHORT=1: nothing more (opening and closing, many times)
+        return 0;
     b.run ("1 voice, held 6 s", held ({ 60 }, 0.1, 6.1), 18);
     b.run ("2 voices held 6 s", held ({ 60, 67 }, 0.1, 6.1), 18);
     b.run ("4 voices held 6 s", held ({ 55, 60, 64, 67 }, 0.1, 6.1), 18);

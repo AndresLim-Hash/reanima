@@ -245,6 +245,130 @@ private:
 };
 
 //==============================================================================
+// A blue, B green, C violet, D orange, E teal, F pink: the palette's colours, by day and by night.
+static juce::Colour engineColourFor (int engine)
+{
+    switch (engine)
+    {
+        case 1:  return Theme::good;
+        case 2:  return Theme::violet;
+        case 3:  return Theme::accent2;
+        case 4:  return Theme::teal;
+        case 5:  return Theme::pink;
+        default: return Theme::accent;
+    }
+}
+
+// «Sugerido: C» (23-12-2026): the engine that comes closest to the sample in use, beside the one in use. In its engine's
+// colour while it is another one, and a click sets it; the reason, on hover.
+class NuevaUi::EngineChip : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit EngineChip (ReanimaProcessor& p) : proc (p) { setComponentID ("engineAdvice"); }
+
+    void update()
+    {
+        const auto& advice = proc.engineAdvice();
+        const bool none = proc.getSample() == nullptr, loop = (int) proc.paramValue (P::PlayMode) == P::PlayLoop && ! proc.shotModeOn();
+        const int inUse = (int) proc.paramValue (P::Engine);
+        const juce::String now = none || loop ? P::u8 ("—") : advice.engine >= 0 ? juce::String::charToString ((juce::juce_wchar) ('A' + advice.engine))
+                               : advice.why.isNotEmpty() ? P::u8 ("—") : P::u8 ("…");
+        const bool other = ! none && ! loop && advice.engine >= 0 && advice.engine != inUse;
+        const auto colour = other ? engineColourFor (advice.engine) : Theme::dim;
+        if (now == letter && other == canApply && colour == shownColour && advice.why == reason)
+            return;
+        letter = now;
+        canApply = other;
+        shownColour = colour;
+        reason = advice.why;
+        engine = advice.engine;
+        juce::String tip = P::u8 ("El motor que más se acerca a tu sample. ");
+        if (none)
+            tip << P::u8 ("Carga un sample y aparecerá aquí.");
+        else if (loop)
+            tip << P::u8 ("En LOOP no hay motor que elegir: el bucle se toca tal cual.");
+        else if (reason.isEmpty())
+            tip << P::u8 ("Reanima lo está comparando con los seis motores...");
+        else
+            tip << reason << (other ? P::u8 ("\nClic: poner este motor.") : advice.engine >= 0 ? P::u8 ("\nYa es el que está puesto.") : juce::String());
+        setTooltip (tip);
+        setMouseCursor (other ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        if (canApply)
+        {
+            g.setColour (shownColour.withAlpha (isMouseOver() ? 0.32f : 0.16f));
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (shownColour.withAlpha (0.7f));
+            g.drawRoundedRectangle (r, 5.0f, 1.0f);
+        }
+        g.setColour (shownColour);
+        g.setFont (Theme::font (12.0f, canApply));
+        g.drawFittedText ("Sugerido: " + letter, getLocalBounds().reduced (3, 0), juce::Justification::centred, 1, 0.8f);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (canApply && getLocalBounds().contains (e.getPosition()))
+        {
+            setChoice (proc, P::Engine, engine);
+            update();
+        }
+    }
+
+private:
+    ReanimaProcessor& proc;
+    juce::String letter, reason;
+    juce::Colour shownColour = Theme::dim;
+    bool canApply = false;
+    int engine = -1;
+};
+
+// «Auto», under MOTOR: on, each new sample comes with that engine already set. The user's, for every project.
+class NuevaUi::AutoEngine : public juce::Button
+{
+public:
+    AutoEngine() : juce::Button ("Auto")
+    {
+        setComponentID ("engineAuto");
+        ReanimaProcessor::autoEngine() = PresetBar::settingsFile().getBoolValue ("autoEngine", false);
+        setTooltip (P::u8 ("Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). "
+                           "No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos."));
+        onClick = []
+        {
+            auto& on = ReanimaProcessor::autoEngine();
+            on = ! on.load();
+            PresetBar::settingsFile().setValue ("autoEngine", on.load());
+            PresetBar::settingsFile().saveIfNeeded();
+        };
+    }
+
+    void update()       // (another window's Auto is this one's too)
+    {
+        if (getToggleState() != ReanimaProcessor::autoEngine().load())
+            setToggleState (ReanimaProcessor::autoEngine().load(), juce::dontSendNotification);
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool) override
+    {
+        const bool on = getToggleState();
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (on ? Theme::accent.withAlpha (0.28f) : over ? Theme::panelEdge : Theme::panel);
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (on ? Theme::accent : Theme::panelEdge);
+        g.drawRoundedRectangle (r, 4.0f, 1.0f);
+        g.setColour (on ? Theme::accent : over ? Theme::text : Theme::dim);
+        g.setFont (Theme::font (11.0f, true));
+        g.drawText ("Auto", getLocalBounds(), juce::Justification::centred);
+    }
+};
+
 // TONALIDAD, always in sight: the key in use (the one CHD, the degrees and the notes follow), and a click for a quick
 // menu (where it comes from, the key by hand, SYNC DAW). The whole panel stays in GENERADOR.
 class NuevaUi::KeyChip : public juce::Component, public juce::SettableTooltipClient
@@ -1088,6 +1212,10 @@ NuevaUi::NuevaUi (ReanimaEditor& editor, ReanimaProcessor& p) : ed (editor), pro
     engineChoice = std::make_unique<Choice> (st, P::Engine, false);
     Section::tintWith (*engineChoice, Theme::accent);
     addAndMakeVisible (*engineChoice);
+    engineChip = std::make_unique<EngineChip> (proc);
+    addAndMakeVisible (*engineChip);
+    autoEngine = std::make_unique<AutoEngine>();
+    addAndMakeVisible (*autoEngine);
 
     // the tabs and their pages
     for (int i = 0; i < numPages; ++i)
@@ -1233,6 +1361,8 @@ NuevaUi::NuevaUi (ReanimaEditor& editor, ReanimaProcessor& p) : ed (editor), pro
     setPage (Sonido);
     updateSummaries();
     keyChip->update();
+    engineChip->update();
+    autoEngine->update();
     refresh();
 }
 
@@ -1445,7 +1575,7 @@ std::vector<GuideOverlay::Step> NuevaUi::tourSteps()
         { "Tonalidad", P::u8 ("La tonalidad en uso, siempre a la vista. Un clic para cambiar tónica y escala, SYNC DAW o abrir su panel en GENERADOR."),
           fixed (keyCard), -1 },
         { "El motor", P::u8 ("Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, "
-                             "E · Granular y F · Drone Maker."), fixed (engineCard), -1 } };
+                             "E · Granular y F · Drone Maker. Sugerido dice cuál se acerca más a tu sample, y Auto lo pone solo al cargar."), fixed (engineCard), -1 } };
     steps[2].motto = P::u8 ("Esto es el alma: el sonido que vas a traer de vuelta.");
     steps[4].motto = P::u8 ("El ritual: de qué forma vuelve a la vida.");
 
@@ -1534,7 +1664,7 @@ std::vector<GuideOverlay::Step> NuevaUi::quickSteps()
     doing ("3 · Elige dónde empieza", "En SONIDO, la línea INICIO de la onda marca el punto del sample donde empieza cada nota.", of (&ed.waveform), Sonido,
            "arrastra la pestaña INICIO hasta justo antes del golpe.", "la nota arranca sin el silencio ni el ruido del principio.");
     steps.back().motto = P::u8 ("Preparar el cuerpo: lo que sobra se queda en la tumba.");
-    doing ("4 · Elige el motor", "Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F).", fixed (engineCard), Sonido,
+    doing ("4 · Elige el motor", "Seis formas de rehacer el sample, de la más natural (A) a la más creativa (F). Sugerido, a la derecha, dice cuál se acerca más a tu sample.", fixed (engineCard), Sonido,
            "cambia el motor a D y luego a F y toca la misma nota.", "D conserva el golpe y estira el resto; F lo convierte en un drone continuo.");
     steps.back().motto = P::u8 ("El ritual: de qué forma vuelve a la vida.");
     doing ("5 · Dale forma", "Ataque, Decay, Sustain y Release deciden cómo vive cada nota.", of (ed.ampPanel), Sonido,
@@ -1868,22 +1998,10 @@ void NuevaUi::tick()
         ticks = 0;
         updateSummaries();
         keyChip->update();
+        engineChip->update();
+        autoEngine->update();
         if (lfoTabs->isVisible())
             lfoTabs->update();
-    }
-}
-
-// A blue, B green, C violet, D orange, E teal, F pink: the palette's colours, by day and by night.
-static juce::Colour engineColourFor (int engine)
-{
-    switch (engine)
-    {
-        case 1:  return Theme::good;
-        case 2:  return Theme::violet;
-        case 3:  return Theme::accent2;
-        case 4:  return Theme::teal;
-        case 5:  return Theme::pink;
-        default: return Theme::accent;
     }
 }
 
@@ -1919,7 +2037,7 @@ void NuevaUi::paint (juce::Graphics& g)
         drawCard (g, card);
     g.setColour (engineColour.isTransparent() ? Theme::dim : engineColour.withAlpha (0.85f));
     g.setFont (Theme::caps (11.5f));
-    g.drawText ("MOTOR", engineCard.withWidth (engineLabelWidth).withTrimmedLeft (10), juce::Justification::centredLeft);
+    g.drawText ("MOTOR", engineCard.withWidth (engineLabelWidth).withTrimmedLeft (10).withHeight (22), juce::Justification::centredLeft);
     // the line under the tabs
     g.setColour (Theme::panelEdge);
     g.fillRect (8, pageY - 2, railX - 4 - 16, 1);
@@ -1939,7 +2057,11 @@ void NuevaUi::resized()
     sampleNote.setBounds (card);
 
     keyChip->setBounds (keyCard);
-    engineChoice->setBounds (engineCard.withTrimmedLeft (engineLabelWidth).reduced (6, 7));
+    auto motor = engineCard.withTrimmedLeft (engineLabelWidth).reduced (6, 7);
+    engineChip->setBounds (motor.removeFromRight (78).reduced (0, 2));
+    motor.removeFromRight (5);
+    engineChoice->setBounds (motor);
+    autoEngine->setBounds (engineCard.getX() + 10, engineCard.getY() + 22, 42, 15);
 
     // the tabs (SONIDO has no switch: it is the sound itself)
     const int widths[numPages] = { 206, 238, 220, 206 };

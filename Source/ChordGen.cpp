@@ -328,10 +328,11 @@ void Player::heldAsEvents (juce::MidiBuffer& into) const
         into.addEvent (juce::MidiMessage::noteOn (held[(size_t) i].channel, held[(size_t) i].note, (juce::uint8) held[(size_t) i].velocity), 0);
 }
 
-void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const Settings& s,
-                      int keyRoot, int keyScale) noexcept
+void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const Settings& given,
+                      int keyRoot, int keyScale, const Changes* changes) noexcept
 {
     out.clear();
+    auto s = given;
     const auto press = [&] (int note, int velocity, int channel, bool raw)
     {
         for (int i = 0; i < heldCount; ++i)
@@ -412,10 +413,27 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
     else if (heldCount > 0)
         chordFor (held[(size_t) heldCount - 1], s, 0, out, false);        // the controls moved: the chord follows them
 
+    // The buttons' changes, each at its sample: after what ends there, before what starts there.
+    int next = 0;
+    const auto changeUpTo = [&] (int at, bool starts)
+    {
+        for (; changes != nullptr && next < changes->count; ++next)
+        {
+            const auto& one = changes->list[(size_t) next];
+            if (one.at > at || (one.at == at && ! starts))
+                break;
+            s = one.set;
+            flushPending (one.at, out);
+            if (heldCount > 0)
+                chordFor (held[(size_t) heldCount - 1], s, one.at, out, false);
+        }
+    };
     for (const auto meta : in)
     {
         const auto msg = meta.getMessage();
         const int at = meta.samplePosition;
+        changeUpTo (at, msg.isNoteOn());
+        flushPending (at, out);             // the strum's notes due before it have started, whatever the buffer
         if (msg.isNoteOn())
         {
             press (msg.getNoteNumber(), msg.getVelocity(), msg.getChannel(), false);
@@ -448,6 +466,7 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         else
             out.addEvent (msg, at);
     }
+    changeUpTo (numSamples, true);
     flushPending (numSamples, out);
     now += numSamples;
     publish();
@@ -590,6 +609,8 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             requestExtOn.store (0, std::memory_order_relaxed);
         }
     }
+    start = effective (s);
+    changes.count = 0;
     constexpr std::int16_t button = -2, ended = -3;
     for (const auto meta : in)
     {
@@ -601,7 +622,10 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             if (mapped[(size_t) n] >= 0)                    // the same key again without its end: the note before ends
                 out.addEvent (juce::MidiMessage::noteOff (msg.getChannel(), mapped[(size_t) n]), at);
             else if (mapped[(size_t) n] == button && n != latchKey)
+            {
                 heldAt[(size_t) (n - buttonFirst)] = 0;
+                changes.add (at, effective (s));
+            }
             mapped[(size_t) n] = -1;
             if (! s.on)
             {
@@ -621,6 +645,7 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             {
                 mapped[(size_t) n] = button;
                 press (n - buttonFirst, s, latchParam);
+                changes.add (at, effective (s));
                 continue;
             }
             const int d = degreeNote (n, keyRoot, keyScale);
@@ -642,6 +667,7 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
                 const auto before = effective (s);
                 heldAt[(size_t) (n - buttonFirst)] = 0;
                 const auto after = effective (s);
+                changes.add (at, after);
                 bool changed = before.type != after.type;
                 for (int x = 0; x < numExtButtons; ++x)
                     changed = changed || extOf (before, x) != extOf (after, x);
@@ -660,6 +686,7 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
         {
             mapped.fill (-1);
             heldAt.fill (0);
+            changes.add (at, effective (s));
             out.addEvent (msg, at);
         }
         else

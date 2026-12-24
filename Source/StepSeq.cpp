@@ -509,7 +509,7 @@ void Player::reset() noexcept
     freeBeat = 0.0;
     lastPpqEnd = -1.0;
     arpIndex = 0;
-    lastFired = std::numeric_limits<juce::int64>::min();
+    lastFired = lastStepAt = std::numeric_limits<juce::int64>::min();
     for (auto& s : shownStep)
         s.store (-1, std::memory_order_relaxed);
     heldShown.store (0, std::memory_order_relaxed);
@@ -797,7 +797,23 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
                 lastFired = k;          // long gone (a jump): not played late
                 continue;
             }
-            int offset = juce::jlimit (from, to - 1, from + (int) std::llround ((start - b0) / beatsPerSample));
+            const int due = from + (int) std::llround ((start - b0) / beatsPerSample);
+            if (exactClock && host)
+            {
+                // 23-12-2026, the user: a clip in a loop played, now and then, a note that is not in it. A step on the very
+                // sample where the chord changes is the new chord's: it was played one sample early, with the chord before
+                // (and at the end of a clip, a note more). It waits for the notes of that sample.
+                if (due >= to)
+                    break;
+                // The DAW's loop started again inside the block before: this step already sounded there.
+                if (start < b0 && lastStepAt != std::numeric_limits<juce::int64>::min()
+                    && std::abs (now + due - lastStepAt) <= (juce::int64) (0.001 * rate))
+                {
+                    lastFired = k;
+                    continue;
+                }
+            }
+            int offset = juce::jlimit (from, to - 1, due);
             if (exactClock && ! host)
             {
                 // the step's sample from the clock's start: the same whatever the blocks
@@ -808,6 +824,7 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
             }
             playStep (k, now + offset, stepSamples, s, pattern);
             lastFired = k;
+            lastStepAt = now + offset;
         }
         if (! host)
             freeBeat = b1;
@@ -844,6 +861,10 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
                 anyDown = anyDown || d;
             if (s.latch && ! anyDown)
                 heldCount = 0;              // a new chord after all keys were let go
+            // 23-12-2026: a new chord starts the arpeggio from its first note, also when it follows the one before with no
+            // gap, as in a clip. Before, it went on from where it was, and each pass of the same clip played other notes.
+            if (heldCount == 0 && exactClock)
+                arpIndex = 0;
             physicallyDown[(size_t) note] = true;
             bool known = false;
             for (int i = 0; i < heldCount; ++i)

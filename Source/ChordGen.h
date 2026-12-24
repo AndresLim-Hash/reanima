@@ -74,18 +74,40 @@ Notes intervalsFor (int rootNote, const Settings& s, int keyRoot, int keyScale) 
 void build (int keyNote, const Settings& s, int keyRoot, int keyScale, const Notes& previous, Notes& voices, int& bass,
             Notes* unshifted = nullptr) noexcept;
 
+// The settings within one block (23-12-2026): the keyboard's buttons change them at the sample each one goes down or up.
+// Taken all at once at the block's start, the chord held changed up to a whole buffer early.
+struct Changes
+{
+    struct One { int at = 0; Settings set; };
+    std::array<One, 32> list {};
+    int count = 0;
+    void add (int at, const Settings& set) noexcept
+    {
+        if (count == (int) list.size())
+            --count;                        // no room: the last one stands for the rest
+        list[(size_t) count++] = { at, set };
+    }
+};
+
 class Player
 {
 public:
     void prepare (double sampleRate);
     void reset() noexcept;              // forgets everything (no notes out)
     // Takes the block's MIDI and writes what goes on (cleared first). Off: the MIDI as it came (switching on with keys
-    // down ends them and plays their chord; switching off ends the chord).
+    // down ends them and plays their chord; switching off ends the chord). s: the settings at the block's start.
     void process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const Settings& s,
-                  int keyRoot, int keyScale) noexcept;
+                  int keyRoot, int keyScale, const Changes* changes = nullptr) noexcept;
     // The notes it plays now (for the detector), and the keys held (for ARP · SEQ's hand-over).
     std::array<std::atomic<std::uint64_t>, 2> shown {};
     bool active() const noexcept { return wasOn; }
+    // The DAW starts to play (23-12-2026): with no key down, the first chord does not follow the last one heard before (its
+    // inversion came from it: the same clip, started again, played other notes).
+    void transportStarted() noexcept
+    {
+        if (heldCount == 0)
+            leadFrom = lastVoices = {};
+    }
     Notes sounding() const noexcept;
     // the keys held, as note-ons (their velocity and channel) at the block's start
     void heldAsEvents (juce::MidiBuffer& into) const;
@@ -140,6 +162,9 @@ public:
     void process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const Settings& s, bool latch, int keyRoot, int keyScale) noexcept;
     // the settings with the buttons applied
     Settings effective (const Settings& s) const noexcept;
+    // the same at the start of the block just processed, and how the buttons changed them within it
+    const Settings& atStart() const noexcept { return start; }
+    const Changes& changesNow() const noexcept { return changes; }
 
     // Latch, for the message thread: the type (0 Auto .. 5 Dis, -1 nothing asked) and the extensions asked for
     // (mask of the asked, and their values); requestSeq grows with each press, ackSeq says what was written.
@@ -159,6 +184,8 @@ private:
     int pendType = -1, pendExtMask = 0, pendExtOn = 0, pendLatch = -1;
     unsigned pendSeq = 0;
     int ackedBlocks = 0;
+    Settings start;
+    Changes changes;
     void press (int button, const Settings& s, bool latch) noexcept;
     void publish (const Settings& s) noexcept;
     void ask() noexcept;

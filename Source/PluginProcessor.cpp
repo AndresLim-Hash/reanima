@@ -110,6 +110,7 @@ ReanimaProcessor::ReanimaProcessor()
 
     apvts.addParameterListener (P::defs()[P::Reverse].id, this);
     apvts.addParameterListener (P::defs()[P::Engine].id, this);
+    apvts.addParameterListener (P::defs()[P::NewEngines].id, this);
     apvts.addParameterListener (P::defs()[P::EnvMode].id, this);
     for (auto* param : getParameters())
         param->addListener (this);
@@ -129,17 +130,18 @@ ReanimaProcessor::~ReanimaProcessor()
     // A Rubber Band render still running (seconds on a long loop) is told to give up and waited for here, while the
     // members it writes to still exist: left to the pool's own destructor it was cut after 5 s, or wrote into a
     // processor already half gone (removing the plugin while it rendered).
+    leaving = true;
     diceStop = true;
     dropDice();                             // a roll of the dice under way gives up, and is waited for
     if (diceRunning != nullptr)
         diceRunning->cancel = true;
-    dicePool.removeAllJobs (true, 60000);
+    dicePool.finish();
     rubberCancel = true;
-    rubberPool.removeAllJobs (true, 60000);
+    rubberPool.finish();
     ++shotJob;                              // Trozo ONE SHOT: the slices still being analysed are given up
-    shotPool.removeAllJobs (true, 60000);
+    shotPool.finish();
     ++previewRequest;                       // a preview still being read comes to nothing, and is waited for
-    previewPool.removeAllJobs (true, 10000);
+    previewPool.finish();
     delete rubberDone.exchange (nullptr);
     delete previewMail.exchange (nullptr);
     delete previewTrash.exchange (nullptr);
@@ -147,6 +149,7 @@ ReanimaProcessor::~ReanimaProcessor()
     previewPlaying = nullptr;
     apvts.removeParameterListener (P::defs()[P::Reverse].id, this);
     apvts.removeParameterListener (P::defs()[P::Engine].id, this);
+    apvts.removeParameterListener (P::defs()[P::NewEngines].id, this);
     apvts.removeParameterListener (P::defs()[P::EnvMode].id, this);
     for (auto* param : getParameters())
         param->removeListener (this);
@@ -157,8 +160,11 @@ ReanimaProcessor::~ReanimaProcessor()
         if (upgradeBox->stop != nullptr)
             upgradeBox->stop->store (true);
     }
-    upgrader.removeAllJobs (true, 60000);
-    loader.removeAllJobs (true, 60000);
+    upgrader.finish();
+    if (adviceStop != nullptr)
+        adviceStop->store (true);               // (and so does the engine being looked for)
+    advisor.finish();
+    loader.finish();
     cancelPendingUpdate();
 }
 
@@ -237,6 +243,13 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     if (ownDelayChange)
     {
         ++restartsKept;
+        // 23-12-2026: with the DAW playing a clip, the end of a note that falls while Live restarts the plug-in never comes, and
+        // the note went on over the chords after it. What was down is marked, and ends when the next note comes (tidyNotes).
+        if (wasPlaying)
+            for (auto& channel : hostKeys)
+                for (auto& key : channel)
+                    if (key.down > 0)
+                        key.kept = keysKept = true;
         return;
     }
     preparedRate = sampleRate;
@@ -256,6 +269,12 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     handOverMidi.ensureSize (8192);
     keyHeldVelocity.fill (0);
     calibratedMidi.ensureSize (8192);
+    orderedMidi.ensureSize (8192);
+    hostEvents.reserve (2048);
+    for (auto& channel : hostKeys)
+        channel.fill ({});
+    hostClock = 0;
+    wasPlaying = keysKept = false;
     for (auto& row : snapTo)
         row.fill (-1);
     for (auto& row : snapCount)
@@ -854,7 +873,7 @@ void ReanimaProcessor::serviceShots()
                 replaced.push_back (std::move (shots[(size_t) d.slice]));
             shots[(size_t) d.slice] = std::move (d.data);
         }
-    const bool allEngines = needsAllEngines();
+    const bool allEngines = needsAllEngines(), modern = wantsModern();
 
     const int count = (int) shots.size();
     if (count > 0 && shotModeOn())
@@ -888,7 +907,7 @@ void ReanimaProcessor::serviceShots()
         // the next to analyse, one at a time: the one chosen, then its neighbours
         if (shotRunning.load() == 0)
             for (const int slice : { keep[0], keep[1], keep[2] })
-                if (shots[(size_t) slice] == nullptr || (allEngines && ! shots[(size_t) slice]->forAllEngines))
+                if (shots[(size_t) slice] == nullptr || (allEngines && (! shots[(size_t) slice]->forAllEngines || shots[(size_t) slice]->modern != modern)))
                 {
                     const int job = shotJob.load();
                     const int from = slicePoints[(size_t) slice];
@@ -899,12 +918,13 @@ void ReanimaProcessor::serviceShots()
                     // the sustain sources of engines B, C, D and F (88 % of a copy's time without beds) only when the
                     // engine needs them (13-12-2026): engine A and E play without them
                     ++shotRunning;
-                    shotPool.addJob ([this, job, data, slice, from, to, fadeMs, hold, allEngines]
+                    shotPool.addJob ([this, job, data, slice, from, to, fadeMs, hold, allEngines, modern]
                     {
                         if (shotJob.load() == job)
                         {
                             auto audio = sliceShotAudio (*data, from, to, fadeMs);
-                            auto shot = SampleAnalysis::analyse (audio, data->sampleRate, data->name + P::u8 (" · trozo ") + juce::String (slice + 1), false, allEngines, hold);
+                            const juce::ScopedValueSetter<const std::atomic<bool>*> stop (SampleAnalysis::cancelFlag, &leaving);
+                            auto shot = SampleAnalysis::analyse (audio, data->sampleRate, data->name + P::u8 (" · trozo ") + juce::String (slice + 1), false, allEngines, hold, modern);
                             if (shot != nullptr && shotJob.load() == job)
                             {
                                 const juce::ScopedLock lock (shotLock);
@@ -1607,6 +1627,11 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         panelMidi.addEvents (midi, 0, -1, 0);
         midi.swapWith (panelMidi);
     }
+    tidyNotes (midi, buffer.getNumSamples(), wasPlaying && ! playing,
+               audioParams[(size_t) P::ArpOn] > 0.5f || audioParams[(size_t) P::ChdOn] > 0.5f || arp.active() || chd.active());
+    if (playing && ! wasPlaying)
+        chd.transportStarted();
+    wasPlaying = playing;
     std::array<float, Drone::curvePoints> curve;
     for (size_t i = 0; i < curve.size(); ++i)
         curve[i] = droneCurve[i].load (std::memory_order_relaxed);
@@ -1639,7 +1664,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     auto chdSet = chdSettings (audioParams);
     chdKeys.process (midi, chdKeysMidi, chdSet, audioParams[(size_t) P::ChdButtons] > 0.5f, chdRoot, chdScale);
     midi.swapWith (chdKeysMidi);
-    chdSet = chdKeys.effective (chdSet);
+    chdSet = chdKeys.atStart();             // (and how its buttons change it within the block: changesNow)
     const bool perStep = audioParams[(size_t) P::ChdPerStep] > 0.5f && (audioParams[(size_t) P::ArpOn] > 0.5f || arp.active());
     chdTail.clear();
     bool chdMoved = false;
@@ -1686,7 +1711,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             into = &chdInMidi;
         }
         const bool was = chd.active();
-        chd.process (*into, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale);
+        chd.process (*into, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale, &chdKeys.changesNow());
         if (chdMoved)
         {
             chdPre.addEvents (chdMidi, 0, -1, 0);
@@ -1752,7 +1777,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     arpWasOn = arpOn;
     if (perStep)
     {
-        chd.process (*engineMidi, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale);
+        chd.process (*engineMidi, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale, &chdKeys.changesNow());
         engineMidi = &chdMidi;
     }
     if (! chdTail.isEmpty())
@@ -2206,6 +2231,114 @@ StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p) const n
     s.keyRoot = keyRootNow.load (std::memory_order_relaxed);
     s.keyScale = keyScaleNow.load (std::memory_order_relaxed);
     return s;
+}
+
+// The notes of a clip, as the host gives them (23-12-2026, the user: a clip of chords sounded wrong now and then, and right
+// after stopping and starting it):
+//  - A note that two chords in a row share ends and starts again at the same moment, and each host rounds both on its own:
+//    the end of the old one may come with the start of the new one or a few samples after it. Taken as it came, it ended
+//    both, and the chord lost the notes it shared with the one before. An end within 5 ms of the same note struck again
+//    is the old one's, and goes before the start.
+//  - With ARP · SEQ or CHD, the ends of the other notes too (1 ms): the chord is the new one, not both.
+//  - The notes kept through a restart of the plug-in with the DAW playing (prepareToPlay): their end may have been lost, so
+//    they end with the next note, or when the DAW stops. A key held by hand, alone, goes on.
+// Nothing else moves, no pedal is crossed, and a block with nothing to put right is left as it is.
+void ReanimaProcessor::tidyNotes (juce::MidiBuffer& midi, int numSamples, bool stopped, bool chordsMatter) noexcept
+{
+    const juce::int64 blockAt = hostClock;
+    hostClock += numSamples;
+    if (midi.isEmpty() && ! (stopped && keysKept))
+        return;
+    hostEvents.clear();
+    for (const auto meta : midi)
+    {
+        if (hostEvents.size() == hostEvents.capacity())
+            return;                         // thousands of events in one block: as they came
+        hostEvents.push_back ({ meta.data, meta.numBytes, meta.samplePosition, false });
+    }
+    enum Kind { Start, End, Pedal, Clear, Other };
+    const auto kindOf = [] (const HostEvent& e)
+    {
+        const int status = e.data[0] & 0xf0;
+        if (e.bytes < 3 || status == 0xf0) return (int) Other;
+        if (status == 0x90) return (int) (e.data[2] > 0 ? Start : End);
+        if (status == 0x80) return (int) End;
+        if (status == 0xb0) return (int) (e.data[1] == 64 || e.data[1] == 66 ? Pedal : e.data[1] == 120 || e.data[1] == 123 ? Clear : Other);
+        return (int) Other;
+    };
+    const auto keyOf = [this] (const HostEvent& e) -> HostKey& { return hostKeys[(size_t) (e.data[0] & 0x0f)][(size_t) (e.data[1] & 0x7f)]; };
+    const double rate = std::max (1.0, preparedRate);
+    const int sameNote = (int) (0.005 * rate), otherNote = (int) (0.001 * rate);
+    orderedMidi.clear();
+    bool changed = false;
+    const auto endKept = [&] (int at)
+    {
+        for (int ch = 0; ch < 16; ++ch)
+            for (int n = 0; n < 128; ++n)
+                if (auto& key = hostKeys[(size_t) ch][(size_t) n]; key.kept)
+                {
+                    orderedMidi.addEvent (juce::MidiMessage::noteOff (ch + 1, n), at);
+                    key = {};
+                    changed = true;
+                }
+        keysKept = false;
+    };
+    if (stopped && keysKept)
+        endKept (0);
+    for (size_t k = 0; k < hostEvents.size(); ++k)
+    {
+        const auto e = hostEvents[k];
+        if (e.gone)
+            continue;
+        const int kind = kindOf (e);
+        if (kind == Start)
+        {
+            if (keysKept)
+                endKept (e.at);
+            for (size_t j = k + 1; j < hostEvents.size() && hostEvents[j].at <= e.at + sameNote; ++j)
+            {
+                auto& late = hostEvents[j];
+                const int what = kindOf (late);
+                if (what == Pedal || what == Clear)
+                    break;
+                if (what != End || late.gone || keyOf (late).down == 0)
+                    continue;
+                const bool same = (late.data[0] & 0x0f) == (e.data[0] & 0x0f) && late.data[1] == e.data[1];
+                if (! same && ! (chordsMatter && late.at <= e.at + otherNote))
+                    continue;
+                orderedMidi.addEvent (late.data, late.bytes, e.at);
+                keyOf (late) = {};
+                late.gone = changed = true;
+            }
+            auto& key = keyOf (e);
+            key.down = (std::uint8_t) std::min (100, key.down + 1);
+            key.velocity = e.data[2];
+            key.at = blockAt + e.at;
+            orderedMidi.addEvent (e.data, e.bytes, e.at);
+        }
+        else if (kind == End)
+        {
+            auto& key = keyOf (e);
+            orderedMidi.addEvent (e.data, e.bytes, e.at);
+            // struck again at the end of the block before, and this is the old one's end: the new one starts here
+            if (key.down > 1 && blockAt + e.at - key.at <= sameNote && key.at < blockAt)
+            {
+                orderedMidi.addEvent (juce::MidiMessage::noteOn ((e.data[0] & 0x0f) + 1, e.data[1], (juce::uint8) key.velocity), e.at);
+                key.down = 1;
+                changed = true;
+            }
+            else
+                key = {};
+        }
+        else
+        {
+            if (kind == Clear)
+                hostKeys[(size_t) (e.data[0] & 0x0f)].fill ({});
+            orderedMidi.addEvent (e.data, e.bytes, e.at);
+        }
+    }
+    if (changed)
+        midi.swapWith (orderedMidi);
 }
 
 void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept
@@ -2718,6 +2851,7 @@ bool ReanimaProcessor::loadSampleNow (const juce::File& file)
     load.reverse = false;
     wantedReverse = false;
     load.forAllEngines = needsAllEngines();
+    load.modern = wantsModern();
     sampleFile = file;
     runLoad (load);
     const bool ok = load.data != nullptr;
@@ -2754,9 +2888,17 @@ void ReanimaProcessor::startLoad (Load load)
 {
     demoSettled = true;
     load.id = ++latestLoad;
-    load.forAllEngines = needsAllEngines();
+    load.advise = load.fresh && autoEngine().load();
+    load.forAllEngines = load.advise || needsAllEngines();
+    load.modern = load.fresh || wantsModern();          // (a new sample starts with every control where it starts)
+    load.stop = &leaving;
     analysisOnlyLoad = load.sameSound && ! load.record && ! load.edit && ! load.fresh && ! load.applyDetected && load.audio != nullptr;
     loading = true;
+    if (adviceStop != nullptr && ! load.sameSound)      // the engine of the sample that leaves is no longer looked for
+    {
+        adviceStop->store (true);
+        adviceAsked.reset();
+    }
     wantedReverse = load.reverse;
     {
         const juce::ScopedLock lock (savedLock);
@@ -2812,7 +2954,10 @@ void ReanimaProcessor::runLoad (Load& load, const std::function<bool()>& giveUp)
     const SampleAnalysis::Turn turn (true, giveUp);
     if (! turn.granted())
         return;
-    load.data = SampleAnalysis::analyse (*load.audio, load.rate, load.name, load.reverse, load.forAllEngines);
+    const juce::ScopedValueSetter<const std::atomic<bool>*> stop (SampleAnalysis::cancelFlag, load.stop);
+    load.data = SampleAnalysis::analyse (*load.audio, load.rate, load.name, load.reverse, load.forAllEngines, true, load.modern);
+    if (load.advise && load.data != nullptr && ! load.data->loopInfo.likely)        // (a loop plays without the engine)
+        load.advice = EngineAdvice::of (load.data, [&] { return (giveUp != nullptr && giveUp()) || (load.stop != nullptr && load.stop->load()); });
 }
 
 void ReanimaProcessor::finishLoad (Load& load)
@@ -2895,9 +3040,19 @@ void ReanimaProcessor::finishLoad (Load& load)
         if ((int) paramValue (P::SliceBy) == P::SliceManual)
             setParam (P::SliceBy, (float) P::SliceTransients);
     }
+    // A new sample with a clear note: engine E's grains in phase from the start (Coherente, 23-12-2026; it was off, and
+    // the note came out rough until it was found).
+    if (load.fresh && SynthEngine::clearNote (*load.data))
+        setParam (P::GrainCoherent, 1.0f);
+    if (load.advice.engine >= 0)            // «Auto»
+    {
+        setParam (P::Engine, (float) load.advice.engine);
+        advice = load.advice;
+        adviceOf = adviceAsked = load.data;
+    }
     install (load.data, load.applyDetected, load.sameSound);
     if (! load.data->forAllEngines)
-        upgradeInBackground (load.data, load.audio, load.rate, load.reverse);
+        upgradeInBackground (load.data, load.audio, load.rate, load.reverse, load.modern);
     // A loop the analysis is sure of plays as a loop; in doubt the sample stays a one shot (the choice is the user's).
     if (load.fresh && load.data->loopInfo.likely)
     {
@@ -2947,7 +3102,7 @@ void ReanimaProcessor::finishLoad (Load& load)
 }
 
 void ReanimaProcessor::upgradeInBackground (const std::shared_ptr<SampleData>& analysed, std::shared_ptr<const juce::AudioBuffer<float>> audio,
-                                            double rate, bool reverse)
+                                            double rate, bool reverse, bool modern)
 {
     if (audio == nullptr || analysed == nullptr)
         return;
@@ -2964,8 +3119,8 @@ void ReanimaProcessor::upgradeInBackground (const std::shared_ptr<SampleData>& a
     auto box = upgradeBox;
     const SampleData* forSample = analysed.get();
     const juce::String name = analysed->name;
-    upgrader.removeAllJobs (false, 0);
-    upgrader.addJob ([box, forSample, audio, rate, reverse, name, stop]
+    upgrader.clear();
+    upgrader.addJob ([box, forSample, audio, rate, reverse, modern, name, stop]
     {
         {
             const juce::ScopedLock lock (box->lock);
@@ -2976,7 +3131,7 @@ void ReanimaProcessor::upgradeInBackground (const std::shared_ptr<SampleData>& a
         if (! turn.granted())
             return;
         SampleAnalysis::cancelFlag = stop.get();
-        auto full = SampleAnalysis::analyse (*audio, rate, name, reverse, true);
+        auto full = SampleAnalysis::analyse (*audio, rate, name, reverse, true, true, modern);
         SampleAnalysis::cancelFlag = nullptr;
         const juce::ScopedLock lock (box->lock);
         if (box->owner != nullptr && box->forSample == forSample && full != nullptr)
@@ -3001,6 +3156,51 @@ void ReanimaProcessor::installUpgrade()
     if (full == nullptr || loading.load() || uiSample == nullptr || uiSample.get() != forSample || uiSample->forAllEngines)
         return;
     install (full, false, true);
+}
+
+// Message thread, from the window: the engine that suits the sample in use, worked out once per analysis on a thread of
+// its own at low priority, after the analysis for all engines (which comes by itself in the background).
+const EngineAdvice::Result& ReanimaProcessor::engineAdvice()
+{
+    static const EngineAdvice::Result none;
+    {
+        const juce::ScopedLock lock (adviceLock);
+        if (adviceMail != nullptr)
+        {
+            advice = std::move (adviceMail->result);
+            adviceOf = adviceMail->sample;
+            adviceMail = nullptr;
+        }
+    }
+    if (uiSample == nullptr || loading.load() || ! uiSample->forAllEngines
+        || ((int) paramValue (P::PlayMode) == P::PlayLoop && ! shotModeOn()))
+        return none;
+    if (adviceOf.lock() == uiSample)
+        return advice;
+    if (adviceAsked.lock() != uiSample)
+    {
+        adviceAsked = uiSample;
+        if (adviceStop != nullptr)
+            adviceStop->store (true);           // one for an older sample is no longer wanted
+        adviceStop = std::make_shared<std::atomic<bool>> (false);
+        advisor.clear();
+        advisor.addJob ([this, sample = std::shared_ptr<const SampleData> (uiSample), stop = adviceStop]
+        {
+            const auto giveUp = [&stop] { return stop->load(); };
+            const SampleAnalysis::Turn turn (false, giveUp);
+            if (! turn.granted())
+                return;
+            auto mail = std::make_unique<AdviceMail>();
+            mail->result = EngineAdvice::of (sample, giveUp);
+            mail->sample = sample;
+            if (! giveUp())
+            {
+                const juce::ScopedLock lock (adviceLock);
+                adviceMail = std::move (mail);
+            }
+        });
+    }
+    return none;
 }
 
 juce::String ReanimaProcessor::takeLoadError()
@@ -3989,7 +4189,8 @@ void ReanimaProcessor::handleAsyncUpdate()
     // Reverse needs a new analysis; so does leaving engine A with a sample analysed only for it.
     const bool reverse = paramPtrs[P::Reverse]->load() > 0.5f;
     const bool reversing = wantedReverse != reverse;
-    if (! reversing && (uiSample->forAllEngines || ! needsAllEngines()))
+    // (and so do the engines of now for a sample analysed for those of before, or the other way round)
+    if (! reversing && ((uiSample->forAllEngines && uiSample->modern == wantsModern()) || ! needsAllEngines()))
         return;
 
     Load load;
@@ -4588,17 +4789,18 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
             if (r.arp)    { j.seq = r.arpPattern; j.seqSet = true; }
             if (r.stepFx) { j.step = r.stepFxPattern; j.stepSet = true; }
             const int chosen = (int) get (P::Engine);
-            if (j.shot != nullptr && ! j.shot->forAllEngines && chosen != P::EngineRebuild && chosen != P::EngineGranular)
+            const bool modern = get (P::NewEngines) > 0.5f;
+            if (j.shot != nullptr && (! j.shot->forAllEngines || j.shot->modern != modern) && chosen != P::EngineRebuild && chosen != P::EngineGranular)
             {
-                auto full = SampleAnalysis::analyse (j.shot->audio, j.shot->sampleRate, j.shot->name, false, true, get (P::SliceShotHold) > 0.5f);
+                auto full = SampleAnalysis::analyse (j.shot->audio, j.shot->sampleRate, j.shot->name, false, true, get (P::SliceShotHold) > 0.5f, modern);
                 if (full == nullptr)
                     break;
                 j.shot = std::move (full);
                 setup (r.values, r.fx);
             }
-            if (j.shot == nullptr && ! j.sample->forAllEngines && chosen != P::EngineRebuild && chosen != P::EngineGranular)
+            if (j.shot == nullptr && (! j.sample->forAllEngines || j.sample->modern != modern) && chosen != P::EngineRebuild && chosen != P::EngineGranular)
             {
-                auto full = j.raw != nullptr ? SampleAnalysis::analyse (*j.raw, j.rawRate, j.sample->name, j.reverse, true) : nullptr;
+                auto full = j.raw != nullptr ? SampleAnalysis::analyse (*j.raw, j.rawRate, j.sample->name, j.reverse, true, true, modern) : nullptr;
                 if (full == nullptr)
                     break;
                 j.sample = std::move (full);
@@ -5010,6 +5212,14 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
         automatic.setProperty ("id", P::defs()[P::SampleAuto].id, nullptr);
         automatic.setProperty ("value", presetLoading ? paramValue (P::SampleAuto) : 0.0f, nullptr);
         state.appendChild (automatic, nullptr);
+    }
+    // Saved before the new engines (23-12-2026): a project or a preset of the user's own sounds as it did.
+    if (! state.getChildWithProperty ("id", P::defs()[P::NewEngines].id).isValid())
+    {
+        juce::ValueTree engines ("PARAM");
+        engines.setProperty ("id", P::defs()[P::NewEngines].id, nullptr);
+        engines.setProperty ("value", 0.0f, nullptr);
+        state.appendChild (engines, nullptr);
     }
     apvts.replaceState (state);
     // STEP FX's lanes for the audio thread now (an offline render may start before the timer runs), templates too

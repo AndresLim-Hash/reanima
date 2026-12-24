@@ -7,6 +7,7 @@
 #include "OutputMeasure.h"
 #include "TunerCapture.h"
 #include "SynthEngine.h"
+#include "EngineAdvice.h"
 #include "HitEdits.h"
 #include "KeyDetect.h"
 #include "StepSeq.h"
@@ -17,6 +18,7 @@
 #include "FactoryPresets.h"
 #include "Dice.h"
 #include "Diagnostics.h"
+#include "JobPool.h"
 
 class ReanimaProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,
@@ -76,6 +78,12 @@ public:
     bool sampleIsMissing() const { return uiSample == nullptr && sampleFile != juce::File() && ! sampleFile.existsAsFile(); }
     juce::String sampleFileName() const { return sampleFile.getFileName(); }
     std::shared_ptr<const SampleData> getSample() const { return uiSample; }
+
+    // The engine that suits the sample in use (EngineAdvice, 23-12-2026). Asked for by the window while it is open: the
+    // first time it is worked out in the background, and until then the answer has no engine. None in LOOP either.
+    const EngineAdvice::Result& engineAdvice();
+    // «Auto»: a new sample comes with that engine set. The user's choice, for every project (the window reads and keeps it).
+    static std::atomic<bool>& autoEngine() noexcept { static std::atomic<bool> on { false }; return on; }
     void resetEnvelopeToDetected();
 
 
@@ -382,6 +390,8 @@ private:
         double rate = 44100.0;
         juce::String name;
         bool reverse = false, forAllEngines = true, applyDetected = true;
+        bool modern = true;                                     // the models of the new engines (P::NewEngines)
+        const std::atomic<bool>* stop = nullptr;                // set while it runs: it gives up at its next stage
         bool sameSound = false;                                 // only more analysis of the sample that sounds
         float oldStart = -1.0f;                                 // "Inicio" saved by an earlier version
         bool earlierDetection = false;                          // saved before the attack of a swelling note was read where it settles
@@ -389,6 +399,8 @@ private:
         juce::String encoded;                                   // the audio as saved in a project, to decode
         bool record = false;                                    // a step of the history, made by the user
         bool fresh = false;                                     // a sample the user loaded: a session of its own starts
+        bool advise = false;                                    // «Auto»: with the engine that suits it (advice)
+        EngineAdvice::Result advice;
         Audio before;                                           // ...and what it replaces
         double rateBefore = 44100.0;
         juce::String nameBefore;
@@ -426,6 +438,7 @@ private:
     void encodeInBackground();
 
     bool needsAllEngines() const;
+    bool wantsModern() const { return paramPtrs[P::NewEngines]->load() > 0.5f; }
     void startLoad (Load load);
     static void runLoad (Load& load, const std::function<bool()>& giveUp = nullptr);
     void finishLoad (Load& load);
@@ -447,8 +460,9 @@ private:
     unsigned diceClicks = 0;
     std::atomic<unsigned> diceGeneration { 0 };     // another one: what was being rolled before is dropped
     std::atomic<bool> diceDone { false }, diceStop { false };
+    std::atomic<bool> leaving { false };        // the instance is going: an analysis under way gives up at its next stage
     bool dicePrepared = false;
-    juce::ThreadPool dicePool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima dice") };
+    JobPool dicePool { "Reanima dice" };
     void startFresh();
     void applyLoopGate();
     void setParam (int index, float value);
@@ -617,6 +631,15 @@ private:
     std::atomic<bool> keySnapNow { false };
     std::array<std::array<std::int8_t, 128>, 16> snapTo {};      // -1: not moved
     std::array<std::array<std::uint8_t, 128>, 16> snapCount {};
+    // The notes as the host gives them, put in order before anything reads them (23-12-2026; see tidyNotes)
+    struct HostKey { std::uint8_t down = 0, velocity = 0; bool kept = false; juce::int64 at = 0; };      // down: starts without their end
+    std::array<std::array<HostKey, 128>, 16> hostKeys {};
+    struct HostEvent { const juce::uint8* data; int bytes, at; bool gone; };
+    std::vector<HostEvent> hostEvents;
+    juce::MidiBuffer orderedMidi;
+    juce::int64 hostClock = 0;          // samples since prepareToPlay
+    bool wasPlaying = false, keysKept = false;
+    void tidyNotes (juce::MidiBuffer& midi, int numSamples, bool stopped, bool chordsMatter) noexcept;
     juce::MidiBuffer snapMidi, calibratedMidi;
     // ARP · SEQ switched on or off with keys down (its tab's switch): the keys held are handed over, so no note hangs
     // and none goes silent. Off to on: the notes playing as they came end and the arpeggiator takes the chord; on to
@@ -664,7 +687,7 @@ private:
     float previewVolumeNow = 0.5f;                 // audio thread: glides to previewVolume (no clicks while dragging)
     std::atomic<bool> previewStop { false }, previewOn { false };
     std::atomic<int> previewRequest { 0 }, previewDecoding { 0 };
-    juce::ThreadPool previewPool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima preview") };
+    JobPool previewPool { "Reanima preview" };
     void mixPreview (juce::AudioBuffer<float>& buffer) noexcept;
     void updateSlices();
     int knownEnvMode = P::EnvReshape;   // to tell a switch of the ADSR mode from a restored state
@@ -677,7 +700,7 @@ private:
     // Low priority: the analysis and the encoding always give way to the audio and to the host.
     // LOOP "Rubber Band": the render being made (pool of one thread), the one the engine reads, and the ones it
     // read before, kept a second before they are freed (a block uses one at most).
-    juce::ThreadPool rubberPool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima Rubber Band") };
+    JobPool rubberPool { "Reanima Rubber Band" };
     std::atomic<RubberRender*> rubberDone { nullptr };
     std::atomic<bool> rubberBusy { false };
     std::atomic<bool> rubberCancel { false };      // the processor is going: a render under way gives up
@@ -715,10 +738,8 @@ private:
     std::vector<std::pair<std::shared_ptr<const SampleData>, unsigned>> shotsRetired;
     juce::String shotSource;                        // what the copies were made from (sample, cuts, Thru, Fundido)
     std::atomic<int> shotJob { 0 }, shotRunning { 0 };
-    juce::ThreadPool shotPool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima slices")
-                                                           .withDesiredThreadPriority (juce::Thread::Priority::low) };
-    juce::ThreadPool loader { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima analysis")
-                                                         .withDesiredThreadPriority (juce::Thread::Priority::low) };
+    JobPool shotPool { "Reanima slices", juce::Thread::Priority::low };
+    JobPool loader { "Reanima analysis", juce::Thread::Priority::low };
     std::atomic<int> latestLoad { 0 };
     // 13-12-2026: the analysis for all engines, made in the background as soon as a sample analysed for engine A alone
     // is in, so that the dice and a change of engine find it ready (the first roll of a loop waited 5-13 s for it). On
@@ -735,9 +756,16 @@ private:
         std::shared_ptr<std::atomic<bool>> stop;    // the running job's
     };
     std::shared_ptr<UpgradeBox> upgradeBox = std::make_shared<UpgradeBox>();
-    juce::ThreadPool upgrader { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Reanima all engines")
-                                                           .withDesiredThreadPriority (juce::Thread::Priority::low) };
-    void upgradeInBackground (const std::shared_ptr<SampleData>& analysed, std::shared_ptr<const juce::AudioBuffer<float>> audio, double rate, bool reverse);
+    JobPool upgrader { "Reanima all engines", juce::Thread::Priority::low };
+    // engineAdvice: the sample it is of, the one it was last asked for, and what the thread left.
+    EngineAdvice::Result advice;
+    std::weak_ptr<const SampleData> adviceOf, adviceAsked;
+    struct AdviceMail { std::weak_ptr<const SampleData> sample; EngineAdvice::Result result; };
+    juce::CriticalSection adviceLock;
+    std::unique_ptr<AdviceMail> adviceMail;
+    std::shared_ptr<std::atomic<bool>> adviceStop;
+    JobPool advisor { "Reanima engine advice", juce::Thread::Priority::low };
+    void upgradeInBackground (const std::shared_ptr<SampleData>& analysed, std::shared_ptr<const juce::AudioBuffer<float>> audio, double rate, bool reverse, bool modern);
     void installUpgrade();
     std::atomic<bool> loading { false };
     // The load running only adds the other engines' analysis of the sample that sounds (an engine left A, after the

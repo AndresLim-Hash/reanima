@@ -97,7 +97,7 @@ completo, con seis maneras de rehacerlo.</p>
       valores (la línea «Detectado» encima de la forma de onda los muestra): con el motor A y esos valores, la nota suena exactamente como el archivo.</li>
   <li><strong>Loop o nota.</strong> Busca tempo y golpes. Si está claro que es un loop, pone <span class="ctl">LOOP</span> y lo ajusta al tempo; si hay duda, queda en ONE SHOT.</li>
   <li><strong>Tonalidad y gesto.</strong> Estima su tonalidad (para ARP · SEQ) y qué gesto de instrumento real (<span class="ctl">Mecanismo</span>) le encaja.</li>
-  <li><strong>Modelos de los motores.</strong> Prepara lo que necesitan B, C y D. Mientras tanto la cabecera dice «Analizando…» en rojo y la forma de onda muestra ANALIZANDO en grande; al terminar, el resultado sale en verde.</li>
+  <li><strong>Modelos de los motores.</strong> Prepara lo que necesitan B, C, D y F: sigue los armónicos por todo el sonido y separa la nota, los golpes y el ruido. Mientras tanto la cabecera dice «Analizando…» en rojo y la forma de onda muestra ANALIZANDO en grande; al terminar, el resultado sale en verde.</li>
 </ul>
 <h3>Formatos e instalación</h3>
 <table>
@@ -133,7 +133,7 @@ diseño: todo el esfuerzo está en sacar el mejor instrumento de un solo sonido.
   <li><b class="k">3</b>Cargar un archivo; a la derecha, su nombre y su nota.</li>
   <li><b class="k">4</b>Explorador de samples.</li>
   <li><b class="k">5</b>Snap a C.</li>
-  <li><b class="k">6</b>Motor. A su izquierda, la tonalidad en uso (un clic para cambiarla).</li>
+  <li><b class="k">6</b>Motor, con el que Reanima sugiere para tu sample y <strong>Auto</strong>. A su izquierda, la tonalidad en uso (un clic para cambiarla).</li>
   <li><b class="k">7</b>Las cuatro páginas. Bajo cada nombre, una línea dice sólo lo que está encendido (vacía si no hay nada; «…» si no cabe todo, y la lista entera al pasar el ratón); MOVIMIENTO, GENERADOR y FX llevan su botón de encendido (MATRIZ y STEP FX, el suyo en su título).</li>
   <li><b class="k">8</b>Deshacer y Rehacer; a su derecha, el botón del teclado.</li>
   <li><b class="k">9</b>Ayuda: bienvenida, guía rápida, la guía de cada página y el calibrado del teclado MIDI.</li>
@@ -245,6 +245,28 @@ nueva y vacía empieza con un sample de demostración para practicar.</p>
 <p class="entradilla">El motor decide cómo se rehace el sample. Cambiar de motor no vuelve a cargar nada: la nota que suena termina con
 su motor y las nuevas usan el elegido.</p>
 <!--#svg diagramas/elegir_motor.svg-->
+<h3>El motor sugerido y Auto</h3>
+<p>A la derecha del selector, <span class="ctl">Sugerido</span> dice qué motor se acerca más a tu sample. No es una regla por tipos de
+sonido: Reanima toca una nota larga con los seis motores, en la nota del sample y una quinta más arriba, y la compara con el sample
+(timbre, limpieza, movimiento y principio de la nota). Tarda alrededor de un segundo, en segundo plano. Pasa el ratón por encima para
+leer el motivo; si es otro motor que el que tienes, se enciende con su color y un clic lo pone.</p>
+<ul>
+  <li>Lo más habitual es que sugiera <strong>A</strong>. Si otro motor sólo gana por muy poco, también dice A.</li>
+  <li>Los sonidos que se apagan solos (plucks, percusión) son siempre para A: no hay nota larga que comparar.</li>
+  <li>Es una sugerencia para que suene <em>como el sample</em>. Para transformarlo, el motor es cosa tuya.</li>
+  <li>En LOOP no hay sugerencia: el bucle no pasa por el motor.</li>
+</ul>
+<p><span class="ctl">Auto</span>, bajo la palabra MOTOR, hace que cada sample nuevo que cargues venga ya con ese motor puesto. Viene apagado, y
+vale para todos tus proyectos. No toca los presets, los proyectos guardados ni el sample que ya tienes, y Deshacer lo deshace junto con la carga.</p>
+<h3>Motores nuevos</h3>
+<p>En diciembre de 2026 los motores B, C, D y F se rehicieron: la nota larga es más limpia y conserva el nivel del sample, también en los graves;
+los armónicos se siguen por todo el sonido; y la nota, los golpes y el ruido se tratan por separado. El botón <span class="ctl">Motores nuevos</span>, en el
+título de <span class="tab">MOTOR</span>, elige entre esos y los de antes.</p>
+<ul>
+  <li>Todo lo nuevo lo lleva encendido: samples que cargas, presets de fábrica y tiradas del dado.</li>
+  <li>Los proyectos y presets tuyos guardados antes se abren con él <strong>apagado</strong> y suenan como sonaban. Enciéndelo para oírlos con los de ahora.</li>
+  <li>Al cambiarlo, Reanima vuelve a analizar el sample (ANALIZANDO). Los motores A y E no cambian con él, y por eso no lo enseñan.</li>
+</ul>
 <h3>Qué mandos enseña cada motor</h3>
 <table>
   <thead><tr><th>Mandos del panel MOTOR</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr></thead>
@@ -255,10 +277,13 @@ su motor y las nuevas usan el elegido.</p>
     <tr><td>Respiración · Variación · Inicio · Textura</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Stretch · Aplanar</td><td class="no">—</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Modo sustain · Grano · Spray · Deriva · Fundido · Mezcla · Movimiento</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
-    <tr><td>Gan. trans.</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Vida</td><td class="si">●</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Golpe (en el panel MOTOR)</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Tono · Golpe al transponer</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Ruido</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="si">●</td></tr>
     <tr><td>Transitorio · Parciales · Ruido (C)</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Posición</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="si">●</td></tr>
-    <tr><td>Grano · Densidad · Spray · Coherente · Ritmo · Deriva · Pitch aleat. · Al revés · Ancho granos</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td></tr>
+    <tr><td>Grano · Forma · Densidad · Spray · Coherente · Ritmo · Deriva · Pitch aleat. · Al revés · Ancho granos</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td><td class="no">—</td></tr>
     <tr><td>Estirar · Estéreo · Tamaño FFT · Congelar · panel DRONE MAKER</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">●</td></tr>
     <tr><td>Modo ADSR (panel ENVOLVENTE)</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="si">●</td><td class="no">—</td><td class="no">—</td></tr>
     <tr><td>Golpe (panel ENVOLVENTE)</td><td class="si">●</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
@@ -383,7 +408,7 @@ termine. Al abrir un proyecto el historial empieza de cero. En el editor del sam
 <h2 class="cap" id="motor-a"><span class="n">9</span>Motor A · Reconstrucción</h2>
 <p class="entradilla">El más natural. Toca el sample tal cual y sólo interviene cuando tu envolvente pide algo que el sample no tiene.</p>
 <figure><img src="capturas/recortes/motor_a.png" alt="Panel MOTOR con el motor A" class="oscura" style="width:44%">
-<figcaption><b>MOTOR con el motor A.</b> Warp, Sustain, Reverse, Respiración, Variación, Inicio y Textura.</figcaption></figure>
+<figcaption><b>MOTOR con el motor A.</b> Warp, Sustain, Reverse, Respiración, Vida, Variación, Inicio y Textura.</figcaption></figure>
 <h3>Cómo completa el sample</h3>
 <p>Con los valores detectados y en Remodelar, el motor A reproduce el archivo exactamente. Si pides más (un Sustain más alto que el
 del sample, un decay más largo, Sustain Sostenido), continúa la nota con audio reconstruido a partir del propio sonido, una cama
@@ -391,11 +416,13 @@ que mantiene su timbre. Si pides un ataque más rápido que el del sample, <span
 los agudos del propio sonido.</p>
 <h3>Lo propio del motor A</h3>
 <ul>
+  <li><span class="ctl">Vida</span>: cuánto se mueve la nota mantenida (con Sustain en Sostenido). En el centro, como siempre. A la derecha se mueve como se movía el
+      propio sample, en volumen por zonas y en afinación, cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.</li>
   <li><span class="ctl">Golpe</span> sólo actúa con un Ataque más corto que el detectado.</li>
   <li>En el editor (<span class="tab">Editar</span>), <span class="ctl">Final</span>, los fundidos y el <span class="tab">BUCLE</span> (On, Inicio bucle, Fin bucle, Cruce) actúan con los motores A, B, C y D; en E y F se atenúan (mandan su Posición). En LOOP, INICIO y FINAL son la Ventana.</li>
   <li><span class="ctl">Release</span>: si has cambiado la envolvente, nunca baja de 60 ms, para que el final no golpee.</li>
   <li><span class="ctl">Gesto</span> (TIMBRE) sólo actúa si alargas el Ataque bastante más que el del sample.</li>
-  <li>En la MATRIZ, los destinos Spray, Grano y Transitorio no le afectan.</li>
+  <li>En la MATRIZ, su destino propio es <span class="ctl">Vida (A)</span>; Spray, Grano y Transitorio no le afectan.</li>
 </ul>
 <div class="caja consejo"><span class="et">Cuándo usarlo</span><p>Pianos, plucks, percusión, voces y cualquier sonido que deba seguir sonando a sí mismo.
 Es de los motores que menos CPU gastan (sólo E gasta menos).</p></div>
@@ -404,7 +431,7 @@ mucho más allá de lo que dura el archivo.</p></div>
 
 <h2 class="cap" id="motores-bd"><span class="n">10</span>Motores B · Reenvolvente y D · Híbrido</h2>
 <p class="entradilla">Leen el sample con granos para que siga tu envolvente y, con Sustain Sostenido, pasan a una parte sostenida que no se acaba.
-D conserva además el golpe original.</p>
+D conserva además el golpe original, y reparte el sample en tono, golpe y ruido.</p>
 <figure><img src="capturas/recortes/motor_b.png" alt="Panel MOTOR con el motor B" class="oscura" style="width:62%">
 <figcaption><b>MOTOR con el motor B y Sustain Sostenido.</b></figcaption></figure>
 <h3>Estirar el sample: Stretch y Aplanar</h3>
@@ -423,8 +450,24 @@ volumen del sample antes de aplicar tu envolvente (a 100 % queda plano). Los dos
 </table>
 <p><span class="ctl">Movimiento</span> hace que la parte sostenida cambie de color como lo hacía el sample en ese momento (un piano que se
 oscurece, una cuerda que se abre). Sólo cambia el timbre, nunca el volumen.</p>
-<h3>El golpe del motor D</h3>
-<p>D mezcla al principio de la nota el golpe original del sample. <span class="ctl">Gan. trans.</span> sube o baja ese golpe.</p>
+<h3>Motor D: tono, golpe y ruido</h3>
+<figure><img src="capturas/recortes/motor_d.png" alt="Panel MOTOR con el motor D" class="oscura" style="width:62%">
+<figcaption><b>MOTOR con el motor D.</b> Tono, Golpe, Ruido y Golpe al transponer.</figcaption></figure>
+<p>D separa el sample en tres partes, cada una con su volumen en dB. Con las tres a 0 dB suena el sample, y al mínimo cada una desaparece.</p>
+<table class="ref">
+  <thead><tr><th>Mando</th><th>Qué lleva</th></tr></thead>
+  <tbody>
+    <tr><td>Tono</td><td>Lo que tiene nota: la cuerda, la voz, el cuerpo del sinte.</td></tr>
+    <tr><td>Golpe</td><td>Lo que golpea: el macillo, la púa, cada ataque que tenga el sample. No se estira ni se repite.</td></tr>
+    <tr><td>Ruido</td><td>El aire, el roce y el soplido.</td></tr>
+    <tr><td>Golpe al transponer</td><td><strong>Sigue la nota</strong>: el golpe sube y se acorta con ella, como en un sampler clásico. <strong>Tono original</strong>: suena igual en todo el
+        teclado y sólo cambia la nota.</td></tr>
+  </tbody>
+</table>
+<p>Si tu sample no golpea (un pad, un coro), Golpe y Golpe al transponer aparecen atenuados. Con samples de más de 30 segundos y con Motores nuevos
+apagado no hay separación: sólo actúa Golpe, sobre el principio de la nota.</p>
+<div class="caja prueba"><span class="et">Prueba esto</span><p>Un piano, motor D, Tono al mínimo: quedan sólo el macillo y el roce de las cuerdas. Vuelve a subir Tono y baja Golpe:
+la nota entra como si alguien la acariciara.</p></div>
 <div class="caja atencion"><span class="et">Natural frente a Sostenido</span><p>Con Sustain Natural (el valor de serie), la nota de B y D cae como el sample y nunca entra en la parte sostenida:
 Modo sustain aparece atenuado y Spray, Deriva, Fundido, Mezcla y Movimiento apenas cambian el sonido. Para oírlos, pon Sustain en Sostenido.</p></div>
 <div class="caja consejo"><span class="et">Cuándo usarlos</span><p>B para pads y notas largas desde sonidos cortos; D para pianos, guitarras y percusión afinada
@@ -434,14 +477,14 @@ que deben sostenerse sin perder el ataque.</p></div>
 <p class="entradilla">Rehace el sonido con una suma de senos (los parciales) y una parte de ruido, más el golpe original al principio.</p>
 <figure><img src="capturas/recortes/motor_c.png" alt="Panel MOTOR con el motor C" class="oscura" style="width:62%"></figure>
 <ul>
-  <li><span class="ctl">Parciales</span> (4 a 128): cuántos senos. Menos suena más simple y gasta menos CPU.</li>
+  <li><span class="ctl">Parciales</span> (4 a 128, de serie todos): cuántos senos. Menos suena más simple y gasta menos CPU.</li>
   <li><span class="ctl">Ruido (C)</span>: el volumen de la parte de ruido (aire, roce, soplido).</li>
-  <li><span class="ctl">Transitorio</span> y <span class="ctl">Gan. trans.</span>: cuánto dura y cuánto suena el golpe original antes de los senos.</li>
+  <li><span class="ctl">Transitorio</span> y <span class="ctl">Golpe</span>: cuánto dura y cuánto suena el golpe original antes de los senos.</li>
   <li><span class="ctl">Stretch</span> y <span class="ctl">Aplanar</span> funcionan como en B y D.</li>
 </ul>
 <p>Cada parcial tiene su propia envolvente, así que el timbre evoluciona como en el original; Brillo y Apagado actúan sobre cada parcial.</p>
 <div class="caja consejo"><span class="et">Cuándo usarlo</span><p>Notas limpias e infinitas, sonidos más sintéticos o «de cristal», y para quitar el ruido de una grabación
-(baja Ruido). Es de los motores que más CPU gastan con muchas notas: baja Parciales si hace falta.</p></div>
+(baja Ruido). Va muy bien con bajos y 808 de nota clara, que mantiene más limpios que ningún otro.</p></div>
 
 <h2 class="cap" id="remodelar"><span class="n">12</span>Sustain y Modo ADSR: Remodelar frente a Sintetizador</h2>
 <p class="entradilla">Dos decisiones distintas que suelen confundirse: si la nota se mantiene (Sustain) y cómo interpreta tu ADSR el sample (Modo ADSR).</p>
@@ -610,9 +653,9 @@ y asígnalos en el DAW a tu controlador o automatízalos.</p>
 cualquier fuente puede llevar sus dos ejes.</p>
 <h3>Destinos más allá de la voz</h3>
 <p>Al final de la lista de destinos están también: <span class="ctl">Dry/Wet filtro</span>, <span class="ctl">Env 2 → filtro</span>,
-<span class="ctl">Vel. LFO 3</span>, las texturas de los motores B a F (<span class="ctl">Densidad granos</span>, <span class="ctl">Pitch aleat.</span>,
+<span class="ctl">Vel. LFO 3</span>, las texturas de los motores (<span class="ctl">Densidad granos</span>, <span class="ctl">Pitch aleat.</span>,
 <span class="ctl">Ancho granos</span>, <span class="ctl">Movimiento</span>, <span class="ctl">Mezcla gran.</span>, <span class="ctl">Ruido (C)</span>,
-<span class="ctl">Armónicos (F)</span>, <span class="ctl">Tono/ruido (F)</span>, <span class="ctl">Estéreo (F)</span>; nada del motor A),
+<span class="ctl">Armónicos (F)</span>, <span class="ctl">Tono/ruido (F)</span>, <span class="ctl">Estéreo (F)</span>, <span class="ctl">Vida (A)</span>, <span class="ctl">Forma grano (E)</span>, <span class="ctl">Tono (D)</span>, <span class="ctl">Ruido (D, F)</span>),
 los niveles y envíos de FX (<span class="ctl">FX Main nivel</span>, <span class="ctl">Envío Bus 1</span>, <span class="ctl">Envío Bus 2</span>, <span class="ctl">Nivel Bus 1</span>, <span class="ctl">Nivel Bus 2</span>),
 <span class="ctl">ARP Gate</span>, <span class="ctl">ARP Swing</span>, <span class="ctl">ARP Densidad</span>, <span class="ctl">MASTER Amount</span>
 y <span class="ctl">MASTER Character</span>. Al 100 % recorren todo su mando (las velocidades y la densidad de granos, ×16 arriba o abajo).
@@ -815,11 +858,12 @@ de B y D, y <span class="ctl">Textura</span> en A-D.</p>
   <tbody>
     <tr><td>Posición</td><td>De qué punto del sample salen los granos (la zona GRANULAR de la onda).</td><td class="donde">donde el sonido es estable</td></tr>
     <tr><td>Grano</td><td>Duración de cada grano: corto, granulado; largo, suave.</td><td class="donde">80 ms</td></tr>
+    <tr><td>Forma</td><td>El dibujo de cada grano: a la izquierda redondo, una nube más lisa; a la derecha golpea y se apaga, como una cuerda pulsada. No cambia el volumen.</td><td class="donde">0 (la de siempre)</td></tr>
     <tr><td>Densidad</td><td>Granos por segundo: partículas sueltas o nube continua.</td><td class="donde">30 /s</td></tr>
     <tr><td>Spray</td><td>Dispersión alrededor de Posición.</td><td class="donde">30 %</td></tr>
     <tr><td>Deriva</td><td>Si la nube avanza por el sample (+), retrocede (-) o se queda (0).</td><td class="donde">0</td></tr>
     <tr><td>Pitch aleat. · Al revés · Ancho granos</td><td>Desafinación al azar, granos invertidos y reparto estéreo.</td><td class="donde">0 · 0 · 50 %</td></tr>
-    <tr><td>Coherente</td><td>Granos en fase con la nota: limpio y afinado, menos nube. Para bajos y notas.</td><td class="donde">apagado</td></tr>
+    <tr><td>Coherente</td><td>Granos en fase con la nota: limpio y afinado, menos nube. Para bajos y notas.</td><td class="donde">se enciende solo al cargar un sample de nota clara</td></tr>
     <tr><td>Ritmo</td><td>Granos a tempo (1/4 a 1/32, con tresillos) en vez de según Densidad.</td><td class="donde">Libre</td></tr>
   </tbody>
 </table>
@@ -840,6 +884,7 @@ que respira. Recuerda: sólo con Sustain Sostenido. <strong>Freeze</strong> suen
   <li><span class="ctl">Estirar</span>: de x1 a x1000 más despacio; a x1000 un segundo dura más de un cuarto de hora. <span class="ctl">Congelar</span> detiene la lectura.</li>
   <li><span class="ctl">Tamaño FFT</span>: trozos pequeños conservan movimiento y suenan ásperos; grandes, lisos (a 96 kHz o más, el mayor se limita a 0,7 s).</li>
   <li><span class="ctl">Estéreo</span>: a 0 compatible con mono; a 100 % muy ancho.</li>
+  <li><span class="ctl">Ruido</span>: el volumen del aire y el roce del sample, que se estiran aparte para que sigan siendo aire y no silbidos. A 0 dB, como en el sample.</li>
 </ul>
 <h3>El espectro (panel DRONE MAKER)</h3>
 <table class="ref">
@@ -854,7 +899,7 @@ que respira. Recuerda: sólo con Sustain Sostenido. <strong>Freeze</strong> suen
     <tr><td>Filtro dibujado</td><td>Una curva que dibujas con el ratón, de 20 Hz a 20 kHz.</td></tr>
   </tbody>
 </table>
-<div class="caja limite"><span class="et">CPU</span><p>Con muchas notas, F es, tras C, el motor que más CPU pide. Su coste depende del número de notas y del Tamaño FFT, no de Estirar (x1000 cuesta lo mismo que x8). Con
+<div class="caja limite"><span class="et">CPU</span><p>Con muchas notas, F pide bastante CPU, sobre todo al empezar un acorde. Su coste depende del número de notas y del Tamaño FFT, no de Estirar (x1000 cuesta lo mismo que x8). Con
 8 notas a la vez y buffers grandes, el arranque del acorde es el momento más exigente.</p></div>
 <div class="caja prueba"><span class="et">Prueba esto</span><p>Un ruido de viento, motor F, Armónicos 100 %, Estirar x50 y un acorde: el viento se convierte en un coro afinado.</p></div>
 
@@ -981,20 +1026,20 @@ Sin señal lateral, el sonido pasa igual.</p>
 <table>
   <thead><tr><th>Motor</th><th>4 notas largas</th><th>Acordes de 0,5 s</th><th>32 notas a la vez</th><th>Peor bloque (32 notas)</th></tr></thead>
   <tbody>
-    <tr><td class="m">E · Granular</td><td>3,0 %</td><td>13,4 %</td><td>13,9 %</td><td>21 %</td></tr>
-    <tr><td class="m">A · Reconstrucción</td><td>4,1 %</td><td>20,0 %</td><td>22,4 %</td><td>37 %</td></tr>
-    <tr><td class="m">B · Reenvolvente</td><td>4,5 %</td><td>26,6 %</td><td>27,8 %</td><td>46 %</td></tr>
-    <tr><td class="m">D · Híbrido</td><td>5,1 %</td><td>26,2 %</td><td>28,1 %</td><td>39 %</td></tr>
-    <tr><td class="m">F · Drone Maker</td><td>5,3 %</td><td>33,3 %</td><td>35,1 %</td><td>74 %</td></tr>
-    <tr><td class="m">C · Resíntesis</td><td>7,1 %</td><td>43,3 %</td><td>46,8 %</td><td>110 %</td></tr>
+    <tr><td class="m">E · Granular</td><td>2,4 %</td><td>12,8 %</td><td>14,0 %</td><td>24 %</td></tr>
+    <tr><td class="m">A · Reconstrucción</td><td>3,4 %</td><td>21,0 %</td><td>23,1 %</td><td>38 %</td></tr>
+    <tr><td class="m">B · Reenvolvente</td><td>4,4 %</td><td>25,0 %</td><td>26,7 %</td><td>32 %</td></tr>
+    <tr><td class="m">F · Drone Maker</td><td>4,9 %</td><td>27,1 %</td><td>30,6 %</td><td>71 %</td></tr>
+    <tr><td class="m">D · Híbrido</td><td>5,2 %</td><td>39,0 %</td><td>38,4 %</td><td>51 %</td></tr>
+    <tr><td class="m">C · Resíntesis</td><td>4,6 %</td><td>38,7 %</td><td>40,0 %</td><td>91 %</td></tr>
   </tbody>
 </table>
 <p style="font-size:8pt;color:var(--ink-soft)">Carga media del hilo de audio respecto al tiempo real de cada bloque (100 % = no llega a tiempo), con
-<code>ReanimaCpuBench suite</code> el 30-11-2026: 48 kHz, buffer de 64 muestras, una nota de cello, cada motor con sus valores de serie, sin filtro ni efectos.
-Equipo de pruebas: Intel Core de 11.ª generación (muestra de ingeniería a 2,6-3,1 GHz). Datos: research/manual_2026-11-30.</p>
+<code>ReanimaCpuBench suite</code> el 23-12-2026: 48 kHz, buffer de 64 muestras, una nota de cello, cada motor con sus valores de serie, sin filtro ni efectos; la menor de dos pasadas.
+Equipo de pruebas: Intel Core de 11.ª generación (muestra de ingeniería a 2,6-3,1 GHz). Datos: research/motores_2026-12-23.</p>
 <ul>
-  <li>Con 4 notas todos los motores van holgados. Con muchas notas, <strong>C</strong> y <strong>F</strong> son los que más piden: con 32 notas y buffer de 64, el motor C tuvo
-      3 bloques de 6000 por encima del 100 % (un posible clic). Con C y muchas notas, un buffer de 128 da margen.</li>
+  <li>Con 4 notas todos los motores van holgados. Con muchas notas, <strong>C</strong> y <strong>D</strong> son los que más piden: con 32 notas y buffer de 64, en una de las dos pasadas el motor C tuvo
+      3 bloques por encima del 100 % (un posible clic). Con muchas notas, un buffer de 128 da margen.</li>
   <li>El filtro, las Voces de unison y los efectos se suman a estas cifras.</li>
 </ul>
 <div class="caja consejo"><span class="et">El buffer no cambia el sonido</span><p>Reanima calcula sus controles en una rejilla fija de 32 muestras contada
@@ -1033,7 +1078,9 @@ True Peak y la válvula encendidos:</p>
     <tr><td>Modo sustain no cambia nada</td><td>Sustain está en Natural: pon Sostenido (motores B y D).</td></tr>
     <tr><td>No veo Modo ADSR</td><td>Motores E y F: no lo usan. En LOOP aparece atenuado.</td></tr>
     <tr><td>Drive del filtro no hace nada</td><td>Circuito Clean: elige OSR, MS2, SMP o PRD.</td></tr>
-    <tr><td>Golpe no actúa</td><td>Sólo motor A y con un Ataque más corto que el detectado.</td></tr>
+    <tr><td>Golpe no actúa</td><td>El de ENVOLVENTE, sólo en el motor A y con un Ataque más corto que el detectado. El del panel MOTOR (C y D), atenuado si el sample no golpea.</td></tr>
+    <tr><td>Un proyecto antiguo no suena como el mismo sample cargado ahora</td><td>Lleva los motores de antes: enciende Motores nuevos en el título de MOTOR (B, C, D y F).</td></tr>
+    <tr><td>Cargar un sample tarda más que antes</td><td>Auto está encendido: compara los seis motores antes de mostrarlo. Apágalo bajo la palabra MOTOR.</td></tr>
     <tr><td>El teclado suena desafinado respecto al proyecto</td><td>Activa Snap a C o corrige con Transponer y Fino.</td></tr>
     <tr><td>Tonos suena como Textura</td><td>El menú dice «Tonos → Textura»: el sample es un acorde o no tiene tono estable.</td></tr>
     <tr><td>El loop va al doble o a la mitad de tempo</td><td>Corrige Duración o BPM original.</td></tr>

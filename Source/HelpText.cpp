@@ -3,7 +3,7 @@
 
 // The tooltips (30-11-2026 review). One voice for all of them:
 // - what the control does, what it changes in the sound and, where it helps, when to use it; two or three sentences;
-// - the names as they are on screen (Sustain Sostenido, Ataque, Gan. trans....);
+// - the names as they are on screen (Sustain Sostenido, Ataque, Golpe...);
 // - where a control only acts in some engines or modes, the last line says so ("Motores B y D, con Sustain
 //   Sostenido."), always in those words;
 // - nothing the code does not do. The manuals (docs/manual) go deeper and cite these texts; the map of which text
@@ -47,8 +47,16 @@ const char* controlHelp (int index)
                                    "Motores A, B, C y D, con Sustain Sostenido o Modo ADSR Sintetizador.";
         case TransientMs:   return "Cuánto dura el golpe original que se conserva al principio de la nota, antes de los senos.\n"
                                    "Motor C.";
-        case TransientGain: return "Volumen del golpe original del principio de la nota: súbelo para más pegada, bájalo para una entrada más suave.\n"
+        case TransientGain: return "Golpe: el volumen de lo que golpea en el sample (el macillo, la púa, el ataque). Súbelo para más pegada, bájalo para una "
+                                   "entrada más suave. En el motor D son todos los golpes del sample, y al mínimo desaparecen; en el C, el principio de la nota.\n"
                                    "Motores C y D.";
+        case ToneGain:      return "Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.\n"
+                                   "Motor D.";
+        case AirGain:       return "Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.\n"
+                                   "Motores D y F.";
+        case HitPitch:      return "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. "
+                                   "Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\n"
+                                   "Motor D. Atenuado si el sample no tiene golpes.";
         case StartPos:      return "Dónde empieza a sonar la nota dentro del sample. También se arrastra la línea INICIO de la forma de onda. "
                                    "Pásalo del golpe para quitarle el ataque a un sonido.";
         case Reverse:       return "Toca el sample al revés. Reanima vuelve a analizarlo y pone la envolvente en los valores detectados.";
@@ -93,10 +101,19 @@ const char* controlHelp (int index)
                                    "Motor E.";
         case GrainReverse:  return "Al revés: qué parte de los granos suena al revés.\n"
                                    "Motor E.";
+        case BedLife:       return "Vida: cuánto se mueve la nota mantenida. En el centro, como siempre. A la derecha se mueve como se movía el propio sample "
+                                   "(su volumen por zonas y su afinación), cada vez más y sin repetirse; a la izquierda, más quieta. No cambia el volumen de la nota.\n"
+                                   "Motor A.";
+        case GrainShape:    return "Forma: la forma de cada grano. En el centro, la de siempre. A la izquierda, granos redondos y una nube más lisa; a la derecha, "
+                                   "granos que golpean y se apagan, como una cuerda pulsada. No cambia el volumen de la nube.\n"
+                                   "Motor E.";
+        case NewEngines:    return "Motores nuevos: los motores B, C, D y F como se hacen desde diciembre de 2026 (la nota larga más limpia, los armónicos "
+                                   "seguidos por todo el sonido, el tono, el golpe y el ruido por separado). Los proyectos y presets guardados antes se abren con esto apagado y suenan como sonaban: enciéndelo para oírlos con los de ahora.";
         case GrainWidth:    return "Ancho granos: cuánto se reparten los granos por el estéreo.\n"
                                    "Motor E.";
         case GrainCoherent: return "Coloca los granos a un número entero de periodos de la nota, para que se sumen en fase: la nota suena entera y limpia "
-                                   "(un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés.\n"
+                                   "(un bajo deja de sonar a ruido) a cambio de menos nube. Necesita un sample con nota; no afecta a los granos con Pitch aleat. o Al revés. "
+                                   "Al cargar un sample con una nota clara se enciende solo.\n"
                                    "Motor E.";
         case GrainSync:     return "Ritmo: los granos nacen a tempo del DAW (1/4, 1/8, tresillos...) en lugar de según la Densidad. "
                                    "Libre: según la Densidad, con algo de azar.\n"

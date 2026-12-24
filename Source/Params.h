@@ -135,6 +135,14 @@ enum Id : int
     // 22-12-2026: Auto Gain, every sample at one loudness: Apagado (as before), Sample (one gain for all of it) or Por
     // trozo (in LOOP · Slice and Trozo ONE SHOT, each slice its own). A fixed gain per note, measured by the analysis.
     SampleAuto,
+    // 23-12-2026: engine A's Vida (how much the held note moves: 0 as before, left stiller, right as the sample itself
+    // moves and more) and engine E's Forma (the grain's shape: 0 as before, left rounder, right percussive).
+    BedLife, GrainShape,
+    // 23-12-2026: engines B, C, D and F as they are made now (on: every new sound) or as they were (what was saved before).
+    NewEngines,
+    // 23-12-2026: engine D's three parts, each at its own level: Tono, Golpe (TransientGain) and Ruido (engine F's too), and
+    // whether the hit follows the note or keeps the pitch it has in the sample.
+    ToneGain, AirGain, HitPitch,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase
@@ -169,6 +177,7 @@ enum AutoGainMode { AutoGainOff, AutoGainSample, AutoGainSlice };
 enum SustainTypeId { SustainNatural, SustainHold };
 enum SustainModeId { SustainLoop, SustainGranular, SustainFreeze };
 enum EnvModeId { EnvReshape, EnvSynth };
+enum HitPitchId { HitFollows, HitKeeps };
 enum WarpModeId { WarpRepitch, WarpTones, WarpTexture };
 enum PlayModeId { PlayOneShot, PlayLoop };
 // 2 was Tonal (overlapping grains) up to 0.9.5: measured, its grains beat against each other (the peaks of a
@@ -211,6 +220,10 @@ enum ModDest
     // Amount and Character.
     DstFxMain, DstBus1Send, DstBus2Send, DstBus1Level, DstBus2Level, DstArpGate, DstArpSwing, DstArpDensity,
     DstMstAmount, DstMstCharacter,
+    // 23-12-2026, in each voice: engine A's Vida, engine E's Forma.
+    DstLife, DstGrainShape,
+    // engine D's Tono and Ruido (Ruido in F too).
+    DstToneGain, DstAirGain,
     NumDests
 };
 

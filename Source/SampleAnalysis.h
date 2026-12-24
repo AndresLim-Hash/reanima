@@ -37,11 +37,15 @@ struct SampleData
     float autoGainFor (int from, int to) const noexcept;
     bool reversed = false;
     bool forAllEngines = false;         // has the models of engines B, C and D too
+    // Those models as the new engines make them (23-12-2026, see Modern.h). Projects and presets saved before keep the
+    // ones they had, and sound the same.
+    bool modern = false;
 
     // Envelope (RMS, normalised so the peak is 1) at envHop resolution.
     std::vector<float> env;
     int envHop = 64;
     float peakRms = 1.0f;
+    std::vector<float> steady;          // the same over at least two cycles of the note (modern; see Modern::steadyLevel)
 
     // Landmarks, in samples.
     double onset = 0, peak = 0, knee = 0, sustainPos = 0, usableEnd = 0;
@@ -130,6 +134,22 @@ struct SampleData
         std::vector<float> decayDbPerSec;       // per partial, natural decay of its tail
         std::array<float, numBands + 1> bandEdges {};
         std::vector<float> noise;               // [frame * numBands + b], per-bin RMS magnitude
+        int wholeFrame = 0;                     // tracked: the last frame measured whole (the later ones follow from it)
+        // tracked: the places of what is not a tone (the peaks of a hit, a breath, a consonant). They play while the sample
+        // does; in a note held on, or past the end, frozen they would ring: what they had goes to the noise (noiseHeld).
+        // 2: half a tone (a chorus beating); it goes to the noise too, but what Ruido takes away of it is held as a tone.
+        std::vector<char> loose;
+        std::vector<float> noiseHeld;
+        // tracked: what a held note rests on, at the sustain point [0] and past the end [1]: each partial's own mean around
+        // there, not the instant it is stopped at (a partial in a dip of its beating, a vibrato at the top of its swing).
+        struct Rest
+        {
+            std::vector<float> amp, freq;
+            std::array<float, numBands> noise {};
+        };
+        std::array<Rest, 2> rest;
+        bool tracked = false;                   // followed through the whole sound (Modern::trackPartials): in order of
+                                                // weight, not of frequency
 
         // A sound whose two sides differ (two detuned voices, a wide pad, a stereo recording): the partials of each
         // side measured apart and played on it alone (pan -1 left, +1 right), the noise their mean. One model for
@@ -169,9 +189,53 @@ struct SampleData
         double start = 0, end = 0;
         float model = 1.0f, env = 1.0f;     // detected model and measured envelope over the region
         float level = 1.0f;                 // RMS of the loop, against the loudest part of the sample
+        double period = 0;                  // the exact one the loop repeats with (modern; 0: no note)
+        // The new engines, where the grains read the loop: around its middle. Its first moments are a blend of its two ends, up
+        // to 1.5 s apart in the sound: the grains took from both, and the voices of a held chord, apart by then, met as noise.
+        // -1: as before (the engines of then, and a sound that comes and goes).
+        double middle = -1.0;
     };
 
     SustainSource early, late;
+
+    // The new engines D and F (Parts.h): the sample in three, which add up to it. Empty: not taken apart (the engines of
+    // before, or a file of more than Parts::longest seconds).
+    struct Parts
+    {
+        juce::AudioBuffer<float> tone, hit, air;
+        bool valid() const noexcept { return tone.getNumSamples() > 0; }
+
+        // Where one strike ends and the next begins (samples; the first 0, the last past the end): engine D plays each whole,
+        // at its own speed, however the note is stretched.
+        // rises: where in each it is loudest: the moment that has to fall in its place.
+        std::vector<double> cuts, rises;
+        bool struck = false;            // there is something to hear in them (their peak less than 22 dB under the sample's)
+
+        // What a held note goes on with in engine D (0: Sostenido, 1: the end of the sample): the notes alone, looped or
+        // frozen as SustainSource's, and the breath as a steady noise of its colour, which never comes round.
+        struct Held
+        {
+            juce::AudioBuffer<float> loop, freeze, air;     // air empty: none to speak of
+            double period = 0, middle = -1.0;
+            bool strikes = false;       // there are strikes in what is held: they go on too
+        };
+        std::array<Held, 2> held;
+
+        // The colour of what is not a note (breath and strikes) along the sample, for engine F: the power per sample of each
+        // band and channel, summed from the start (the mean of any stretch is a subtraction).
+        static constexpr int airBands = 48, airPerOctave = 5;
+        static constexpr float airLowest = 30.0f;           // band b centred on airLowest * 2^(b / airPerOctave)
+        int airHop = 512, airFrames = 0;
+        std::vector<double> airSum;                         // [(frame * airBands + b) * 2 + channel], airFrames + 1 rows
+        float airPower (int b, int ch, double from, double to) const noexcept
+        {
+            const int f0 = std::clamp ((int) std::floor (from / airHop + 0.5), 0, std::max (0, airFrames - 1));
+            const int f1 = std::clamp ((int) std::floor (to / airHop + 0.5), f0 + 1, std::max (f0 + 1, airFrames));
+            const auto at = [&] (int f) { return airSum[((size_t) f * airBands + (size_t) b) * 2 + (size_t) ch]; };
+            return (float) std::max (0.0, (at (f1) - at (f0)) / (f1 - f0));
+        }
+    };
+    Parts parts;
 
     // The colour of the sound as it goes, for Movimiento in engines B and D: its power in octave bands, frame by
     // frame, and the colour of each sustain source (all in dB). A sustain source is one moment of the sound held;
@@ -210,6 +274,24 @@ struct SampleData
     double bedStart = 0, bedEnd = 0;
     double period = 0.0;                    // samples per cycle when pitched, else 0
 
+    // Vida, engine A (23-12-2026, see Life.h): how the held part of the sample moves, and how the bed does.
+    struct Life
+    {
+        static constexpr int bands = 4;         // under 300 Hz, to 1.2 kHz, to 4 kHz, over it
+        int hop = 480, frames = 0, bedFrames = 0;
+        std::vector<float> db, cents;           // the sample: [frame * bands + b] dB, [frame] cents (empty without a note)
+        std::vector<float> bedDb, bedCents;     // the bed, round its loop: frame f starts at f * hop
+        // At full Vida: what the sample's movement is multiplied by in each band, so that it is heard in a sample that
+        // hardly moves and does not tear one that moves a lot; what is added by chance (dB, cents) where it does not move
+        // at all; and what keeps each band's level the same at 0, 25, 50, 75 and 100 %.
+        std::array<float, bands> scale {}, madeUp {};
+        std::array<std::array<float, bands>, 5> even {};
+        float centsScale = 0.0f, centsMadeUp = 0.0f;
+        float swing = 0.0f, sway = 0.0f;        // how much the sample moves (RMS: dB, cents)
+        float agree = 0.0f;                     // how alike its two strongest harmonics move (1: one note)
+    };
+    Life life;
+
     // The start of every cycle of a pitched sample (empty if it has no note), following the
     // period as it drifts (vibrato, the pitch drop of an 808): what Warp's Tonos lays its grains on.
     std::vector<double> marks;
@@ -238,6 +320,9 @@ struct SampleData
     std::vector<float> modelTable;
 
     float envAt (double pos) const noexcept;
+    float steadyAt (double pos) const noexcept;
+    // the measured level engines B, C and D hold their gain with
+    float levelAt (double pos) const noexcept { return modern ? steadyAt (pos) : envAt (pos); }
     float modelAt (double pos) const noexcept { return detected.heldLevel ((pos - onset) / sampleRate); }
 
     float modelFast (double pos) const noexcept
@@ -351,7 +436,8 @@ private:
 // Engine A only needs the landmarks and the beds, a fraction of the work. The models of the
 // other engines are left out when `forAllEngines` is false.
 std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, double sampleRate,
-                                     const juce::String& name, bool reverse, bool forAllEngines = true, bool beds = true);
+                                     const juce::String& name, bool reverse, bool forAllEngines = true, bool beds = true,
+                                     bool modern = true);
 
 juce::String midiNoteName (float midi);   // Ableton naming: 60 = C3
 

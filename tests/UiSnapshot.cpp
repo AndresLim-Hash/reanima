@@ -1752,6 +1752,7 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     const auto settle = [&p]
     {
         waitFor ([&p] { p.serviceMessageThread(); return ! p.isLoading() && p.getSample() != nullptr && p.getSample()->forAllEngines; }, 60000);
+        waitFor ([&p] { p.serviceMessageThread(); return p.getSample()->loopInfo.likely || p.engineAdvice().why.isNotEmpty(); }, 15000);
         wait (300);
         p.serviceMessageThread();
     };
@@ -4575,6 +4576,33 @@ int main (int argc, char* argv[])
     // vivo: only the checks of 29-11 (FAVS and the live drawings).
     if (argc > 2 && juce::String (argv[2]) == "nueva")
         return checkNueva (out, argc > 3 ? juce::File (juce::String::fromUTF8 (argv[3])) : sampleFile);
+    if (argc > 2 && juce::String (argv[2]) == "motores")
+    {
+        // each engine's panel: <folder>/motor_<A..F>.png (23-12-2026)
+        ReanimaEditor::offerWelcome = false;
+        ReanimaProcessor p;
+        p.prepareToPlay (48000.0, 512);
+        p.loadSampleNow (argc > 3 ? juce::File (juce::String::fromUTF8 (argv[3])) : sampleFile);
+        waitFor ([&p] { p.serviceMessageThread(); return ! p.isLoading() && p.getSample() != nullptr && p.getSample()->forAllEngines; }, 60000);
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
+        editor->setVisible (true);
+        if (auto* r = dynamic_cast<ReanimaEditor*> (editor.get()))
+            r->showChdPanel (false);
+        editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
+        for (int e = 0; e < 6; ++e)
+        {
+            auto* param = p.apvts.getParameter (P::defs()[P::Engine].id);
+            param->setValueNotifyingHost (param->convertTo0to1 ((float) e));
+            wait (500);
+            const auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.5f);
+            auto file = out.getChildFile ("motor_" + juce::String::charToString ((juce::juce_wchar) ('A' + e)) + ".png");
+            file.deleteFile();
+            juce::FileOutputStream os (file);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        return 0;
+    }
     if (argc > 2 && juce::String (argv[2]) == "manual")
         return shootManual (out, argc > 3 ? juce::File (juce::String::fromUTF8 (argv[3])) : sampleFile);
 

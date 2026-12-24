@@ -3,6 +3,9 @@
 #include <mutex>
 #include "SampleAnalysis.h"
 #include "OutputMeasure.h"
+#include "Life.h"
+#include "Modern.h"
+#include "Parts.h"
 #include <complex>
 #include "Reconstruct.h"
 #include "SynthEngine.h"
@@ -28,19 +31,22 @@ float AdsrShape::heldLevel (double t) const noexcept
                      + (1.0 - sustain) * std::exp (-5.0 * td / std::max (0.001f, decay)));
 }
 
-float SampleData::envAt (double pos) const noexcept
+static float readLevel (const std::vector<float>& level, int hop, double pos) noexcept
 {
-    if (env.empty())
+    if (level.empty())
         return 0.0f;
 
-    const double f = juce::jmax (0.0, pos / envHop);
+    const double f = juce::jmax (0.0, pos / hop);
     const auto i = (size_t) f;
-    if (i + 1 >= env.size())
-        return env.back();
+    if (i + 1 >= level.size())
+        return level.back();
 
     const float frac = (float) (f - (double) i);
-    return env[i] + frac * (env[i + 1] - env[i]);
+    return level[i] + frac * (level[i + 1] - level[i]);
 }
+
+float SampleData::envAt (double pos) const noexcept { return readLevel (env, envHop, pos); }
+float SampleData::steadyAt (double pos) const noexcept { return readLevel (steady.empty() ? env : steady, envHop, pos); }
 
 int SampleData::nearestC() const noexcept
 {
@@ -567,8 +573,13 @@ void tunePartials (SampleData& d)
         return;
     for (auto& hz : pm.freq)
         hz *= ratio;
+    for (auto& rest : pm.rest)
+        for (auto& hz : rest.freq)
+            hz *= ratio;
     pm.refFreq *= ratio;
 }
+
+void measureNoise (SampleData& d, const std::vector<float>& mono, bool held = false);
 
 void analysePartials (SampleData& d, const std::vector<float>& mono)
 {
@@ -834,6 +845,18 @@ void analysePartials (SampleData& d, const std::vector<float>& mono)
         }
     }
 
+    measureNoise (d, mono);
+}
+
+// What the partials leave: the noise of engine C, in bands, frame by frame. held: what the tones alone leave (noiseHeld).
+void measureNoise (SampleData& d, const std::vector<float>& mono, bool held)
+{
+    auto& pm = d.partials;
+    auto& result = held ? pm.noiseHeld : pm.noise;
+    const auto plays = [&] (int k) { return ! held || pm.loose.empty() || pm.loose[(size_t) k] == 0; };
+    const double sr = d.sampleRate;
+    const int n = std::min (d.length, (int) (sr * 20.0)), hop = pm.hop, K = pm.numPartials;
+
     // Residual = signal - resynthesised partials (overlap-add with triangular windows).
     std::vector<float> residual (mono.begin(), mono.begin() + n);
     {
@@ -845,7 +868,7 @@ void analysePartials (SampleData& d, const std::vector<float>& mono)
             {
                 const size_t idx = (size_t) f * K + k;
                 const float a = pm.amp[idx];
-                if (a < 1.0e-6f)
+                if (a < 1.0e-6f || ! plays (k))
                     continue;
                 const double inc = pm.freq[idx] / sr;
                 for (int t = std::max (0, c - hop); t < std::min (n, c + hop); ++t)
@@ -867,7 +890,7 @@ void analysePartials (SampleData& d, const std::vector<float>& mono)
         const auto& win = NoiseSynth::window();
         std::vector<float> buf ((size_t) size * 2), orig ((size_t) size * 2);
         std::vector<char> covered ((size_t) size / 2 + 1);
-        pm.noise.assign ((size_t) pm.numFrames * SampleData::PartialModel::numBands, 0.0f);
+        result.assign ((size_t) pm.numFrames * SampleData::PartialModel::numBands, 0.0f);
         const float nBinHz = (float) (sr / size);
 
         for (int f = 0; f < pm.numFrames; ++f)
@@ -897,7 +920,7 @@ void analysePartials (SampleData& d, const std::vector<float>& mono)
             NoiseSynth::fft().performRealOnlyForwardTransform (orig.data(), true);
             std::fill (covered.begin(), covered.end(), (char) 0);
             for (int k = 0; k < K; ++k)
-                if (pm.amp[(size_t) f * K + k] > 1.0e-6f)
+                if (pm.amp[(size_t) f * K + k] > 1.0e-6f && plays (k))
                 {
                     const int at = (int) std::round (pm.freq[(size_t) f * K + k] / nBinHz);
                     for (int j = std::max (0, at - 2); j <= std::min (size / 2, at + 2); ++j)
@@ -924,7 +947,22 @@ void analysePartials (SampleData& d, const std::vector<float>& mono)
                 double perBin = power / (k1 - k0 + 1);
                 if (free > 0)
                     perBin = std::max (0.25 * perBin, std::min (perBin, between / free));       // down by 6 dB at most
-                pm.noise[(size_t) f * SampleData::PartialModel::numBands + b] = (float) std::sqrt (perBin);
+                result[(size_t) f * SampleData::PartialModel::numBands + b] = (float) std::sqrt (perBin);
+            }
+        }
+
+        // The last windows hang over the end of the file: what they cut off was read as noise. The last whole one stands
+        // for them, at the level the sound has there. (Whole: over partials measured whole, too: a hundredth off in what
+        // is taken away from the sound is a noise 40 dB under it.)
+        if (const int good = std::min (pm.wholeFrame, pm.numFrames - 1) - size / 2 / hop; pm.tracked && good > pm.numFrames / 4)
+        {
+            const int nb = SampleData::PartialModel::numBands;
+            const float whole = d.steadyAt ((double) good * hop);
+            for (int f = good + 1; f < pm.numFrames; ++f)
+            {
+                const float g = whole > 1.0e-6f ? std::min (1.25f, d.steadyAt ((double) f * hop) / whole) : 1.0f;
+                for (int b = 0; b < nb; ++b)
+                    result[(size_t) f * nb + b] = result[(size_t) good * nb + b] * g;
             }
         }
     }
@@ -933,6 +971,20 @@ void analysePartials (SampleData& d, const std::vector<float>& mono)
 // Engine C on a sound whose sides differ (their correlation under 0.3): each side analysed on its own, the
 // partials of both in one model ordered by frequency (so that Parciales takes the lowest of both), each marked
 // with its side; the noise, the two sides' mean (in power). Twice the partials to play: about twice the work.
+// `modern`: each side followed through the whole sound, and the order the one they weigh in, a side at a time.
+void modernPartials (SampleData& d, const std::vector<float>& mono)
+{
+    if (Modern::trackPartials (d, mono, [] { return cancelFlag != nullptr && cancelFlag->load (std::memory_order_relaxed); }))
+    {
+        d.partials.tracked = true;
+        measureNoise (d, mono);
+        measureNoise (d, mono, true);
+        Modern::findRests (d);
+    }
+    else if (cancelFlag == nullptr || ! cancelFlag->load (std::memory_order_relaxed))
+        analysePartials (d, mono);
+}
+
 void splitPartials (SampleData& d)
 {
     if (! d.partials.valid() || d.audio.getNumChannels() < 2)
@@ -962,11 +1014,27 @@ void splitPartials (SampleData& d)
         t.peak = d.peak;
         t.rootMidi = d.rootMidi;
         t.detected = d.detected;
+        t.env = d.env;
+        t.envHop = d.envHop;
+        t.steady = d.steady;
+        if (d.partials.tracked)
+        {
+            t.sustainPos = d.sustainPos;
+            t.onset = d.onset;
+            t.usableEnd = d.usableEnd;
+            t.soundEnd = d.soundEnd;
+            t.endFallDbPerSec = d.endFallDbPerSec;
+            t.peakRms = d.peakRms;
+            t.modern = d.modern;
+        }
         t.audio.setSize (2, d.length);
         t.audio.copyFrom (0, 0, d.audio, ch, 0, d.length);
         t.audio.copyFrom (1, 0, d.audio, ch, 0, d.length);
         std::vector<float> m (d.audio.getReadPointer (ch), d.audio.getReadPointer (ch) + d.length);
-        analysePartials (t, m);
+        if (d.partials.tracked)
+            modernPartials (t, m);
+        else
+            analysePartials (t, m);
         tunePartials (t);
         return t.partials;
     };
@@ -1004,6 +1072,9 @@ void splitPartials (SampleData& d)
             if (match < 0)
                 continue;
             taken[(size_t) match] = true;
+            for (size_t e = 0; e < pl.rest.size(); ++e)
+                if (! pl.rest[e].freq.empty() && ! pr.rest[e].freq.empty())
+                    pl.rest[e].freq[(size_t) k] = pr.rest[e].freq[(size_t) match] = 0.5f * (pl.rest[e].freq[(size_t) k] + pr.rest[e].freq[(size_t) match]);
             for (int f = 0; f < pl.numFrames; ++f)
             {
                 auto& a = pl.freq[(size_t) f * pl.numPartials + k];
@@ -1039,8 +1110,36 @@ void splitPartials (SampleData& d)
             order.push_back ({ hz, s, k });
         }
     }
-    std::stable_sort (order.begin(), order.end(), [] (const Entry& a, const Entry& b) { return a.hz < b.hz; });
+    const bool tracked = pl.tracked && pr.tracked;
+    if (tracked)
+        std::stable_sort (order.begin(), order.end(), [] (const Entry& a, const Entry& b) { return a.k < b.k; });
+    else
+        std::stable_sort (order.begin(), order.end(), [] (const Entry& a, const Entry& b) { return a.hz < b.hz; });
     auto& pm = d.partials;
+    pm.tracked = tracked;
+    pm.wholeFrame = std::min (pl.wholeFrame, pr.wholeFrame);
+    pm.loose.assign (tracked ? order.size() : 0, 0);
+    if (tracked)
+        for (size_t j = 0; j < order.size(); ++j)
+            pm.loose[j] = (order[j].side == 0 ? pl : pr).loose[(size_t) order[j].k];
+    pm.noiseHeld.assign (tracked ? pl.noiseHeld.size() : 0, 0.0f);
+    for (size_t i = 0; i < pm.noiseHeld.size() && i < pr.noiseHeld.size(); ++i)
+        pm.noiseHeld[i] = std::sqrt (0.5f * (pl.noiseHeld[i] * pl.noiseHeld[i] + pr.noiseHeld[i] * pr.noiseHeld[i]));
+    for (size_t e = 0; e < pm.rest.size(); ++e)
+    {
+        auto& rest = pm.rest[e];
+        rest = {};
+        if (! tracked)
+            continue;
+        for (const auto& one : order)
+        {
+            const auto& from = (one.side == 0 ? pl : pr).rest[e];
+            rest.amp.push_back (from.amp[(size_t) one.k]);
+            rest.freq.push_back (from.freq[(size_t) one.k]);
+        }
+        for (size_t b = 0; b < rest.noise.size(); ++b)
+            rest.noise[b] = std::sqrt (0.5f * (pl.rest[e].noise[b] * pl.rest[e].noise[b] + pr.rest[e].noise[b] * pr.rest[e].noise[b]));
+    }
     const int K = (int) order.size(), frames = pl.numFrames;
     pm.numPartials = K;
     pm.numFrames = frames;
@@ -1259,7 +1358,7 @@ juce::AudioBuffer<float> makeFlatLoop (const SampleData& d, int start, int len)
 // and pitch movement (breathing) plus its noise. Every partial completes a whole
 // number of cycles in the loop and the movements are periodic too, so the loop is
 // seamless without a crossfade; only the noise is crossfaded.
-bool makeAdditiveFreeze (const SampleData& d, int start, int end, juce::AudioBuffer<float>& out)
+bool makeAdditiveFreeze (const SampleData& d, int start, int end, juce::AudioBuffer<float>& out, bool withNoise = true)
 {
     const auto& pm = d.partials;
     if (! pm.valid())
@@ -1271,7 +1370,7 @@ bool makeAdditiveFreeze (const SampleData& d, int start, int end, juce::AudioBuf
     const int f1 = juce::jlimit (f0, pm.lastFrame, end / pm.hop);
     const int frames = f1 - f0 + 1;
 
-    std::vector<float> amp ((size_t) K, 0.0f), freq ((size_t) K, 0.0f);
+    std::vector<float> amp ((size_t) K, 0.0f), freq ((size_t) K, 0.0f), weight ((size_t) K, 0.0f);
     std::array<float, SampleData::PartialModel::numBands> noise {};
     for (int f = f0; f <= f1; ++f)
     {
@@ -1279,10 +1378,16 @@ bool makeAdditiveFreeze (const SampleData& d, int start, int end, juce::AudioBuf
         {
             amp[(size_t) k] += pm.amp[(size_t) f * K + k] / (float) frames;
             freq[(size_t) k] += pm.freq[(size_t) f * K + k] / (float) frames;
+            weight[(size_t) k] += pm.amp[(size_t) f * K + k] * pm.freq[(size_t) f * K + k] / (float) frames;
         }
         for (int b = 0; b < SampleData::PartialModel::numBands; ++b)
-            noise[(size_t) b] += pm.noise[(size_t) f * SampleData::PartialModel::numBands + b] / (float) frames;
+            noise[(size_t) b] += (pm.tracked ? pm.noiseHeld : pm.noise)[(size_t) f * SampleData::PartialModel::numBands + b] / (float) frames;
     }
+
+    if (pm.tracked)         // (its places may be silent, waiting for another partial, in part of the region)
+        for (int k = 0; k < K; ++k)
+            if (amp[(size_t) k] > 0.0f)
+                freq[(size_t) k] = weight[(size_t) k] / amp[(size_t) k];
 
     const int L = (int) (6.0 * sr);
     const double seconds = (double) L / sr;
@@ -1296,7 +1401,7 @@ bool makeAdditiveFreeze (const SampleData& d, int start, int end, juce::AudioBuf
     for (int k = 0; k < K; ++k)
     {
         const float a = amp[(size_t) k];
-        if (a < 1.0e-6f || freq[(size_t) k] > 0.45 * sr)
+        if (a < 1.0e-6f || freq[(size_t) k] > 0.45 * sr || (pm.tracked && pm.loose[(size_t) k] != 0))
             continue;
 
         const double cycles = std::max (1.0, std::round (freq[(size_t) k] * seconds));
@@ -1330,6 +1435,8 @@ bool makeAdditiveFreeze (const SampleData& d, int start, int end, juce::AudioBuf
     const int xf = (int) (0.5 * sr);
     juce::AudioBuffer<float> noiseBuf (2, L + xf);
     noiseBuf.clear();
+    if (! withNoise)            // (engine D's notes: their breath is apart)
+        noise.fill (0.0f);
     NoiseSynth noiseSynth (99);
     noiseSynth.process (noiseBuf.getWritePointer (0), noiseBuf.getWritePointer (1), L + xf, noise.data(), pm.bandEdges.data(), 1.0f, sr);
     for (int ch = 0; ch < 2; ++ch)
@@ -1442,26 +1549,11 @@ void colourBands (SampleData& d)
     }
 }
 
-void buildSource (SampleData& d, SampleData::SustainSource& src, double start)
+// What both the source of engines B and D and that of D's notes alone need before they are held.
+void tidySource (std::initializer_list<juce::AudioBuffer<float>*> buffers)
 {
-    const double sr = d.sampleRate;
-    double len = 0.6 * sr;
-    const double minLen = 0.08 * sr;
-    const double available = std::max (d.usableEnd, start + minLen) - start;
-    len = std::max (minLen, std::min (len, available));
-    if (start + len > d.length - 1)
-        start = std::max (d.onset, d.length - 1 - len);
-    if (d.period > 0.0)
-        len = std::max (d.period, std::round (len / d.period) * d.period);
-
-    src.start = start;
-    src.end = std::min ((double) d.length - 1, start + len);
-    src.loop = makeFlatLoop (d, (int) src.start, (int) (src.end - src.start));
-    if (! makeAdditiveFreeze (d, (int) src.start, (int) src.end, src.freeze))
-        spectralFreeze (d, src.start, src.end, src.freeze);
-
     // A held note raises the source by many dB: any offset in it would come up as DC.
-    for (auto* b : { &src.loop, &src.freeze })
+    for (auto* b : buffers)
         for (int ch = 0; ch < b->getNumChannels(); ++ch)
         {
             float* x = b->getWritePointer (ch);
@@ -1478,7 +1570,7 @@ void buildSource (SampleData& d, SampleData::SustainSource& src, double start)
     // opposition, and its sustain held that moment for the whole note: in mono 11 dB went (as engine F, 22-11).
     // Proposed 23-11, for A/B.
     if (sustainNoAntiphase)
-        for (auto* b : { &src.loop, &src.freeze })
+        for (auto* b : buffers)
         {
             if (b->getNumChannels() < 2)
                 continue;
@@ -1503,6 +1595,84 @@ void buildSource (SampleData& d, SampleData::SustainSource& src, double start)
                 r[i] = (m - sd) * keep;
             }
         }
+}
+
+void buildSource (SampleData& d, SampleData::SustainSource& src, double start)
+{
+    const double sr = d.sampleRate;
+    double len = 0.6 * sr;
+    const double minLen = 0.08 * sr;
+    const double available = std::max (d.usableEnd, start + minLen) - start;
+    len = std::max (minLen, std::min (len, available));
+    if (start + len > d.length - 1)
+        start = std::max (d.onset, d.length - 1 - len);
+    if (d.period > 0.0)
+        len = std::max (d.period, std::round (len / d.period) * d.period);
+
+    // The new engines: as long a stretch as the sound stays alike (within 6 dB, to 1.5 s at the sustain point and 1 s
+    // before the end), its loop closed on its own cycles (Modern::makeLoop) and at the level the region has.
+    // A sound that comes and goes (a pad that pumps, a voice cut in syllables) keeps the way of before: some 0.6 s of it with
+    // its level flattened. The short piece around one of its dips is not the sound, and its gaps would repeat.
+    bool regular = d.modern;
+    if (d.modern)
+    {
+        const bool late = &src == &d.late;
+        const double usual = late ? std::min (0.6 * sr, d.usableEnd - d.onset) : std::min (0.6 * sr, d.usableEnd - d.sustainPos);
+        if (usual > minLen)
+        {
+            // (the last 20 ms can be the fade of a cut; a sound on its way up is one coming out of a dip)
+            const double from = late ? d.usableEnd - usual : d.sustainPos, to = late ? from + std::max (0.5 * usual, usual - 0.02 * sr) : from + usual;
+            const int alike = Modern::steadyStretch (d, (int) (late ? to : from), late ? -1 : 1, 0, (int) usual, 6.0);
+            const auto line = Modern::levelLine (d, from, to);
+            regular = alike >= 0.5 * usual || (line.sure > 0.6 && line.atEnd < line.atStart);
+        }
+    }
+    if (regular)
+    {
+        const bool atEnd = &src == &d.late;
+        const int least = (int) std::max (minLen, std::min (std::max (0.25 * sr, 6.0 * d.period), std::max (d.usableEnd - d.sustainPos, minLen)));
+        if (atEnd)
+        {
+            const int end = (int) std::min ((double) d.length - 1, std::max (d.usableEnd, d.onset + minLen));
+            const int most = std::max (least, std::min ((int) (1.0 * sr), (int) (0.6 * (end - d.onset))));
+            len = Modern::steadyStretch (d, end, -1, least, most, 6.0);
+            start = std::max (d.onset, end - len);
+            len = end - start;
+        }
+        else
+        {
+            start = std::max (d.onset, std::min (d.sustainPos, d.usableEnd - least));
+            const int most = std::max (least, (int) std::min (1.5 * sr, d.usableEnd - start));
+            len = Modern::steadyStretch (d, (int) start, 1, least, most, 6.0);
+            len = std::min (len, d.length - 1.0 - start);
+        }
+    }
+
+    src.start = start;
+    src.end = std::min ((double) d.length - 1, start + len);
+    src.period = d.period;
+    src.middle = -1.0;
+    if (regular)
+    {
+        src.loop = Modern::makeLoop (d, (int) src.start, (int) (src.end - src.start), src.period);
+        src.middle = 0.5 * src.loop.getNumSamples();
+        double raw = 0.0, made = 0.0;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            for (int i = 0; i < src.loop.getNumSamples(); ++i)
+                made += (double) src.loop.getSample (ch, i) * src.loop.getSample (ch, i);
+            for (int i = (int) src.start; i < (int) src.end; ++i)
+                raw += (double) d.audio.getSample (ch, i) * d.audio.getSample (ch, i);
+        }
+        if (made > 0.0)
+            src.loop.applyGain ((float) std::sqrt (raw / std::max (1.0, src.end - src.start) / (made / src.loop.getNumSamples())));
+    }
+    else
+        src.loop = makeFlatLoop (d, (int) src.start, (int) (src.end - src.start));
+    if (! makeAdditiveFreeze (d, (int) src.start, (int) src.end, src.freeze))
+        spectralFreeze (d, src.start, src.end, src.freeze);
+
+    tidySource ({ &src.loop, &src.freeze });
 
     double loopSq = 0.0;
     for (int ch = 0; ch < src.loop.getNumChannels(); ++ch)
@@ -1516,12 +1686,59 @@ void buildSource (SampleData& d, SampleData::SustainSource& src, double start)
     for (double pos = src.start; pos <= src.end; pos += SampleData::modelHop, ++count)
     {
         modelSum += d.modelFast (pos);
-        envSum += std::max (1.0e-3f, d.envAt (pos));
+        envSum += std::max (1.0e-3f, d.levelAt (pos));
     }
     if (count > 0)
     {
         src.model = (float) (modelSum / count);
         src.env = (float) (envSum / count);
+    }
+    // The new engines: the source comes in at the level the sound has where it takes over (its end in Natural, its
+    // start in Sostenido). With the means of the region, a model that falls faster than the sound left it 4 to 5 dB low.
+    if (regular)
+    {
+        const bool atEnd = &src == &d.late;
+        // (Along the line its level follows, not at that very instant, which can be a dip or a crest of a tremolo.)
+        const auto line = Modern::levelLine (d, src.start, src.end);
+        const double there = line.sure * std::clamp ((atEnd ? line.atEnd : line.atStart) - line.mean, -24.0, 24.0);
+        src.model = (float) std::max (1.0e-3, (line.sure * d.modelFast (atEnd ? src.end : src.start) + (1.0 - line.sure) * src.model) * std::pow (10.0, -there / 20.0));
+        src.env = src.level;
+    }
+}
+
+// Engine D: what a held note goes on with, its notes and its breath apart, over the stretch `src` was made from and at the
+// level each has in it (src's own level and model go on being those of the two together).
+void buildHeld (SampleData& d, const SampleData::SustainSource& src, SampleData::Parts::Held& held)
+{
+    const int start = (int) src.start, end = (int) src.end;
+    const double whole = Parts::powerOf (d.audio, start, end), made = Parts::powerOf (src.loop, 0, src.loop.getNumSamples());
+    const double notes = Parts::powerOf (d.parts.tone, start, end), breath = whole * Parts::shareOfBreath (d.parts.air, d.audio, start, end, d.sampleRate);
+    const double lift = whole > 0.0 ? made / whole : 1.0;
+    held.period = d.period;
+    held.middle = -1.0;
+    std::swap (d.audio, d.parts.tone);
+    if (src.middle >= 0.0)
+    {
+        held.loop = Modern::makeLoop (d, start, end - start, held.period);
+        held.middle = 0.5 * held.loop.getNumSamples();
+    }
+    else
+        held.loop = makeFlatLoop (d, start, end - start);
+    if (! makeAdditiveFreeze (d, start, end, held.freeze, false))
+        spectralFreeze (d, src.start, src.end, held.freeze);
+    std::swap (d.audio, d.parts.tone);
+    tidySource ({ &held.loop, &held.freeze });
+    for (auto* b : { &held.loop, &held.freeze })
+        if (const double has = Parts::powerOf (*b, 0, b->getNumSamples()); has > 0.0)
+            b->applyGain ((float) std::sqrt (notes * lift / has));
+    held.strikes = Parts::powerOf (d.parts.hit, start, end) > 1.0e-5 * whole
+                && std::any_of (d.parts.rises.begin(), d.parts.rises.end(), [&] (double at) { return at > src.start && at < src.end; });
+    held.air.setSize (0, 0);
+    if (breath > 1.0e-9 * whole && breath > 1.0e-14)        // (90 dB under the sound it is not worth a reading)
+    {
+        Parts::texture (d.parts.air, start, end, held.air);
+        if (const double has = Parts::powerOf (held.air, 0, held.air.getNumSamples()); has > 0.0)
+            held.air.applyGain ((float) std::sqrt (breath * lift / has));
     }
 }
 } // namespace
@@ -2646,9 +2863,10 @@ SampleData::LoopInfo analyseLoop (const juce::AudioBuffer<float>& source, double
 }
 
 std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, double sr,
-                                     const juce::String& name, bool reverse, bool forAllEngines, bool beds)
+                                     const juce::String& name, bool reverse, bool forAllEngines, bool beds, bool modern)
 {
     auto d = std::make_shared<SampleData>();
+    d->modern = modern;
     const int n = source.getNumSamples();
     constexpr int pad = 8;
 
@@ -3075,7 +3293,16 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
         return nullptr;
     if (forAllEngines)
     {
-        analysePartials (*d, mono);
+        if (modern)
+        {
+            d->steady = Modern::steadyLevel (*d);
+            modernPartials (*d, mono);
+            if (! cancelled() && d->length <= Parts::longest * d->sampleRate && d->length > 256)
+                if (! Parts::separate (d->audio, d->sampleRate, d->pitched ? d->period : 0.0, &d->partials, d->parts.tone, d->parts.hit, d->parts.air, cancelled))
+                    d->parts = {};
+        }
+        else
+            analysePartials (*d, mono);
         if (cancelled())
             return nullptr;
         tunePartials (*d);
@@ -3089,6 +3316,15 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
         buildSource (*d, d->early, d->sustainPos);
         const double lateLen = std::min (0.6 * sr, std::max (0.08 * sr, (d->usableEnd - d->sustainPos) * 0.5));
         buildSource (*d, d->late, std::max (d->onset, d->usableEnd - lateLen));
+        if (d->parts.valid())
+        {
+            if (cancelled())
+                return nullptr;
+            Parts::strikes (d->parts, d->audio, sr);
+            buildHeld (*d, d->early, d->parts.held[0]);
+            buildHeld (*d, d->late, d->parts.held[1]);
+            Parts::airColour (d->parts, sr);
+        }
         measureColour (*d, mono);
         d->forAllEngines = true;
         if (cancelled())
@@ -3124,7 +3360,12 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
     if (cancelled())
         return nullptr;
     if (beds)
+    {
         Reconstruct::buildBeds (*d);
+        if (cancelled())
+            return nullptr;
+        Life::measure (*d);
+    }
     else
         Reconstruct::silentBeds (*d);
     if (cancelled())

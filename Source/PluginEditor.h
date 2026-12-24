@@ -35,7 +35,7 @@ private:
     std::unique_ptr<juce::FileChooser> sampleChooser;
     juce::Component::SafePointer<juce::AlertWindow> saveDialog;     // closed with the window
     std::shared_ptr<std::atomic<bool>> searchStop;                  // the search for a preset's sample, on its own thread
-    std::unique_ptr<juce::ThreadPool> searchPool;
+    std::unique_ptr<JobPool> searchPool;
 
 public:
     // Favourites and uses: preferences of this computer (not of a project), kept by name (and a user preset by the

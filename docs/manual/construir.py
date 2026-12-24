@@ -80,9 +80,9 @@ RECORTES = {
 
 # ---------- apéndice de referencia: los tooltips del plugin, agrupados por panel ----------
 GRUPOS = [
-    ("MOTOR", "azul", "engine warpMode sustainType sustainMode reverse stretch flatten breath variation startPos transientMs transientGain grainMix "
+    ("MOTOR", "azul", "engine newEngines warpMode sustainType sustainMode reverse stretch flatten breath bedLife variation startPos transientMs transientGain toneGain airGain hitPitch grainMix "
                       "grainMs spray granSpeed grainFade grainBlend sustainMotion partials noiseLevel snapC"),
-    ("MOTOR · motor E", "azul", "grainPos grainDensity grainPitch grainReverse grainWidth grainCoherent grainSync"),
+    ("MOTOR · motor E", "azul", "grainPos grainShape grainDensity grainPitch grainReverse grainWidth grainCoherent grainSync"),
     ("MOTOR y DRONE MAKER · motor F", "turquesa", "droneStretch droneFreeze droneSize droneWidth droneCurveOn droneHarm droneHarmWidth droneTonal droneSpread "
                                                   "droneShift droneFollow droneSub2 droneSub1 droneFifth droneUp1 droneUp2"),
     ("MOTOR · LOOP y Slice", "azul", "playMode loopKind loopWarp loopSync loopBeats loopBpm loopAlgo loopPlay loopWinLen loopWinPos loopHitEnv sliceBy "

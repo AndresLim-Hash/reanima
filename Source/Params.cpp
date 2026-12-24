@@ -9,7 +9,7 @@ namespace
 constexpr const char* lfoDivs = "1/32|1/16T|1/16|1/8T|1/8|1/4T|1/4|1/2|1 comp|2 comp|4 comp";
 constexpr const char* lfoShapes = "Seno|Triángulo|Sierra ↑|Sierra ↓|Cuadrada|S&H|Deriva";
 constexpr const char* sources = "—|LFO 1|LFO 2|LFO 3|Env 2|Env Amp|Velocidad|Nota|Mod Wheel|Aftertouch|Macro 1|Macro 2|Macro 3|Macro 4|Aleatorio|Sidechain|Expresión";
-constexpr const char* dests = "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character";
+constexpr const char* dests = "—|Tono|Volumen|Frecuencia filtro|Resonancia|Drive filtro|Morph filtro|Inicio|Spray|Grano|Detune unison|Vel. LFO 1|Vel. LFO 2|Transitorio|Arco/aliento|Respiración|Tono fino|XY: X|XY: Y|Dry/Wet filtro|Env 2 → filtro|Vel. LFO 3|Densidad granos|Pitch aleat.|Ancho granos|Movimiento|Mezcla gran.|Ruido (C)|Armónicos (F)|Tono/ruido (F)|Estéreo (F)|FX Main nivel|Envío Bus 1|Envío Bus 2|Nivel Bus 1|Nivel Bus 2|ARP Gate|ARP Swing|ARP Densidad|MASTER Amount|MASTER Character|Vida (A)|Forma grano (E)|Tono (D)|Ruido (D, F)";
 
 using K = Def::Kind;
 
@@ -34,7 +34,7 @@ std::array<Def, Count> buildDefs()
     f (GranSpeed, "granSpeed", "Deriva", -1, 1, 0);
     f (Breath, "breath", "Respiración", 0, 1, 0.35f);
     f (TransientMs, "transientMs", "Transitorio", 2, 200, 20, 30, "ms");
-    f (TransientGain, "transientGain", "Gan. trans.", -24, 12, 0, 0, "dB");
+    f (TransientGain, "transientGain", "Golpe (C, D)", -24, 12, 0, 0, "dB");      // Gan. trans. until 23-12-2026
     f (StartPos, "startPos", "Inicio", 0, 1, 0);
     b (Reverse, "reverse", "Reverse", false);
     f (Transpose, "transpose", "Transponer", -48, 48, 0, 0, "st", 1);
@@ -48,7 +48,7 @@ std::array<Def, Count> buildDefs()
     f (RelDark, "relDark", "Apagado", 0, 1, 0.5f);
     f (VelBright, "velBright", "Fuerza → brillo", 0, 1, 0.5f);
     f (RelNoise, "relNoise", "Mecanismo", 0, 1, 0);
-    f (Partials, "partials", "Parciales", 4, 128, 64, 0, "", 1);
+    f (Partials, "partials", "Parciales", 4, 128, 128, 0, "", 1);
     f (NoiseLevel, "noiseLevel", "Ruido (C)", 0, 2, 1);
 
     f (AmpA, "ampA", "Ataque", 0.1f, 20000, 5, 300, "ms");
@@ -93,6 +93,12 @@ std::array<Def, Count> buildDefs()
     f (SampleGain, "sampleGain", "Ganancia", -24, 24, 0, 0, "dB");
     b (Normalize, "normalize", "Normalizar", false);
     c (SampleAuto, "sampleAuto", "Auto Gain", "Apagado|Sample|Por trozo");
+    f (BedLife, "bedLife", "Vida", -100, 100, 0, 0, "%");
+    f (GrainShape, "grainShape", "Forma", -100, 100, 0, 0, "%");
+    b (NewEngines, "newEngines", "Motores nuevos", true);
+    f (ToneGain, "toneGain", "Tono (D)", -24, 12, 0, 0, "dB");
+    f (AirGain, "airGain", "Ruido (D, F)", -24, 12, 0, 0, "dB");
+    c (HitPitch, "hitPitch", "Golpe al transponer", "Sigue la nota|Tono original");
     f (PitchEnvAmt, "pitchEnvAmt", "Pitch env.", -48, 48, 0, 0, "st");
     f (PitchEnvTime, "pitchEnvTime", "Tiempo pitch", 1, 5000, 120, 200, "ms");
     c (MechType, "mechType", "Tipo mecanismo", "Piano|Púa|Arco|Tecla|Soplo|Del sample|Piano real|Pulsado real|Arco real|Soplo real|Púa guitarra");
@@ -334,7 +340,7 @@ static juce::String hostName (int index)
         return "Slice " + name;
     if (index >= LoopSync && index <= LoopAlgo || index == LoopWinLen || index == LoopWinPos || index == LoopBpm)
         return "Loop " + name;
-    if (index >= GrainPos && index <= GrainMix || index == GrainSync || index == GrainCoherent)
+    if (index >= GrainPos && index <= GrainMix || index == GrainSync || index == GrainCoherent || index == GrainShape)
         return "Granos " + name;
     if (index >= MechAdapt && index <= MechUp)
         return "Mecanismo " + name;

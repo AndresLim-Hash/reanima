@@ -115,7 +115,7 @@ el plugin y en esta guía.</p>
 <ul class="leyenda">
   <li><b class="k">1</b><strong>Presets:</strong> los de fábrica por categorías y por etiquetas (más el Archivo), ♥ FAVS, los tuyos, el dado con su riesgo (Suave, Musical, Salvaje) y el disquete para guardar.</li>
   <li><b class="k">2</b><strong>Sample:</strong> Cargar, explorador (carpeta), nombre y nota detectada. A su derecha, la <strong>tonalidad</strong> en uso.</li>
-  <li><b class="k">3</b><strong>Motor:</strong> A · Reconstrucción … F · Drone Maker.</li>
+  <li><b class="k">3</b><strong>Motor:</strong> A · Reconstrucción … F · Drone Maker. <strong>Sugerido</strong> dice cuál se acerca más a tu sample (un clic lo pone) y <strong>Auto</strong> lo pone solo al cargar.</li>
   <li><b class="k">4</b><strong>Páginas:</strong> SONIDO, MOVIMIENTO, GENERADOR y FX. Bajo cada nombre, una línea dice sólo lo que está encendido: el filtro y lo que se mueve, CHD y Arp/Seq, los efectos y STEP FX. Las tres últimas tienen botón de encendido: apagado, esa parte no actúa.</li>
   <li><b class="k">5</b><strong>Deshacer y Rehacer</strong>, y el botón del teclado, que abre el teclado bajo la ventana.</li>
   <li><b class="k">6</b><strong>Ayuda:</strong> bienvenida, guía rápida, guía de cada página y calibrado del teclado MIDI.</li>
@@ -213,14 +213,14 @@ escucha antes de seguir.</p>
 <!-- ============================== 6 ============================== -->
 <h2 class="cap" id="motor"><span class="n">6</span>Cómo elegir motor</h2>
 <p class="entradilla">Empieza por la pregunta: ¿quieres que suene como el sample, que se comporte como un sintetizador o que
-se convierta en otra cosa?</p>
+se convierta en otra cosa? Si dudas, mira <span class="ctl">Sugerido</span>, junto al selector: es el que más se parece a tu sample cuando mantienes una nota.</p>
 
 <div class="tarjetas">
   <div class="tarjeta"><h4><span class="l">A</span>Reconstrucción</h4><p>El sample tal cual. Si tu envolvente pide más de lo que tiene, lo completa con audio reconstruido.</p><p class="uso">Pianos, plucks, percusión, cualquier cosa que deba sonar real.</p></div>
   <div class="tarjeta"><h4><span class="l">B</span>Reenvolvente</h4><p>Estira el sample con granos para que siga tu envolvente y lo sostiene con Loop, Granular o Freeze.</p><p class="uso">Pads y notas largas desde sonidos cortos.</p></div>
-  <div class="tarjeta"><h4><span class="l">C</span>Resíntesis</h4><p>Rehace el sonido con senos (Parciales) y ruido, más el golpe original.</p><p class="uso">Notas infinitas y limpias, sonidos más sintéticos.</p></div>
-  <div class="tarjeta"><h4><span class="l">D</span>Híbrido</h4><p>Como B, pero conserva el golpe original al principio de la nota.</p><p class="uso">Pianos, guitarras y percusión afinada que deben sostenerse.</p></div>
-  <div class="tarjeta"><h4><span class="l">E</span>Granular</h4><p>Una nube de granos del sample: Posición, Densidad, Grano, Spray, Deriva.</p><p class="uso">Texturas, atmósferas y ritmos granulares (Ritmo a tempo).</p></div>
+  <div class="tarjeta"><h4><span class="l">C</span>Resíntesis</h4><p>Rehace el sonido con senos (Parciales) y ruido, más el golpe original.</p><p class="uso">Bajos y 808 de nota clara, notas infinitas y limpias, sonidos más sintéticos.</p></div>
+  <div class="tarjeta"><h4><span class="l">D</span>Híbrido</h4><p>Como B, pero conserva el golpe original, y da a la nota, al golpe y al ruido su propio volumen.</p><p class="uso">Pianos, guitarras y percusión afinada que deben sostenerse.</p></div>
+  <div class="tarjeta"><h4><span class="l">E</span>Granular</h4><p>Una nube de granos del sample: Posición, Densidad, Grano, Forma, Spray, Deriva.</p><p class="uso">Texturas, atmósferas y ritmos granulares (Ritmo a tempo).</p></div>
   <div class="tarjeta"><h4><span class="l">F</span>Drone Maker</h4><p>Lee el sample hasta mil veces más despacio y lo esculpe en el panel DRONE MAKER.</p><p class="uso">Drones, fondos y ambientes que no se acaban.</p></div>
 </div>
 
@@ -229,12 +229,12 @@ se convierta en otra cosa?</p>
 <table>
   <thead><tr><th>Motor</th><th>Suena como el sample</th><th>Sustain Sostenido</th><th>Modo ADSR</th><th>CPU con 32 notas*</th></tr></thead>
   <tbody>
-    <tr><td class="m">A</td><td class="si">Sí, idéntico con los valores detectados</td><td>Sí (completa con audio reconstruido)</td><td class="si">Sí</td><td>22 %</td></tr>
-    <tr><td class="m">B</td><td>Cercano; estira con granos</td><td>Sí: Loop, Granular, Freeze</td><td class="si">Sí</td><td>28 %</td></tr>
-    <tr><td class="m">C</td><td>Sintético; según Parciales</td><td>Sí</td><td class="si">Sí</td><td>47 %</td></tr>
-    <tr><td class="m">D</td><td>Cercano; golpe original</td><td>Sí: Loop, Granular, Freeze</td><td class="si">Sí</td><td>28 %</td></tr>
+    <tr><td class="m">A</td><td class="si">Sí, idéntico con los valores detectados</td><td>Sí (completa con audio reconstruido)</td><td class="si">Sí</td><td>23 %</td></tr>
+    <tr><td class="m">B</td><td>Cercano; estira con granos</td><td>Sí: Loop, Granular, Freeze</td><td class="si">Sí</td><td>27 %</td></tr>
+    <tr><td class="m">C</td><td>Sintético; según Parciales</td><td>Sí</td><td class="si">Sí</td><td>40 %</td></tr>
+    <tr><td class="m">D</td><td>Cercano; golpe original</td><td>Sí: Loop, Granular, Freeze</td><td class="si">Sí</td><td>38 %</td></tr>
     <tr><td class="m">E</td><td>No: textura</td><td>— (la nube dura lo que la nota)</td><td class="no">No</td><td>14 %</td></tr>
-    <tr><td class="m">F</td><td>No: drone</td><td>— (el drone dura lo que la nota)</td><td class="no">No</td><td>35 %</td></tr>
+    <tr><td class="m">F</td><td>No: drone</td><td>— (el drone dura lo que la nota)</td><td class="no">No</td><td>31 %</td></tr>
   </tbody>
 </table>
 <p style="font-size:8pt;color:var(--ink-soft)">* Carga media del hilo de audio con 32 notas a la vez, 48 kHz, buffer de 64, sin filtro ni efectos, medida en el equipo de pruebas

@@ -6,6 +6,8 @@
 
 #include "Params.h"
 #include "SampleAnalysis.h"
+#include "Parts.h"
+#include "EngineAdvice.h"
 #include "SynthEngine.h"
 #include "DroneStretch.h"
 #include "Mechanism.h"
@@ -672,6 +674,151 @@ int main (int argc, char* argv[])
         return 0;
     }
 
+    if (juce::String (argv[1]) == "partes" && argc > 3)
+    {
+        // partes <folder out> <wav>...: each sample in tone, hit and air (Parts.h), <folder>/<name>_{tono,golpe,ruido}.wav (23-12-2026)
+        const juce::File folder (juce::String::fromUTF8 (argv[2]));
+        folder.createDirectory();
+        for (int a = 3; a < argc; ++a)
+        {
+            const juce::File file (juce::String::fromUTF8 (argv[a]));
+            juce::AudioBuffer<float> raw;
+            double rate = 0.0;
+            if (! SampleAnalysis::loadFile (file, raw, rate))
+                continue;
+            const auto s = SampleAnalysis::analyse (raw, rate, file.getFileNameWithoutExtension(), false, true, false);
+            juce::AudioBuffer<float> tone, hit, air;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            Parts::separate (s->audio, rate, s->pitched ? s->period : 0.0, &s->partials, tone, hit, air, [] { return false; });
+            const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+            double worst = 0.0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < s->length; ++i)
+                    worst = std::max (worst, (double) std::abs (s->audio.getSample (ch, i) - s->parts.tone.getSample (ch, i) - s->parts.hit.getSample (ch, i) - s->parts.air.getSample (ch, i)));
+            const auto level = [] (const juce::AudioBuffer<float>& b)
+            {
+                return 10.0 * std::log10 (0.5 * (std::pow (b.getRMSLevel (0, 0, b.getNumSamples()), 2.0) + std::pow (b.getRMSLevel (1, 0, b.getNumSamples()), 2.0)) + 1.0e-12);
+            };
+            juce::String strikes;
+            for (size_t c = 1; c + 1 < s->parts.cuts.size() && c < 9; ++c)
+                strikes << juce::String (s->parts.cuts[c] / rate, 3) << " ";
+            const auto power = [&] (const juce::AudioBuffer<float>& b) { return 10.0 * std::log10 (Parts::powerOf (b, 0, b.getNumSamples()) + 1.0e-14); };
+            std::printf ("   tramo sostenido %.3f-%.3f s, final %.3f-%.3f s\n", s->early.start / s->sampleRate, s->early.end / s->sampleRate, s->late.start / s->sampleRate, s->late.end / s->sampleRate);
+            std::printf ("   cortes %d: %s| sostenido: bucle %.1f nota %.1f soplo %.1f | final: bucle %.1f nota %.1f soplo %.1f dB\n", (int) s->parts.cuts.size() - 2, strikes.toRawUTF8(),
+                         power (s->early.loop), power (s->parts.held[0].loop), power (s->parts.held[0].air), power (s->late.loop), power (s->parts.held[1].loop), power (s->parts.held[1].air));
+            std::printf ("%-44s %5.2f s, separar %4.0f ms, suma %.1e | tono %6.1f golpe %6.1f ruido %6.1f dB\n", s->name.substring (0, 44).toRawUTF8(), s->length / rate, ms, worst,
+                         level (s->parts.tone), level (s->parts.hit), level (s->parts.air));
+            for (const auto& [name, b] : { std::pair { "tono", &s->parts.tone }, std::pair { "golpe", &s->parts.hit }, std::pair { "ruido", &s->parts.air },
+                                           std::pair { "bucle", &s->parts.held[0].loop }, std::pair { "soplo", &s->parts.held[0].air } })
+            {
+                auto out = folder.getChildFile (s->name + "_" + name + ".wav");
+                out.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (out);
+                juce::WavAudioFormat wav;
+                if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)))
+                    writer->writeFromAudioSampleBuffer (*b, 0, b->getNumSamples());
+            }
+        }
+        return 0;
+    }
+
+    if (juce::String (argv[1]) == "motor" && argc > 2)
+    {
+        // motor <wav> ...: the engine suggested for each sample, how far each one is, and how long it took (23-12-2026)
+        for (int a = 2; a < argc; ++a)
+        {
+            juce::AudioBuffer<float> raw;
+            double rate = 0.0;
+            const juce::File file (juce::String::fromUTF8 (argv[a]));
+            if (! SampleAnalysis::loadFile (file, raw, rate))
+                continue;
+            const auto s = SampleAnalysis::analyse (raw, rate, file.getFileNameWithoutExtension(), false, true);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto r = EngineAdvice::of (s);
+            std::printf ("motor %c |", r.engine < 0 ? '-' : "ABCDEF"[r.engine]);
+            for (const float v : r.off)
+                std::printf (" %.2f", v);
+            std::printf (" | %.0f ms | %s | %s\n", juce::Time::getMillisecondCounterHiRes() - t0, s->name.toRawUTF8(), r.why.toRawUTF8());
+        }
+        return 0;
+    }
+
+    if (juce::String (argv[1]) == "variantes" && argc > 6)
+    {
+        // variantes <wav> <engine> <semitones,semitones> <held s> <folder> <name:id=value,id=value> ...: the same sample,
+        // analysed once, with each set of values; <folder>/<name>_<semitones>.wav (23-12-2026)
+        juce::AudioBuffer<float> raw;
+        double rate = 0.0;
+        if (! SampleAnalysis::loadFile (juce::File (juce::String::fromUTF8 (argv[2])), raw, rate))
+            return 1;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto s = SampleAnalysis::analyse (raw, rate, juce::File (juce::String::fromUTF8 (argv[2])).getFileNameWithoutExtension(), false, true);
+        std::shared_ptr<SampleData> before;         // (newEngines=0: with the analysis of before)
+        if (s->partials.tracked)
+        {
+            const auto& pm = s->partials;
+            const double toMs = 1000.0 / s->sampleRate;
+            double held = 0.0, rest = 0.0, fall = 0.0;
+            for (int k = 0; k < pm.numPartials; ++k)
+            {
+                const double a = pm.amp[(size_t) pm.lastFrame * pm.numPartials + k], r = pm.rest[1].amp[(size_t) k];
+                held += 0.5 * a * a;
+                rest += 0.5 * r * r;
+                fall += 0.5 * r * r * pm.decayDbPerSec[(size_t) k];
+            }
+            std::printf ("fin: archivo %.0f ms, util %.0f, sonido %.0f (cae %.0f dB/s), ultimo marco %.0f, nivel ahi %.1f dB, parciales ahi %.1f, reposo %.1f, caida %.1f dB/s (envolvente %.1f)\n",
+                         s->length * toMs, s->usableEnd * toMs, s->soundEnd * toMs, s->endFallDbPerSec, pm.lastFrame * pm.hop * toMs,
+                         20.0 * std::log10 (s->steadyAt ((double) pm.lastFrame * pm.hop) * s->peakRms + 1e-9), 10.0 * std::log10 (held + 1e-12), 10.0 * std::log10 (rest + 1e-12),
+                         fall / std::max (1e-12, rest), s->detected.fadeDbPerSec);
+        }
+        std::printf ("parciales %d%s%s, de %.0f a %.0f ms bucle S %.0f ms N %.0f ms\n", s->partials.numPartials, s->partials.tracked ? " seguidos" : "",
+                     s->partials.split ? " por lado" : "", 1000.0 * s->late.start / s->sampleRate, 1000.0 * s->late.end / s->sampleRate,
+                     1000.0 * s->early.loop.getNumSamples() / s->sampleRate, 1000.0 * s->late.loop.getNumSamples() / s->sampleRate);
+        std::printf ("%s: %.2f s, nota %s, periodo %.1f, analisis %.0f ms | muestra: vaiven %.2f dB, afinacion %.1f cents (acuerdo %.2f), %d tramos | cama: %d tramos | tonal %.2f rejilla %.2f nota clara %s\n",
+                     s->name.toRawUTF8(), s->length / s->sampleRate, s->pitched ? "si" : "no", s->period,
+                     juce::Time::getMillisecondCounterHiRes() - t0, s->life.swing, s->life.sway, s->life.agree, s->life.frames, s->life.bedFrames,
+                     s->excitation.tonal, s->tonesGrid, SynthEngine::clearNote (*s) ? "si" : "no");
+        {
+            const auto& e = s->excitation;
+            const auto power = [&] (const juce::AudioBuffer<float>& b) { return b.getNumSamples() > 0 ? 10.0 * std::log10 (Parts::powerOf (b, 0, b.getNumSamples()) + 1.0e-14) : -140.0; };
+            std::printf ("rasgos dur=%.3f nota=%d clara=%d raiz=%.2f ataque=%.1f trans=%.1f sosten=%.2f grave=%.3f ruidoso=%.3f tonal=%.3f golpe=%d ptono=%.1f pgolpe=%.1f pruido=%.1f loop=%d percu=%.2f rejilla=%.2f vaiven=%.2f vibrato=%.1f cortes=%d brillo=%.0f\n",
+                         s->length / s->sampleRate, (int) s->pitched, (int) SynthEngine::clearNote (*s), s->rootMidi, e.attackMs, e.transientDb, e.sustain, e.lowShare, e.noisiness, e.tonal,
+                         (int) s->parts.struck, power (s->parts.tone), power (s->parts.hit), power (s->parts.air), (int) s->loopInfo.likely, s->loopInfo.percussive, s->tonesGrid, s->life.swing,
+                         s->life.sway, (int) s->parts.cuts.size() - 2, e.centroidHz);
+        }
+        const double held = juce::String (argv[5]).getDoubleValue();
+        const juce::File folder (juce::String::fromUTF8 (argv[6]));
+        folder.createDirectory();
+        for (int a = 7; a < argc; ++a)
+        {
+            const auto spec = juce::String::fromUTF8 (argv[a]);
+            auto q = defaultsFor (*s);
+            q[P::Engine] = (float) juce::String (argv[3]).getIntValue();
+            for (const auto& one : juce::StringArray::fromTokens (spec.fromFirstOccurrenceOf (":", false, false), ",", ""))
+                for (int i = 0; i < P::Count; ++i)
+                    if (one.upToFirstOccurrenceOf ("=", false, false) == P::defs()[(size_t) i].id)
+                        q[(size_t) i] = one.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+            const bool old = q[P::NewEngines] < 0.5f;
+            if (old && before == nullptr)
+            {
+                const auto t1 = juce::Time::getMillisecondCounterHiRes();
+                before = SampleAnalysis::analyse (raw, rate, s->name, false, true, true, false);
+                std::printf ("analisis de antes %.0f ms, bucle S %.0f ms N %.0f ms\n", juce::Time::getMillisecondCounterHiRes() - t1,
+                             before->early.loop.getNumSamples() * 1000.0 / before->sampleRate, before->late.loop.getNumSamples() * 1000.0 / before->sampleRate);
+            }
+            for (const auto& semis : juce::StringArray::fromTokens (juce::String (argv[4]), ",", ""))
+            {
+                const auto y = play (old ? before : s, q, SynthEngine::rootKey + semis.getIntValue(), held, held + 1.0, rate);
+                const auto out = folder.getChildFile (spec.upToFirstOccurrenceOf (":", false, false) + "_" + semis + ".wav");
+                out.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (out);
+                juce::WavAudioFormat wav;
+                if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)))
+                    writer->writeFromAudioSampleBuffer (y, 0, y.getNumSamples());
+            }
+        }
+        return 0;
+    }
     if (juce::String (argv[1]) == "nota" && argc > 5)
     {
         // nota <wav> <engine> <semitones> <out.wav> [held=s] [id=value ...]: one note, held, at
@@ -680,7 +827,10 @@ int main (int argc, char* argv[])
         double rate = 0.0;
         if (! SampleAnalysis::loadFile (juce::File (juce::String::fromUTF8 (argv[2])), raw, rate))
             return 1;
-        const auto s = SampleAnalysis::analyse (raw, rate, "nota", false, true);
+        bool modern = true;         // (newEngines=0: with the analysis of before)
+        for (int a = 6; a < argc; ++a)
+            modern = modern && juce::String (argv[a]) != "newEngines=0";
+        const auto s = SampleAnalysis::analyse (raw, rate, "nota", false, true, true, modern);
         auto q = defaultsFor (*s);
         q[P::Engine] = (float) juce::String (argv[3]).getIntValue();
         double held = 1.5;
@@ -1044,7 +1194,7 @@ int main (int argc, char* argv[])
                         x += 0.2 * 0.0316 * (rng.nextFloat() * 2.0 - 1.0) * 1.7 * env;
                     src.setSample (ch, i, (float) x);
                 }
-            const auto s = SampleAnalysis::analyse (src, rate, juce::String (snd.name) + " C3", false, true);
+            const auto s = SampleAnalysis::analyse (src, rate, juce::String (snd.name) + " C3", false, true, true, std::getenv ("SINT_ANTES") == nullptr);
             const double from = snd.pluck ? 0.05 : 0.4, to = snd.pluck ? 0.6 : 2.6;
             std::array<double, 10> hs;
             double noiseSource;
@@ -1063,6 +1213,12 @@ int main (int argc, char* argv[])
                     const double t0 = juce::Time::getMillisecondCounterHiRes();
                     if (const char* nl = std::getenv ("SINT_RUIDO"))
                         q[P::NoiseLevel] = (float) std::atof (nl);
+                    // SINT_SET="sustainMode=0,newEngines=0": any other setting (23-12-2026)
+                    if (const char* set = std::getenv ("SINT_SET"))
+                        for (const auto& one : juce::StringArray::fromTokens (juce::String (set), ",", ""))
+                            for (int id = 0; id < P::Count; ++id)
+                                if (one.upToFirstOccurrenceOf ("=", false, false) == P::defs()[(size_t) id].id)
+                                    q[(size_t) id] = one.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
                     const auto y = play (s, q, SynthEngine::rootKey + shift, 3.0, 3.0, rate);       // C3 plays the sample as it is
                     if (const char* dir = std::getenv ("SINT_WAV"))
                     {

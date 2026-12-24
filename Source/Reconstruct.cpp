@@ -2149,8 +2149,14 @@ void buildBeds (SampleData& s)
     }
     auto brightRaw = make (early, 11, noise, false);
     lateDone.wait();
+    // (no longer wanted: what is half made is thrown away by analyse)
+    const auto cancelled = [] { return SampleAnalysis::cancelFlag != nullptr && SampleAnalysis::cancelFlag->load (std::memory_order_relaxed); };
+    if (cancelled())
+        return;
     fillDips (brightRaw, s.sampleRate);
     auto darkRaw = recolour (brightRaw, lateColour, s.peakRms);
+    if (cancelled())
+        return;
 
     finish (s.bedBright, std::move (brightRaw));
     lineUp (s.bedBright, s, early);

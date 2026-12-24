@@ -74,6 +74,8 @@ public:
     class Tab;
     class Page;
     class KeyChip;
+    class EngineChip;
+    class AutoEngine;
     class MasterSummary;
 
 private:
@@ -93,6 +95,8 @@ private:
     std::unique_ptr<Toggle> snapToggle;
     std::unique_ptr<KeyChip> keyChip;
     std::unique_ptr<Choice> engineChoice;
+    std::unique_ptr<EngineChip> engineChip;         // «Sugerido: C» (23-12-2026)
+    std::unique_ptr<AutoEngine> autoEngine;
 
     std::array<std::unique_ptr<Tab>, numPages> tabs;
     std::array<std::unique_ptr<Page>, numPages> pages;

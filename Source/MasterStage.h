@@ -8,10 +8,7 @@
 #include <memory>
 #include <vector>
 #include "Params.h"
-#if defined (__SSE2__) || defined (_M_X64)
- #include <emmintrin.h>
- #define MASTER_SSE 1
-#endif
+#include "Simd4.h"
 
 // The MASTER output stage (24-11-2026, docs/master_valvula_limitador_2026-11-24.md):
 //
@@ -62,7 +59,6 @@ public:
     {
         rate = sampleRate;
         tp = direct ? directTaps : taps;
-        run = (tp + 1 + 3) / 4 * 4;
         safety = direct ? directMargin : margin;
         look = std::max (direct ? 4 : 8, (int) std::lround ((direct ? directLookaheadMs : lookaheadMs) * 0.001 * sampleRate));
         holdSamples = (int) std::lround (holdMs * 0.001 * sampleRate);
@@ -79,16 +75,24 @@ public:
             const double w = (double) (i - centre) / centre;
             h[(size_t) i] = sinc * besselI0 (beta * std::sqrt (std::max (0.0, 1.0 - w * w))) / i0b;
         }
-        // each phase's taps in the order of the history (oldest first), padded to a multiple of four
-        for (int k = 0; k < phases; ++k)
+        // Phase k (1 .. phases - 1) reads the history's places 1 .. tp (0 the oldest, tp the newest); phase 8 - k is its
+        // mirror image. So a pair of phases is worked out together from the sums and the differences of the places
+        // mirrored (half the products), and the larger of the two sizes is |even| + |odd| (23-12-2026).
+        const auto tap = [&] (int k, int place) { return h[(size_t) (k + phases * (tp - place))]; };
+        double most = 1.0;
+        for (int k = 1; k <= phases / 2; ++k)
         {
-            coef[(size_t) k].fill (0.0f);
-            for (int j = 0; j <= tp; ++j)
+            double size = 0.0;
+            for (int place = 1; place <= tp / 2; ++place)
             {
-                const int i = k + phases * j;
-                coef[(size_t) k][(size_t) (tp - j)] = i < length ? (float) h[(size_t) i] : 0.0f;
+                const double c = tap (k, place), m = tap (k, tp + 1 - place);
+                even[(size_t) (k - 1)][(size_t) place] = (float) (0.5 * (c + m));
+                odd[(size_t) (k - 1)][(size_t) place] = (float) (0.5 * (c - m));
+                size += std::abs (c) + std::abs (m);
             }
+            most = std::max (most, size);
         }
+        farthest = (float) (most * 1.0001);
         const int ring = 1;
         while (ringSize < delay + 4)
             ringSize <<= ring;
@@ -102,8 +106,8 @@ public:
 
     void reset()
     {
-        for (auto& h : history)
-            h.fill (0.0f);
+        for (auto& line : lines)
+            line.fill (0.0f);
         for (auto& r : signal)
             std::fill (r.begin(), r.end(), 0.0f);
         std::fill (peaks.begin(), peaks.end(), 0.0f);
@@ -120,7 +124,6 @@ public:
         sustained = 0.0f;
         lastPeak = 0.0f;
         write = 0;
-        historyPos = 0;
         counter = 0;
     }
 
@@ -128,34 +131,104 @@ public:
 
     // threshold: the most the true peak may reach (linear); <= 0: off (the gain releases to 1, the delay stays).
     // Returns the smallest gain of the block; outPeak: the largest true peak that leaves (estimated).
-    float process (float* l, float* r, int n, float threshold, float& outPeak) noexcept
+    // meter false: nobody reads outPeak. The peaks between the samples are then worked out only where they could reach the
+    // ceiling (the samples of a stretch bound them: never more than `farthest` times the largest); elsewhere the gain
+    // is 1 whatever they are, and outPeak is the sample peak (23-12-2026).
+    float process (float* l, float* r, int n, float threshold, float& outPeak, bool meter = true) noexcept
     {
+        float smallest = 1.0f;
+        for (int start = 0; start < n; start += maxRun)
+            smallest = std::min (smallest, processRun (l + start, r + start, std::min (maxRun, n - start), threshold, outPeak, meter));
+        return smallest;
+    }
+
+private:
+    static constexpr int maxRun = 32;
+
+    // The true peak around each sample half the interpolator back (tp / 2), both channels together, into runPeaks.
+    void findPeaks (int n, bool between) noexcept
+    {
+        const int half = tp / 2;
+        for (int i = 0; i < n; i += 4)
+        {
+            Simd4 peak = Simd4::zero();
+            for (const auto& line : lines)
+            {
+                const float* x = line.data() + i;           // x[tp]: the sample that enters
+                peak = Simd4::max (peak, Simd4::load (x + half).abs());
+                if (! between)
+                    continue;
+                Simd4 e1 = Simd4::zero(), e2 = e1, e3 = e1, o1 = e1, o2 = e1, o3 = e1, middle = e1;
+                for (int place = 1; place <= half; ++place)
+                {
+                    const Simd4 a = Simd4::load (x + place), b = Simd4::load (x + tp + 1 - place);
+                    const Simd4 s = a + b, d = a - b;
+                    e1 = e1 + Simd4::of (even[0][(size_t) place]) * s;
+                    o1 = o1 + Simd4::of (odd[0][(size_t) place]) * d;
+                    e2 = e2 + Simd4::of (even[1][(size_t) place]) * s;
+                    o2 = o2 + Simd4::of (odd[1][(size_t) place]) * d;
+                    e3 = e3 + Simd4::of (even[2][(size_t) place]) * s;
+                    o3 = o3 + Simd4::of (odd[2][(size_t) place]) * d;
+                    middle = middle + Simd4::of (even[3][(size_t) place]) * s;
+                }
+                peak = Simd4::max (peak, Simd4::max (Simd4::max (e1.abs() + o1.abs(), e2.abs() + o2.abs()),
+                                                     Simd4::max (e3.abs() + o3.abs(), middle.abs())));
+            }
+            peak.store (runPeaks.data() + i);
+        }
+    }
+
+    float processRun (float* l, float* r, int n, float threshold, float& outPeak, bool meter) noexcept
+    {
+        std::copy_n (l, n, lines[0].data() + tp);
+        std::copy_n (r, n, lines[1].data() + tp);
+        const float limit = threshold * safety;
+        const float samplePeak = std::max (Simd4::peakOf (lines[0].data(), tp + n), Simd4::peakOf (lines[1].data(), tp + n));
+        const bool mayReach = threshold > 0.0f && samplePeak * farthest > limit;
+        findPeaks (n, meter || mayReach);
+        for (auto& line : lines)
+            std::copy (line.data() + n, line.data() + n + tp, line.data());
+
+        const float sustainCoef = sustainFor (rate);
+        const bool still = envelope >= 1.0f && boxUnder == 0 && (deque.empty() || deque.front().second >= 1.0f)
+                           && (threshold <= 0.0f || std::max (lastPeak, Simd4::peakOf (runPeaks.data(), n)) <= limit);
+        if (still)
+        {
+            // nothing over the ceiling here nor in the lookahead: every gain is exactly 1, the signal only passes
+            if (sustained != 0.0f)
+                for (int i = 0; i < n; ++i)
+                    sustained += (0.0f - sustained) * sustainCoef;
+            lastPeak = runPeaks[(size_t) (n - 1)];
+            counter += n;
+            deque.clear();
+            deque.push_back ({ counter - 1, 1.0f });
+            boxHead = (boxHead + n) % (int) boxValues.size();
+            boxSum = (double) boxValues.size();
+            for (int i = 0; i < n; ++i)
+            {
+                signal[0][(size_t) write] = l[i];
+                signal[1][(size_t) write] = r[i];
+                peaks[(size_t) write] = runPeaks[(size_t) i];
+                const int from = (write - delay) & (ringSize - 1);
+                l[i] = signal[0][(size_t) from];
+                r[i] = signal[1][(size_t) from];
+                outPeak = std::max (outPeak, peaks[(size_t) ((write - look) & (ringSize - 1))]);
+                write = (write + 1) & (ringSize - 1);
+            }
+            return 1.0f;
+        }
+
         float smallest = 1.0f;
         const float relFast = 1.0f - std::exp (-1.0f / (releaseFastMs * 0.001f * (float) rate));
         const float relSlow = 1.0f - std::exp (-1.0f / (0.5f * (float) rate));
-        const float sustainCoef = 1.0f - std::exp (-1.0f / (0.4f * (float) rate));
         for (int i = 0; i < n; ++i)
         {
-            // the true peak around the sample half the interpolator back (taps / 2)
-            history[0][(size_t) historyPos] = l[i];
-            history[1][(size_t) historyPos] = r[i];
-            history[0][(size_t) (historyPos + tp + 1)] = l[i];
-            history[1][(size_t) (historyPos + tp + 1)] = r[i];
-            float peak = 0.0f;
-            for (int ch = 0; ch < 2; ++ch)
-            {
-                const float* x = history[(size_t) ch].data() + historyPos + 1;     // x[tp] is the newest
-                peak = std::max (peak, std::abs (x[tp / 2]));
-                for (int k = 1; k < phases; ++k)
-                    peak = std::max (peak, std::abs (dot (coef[(size_t) k].data(), x, run)));
-            }
-            historyPos = historyPos == tp ? 0 : historyPos + 1;
+            const float peak = runPeaks[(size_t) i];
             // a sample's gain covers the stretch on either side of it
             const float around = std::max (peak, lastPeak);
             lastPeak = peak;
 
             // the gain this peak needs, a release that slows while the reduction lasts
-            const float limit = threshold * safety;
             const float need = threshold > 0.0f && around > limit ? limit / around : 1.0f;
             if (need < envelope)
             {
@@ -207,28 +280,7 @@ public:
         return smallest;
     }
 
-private:
-    static float dot (const float* c, const float* x, int count) noexcept
-    {
-       #if MASTER_SSE
-        __m128 a = _mm_setzero_ps(), b = _mm_setzero_ps();
-        for (int j = 0; j < count; j += 8)
-        {
-            a = _mm_add_ps (a, _mm_mul_ps (_mm_loadu_ps (c + j), _mm_loadu_ps (x + j)));
-            if (j + 4 < count)
-                b = _mm_add_ps (b, _mm_mul_ps (_mm_loadu_ps (c + j + 4), _mm_loadu_ps (x + j + 4)));
-        }
-        a = _mm_add_ps (a, b);
-        a = _mm_add_ps (a, _mm_movehl_ps (a, a));
-        a = _mm_add_ss (a, _mm_shuffle_ps (a, a, 1));
-        return _mm_cvtss_f32 (a);
-       #else
-        float v = 0.0f;
-        for (int j = 0; j < count; ++j)
-            v += c[j] * x[j];
-        return v;
-       #endif
-    }
+    static float sustainFor (double sampleRate) noexcept { return 1.0f - std::exp (-1.0f / (0.4f * (float) sampleRate)); }
 
     static double besselI0 (double x)
     {
@@ -285,12 +337,12 @@ private:
     };
 
     double rate = 48000.0;
-    int look = 72, delay = 88, ringSize = 1, tp = taps, run = (taps + 1 + 3) / 4 * 4;
+    int look = 72, delay = 88, ringSize = 1, tp = taps;
     float safety = margin;
-    static constexpr int padded = (taps + 1 + 3) / 4 * 4;
-    std::array<std::array<float, padded>, phases> coef {};
-    std::array<std::array<float, 2 * (taps + 1) + padded>, 2> history {};     // room to read a padded stretch
-    int historyPos = 0;
+    std::array<std::array<float, taps / 2 + 1>, phases / 2> even {}, odd {};      // phases 1 .. 4 (4 is its own mirror)
+    float farthest = 1.0f;              // how far a point between samples may go over the largest sample around it
+    std::array<std::array<float, taps + maxRun + 4>, 2> lines {};       // the last tp samples, then the run's
+    std::array<float, maxRun + 4> runPeaks {};
     std::array<std::vector<float>, 2> signal;
     std::vector<float> peaks, holdValues, boxValues;
     int write = 0, holdHead = 0, boxHead = 0, boxUnder = 0;
@@ -412,6 +464,8 @@ public:
         float inPeak = 0.0f, outPeak = 0.0f, smallest = 1.0f;
         double residualSum = 0.0, levelSum = 0.0;
         const float g = room();
+        // the editor empties the telemetry thirty times a second: some 20 s without that, nobody reads the true peak
+        const bool watched = meters.samples.load (std::memory_order_relaxed) < (1 << 20);
         for (int start = 0; start < n; start += chunk)
         {
             const int count = std::min (chunk, n - start);
@@ -597,7 +651,7 @@ public:
             if (layout.limit)
             {
                 const float threshold = target.limiterOn ? juce::Decibels::decibelsToGain (juce::jlimit (-12.0f, -0.1f, target.ceilingDb)) : 0.0f;
-                smallest = std::min (smallest, limiter.process (l + start, r + start, count, threshold, outPeak));
+                smallest = std::min (smallest, limiter.process (l + start, r + start, count, threshold, outPeak, watched));
             }
             else
             {

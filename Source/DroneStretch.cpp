@@ -100,6 +100,13 @@ Shared::Shared()
     curveGain.resize (spectrum.size());
     colourGain.resize (spectrum.size());
     colourAt.resize (spectrum.size());
+    airAt.resize (spectrum.size());
+    juce::Random draw (0xa1f);
+    for (int i = 0; i < airDraws; ++i)
+    {
+        const double r = std::sqrt (-std::log (1.0 - draw.nextDouble())), a = juce::MathConstants<double>::twoPi * draw.nextDouble();
+        airNoise.push_back ({ (float) (r * std::cos (a)), (float) (r * std::sin (a)) });
+    }
 }
 
 //==============================================================================
@@ -107,8 +114,9 @@ Stream::Stream()
 {
     for (auto& a : acc)
         a.assign ((size_t) ringSize, 0.0f);
-    for (auto& m : mag)
-        m.assign (((size_t) 1 << (maxOrder - 1)) + 1, 0.0f);
+    for (auto* set : { &mag, &airMag })
+        for (auto& m : *set)
+            m.assign (((size_t) 1 << (maxOrder - 1)) + 1, 0.0f);
     frame.resize ((size_t) 1 << maxOrder);
     tracks.reserve (4096);
     lastTracks.reserve (4096);
@@ -177,8 +185,9 @@ void Stream::findPeaks (const Settings& d, juce::Random& apartRng) noexcept
     }
 }
 
-void Stream::start (double sourcePos, int newOrder, int delay, juce::int64 seed) noexcept
+void Stream::start (double sourcePos, int newOrder, int delay, juce::int64 seed, bool air) noexcept
 {
+    airStages = air ? 2 : 0;
     for (auto& a : acc)
         std::fill (a.begin(), a.end(), 0.0f);
     order = newOrder;
@@ -301,7 +310,7 @@ void Stream::step (const SampleData& s, const Settings& now, Shared& shared) noe
         capture (now);          // (the audio thread, before the note's first block took them)
     const Settings& d = frameSettings;
     const int fwd = 2, mags = fwd + order + 1, shapeL = mags + 1, shapeR = shapeL + 1, peaks = shapeR + 1, build1 = peaks + 1,
-              build2 = build1 + 1, inv = build2 + 1, add = inv + order + 1;
+              build2 = build1 + 1, inv = build2 + 1 + airStages, add = inv + order + 1;
     if (stage == 1)
         read (s, d, shared);
     else if (stage < mags)
@@ -328,6 +337,8 @@ void Stream::step (const SampleData& s, const Settings& now, Shared& shared) noe
         build (d, 0);
     else if (stage == build2)
         build (d, 1);
+    else if (stage < inv)
+        addAir (d, shared, stage - build2 - 1);
     else if (stage < add)
         fftPass (stage - inv, true, shared);
     else
@@ -398,8 +409,11 @@ void Stream::fftPass (int pass, bool inverse, const Shared& shared) noexcept
 void Stream::read (const SampleData& s, const Settings& d, Shared& shared) noexcept
 {
     const float* win = shared.window (order);
-    const float* srcL = s.audio.getReadPointer (0);
-    const float* srcR = s.audio.getReadPointer (1);
+    // The breath apart: what the frame reads is the notes of the sample alone.
+    const bool apart = airStages > 0 && d.air && s.parts.valid();
+    const auto& source = apart ? s.parts.tone : s.audio;
+    const float* srcL = source.getReadPointer (0);
+    const float* srcR = source.getReadPointer (1);
     const double length = std::max (1.0, d.regionEnd - d.regionStart);
     const int last = s.length - 3;
 
@@ -409,6 +423,29 @@ void Stream::read (const SampleData& s, const Settings& d, Shared& shared) noexc
     double q = std::fmod (pos - size / 2 * d.rateRatio - d.regionStart, length);
     if (q < 0.0)
         q += length;
+
+    // The breath is measured over the middle of the frame (where its window weighs), inside the part that plays.
+    if (apart)
+    {
+        // The window's weight along the frame (a Hann squared), as five stretches one inside another.
+        static constexpr double wide[] = { 1.0 / 6.0, 2.0 / 6.0, 3.0 / 6.0, 4.0 / 6.0, 5.0 / 6.0 }, part[] = { 0.2376, 0.3325, 0.2590, 0.1159, 0.0214 };
+        // (per bin of this frame: its rate is the output's)
+        const double scale = 0.375 * size / d.rateRatio;
+        double total = 0.0;
+        for (int i = 0; i < 5; ++i)
+            total += wide[i] * part[i];
+        for (auto& ch : airNow)
+            ch.fill (0.0f);
+        for (int i = 0; i < 5; ++i)
+        {
+            const double reach = wide[i] * 0.5 * size * d.rateRatio;
+            const double from = juce::jlimit (d.regionStart, d.regionEnd, pos - reach), to = juce::jlimit (d.regionStart, d.regionEnd, pos + reach);
+            const float weight = (float) (scale * wide[i] * part[i] / total);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int b = 0; b < SampleData::Parts::airBands; ++b)
+                    airNow[(size_t) ch][(size_t) b] += weight * s.parts.airPower (b, ch, from, to);
+        }
+    }
 
     int n = 0;
 #if defined (__SSE2__) || defined (_M_X64)
@@ -491,8 +528,66 @@ void Stream::shape (int ch, const Settings& d, Shared& shared) noexcept
     double energyIn = 0.0;
     for (int k = 0; k < bins; ++k)
         energyIn += (double) m[k] * m[k];
+
+    // The breath, bin by bin, from its bands: moved with the pitch and the intervals, in power (it has no phase to add up in).
+    const bool apart = airStages > 0 && d.air;
+    float* air = airMag[(size_t) ch].data();
+    if (apart)
+    {
+        constexpr int steps = Shared::airSteps, numBands = SampleData::Parts::airBands, last = (numBands - 1) * steps;
+        const auto& now = airNow[(size_t) ch];
+        const auto power = [&now] (float at) noexcept         // at a place along the bands: a line between two of them, 0 past the last
+        {
+            if (at >= (float) (numBands - 1))
+                return at < (float) numBands ? now[(size_t) numBands - 1] * ((float) numBands - at) : 0.0f;
+            const int i = std::max (0, (int) at);
+            const float f = juce::jlimit (0.0f, 1.0f, at - (float) i);
+            return now[(size_t) i] + f * (now[(size_t) i + 1] - now[(size_t) i]);
+        };
+        std::array<float, maxCopies> moved {}, weight {};
+        for (int c = 0; c < d.numCopies; ++c)
+        {
+            const float r = std::max (0.01f, d.copyRatio[(size_t) c]);
+            moved[(size_t) c] = d.keepFormants ? 0.0f : std::log2 (r) * (float) SampleData::Parts::airPerOctave;
+            weight[(size_t) c] = d.copyLevel[(size_t) c] * d.copyLevel[(size_t) c] / (d.keepFormants ? 1.0f : r);
+        }
+        for (int j = 0; j <= last + 1; ++j)
+        {
+            const float at = (float) j / (float) steps;
+            float sum = 0.0f;
+            for (int c = 0; c < d.numCopies; ++c)
+                sum += weight[(size_t) c] * power (at - moved[(size_t) c]);
+            shared.airPlain[(size_t) j] = power (at);
+            shared.airTable[(size_t) j] = std::sqrt (sum);
+        }
+        if (binHz != shared.airBinHz || bins != shared.airBins)
+        {
+            for (int k = 0; k < bins; ++k)
+                shared.airAt[(size_t) k] = (float) steps * juce::jlimit (0.0f, (float) (numBands - 1),
+                                                std::log2 (std::max ((float) k * binHz, 1.0f) / SampleData::Parts::airLowest) * (float) SampleData::Parts::airPerOctave);
+            shared.airBinHz = binHz;
+            shared.airBins = bins;
+        }
+        const int shift = juce::roundToInt (d.shiftHz / binHz);
+        // Under its lowest band (30 Hz) it dies away.
+        const int low = std::min (bins, (int) std::ceil (SampleData::Parts::airLowest / binHz));
+        for (int k = 0; k < bins; ++k)
+        {
+            const float here = shared.airAt[(size_t) k], there = shared.airAt[(size_t) juce::jlimit (0, bins - 1, std::abs (k - shift))];
+            const int i = (int) here, j = (int) there;
+            energyIn += shared.airPlain[(size_t) i] + (here - (float) i) * (shared.airPlain[(size_t) i + 1] - shared.airPlain[(size_t) i]);
+            air[k] = shared.airTable[(size_t) j] + (there - (float) j) * (shared.airTable[(size_t) j + 1] - shared.airTable[(size_t) j]);
+        }
+        for (int k = 0; k < low; ++k)
+            air[k] *= (float) k / (float) low;
+        air[0] = air[bins - 1] = 0.0f;
+    }
     if (energyIn <= 1.0e-20)
+    {
+        if (apart)
+            std::fill (air, air + bins, 0.0f);
         return;
+    }
 
     // Only the harmonics of the note: a Gaussian bump on each, in cents.
     if (d.harmonics > 0.0f && d.fundamentalHz > 0.0f)
@@ -515,6 +610,8 @@ void Stream::shape (int ch, const Settings& d, Shared& shared) noexcept
         }
         for (int k = 1; k < bins; ++k)
             m[k] *= 1.0f - d.harmonics + d.harmonics * keep[k];
+        for (int k = 1; apart && k < bins; ++k)
+            air[k] *= 1.0f - d.harmonics + d.harmonics * keep[k];
     }
 
     // Tone against noise: what stands over the local mean of the spectrum, or what stays under it.
@@ -527,6 +624,8 @@ void Stream::shape (int ch, const Settings& d, Shared& shared) noexcept
             const float part = d.tonal > 0.0f ? std::max (0.0f, m[k] - t[k]) : std::min (m[k], t[k]);
             m[k] += (part - m[k]) * amount;
         }
+        if (apart && d.tonal > 0.0f)
+            juce::FloatVectorOperations::multiply (air, 1.0f - amount, bins);
     }
 
     // Spread: every peak widens, by up to a quarter of its frequency each side.
@@ -653,12 +752,16 @@ void Stream::shape (int ch, const Settings& d, Shared& shared) noexcept
             for (int k = 0; k < bins; ++k)
                 m[k] *= back;
         }
+        for (int k = 0; apart && k < bins; ++k)
+            air[k] *= cg[k];        // (the level of the two together is set below)
     }
 
     // The level stays that of the sample at this point, whatever was taken out or added.
     double energyOut = 0.0;
     for (int k = 0; k < bins; ++k)
         energyOut += (double) m[k] * m[k];
+    for (int k = 0; apart && k < bins; ++k)
+        energyOut += (double) air[k] * air[k];
     const float scale = energyOut > 1.0e-20 ? (float) std::min (8.0, std::sqrt (energyIn / energyOut)) * level : 0.0f;
 
     // The drawn curve acts like a filter after that: what it cuts, it cuts.
@@ -682,6 +785,8 @@ void Stream::shape (int ch, const Settings& d, Shared& shared) noexcept
     for (int k = 0; k < bins; ++k)
         m[k] *= g[k];
     m[bins - 1] = 0.0f;
+    for (int k = 0; apart && k < bins; ++k)
+        air[k] *= g[k] * d.airGain;     // Ruido: after the level is set, so that its dB are its own
 }
 
 // Stage 4: new phases, drawn at random. Both channels draw the same ones; the right one moves
@@ -748,6 +853,36 @@ void Stream::build (const Settings& d, int half) noexcept
         frame[(size_t) size / 2] = Complex();
         if (trueFrequency)
             lastTracks.swap (tracks);
+    }
+}
+
+// The breath, new in every frame: noise of the power it has in each bin. The right channel is the left one turned by up to a
+// quarter of a cycle (Estéreo; none under 120 Hz), as the rest of the sound: never opposed.
+void Stream::addAir (const Settings& d, const Shared& shared, int half) noexcept
+{
+    if (! d.air)
+        return;
+    if (half == 0)
+        airRandom.setSeed (rng.nextInt64());
+    const auto& sn = Dsp::sine();
+    const float* al = airMag[0].data();
+    const float* ar = airMag[1].data();
+    const double binHz = d.hostRate / size;
+    const int from = half == 0 ? 1 : size / 4, to = half == 0 ? size / 4 : size / 2;
+    const int middle = (int) (120.0 / binHz), wide = (int) (300.0 / binHz) + 1;
+    for (int k = from; k < to; ++k)
+    {
+        const Complex n = shared.airNoise[(size_t) (airRandom.nextInt() & (Shared::airDraws - 1))];
+        double lows = k >= wide ? 1.0 : 0.0;
+        if (k > middle && k < wide)
+        {
+            const double x = juce::jlimit (0.0, 1.0, std::log2 (k * binHz / 120.0) / std::log2 (2.5));
+            lows = x * x * (3.0 - 2.0 * x);
+        }
+        const double turn = d.width * lows * 0.5 * (airRandom.nextDouble() - 0.5);
+        const Complex a = al[k] * n, b = ar[k] * n * Complex (sn (turn + 0.25), sn (turn));
+        frame[(size_t) k] += a + Complex (-b.imag(), b.real());
+        frame[(size_t) (size - k)] += std::conj (a) + Complex (b.imag(), b.real());
     }
 }
 

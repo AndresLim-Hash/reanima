@@ -308,6 +308,8 @@ void matrixChecks (std::shared_ptr<const SampleData> pad)
             p[P::M2Dst] = (float) P::DstPitch;
             p[P::M2Amt] = 0.05f;
         }
+        if (dst == P::DstLife)
+            p[P::SustainType] = (float) P::SustainHold;     // Vida moves what is held (23-12-2026)
         if (dst == P::DstLfo1Rate || dst == P::DstLfo2Rate)
         {
             // an LFO's speed is heard through what that LFO moves
@@ -852,6 +854,58 @@ void chdChecks()
         check (hung == 0 && stray == 0, "CHD teclado: a storm of keys with CHD switched on and off leaves nothing hung and no stray note-off",
                juce::String (hung) + " hung, " + juce::String (stray) + " stray, " + juce::String (doubled) + " twice (allowed: two keys, one note)");
     }
+    // 23-12-2026: the same keys and buttons give the same notes at the same samples whatever the buffer. Before, a button
+    // pressed or let go changed the chord held at the start of its block: up to a whole buffer early.
+    {
+        struct Ev { juce::int64 at; int note; bool on; };
+        std::vector<Ev> played;
+        juce::Random r { 24 };
+        std::array<bool, 128> down {};
+        juce::int64 when = 100;
+        for (int k = 0; k < 1500; ++k)
+        {
+            const int n = r.nextFloat() < 0.4f ? 48 + r.nextInt (11) : 60 + r.nextInt (17);
+            when += r.nextInt (10) == 0 ? 0 : 1 + r.nextInt (1500);
+            played.push_back ({ when, n, ! down[(size_t) n] });
+            down[(size_t) n] = ! down[(size_t) n];
+        }
+        juce::String bad;
+        for (const bool latch : { false, true })
+            for (const float strum : { 0.0f, 35.0f })
+            {
+                const auto runIn = [&] (int block)
+                {
+                    Chd::Keyboard kb;
+                    Chd::Player pl;
+                    pl.prepare (sr);
+                    auto s = key;
+                    s.strumMs = strum;
+                    std::vector<std::tuple<juce::int64, int, int>> heard;
+                    juce::MidiBuffer in, mid, out;
+                    size_t next = 0;
+                    for (juce::int64 at = 0; at < when + 48000; at += block)
+                    {
+                        in.clear();
+                        for (; next < played.size() && played[next].at < at + block; ++next)
+                            in.addEvent (played[next].on ? juce::MidiMessage::noteOn (1, played[next].note, (juce::uint8) 100)
+                                                         : juce::MidiMessage::noteOff (1, played[next].note), (int) (played[next].at - at));
+                        kb.process (in, mid, s, latch, 0, StepSeq::ScaleMajor);
+                        pl.process (mid, out, block, kb.atStart(), 0, StepSeq::ScaleMajor, &kb.changesNow());
+                        for (const auto meta : out)
+                            if (const auto m = meta.getMessage(); m.isNoteOnOrOff())
+                                heard.push_back ({ at + meta.samplePosition, m.isNoteOn() ? 1 : 0, m.getNoteNumber() });
+                    }
+                    std::sort (heard.begin(), heard.end());
+                    return heard;
+                };
+                const auto small = runIn (32);
+                for (const int block : { 64, 256, 512, 37 })
+                    if (runIn (block) != small)
+                        bad << (latch ? "latch " : "hold ") << strum << " ms at " << block << "  ";
+                if (small.size() < 500) bad << "too few notes  ";
+            }
+        check (bad.isEmpty(), "CHD teclado: the same notes at the same samples with buffers of 32, 37, 64, 256 and 512 (Hold, Latch, Rasgueo)", bad);
+    }
     // the keyboard into the player, as in the plug-in: what sounds after each event
     {
         struct Chain
@@ -867,7 +921,7 @@ void chdChecks()
                 in.clear();
                 in.addEvent (m, 0);
                 kb.process (in, mid, s, latch, 0, StepSeq::ScaleMajor);
-                pl.process (mid, out, 64, kb.effective (s), 0, StepSeq::ScaleMajor);
+                pl.process (mid, out, 64, kb.atStart(), 0, StepSeq::ScaleMajor, &kb.changesNow());
                 count();
             }
             void idle (const Chd::Settings& s, bool latch, int blocks = 4)
@@ -876,7 +930,7 @@ void chdChecks()
                 {
                     in.clear();
                     kb.process (in, mid, s, latch, 0, StepSeq::ScaleMajor);
-                    pl.process (mid, out, 64, kb.effective (s), 0, StepSeq::ScaleMajor);
+                    pl.process (mid, out, 64, kb.atStart(), 0, StepSeq::ScaleMajor, &kb.changesNow());
                     count();
                 }
             }

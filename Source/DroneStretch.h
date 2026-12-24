@@ -51,6 +51,11 @@ struct Settings
     const float* curve = nullptr;           // curvePoints values in dB, or none
     const float* colour = nullptr;          // Seguir: curvePoints values in dB that change the colour, never the level
     bool keepFormants = false;              // Warp Tonos: the copies move their partials, not the envelope
+    // The new engine F (23-12-2026): what is not a note in the sample (its breath and its strikes, which stretched are noise
+    // too) apart from the rest, as fresh noise of the colour it has where the frame is, and its level (Ruido). Read through
+    // the long frames with the notes, a moment of noise held for seconds is one uneven spectrum held: it whistles. (The idea of noise morphing, Moliner et al., arXiv 2312.14586.)
+    bool air = false;
+    float airGain = 1.0f;
 };
 
 using Complex = juce::dsp::Complex<float>;
@@ -87,6 +92,15 @@ public:
     float colourBinHz = -1.0f;
     int colourBins = 0;
 
+    // The breath: each bin's place along the sample's bands (in table steps), the table of a frame, and complex noise of
+    // power one to draw from.
+    static constexpr int airSteps = 8, airTableSize = (SampleData::Parts::airBands - 1) * airSteps + 2, airDraws = 1 << 13;
+    std::vector<float> airAt;
+    std::array<float, airTableSize> airTable {}, airPlain {};
+    std::vector<Complex> airNoise;
+    float airBinHz = -1.0f;
+    int airBins = 0;
+
 private:
     std::array<std::unique_ptr<juce::dsp::FFT>, maxOrder - minOrder + 1> ffts;
     std::array<std::vector<float>, maxOrder - minOrder + 1> windows;
@@ -103,7 +117,8 @@ public:
     Stream();
 
     // The first frame is due `delay` samples later.
-    void start (double sourcePos, int order, int delay, juce::int64 seed) noexcept;
+    // (air: the note's sample has its breath apart, and its frames two stages more)
+    void start (double sourcePos, int order, int delay, juce::int64 seed, bool air = false) noexcept;
 
     // Blocks to spare before the frame being prepared is late; a large number when it is ready.
     int slack (int blockSize) const noexcept;
@@ -160,7 +175,8 @@ public:
 
 private:
     static constexpr int ringSize = 2 << maxOrder;
-    int numStages() const noexcept { return 2 * order + 10; }
+    int numStages() const noexcept { return 2 * order + 10 + airStages; }
+    int airStages = 0;
 
     void read (const SampleData& s, const Settings& d, Shared& shared) noexcept;
     void fftPass (int pass, bool inverse, const Shared& shared) noexcept;      // 0: reorder; 1..order: butterflies
@@ -168,10 +184,13 @@ private:
     void shape (int ch, const Settings& d, Shared& shared) noexcept;
     void build (const Settings& d, int half) noexcept;      // in two halves: the heaviest stage
     juce::Random buildPhases, buildApart;                   // carried from one half to the other
+    void addAir (const Settings& d, const Shared& shared, int half) noexcept;    // the breath into the spectrum to play
     void synthesise (Shared& shared) noexcept;
     void scheduleNext (const Settings& d) noexcept;
 
-    std::array<std::vector<float>, 2> acc, mag;
+    std::array<std::vector<float>, 2> acc, mag, airMag;
+    std::array<std::array<float, SampleData::Parts::airBands>, 2> airNow {};     // the breath's power per band in this frame
+    juce::Random airRandom;
 
     // The tonal peaks of the frame being built (fractional bin, phase in cycles at the frame's middle, the right
     // channel's offset), and of the one before, to carry each partial's phase on at its own frequency.
