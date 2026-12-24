@@ -38,6 +38,7 @@ void zipperFx (int first, int last, const juce::File& dir);
 void neutral (int engine, const juce::File& dir);
 void materials (int engine, const juce::Array<juce::File>& files, const juce::File& dir);
 void factory (int first, int last, const juce::File& dir);
+void modules (const juce::String& which, const juce::File& dir);
 
 namespace { int checks = 0, failures = 0; }
 
@@ -242,15 +243,21 @@ bool waitLoaded (ReanimaProcessor& proc, int ms = 900000)
     // REANIMA_ESTRES_ESPERA: another limit, in seconds (what loads for ever is told from what is only slow with the sound and the engine)
     if (const int other = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_ESPERA", "0").getIntValue(); other > 0)
         ms = std::min (ms, other * 1000);
+    // Servicing the messages may start an analysis (a control asked for it), and the end of one may start the next: it is over
+    // when a turn of messages leaves nothing loading. (Until 24-12-2026 the warning came at once in those cases: false.)
     const auto t0 = juce::Time::getMillisecondCounter();
-    while (proc.isLoading() && juce::Time::getMillisecondCounter() - t0 < (juce::uint32) ms)
+    int installed = 0;                              // how many analyses came while waiting: more than a few, it starts itself again
+    auto before = proc.getSample();
+    for (proc.serviceMessageThread(); proc.isLoading() && juce::Time::getMillisecondCounter() - t0 < (juce::uint32) ms; proc.serviceMessageThread())
     {
         juce::Thread::sleep (2);
-        proc.serviceMessageThread();
+        if (auto s = proc.getSample(); s != before) { ++installed; before = std::move (s); }
     }
-    proc.serviceMessageThread();
     if (proc.isLoading())
     {
+        if (const auto s = proc.getSample())
+            std::printf ("    (%d analisis acabados mientras tanto; el puesto: para todos los motores %d, nuevos %d, al reves %d, frecuencia %.0f; inversion pedida %.3f)\n", installed, s->forAllEngines ? 1 : 0, s->modern ? 1 : 0, s->reversed ? 1 : 0,
+                         s->sampleRate, proc.paramValue (P::Reverse));
         const auto now = proc.getSample();
         std::printf ("    AVISO: la carga sigue tras %d s; lo que venga ahora no vale (motor %d, sample puesto: %s, %d muestras, pico %.4f)\n", ms / 1000, (int) proc.paramValue (P::Engine),
                      now != nullptr ? now->name.toRawUTF8() : "ninguno", now != nullptr ? now->length : 0, now != nullptr ? now->peakLevel : 0.0f);     // (with 60 s and a busy computer the sample of before was compared)
@@ -502,8 +509,18 @@ int realtime (double seconds, juce::int64 seed)
         if (round % 4 == 1) for (int k = 0; k < 30; ++k) randomParameter (proc, rng);
         if (round % 4 == 2) proc.loadSampleNow (folder.files[(size_t) rng.nextInt ((int) folder.files.size())]);
         if (round % 4 == 3) setPlain (proc, P::Engine, (float) rng.nextInt (6));
-        waitLoaded (proc);
+        // REANIMA_ESTRES_SIN_ESPERAR: as it was until 24-12-2026, when the wait did not see an analysis that only starts with the next
+        // turn of messages, and notes played on while it ran (rt 300 2 ended there with a segmentation fault on Linux)
+        if (juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_SIN_ESPERAR", {}).isNotEmpty())
+        {
+            while (proc.isLoading()) { juce::Thread::sleep (2); proc.serviceMessageThread(); }
+            proc.serviceMessageThread();
+        }
+        else
+            waitLoaded (proc);
         ++round;
+        std::printf ("ronda %d: %s\n", round, round % 4 == 1 ? "preset" : round % 4 == 2 ? "mandos" : round % 4 == 3 ? "sample" : "motor");
+        std::fflush (stdout);
         for (int b = 0; b < 300; ++b)
         {
             Audio view (buf.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), 128);
@@ -1253,6 +1270,11 @@ int main (int argc, char* argv[])
         else if (mode == "neutro") neutral (n (2, 0), folder.dir);
         else if (mode == "materiales") materials (n (2, 0), files, folder.dir);
         else factory (n (2, 0), n (3, 9999), folder.dir);
+    }
+    else if (mode == "modulo")
+    {
+        Folder folder (1);
+        modules (argc > 2 ? juce::String (argv[2]) : juce::String ("todos"), folder.dir);
     }
     else if (mode == "combina")
     {

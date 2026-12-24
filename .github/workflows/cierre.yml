@@ -1,0 +1,70 @@
+# The extreme audit (24-12-2026): the real-time program ended with a segmentation fault on Linux (seed 2, 72 s in). The same run
+# again, plain and with AddressSanitizer, and where it was when it ended. Only on the audit branch, only synthetic sounds.
+name: Cierre
+
+on:
+  push:
+    branches: [auditoria-extrema]
+    paths: ['.github/workflows/cierre.yml', 'tests/Estres.cpp']
+
+permissions:
+  contents: read
+
+jobs:
+  cierre:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: cierre-normal,   cxx: clang-18, flags: "" }
+          - { name: cierre-memoria,  cxx: clang-18, flags: "-fsanitize=address -fsanitize-recover=address" }
+          - { name: cierre-real,     cxx: clang-20, flags: "-fsanitize=realtime" }
+    env:
+      ASAN_OPTIONS: "halt_on_error=0:detect_leaks=0:handle_segv=1:abort_on_error=0"
+      RTSAN_OPTIONS: "halt_on_error=0"
+      REANIMA_ESTRES_SIN_ESPERAR: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build xvfb gdb ${{ matrix.cxx }} libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxi-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libxrender-dev libgl1-mesa-dev
+          sudo sysctl vm.mmap_rnd_bits=28
+          sudo sysctl kernel.core_pattern=/tmp/core.%p
+          echo "CXX=${{ matrix.cxx }}" | sed 's/clang-/clang++-/' >> "$GITHUB_ENV"
+          echo "CC=${{ matrix.cxx }}" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DREANIMA_ONE_ARCH=ON \
+            -DCMAKE_C_FLAGS="${{ matrix.flags }} -g -fno-omit-frame-pointer" -DCMAKE_CXX_FLAGS="${{ matrix.flags }} -g -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.flags }}"
+          cmake --build b --target ReanimaEstres
+          mkdir -p registros
+      - name: Run
+        run: |
+          set +e
+          ulimit -c unlimited
+          E=$(find b/ReanimaEstres_artefacts -name ReanimaEstres -type f | head -1)
+          bad=0
+          for s in 2 2 2 1 3 4 5 6; do
+            k=$((k+1)); t=$(date +%s)
+            xvfb-run -a timeout -k 20 400 "$E" rt 300 $s > "registros/rt_${k}_semilla_$s.txt" 2>&1; x=$?
+            echo "rt_$k semilla=$s salida=$x segundos=$(( $(date +%s) - t ))" | tee -a registros/resumen.txt
+            [ $x -eq 0 ] || bad=1
+            for c in /tmp/core.*; do
+              [ -f "$c" ] || continue
+              gdb -batch -ex bt -ex "info registers rip rsp" -ex "thread apply all bt 20" "$E" "$c" > "registros/pila_$k.txt" 2>&1
+              sudo rm -f "$c"
+            done
+          done
+          head -60 registros/pila_*.txt
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registros-${{ matrix.name }}
+          path: registros

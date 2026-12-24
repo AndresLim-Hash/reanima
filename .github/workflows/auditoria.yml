@@ -5,6 +5,7 @@ name: Auditoria
 on:
   push:
     branches: [auditoria-extrema]
+    paths: ['tests/lanzar_auditoria.txt']       # (changed on purpose to run it all: hours; cierre.yml looks at one crash)
   workflow_dispatch:
 
 concurrency:
