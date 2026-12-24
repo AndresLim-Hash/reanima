@@ -758,6 +758,7 @@ target_sources(ReanimaEstres
         tests/Combina.cpp
         tests/Modulos.cpp
         tests/Noche.cpp
+        tests/Larga.cpp
         Source/Params.cpp
         Source/PluginProcessor.cpp
         Source/FactoryPresets.cpp

@@ -5395,6 +5395,85 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           }
           e.reset(); check (busy == 0, "UI-18: con todo quieto la ventana no se repinta sin parar", text);
       } },
+    { "TXT-01", []
+      {
+          // Texts with accents or a middle dot made without their conversion: the title of a step of the tour, and the label of a LOOP
+          Rig r; r.proc.setWelcomeShown();
+          { Audio a (2, 96000); juce::Random n (5); for (int i = 0; i < 96000; ++i) { const double t = i / 48000.0, b = std::fmod (t, 0.5); const float v = (float) (std::exp (-b * 14.0) * 0.6 * std::sin (440.0 * b) + std::exp (-std::fmod (t, 0.25) * 60.0) * 0.2 * (n.nextDouble() * 2.0 - 1.0)); a.setSample (0, i, v); a.setSample (1, i, v); }
+            const auto f = folder.getChildFile ("compas 120 bpm.wav"); f.deleteFile(); { std::unique_ptr<juce::OutputStream> o (f.createOutputStream()); juce::WavAudioFormat w; if (auto x = w.createWriterFor (o, juce::AudioFormatWriterOptions {}.withSampleRate (48000).withNumChannels (2).withBitsPerSample (24))) x->writeFromAudioSampleBuffer (a, 0, 96000); }
+            r.proc.loadSampleNow (f); r.wait(); }
+          r.set (P::PlayMode, 1.0f); r.set (P::LoopBpm, 120.0f); r.set (P::LoopBeats, 4.0f); r.wait();
+          std::unique_ptr<juce::AudioProcessorEditor> e (r.proc.createEditorAndMakeActive()); messages (1500);
+          juce::StringArray bad; auto* ed = dynamic_cast<ReanimaEditor*> (e.get());
+          if (ed != nullptr && ed->nuevaUi() != nullptr) for (const auto& step : ed->nuevaUi()->tourSteps()) for (const auto& text : { step.title, step.text, step.action, step.tip, step.expect, step.motto }) if (text.containsChar ((juce::juce_wchar) 0xc2) || text.containsChar ((juce::juce_wchar) 0xc3)) bad.add (text.substring (0, 40));
+          const auto to = juce::SystemStats::getEnvironmentVariable ("REANIMA_IMAGENES", {});
+          if (to.isNotEmpty()) { const auto f = juce::File (to).getChildFile ("txt01_loop.png"); f.deleteFile(); if (auto o = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f), *o); }
+          for (const auto& b : bad) { std::printf ("  mal escrito:"); for (auto c : b) std::printf (" %04x", (unsigned) c); std::printf ("\n"); }
+          check (bad.isEmpty(), "TXT-01: los textos del tour se ven bien escritos", juce::String (bad.size()) + " mal");
+          r.proc.editorBeingDeleted (e.get());
+      } },
+    { "P03", []
+      {
+          // What is shown against what sounds: every control of the window that belongs to a setting, after each operation that moves settings.
+          Rig r; r.proc.setWelcomeShown(); r.proc.loadSampleNow (sound ("pluck")); r.wait();
+          juce::MemoryBlock clean; r.proc.getStateInformation (clean);
+          std::unique_ptr<juce::AudioProcessorEditor> editor (r.proc.createEditorAndMakeActive()); messages (600);
+          juce::StringArray wrong; int operations = 0, controls = 0; std::set<int> seen;
+          const std::function<void (juce::Component&, const juce::String&)> look = [&] (juce::Component& c, const juce::String& after)
+          {
+              for (auto* k : c.getChildren())
+              {
+                  if (k->getComponentID().startsWith ("p:"))
+                  {
+                      const int id = k->getComponentID().substring (2).getIntValue();
+                      const auto& d = P::defs()[(size_t) id];
+                      const float v = r.proc.paramValue (id);
+                      std::function<void (juce::Component&)> one = [&] (juce::Component& x)
+                      {
+                          double shown = v; bool known = true;
+                          if (id == P::SampleAuto) { auto* t = dynamic_cast<juce::Button*> (&x); if (t == nullptr) known = false; else { const int mode = juce::roundToInt (v); const bool want = t->getButtonText() == (mode == 0 ? "Off" : mode == 1 ? "Sample" : "Por trozo"); if (t->getToggleState() != want) shown = -99.0; } }        // three buttons, one of them lit
+                          else if (id == P::MstLimiter) { if (auto* b = dynamic_cast<juce::Button*> (&x)) { shown = b->getToggleState() ? 1.0 : 0.0; const double want = P::limiterModeOf (v) == P::LimiterTruePeak ? 1.0 : 0.0; if (shown == want) shown = v; else shown = -99.0; } else known = false; }
+                          else if (auto* s = dynamic_cast<juce::Slider*> (&x)) shown = s->getValue();
+                          else if (auto* b = dynamic_cast<juce::ComboBox*> (&x)) { const auto names = juce::StringArray::fromTokens (P::u8 (d.choices), "|", ""); const auto text = b->getText(); if (text.isEmpty() || ! text.contains (names[juce::roundToInt (v)])) { shown = -99.0; wrong.addIfNotAlreadyThere (after + ": " + d.id + " dice " + text + ", es " + names[juce::roundToInt (v)]); } }        // (the text it shows: a mark may go before it)
+                          else if (auto* t = dynamic_cast<juce::Button*> (&x)) { if (d.max - d.min > 1.5f) known = false; else shown = t->getToggleState() ? 1.0 : 0.0; }
+                          else known = false;
+                          if (known)
+                          {
+                              ++controls; seen.insert (id);
+                              const double slack = std::max (1.0e-3 * (d.max - d.min), d.max - d.min <= 1.5f && dynamic_cast<juce::Button*> (&x) != nullptr ? 0.5 : 0.0);
+                              if (std::abs (shown - v) > slack + 1.0e-6) wrong.addIfNotAlreadyThere (after + ": " + juce::String (d.id) + " se ve " + juce::String (shown, 3) + ", suena " + juce::String (v, 3));
+                              return;
+                          }
+                          for (auto* y : x.getChildren()) one (*y);
+                      };
+                      one (*k);
+                  }
+                  else look (*k, after);
+              }
+          };
+          const auto after = [&] (const juce::String& what) { ++operations; for (int i = 0; i < 6; ++i) { r.proc.serviceMessageThread(); messages (40); } r.wait(); r.proc.serviceMessageThread(); messages (120); look (*editor, what); };
+          after ("al abrir");
+          for (const int preset : { 0, 40, 95, 170, 230, 290, 350 }) { r.proc.applyFactoryPreset (preset); after ("preset " + juce::String (preset)); r.run (0.05, {}); after ("preset " + juce::String (preset) + " sonando"); }
+          for (int i = 0; i < 4; ++i) { r.proc.undo(); after ("deshacer"); }
+          for (int i = 0; i < 2; ++i) { r.proc.redo(); after ("rehacer"); }
+          for (int i = 0; i < 4; ++i) { r.proc.rollFx(); after ("dado de FX"); r.proc.undo(); after ("dado de FX deshecho"); }
+          for (int e = 0; e < 6; ++e) { r.set (P::Engine, (float) e); after ("motor " + juce::String (e)); }
+          juce::MemoryBlock now; r.proc.getStateInformation (now);
+          r.proc.setStateInformation (clean.getData(), (int) clean.getSize()); after ("proyecto abierto");
+          r.proc.setStateInformation (now.getData(), (int) now.getSize()); after ("otro proyecto abierto");
+          r.proc.loadSampleNow (sound ("sine")); after ("otro sample");
+          juce::Random rng (24);
+          for (int turn = 0; turn < 12; ++turn)
+          {
+              // the host's automation: from the sound's thread, while it plays
+              std::thread host ([&] { for (int i = 0; i < 80; ++i) { const int id = rng.nextInt ((int) P::Count); auto* q = r.proc.apvts.getParameter (P::defs()[(size_t) id].id); q->setValue (rng.nextFloat()); q->sendValueChangedMessageToListeners (q->getValue()); } });
+              r.run (0.1, {}); host.join(); after ("automatizacion " + juce::String (turn));
+          }
+          for (int i = 0; i < 3; ++i) { r.proc.editorBeingDeleted (editor.get()); editor.reset (r.proc.createEditorAndMakeActive()); messages (400); after ("ventana cerrada y abierta"); r.proc.applyFactoryPreset (17 * (i + 1)); after ("preset con la ventana nueva"); }
+          for (int i = 0; i < std::min (40, wrong.size()); ++i) std::printf ("  %s\n", wrong[i].toRawUTF8());
+          check (wrong.isEmpty() && seen.size() > 100, "P03: lo que se ve es lo que suena, tras cada operacion", juce::String (operations) + " operaciones, " + juce::String ((int) seen.size()) + " mandos con control a la vista, " + juce::String (controls) + " comparaciones, " + juce::String (wrong.size()) + " distintas");
+          r.proc.editorBeingDeleted (editor.get());
+      } },
     { "VENTANAS", []
       {
           // The window opened and closed 1000 times (REANIMA_VECES), each on another page and at another size, with the rolls between; then eight at once

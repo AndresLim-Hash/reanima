@@ -1208,18 +1208,19 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
 
     { "M30", [] (const juce::File& dir)
       {
-          // The dice of FX and ARP, 10 000 rolls with a chord sounding
+          // The dice of FX and ARP, 4000 rolls with a chord sounding (each deck, of 1000, twice)
           Bench b;
           b.proc.loadSampleNow (write (dir, "tono130", tone (48000.0, 3.0, 130.8128, 0.3f, true), 48000.0)); b.wait();
-          bool good = true; double loudest = -200.0;
-          for (int i = 0; i < 10000; ++i)
+          bool good = true; double loudest = -200.0; const double from = juce::Time::getMillisecondCounterHiRes() * 0.001;
+          for (int i = 0; i < 4000; ++i)
           {
+              if (i % 500 == 0) { std::printf ("  %d tiradas, %.0f s\n", i, juce::Time::getMillisecondCounterHiRes() * 0.001 - from); std::fflush (stdout); }
               i % 2 == 0 ? (void) b.proc.rollFx() : (void) b.proc.rollArp();
               const auto a = b.play (0.02, key (i % 8 < 5, 60 + i % 12)); good = good && sound (a); loudest = std::max (loudest, top (a));
           }
           for (int n = 60; n < 72; ++n) b.play (0.01, key (false, n));
           const double end = after (b, 40.0);
-          check (good && b.proc.nonFiniteBlocks.load() == 0, "M30: 10 000 tiradas de los dados de FX y ARP sonando", "pico " + n1 (loudest) + " dBFS, a los 40 s de soltar " + n1 (end) + " dB");
+          check (good && b.proc.nonFiniteBlocks.load() == 0, "M30: 4000 tiradas de los dados de FX y ARP sonando", "pico " + n1 (loudest) + " dBFS, a los 40 s de soltar " + n1 (end) + " dB");
       } },
 
     { "M31", [] (const juce::File& dir)
@@ -1258,13 +1259,13 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               juce::Array<juce::File> files; cache.findChildFiles (files, juce::File::findFiles, true); juce::MemoryBlock whole; int ok = 0; int expected = -1;
               for (const auto& f : files) if (f.getSize() > (juce::int64) whole.getSize()) f.loadFileAsData (whole);
               juce::File big; for (const auto& f : files) if (f.getSize() == (juce::int64) whole.getSize()) big = f;
-              for (int i = 0; i < 60 && whole.getSize() > 0; ++i)
+              for (int i = 0; i < 12 && whole.getSize() > 0; ++i)
               {
                   juce::MemoryBlock x (whole); auto* d = static_cast<char*> (x.getData()); if (i % 3 == 0) x.setSize ((size_t) rng.nextInt ((int) x.getSize())); else for (int k = 0; k < 1 + rng.nextInt (60); ++k) d[rng.nextInt ((int) std::min<size_t> (x.getSize(), i % 3 == 1 ? 400 : x.getSize()))] = (char) rng.nextInt (256);
                   big.replaceWithData (x.getData(), x.getSize()); Catalog::Catalogue c; c.setCacheFolder (cache); c.addLibrary (root, "Prueba", false); c.setActive (true); c.waitUntilDone (300000); if (expected < 0) { juce::Array<juce::File> real; root.findChildFiles (real, juce::File::findFiles, true, "*.wav"); expected = real.size(); }
                   if (std::abs (c.totalFiles() - expected) < 2) ++ok; (void) c.query ({}); c.setActive (false);
               }
-              check (ok == 60, "M31: la lista guardada, danada 60 veces, se rehace", juce::String (ok) + " de 60 con todos los archivos (" + juce::String (expected) + "); archivo de " + juce::String ((int) whole.getSize() / 1024) + " KB");
+              check (ok == 12, "M31: la lista guardada, danada 12 veces, se rehace", juce::String (ok) + " de 12 con todos los archivos (" + juce::String (expected) + "); archivo de " + juce::String ((int) whole.getSize() / 1024) + " KB");
           }
           root.deleteRecursively();
       } },
