@@ -15,6 +15,7 @@
 #include "FactoryPresets.h"
 #include "FxRack.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -31,6 +32,12 @@
 
 void check (bool ok, const juce::String& what, const juce::String& detail);
 void confirm (const juce::String& which, const juce::File& sounds);     // Confirma.cpp
+void combinations (const juce::File& table, int first, int rows, const juce::File& folder);     // Combina.cpp
+void zipper (int engine, int first, int last, const juce::File& dir);                                // Modulos.cpp
+void zipperFx (int first, int last, const juce::File& dir);
+void neutral (int engine, const juce::File& dir);
+void materials (int engine, const juce::Array<juce::File>& files, const juce::File& dir);
+void factory (int first, int last, const juce::File& dir);
 
 namespace { int checks = 0, failures = 0; }
 
@@ -230,8 +237,11 @@ void setPlain (ReanimaProcessor& proc, int id, float v)
         q->setValueNotifyingHost (q->convertTo0to1 (v));
 }
 
-bool waitLoaded (ReanimaProcessor& proc, int ms = 60000)
+bool waitLoaded (ReanimaProcessor& proc, int ms = 900000)
 {
+    // REANIMA_ESTRES_ESPERA: another limit, in seconds (what loads for ever is told from what is only slow with the sound and the engine)
+    if (const int other = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_ESPERA", "0").getIntValue(); other > 0)
+        ms = std::min (ms, other * 1000);
     const auto t0 = juce::Time::getMillisecondCounter();
     while (proc.isLoading() && juce::Time::getMillisecondCounter() - t0 < (juce::uint32) ms)
     {
@@ -239,6 +249,13 @@ bool waitLoaded (ReanimaProcessor& proc, int ms = 60000)
         proc.serviceMessageThread();
     }
     proc.serviceMessageThread();
+    if (proc.isLoading())
+    {
+        const auto now = proc.getSample();
+        std::printf ("    AVISO: la carga sigue tras %d s; lo que venga ahora no vale (motor %d, sample puesto: %s, %d muestras, pico %.4f)\n", ms / 1000, (int) proc.paramValue (P::Engine),
+                     now != nullptr ? now->name.toRawUTF8() : "ninguno", now != nullptr ? now->length : 0, now != nullptr ? now->peakLevel : 0.0f);     // (with 60 s and a busy computer the sample of before was compared)
+        std::fflush (stdout);
+    }
     return ! proc.isLoading();
 }
 
@@ -589,8 +606,20 @@ Audio soundOf (ReanimaProcessor& proc, const juce::MemoryBlock& state, double ra
         off.addEvent (juce::MidiMessage::pitchWheel (ch, 8192), 0);
         off.addEvent (juce::MidiMessage::channelPressureChange (ch, 0), 0);
         off.addEvent (juce::MidiMessage::controllerEvent (ch, 1, 0), 0);
+        off.addEvent (juce::MidiMessage::controllerEvent (ch, 74, 64), 0);          // timbre: kept for good by design (see the case CC74)
+        off.addEvent (juce::MidiMessage::controllerEvent (ch, 121, 0), 0);          // Reset All Controllers: the ones the random MIDI left are the player's, not the project's
         off.addEvent (juce::MidiMessage::controllerEvent (ch, 2, 0), 0);
     }
+    run (quiet, off);
+    // The same last note in every processor compared: with Glide the first note slides from the last one played, as it must.
+    if (juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_SIN_NOTA_ANTES", {}).isEmpty())
+        for (int b = 0; b < (int) (2.0 * rate / block); ++b)
+        {
+            juce::MidiBuffer m;
+            if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+            if (b == (int) (0.3 * rate / block)) m.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+            run (quiet, m);
+        }
     run (quiet, off);
     proc.prepareToPlay (rate, block);
     const int blocks = (int) (3.0 * rate / block);
@@ -617,6 +646,30 @@ double levelDb (const Audio& a)
         for (int i = 0; i < a.getNumSamples(); ++i)
             e += (double) a.getSample (ch, i) * a.getSample (ch, i);
     return 10.0 * std::log10 (e / std::max (1, a.getNumSamples() * a.getNumChannels()) + 1.0e-20);
+}
+
+// The level of each octave from 31 Hz up: for presets with chance in them, which never sound the same twice, sample by sample.
+std::array<double, 10> octaves (const Audio& a, double rate)
+{
+    constexpr int order = 12, size = 1 << order;
+    static juce::dsp::FFT fft (order);
+    std::array<double, 10> e {};
+    std::vector<float> x ((size_t) size * 2);
+    int windows = 0;
+    for (int at = 0; at + size <= a.getNumSamples(); at += size / 2)
+        for (int ch = 0; ch < 2; ++ch, ++windows)
+        {
+            for (int i = 0; i < size; ++i)
+                x[(size_t) i] = a.getSample (ch, at + i) * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) size));
+            fft.performFrequencyOnlyForwardTransform (x.data(), true);
+            for (int k = 1; k < size / 2; ++k)
+            {
+                const int o = (int) std::floor (std::log2 (k * rate / size / 31.25 * 1.4142));
+                if (o >= 0 && o < 10) e[(size_t) o] += (double) x[(size_t) k] * x[(size_t) k];
+            }
+        }
+    for (auto& v : e) v = 10.0 * std::log10 (v / std::max (1, windows) + 1.0e-9);
+    return e;
 }
 
 int chaos (juce::int64 seed, int rounds)
@@ -663,6 +716,10 @@ int chaos (juce::int64 seed, int rounds)
 
         for (int step = 0; step < 6; ++step)
         {
+            juce::MemoryBlock stateBefore;
+            const auto outTo = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_SALIDA", {});
+            if (outTo.isNotEmpty())
+                proc.getStateInformation (stateBefore);
             const int op = rng.nextInt (seed >= 1000 ? 8 : 9);       // seeds from 1000 on: no values that are not numbers
             log << " | ";
             if (op == 0) { const int k = rng.nextInt ((int) Factory::presets().size()); log << "preset " << k; proc.applyFactoryPreset (k); }
@@ -681,9 +738,11 @@ int chaos (juce::int64 seed, int rounds)
                 }
                 else if (auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()))
                 {
+                    // REANIMA_ESTRES_PROYECTOS_SANOS: the same draws, but the project opened is the sound one (is it those values that give NaN?)
+                    const juce::XmlElement sane (*xml);
                     log << "proyecto con " << oddify (*xml, rng, 0.05f) << " valores imposibles";
                     juce::MemoryBlock b;
-                    juce::AudioProcessor::copyXmlToBinary (*xml, b);
+                    juce::AudioProcessor::copyXmlToBinary (juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_PROYECTOS_SANOS", {}).isEmpty() ? *xml : sane, b);
                     proc.setStateInformation (b.getData(), (int) b.getSize());
                 }
             }
@@ -704,15 +763,33 @@ int chaos (juce::int64 seed, int rounds)
                 waitLoaded (proc);
             proc.serviceMessageThread();
             const long silencedNow = (long) proc.nonFiniteBlocks.load();
+            // what is about to be played, written before playing it: a crash leaves it on the disk
+            if (outTo.isNotEmpty())
+            {
+                juce::MemoryBlock state;
+                proc.getStateInformation (state);
+                const juce::File to (outTo);
+                to.getChildFile ("ultimo_" + juce::String (seed) + ".bin").replaceWithData (state.getData(), state.getSize());
+                to.getChildFile ("ultimo_" + juce::String (seed) + ".antes").replaceWithData (stateBefore.getData(), stateBefore.getSize());
+                std::printf ("    [ronda %d paso %d %d/%d] %s", round, step, (int) rate, block, log.fromLastOccurrenceOf ("| ", false, false).toRawUTF8());
+                for (int i = 0; i < (int) P::Count; ++i)
+                    if (const float v = proc.paramValue (i); ! std::isfinite (v))
+                        std::printf (" | NO ES UN NUMERO: %s = %f", P::defs()[(size_t) i].id, v);
+                std::printf ("\n");
+                std::fflush (stdout);
+            }
             play (0.25);
             if (const long more = (long) proc.nonFiniteBlocks.load() - silencedNow; more > 0)
             {
                 std::printf ("    %ld bloques silenciados en el paso %d (%s)\n", more, step, log.fromLastOccurrenceOf ("| ", false, false).toRawUTF8());
-                if (const auto to = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_SALIDA", {}); to.isNotEmpty())
+                if (outTo.isNotEmpty())
                 {
                     juce::MemoryBlock state;
                     proc.getStateInformation (state);
-                    juce::File (to).getChildFile ("estado_" + juce::String (seed) + "_" + juce::String (round) + "_" + juce::String (step) + "_" + juce::String ((int) rate) + "_" + juce::String (block) + ".bin").replaceWithData (state.getData(), state.getSize());
+                    const juce::File to (outTo);
+                    const auto name = "estado_" + juce::String (seed) + "_" + juce::String (round) + "_" + juce::String (step) + "_" + juce::String ((int) rate) + "_" + juce::String (block);
+                    to.getChildFile (name + ".bin").replaceWithData (state.getData(), state.getSize());
+                    to.getChildFile (name + ".antes").replaceWithData (stateBefore.getData(), stateBefore.getSize());
                 }
             }
         }
@@ -745,6 +822,34 @@ int chaos (juce::int64 seed, int rounds)
             if (levelDb (a) > -60.0 && levelDb (e) - levelDb (a) < -70.0)
                 break;
         }
+        // what of before gets into the first sound of a project just opened: the same run again with one thing done first
+        switch (juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_ANTES", "0").getIntValue())
+        {
+            case 1: { proc.setPlayHead (nullptr); Audio q (4, 256); for (int i = 0; i < 400; ++i) { Audio v (q.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), std::min (256, block)); v.clear(); juce::MidiBuffer m; proc.processBlock (v, m); } break; }
+            case 2: proc.reset(); break;
+            case 3: { juce::MemoryBlock empty; ReanimaProcessor none; none.getStateInformation (empty); proc.setStateInformation (empty.getData(), (int) empty.getSize()); waitLoaded (proc); break; }
+            case 4: for (int i = 0; i < 1500; ++i) { juce::Thread::sleep (10); proc.serviceMessageThread(); } break;
+            case 5: proc.setPlayHead (nullptr); proc.prepareToPlay (48000.0, 256); proc.setPlayHead (nullptr); break;
+            case 6: case 7: case 8:
+            {
+                // 6: every key pressed and let go; 7: every pedal and controller back; 8: all the notes off
+                const int what = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_ANTES", "0").getIntValue();
+                proc.setPlayHead (nullptr);
+                Audio q (4, 256);
+                const auto send = [&] (juce::MidiBuffer& m) { Audio v (q.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), std::min (256, block)); v.clear(); proc.processBlock (v, m); };
+                for (int ch = 1; ch <= 16; ++ch)
+                {
+                    juce::MidiBuffer m, off;
+                    if (what == 6) for (int n = 0; n < 128; ++n) { m.addEvent (juce::MidiMessage::noteOn (ch, n, (juce::uint8) 1), 0); off.addEvent (juce::MidiMessage::noteOff (ch, n), 0); }
+                    if (what == 7) for (const int c : { 1, 2, 4, 5, 11, 64, 65, 66, 67, 68, 69, 74 }) m.addEvent (juce::MidiMessage::controllerEvent (ch, c, c == 11 ? 127 : 0), 0);
+                    if (what == 8) m.addEvent (juce::MidiMessage::allNotesOff (ch), 0);
+                    send (m);
+                    send (off);
+                }
+                break;
+            }
+            default: break;
+        }
         const auto b = soundOf (proc, project, 48000.0, 256);
         Audio d (a), d2 (a);
         for (int ch = 0; ch < 2; ++ch)
@@ -753,13 +858,43 @@ int chaos (juce::int64 seed, int rounds)
             d2.addFrom (ch, 0, a2, ch, 0, a2.getNumSamples(), -1.0f);
         }
         const double same = levelDb (d) - levelDb (a), chance = levelDb (d2) - levelDb (a);
-        // presets with chance in them (two processors just opened differ too) cannot be compared this way
-        check (std::isfinite (levelDb (b)) && (same < -60.0 || same <= chance + 6.0 || levelDb (a) < -90.0),
+        // Presets with chance in them (two processors just opened differ too): the level of each octave, against that of six clean openings.
+        const bool byChance = chance > -60.0;
+        double off = 0.0;
+        juce::String where;
+        if (byChance && levelDb (a) > -90.0)
+        {
+            std::vector<std::array<double, 10>> clean6 { octaves (a, 48000.0), octaves (a2, 48000.0) };
+            for (int i = 0; i < 4; ++i) { const auto other = std::make_unique<ReanimaProcessor>(); other->setPlayConfigDetails (other->getTotalNumInputChannels(), 2, 48000.0, 256); clean6.push_back (octaves (soundOf (*other, project, 48000.0, 256), 48000.0)); }
+            const auto heard = octaves (b, 48000.0);
+            double loudest = -200.0;
+            for (const double v : clean6[0]) loudest = std::max (loudest, v);
+            for (size_t o = 0; o < 10; ++o)
+            {
+                double lo = 1.0e9, hi = -1.0e9;
+                for (const auto& c : clean6) { lo = std::min (lo, c[o]); hi = std::max (hi, c[o]); }
+                if (std::max (hi, heard[o]) < loudest - 40.0) continue;
+                const double out = std::max (lo - heard[o], heard[o] - hi) - (hi - lo);       // how far out of what the clean ones do, past as much again
+                if (out > off) { off = out; where = juce::String (juce::roundToInt (31.25 * std::exp2 ((double) o))) + " Hz: " + juce::String (heard[o], 1) + " dB, los limpios de " + juce::String (lo, 1) + " a " + juce::String (hi, 1); }
+            }
+        }
+        check (std::isfinite (levelDb (b)) && (levelDb (a) < -90.0 || (byChance ? off < 3.0 : same < -60.0)),
                "caos: tras el caos suena como uno recien abierto (ronda " + juce::String (round) + ")",
-               "diferencia " + juce::String (same, 1) + " dB, el limpio consigo mismo " + juce::String (chance, 1) + " dB, nivel " + juce::String (levelDb (a), 1) + (same < -60.0 ? juce::String() : "  " + fresh.getPresetName() + "  " + log));
+               "diferencia " + juce::String (same, 1) + " dB, el limpio consigo mismo " + juce::String (chance, 1) + " dB, nivel " + juce::String (levelDb (a), 1) + (byChance ? " (con azar) " + where : juce::String()) + (same < -60.0 ? juce::String() : "  " + fresh.getPresetName() + "  " + log));
         if (same >= -60.0 && same > chance + 6.0 && levelDb (a) >= -90.0)
         {
             // where the difference is: a value that did not come back, or something that is not in the project
+            std::printf ("    por tramos de 0,25 s (nivel limpio / tras el caos / diferencia):");
+            for (int at = 0; at + 12000 <= a.getNumSamples(); at += 12000)
+            {
+                Audio x (2, 12000), y (2, 12000), z (2, 12000);
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    x.copyFrom (ch, 0, a, ch, at, 12000); y.copyFrom (ch, 0, b, ch, at, 12000); z.copyFrom (ch, 0, d, ch, at, 12000);
+                }
+                std::printf (" %.0f/%.0f/%.0f", levelDb (x), levelDb (y), levelDb (z));
+            }
+            std::printf ("\n    preset: mono %.0f, glide %.3f, arp %.0f\n", proc.paramValue (P::PolyMode), proc.paramValue (P::Glide), proc.paramValue (P::ArpOn));
             const auto differs = [&] (const Audio& x, const char* what)
             {
                 Audio y (a);
@@ -796,67 +931,149 @@ int chaos (juce::int64 seed, int rounds)
     return failures;
 }
 
-// A saved state that made values that are not numbers: opened in a new processor and played; then every parameter that can go
-// back to its default without the fault going away goes back. What is left is what it takes.
+// A step that made values that are not numbers: the state before it is opened and played, then the parameters go at once to
+// what they were after it, notes sounding, again and again. Then every change that is not needed for the fault is taken away,
+// and every parameter that can be at its default is put there. What is left is what it takes.
 int reduceState (const juce::File& file, double rate, int block)
 {
-    juce::MemoryBlock state;
-    file.loadFileAsData (state);
-    const auto faulty = [&] (const std::vector<float>* values)
+    juce::MemoryBlock after, before;
+    file.loadFileAsData (after);
+    file.withFileExtension ("antes").loadFileAsData (before);
+    if (before.getSize() == 0)
+        before = after;
+    ReanimaProcessor names;
+    const auto valuesOf = [&] (const juce::MemoryBlock& m)
+    {
+        names.setStateInformation (m.getData(), (int) m.getSize());
+        waitLoaded (names);
+        std::vector<float> v;
+        for (auto* q : names.getParameters()) v.push_back (q->getValue());
+        return v;
+    };
+    auto to = valuesOf (after), from = valuesOf (before);
+    const auto& params = names.getParameters();
+    int tries = 12;
+    const auto faulty = [&] (const std::vector<float>& f, const std::vector<float>& t)
     {
         ReanimaProcessor proc;
         proc.setPlayConfigDetails (proc.getTotalNumInputChannels(), 2, rate, block);
         proc.prepareToPlay (rate, block);
-        proc.setStateInformation (state.getData(), (int) state.getSize());
+        proc.setStateInformation (before.getData(), (int) before.getSize());
         waitLoaded (proc);
-        if (values != nullptr)
-            for (int i = 0; i < proc.getParameters().size(); ++i)
-                proc.getParameters()[i]->setValueNotifyingHost ((*values)[(size_t) i]);
-        proc.serviceMessageThread();
-        waitLoaded (proc);
-        juce::Random rng (5);
         Audio buf (4, block);
-        for (double done = 0.0; done < 3.0 * rate; done += block)
+        juce::Random rng (5);
+        const auto play = [&] (double secs)
         {
-            Audio view (buf.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), block);
-            view.clear();
-            juce::MidiBuffer midi;
-            randomMidi (midi, block, rng, std::min (0.6f, 0.002f * (float) block));
-            proc.processBlock (view, midi);
+            for (double done = 0.0; done < secs * rate; done += block)
+            {
+                Audio view (buf.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), block);
+                view.clear();
+                juce::MidiBuffer midi;
+                randomMidi (midi, block, rng, std::min (0.6f, 0.002f * (float) block));
+                proc.processBlock (view, midi);
+            }
+        };
+        const auto put = [&] (const std::vector<float>& v) { for (int i = 0; i < (int) v.size(); ++i) proc.getParameters()[i]->setValueNotifyingHost (v[(size_t) i]); proc.serviceMessageThread(); };
+        for (int k = 0; k < tries && proc.nonFiniteBlocks.load() == 0; ++k)
+        {
+            put (f);
+            waitLoaded (proc);
+            play (0.25);
+            put (t);
+            play (0.25);
         }
         return proc.nonFiniteBlocks.load();
     };
-    ReanimaProcessor names;
-    names.setStateInformation (state.getData(), (int) state.getSize());
-    waitLoaded (names);
-    std::vector<float> values;
-    for (auto* q : names.getParameters())
-        values.push_back (q->getValue());
-    const int first = faulty (&values);
-    std::printf ("estado %s: %d bloques silenciados en 3 s\n", file.getFileName().toRawUTF8(), first);
+    const int first = faulty (from, to);
+    std::printf ("estado %s: %d bloques silenciados\n", file.getFileName().toRawUTF8(), first);
     std::fflush (stdout);
     if (first == 0)
         return 0;
-    // halves first, one by one at the end
-    for (int size = (int) values.size() / 2; size >= 1; size /= 2)
-        for (int from = 0; from < (int) values.size(); from += size)
-        {
-            auto tried = values;
-            bool any = false;
-            for (int i = from; i < std::min ((int) values.size(), from + size); ++i)
+    for (int pass = 0; pass < 2; ++pass)                // first: a change less; then: a value less
+        for (int size = std::max (1, (int) to.size() / 2); size >= 1; size /= 2)
+            for (int at = 0; at < (int) to.size(); at += size)
             {
-                const float def = names.getParameters()[i]->getDefaultValue();
-                any = any || tried[(size_t) i] != def;
-                tried[(size_t) i] = def;
+                auto f = from, t = to;
+                bool any = false;
+                for (int i = at; i < std::min ((int) to.size(), at + size); ++i)
+                {
+                    const float v = pass == 0 ? from[(size_t) i] : params[i]->getDefaultValue();
+                    if (pass == 1 && from[(size_t) i] != to[(size_t) i])
+                        continue;
+                    any = any || t[(size_t) i] != v;
+                    f[(size_t) i] = pass == 0 ? f[(size_t) i] : v;
+                    t[(size_t) i] = v;
+                }
+                if (any && faulty (f, t) > 0) { from = f; to = t; }
             }
-            if (any && faulty (&tried) > 0)
-                values = tried;
-        }
     std::printf ("  hacen falta:\n");
-    for (int i = 0; i < (int) values.size(); ++i)
-        if (auto* q = names.getParameters()[i]; values[(size_t) i] != q->getDefaultValue())
-            std::printf ("    %s = %s (%f)\n", q->getName (60).toRawUTF8(), q->getText (values[(size_t) i], 40).toRawUTF8(), values[(size_t) i]);
-    check (false, "estado: sin valores que no son numeros", juce::String (faulty (&values)) + " bloques silenciados con lo minimo");
+    for (int i = 0; i < (int) to.size(); ++i)
+        if (from[(size_t) i] != to[(size_t) i])
+            std::printf ("    CAMBIA %s: %s -> %s\n", params[i]->getName (60).toRawUTF8(), params[i]->getText (from[(size_t) i], 40).toRawUTF8(), params[i]->getText (to[(size_t) i], 40).toRawUTF8());
+        else if (to[(size_t) i] != params[i]->getDefaultValue())
+            std::printf ("    %s = %s\n", params[i]->getName (60).toRawUTF8(), params[i]->getText (to[(size_t) i], 40).toRawUTF8());
+    check (false, "estado: sin valores que no son numeros", juce::String (faulty (from, to)) + " bloques silenciados con lo minimo");
+    return failures;
+}
+
+// A project with one value that is not a number (a damaged or badly written file): opened and played, a control at a time.
+// Each one is printed before it is played, so a crash says whose it is.
+int impossible (const juce::String& value, int engine, int first, int last)
+{
+    Folder folder (1);
+    juce::MemoryBlock good;
+    {
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (proc.getTotalNumInputChannels(), 2, 48000.0, 128);
+        proc.prepareToPlay (48000.0, 128);
+        proc.loadSampleNow (folder.files[0]);
+        waitLoaded (proc);
+        auto* e = proc.apvts.getParameter (P::defs()[(size_t) P::Engine].id);
+        e->setValueNotifyingHost (e->convertTo0to1 ((float) engine));
+        proc.serviceMessageThread();
+        proc.getStateInformation (good);
+    }
+    int bad = 0;
+    for (int i = first; i < std::min (last, (int) P::Count); ++i)
+    {
+        auto xml = juce::AudioProcessor::getXmlFromBinary (good.getData(), (int) good.getSize());
+        const juce::String id (P::defs()[(size_t) i].id);
+        bool put = false;
+        std::function<void (juce::XmlElement&)> walk = [&] (juce::XmlElement& e)
+        {
+            if (e.getStringAttribute ("id") == id && e.hasAttribute ("value")) { e.setAttribute ("value", value); put = true; }
+            for (auto* c : e.getChildIterator()) walk (*c);
+        };
+        walk (*xml);
+        if (! put)
+            continue;
+        juce::MemoryBlock state;
+        juce::AudioProcessor::copyXmlToBinary (*xml, state);
+        ReanimaProcessor proc;
+        proc.setPlayConfigDetails (proc.getTotalNumInputChannels(), 2, 48000.0, 128);
+        proc.prepareToPlay (48000.0, 128);
+        proc.setStateInformation (state.getData(), (int) state.getSize());
+        waitLoaded (proc);
+        std::printf ("motor %d mando %d %s=%s leido %f", engine, i, id.toRawUTF8(), value.toRawUTF8(), proc.paramValue (i));
+        std::fflush (stdout);
+        Audio buf (4, 128);
+        float peak = 0.0f;
+        for (int b = 0; b < 188; ++b)           // half a second: a chord, let go, another
+        {
+            Audio view (buf.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), 128);
+            view.clear();
+            juce::MidiBuffer midi;
+            if (b == 0 || b == 110) for (const int n : { 48, 60, 67 }) midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 3);
+            if (b == 90) for (const int n : { 48, 60, 67 }) midi.addEvent (juce::MidiMessage::noteOff (1, n), 3);
+            proc.processBlock (view, midi);
+            peak = std::max (peak, view.getMagnitude (0, 128));
+        }
+        const int silenced = proc.nonFiniteBlocks.load();
+        bad += silenced > 0 ? 1 : 0;
+        std::printf ("  silenciados %d, pico %.3f\n", silenced, peak);
+        std::fflush (stdout);
+    }
+    std::printf ("fin motor %d %s: %d mandos dan valores que no son numeros\n", engine, value.toRawUTF8(), bad);
     return failures;
 }
 
@@ -908,7 +1125,10 @@ int files (juce::int64 seed, int count)
         const auto before = proc.nonFiniteBlocks.load();
         const long badBefore = watch.bad.load();
         proc.loadSample (file);
+        const auto loadFrom = juce::Time::getMillisecondCounterHiRes();
         const bool ended = waitLoaded (proc, 120000);
+        std::printf ("  %d %s (%s): carga en %.1f s\n", i, source.getFileName().toRawUTF8(), how.toRawUTF8(), (juce::Time::getMillisecondCounterHiRes() - loadFrom) / 1000.0);
+        std::fflush (stdout);
         const auto error = proc.takeLoadError();
         loaded += error.isEmpty() ? 1 : 0;
         for (int b = 0; b < 40; ++b)
@@ -922,7 +1142,17 @@ int files (juce::int64 seed, int count)
             watch.look (view);
         }
         if (! ended || proc.nonFiniteBlocks.load() != before || watch.bad.load() != badBefore)
-            check (false, "archivo danado " + juce::String (i) + " (" + source.getFileName() + ", " + how + ")", ended ? "bloques no finitos" : "la carga no acaba");
+        {
+            juce::String read = "no se deja leer";
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            if (std::unique_ptr<juce::AudioFormatReader> in { formats.createReaderFor (file) })
+                read = "se lee como " + juce::String (in->sampleRate, 6) + " Hz, " + juce::String (in->lengthInSamples) + " muestras, " + juce::String ((int) in->numChannels) + " canales, " + juce::String ((int) in->bitsPerSample) + " bits";
+            if (const auto to = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_SALIDA", {}); to.isNotEmpty())
+                file.copyFileTo (juce::File (to).getChildFile ("archivo_" + juce::String (seed) + "_" + juce::String (i) + file.getFileExtension()));
+            check (false, "archivo danado " + juce::String (i) + " (" + source.getFileName() + ", " + how + ")",
+                   juce::String (ended ? "" : "la carga no acaba; ") + juce::String (proc.nonFiniteBlocks.load() - before) + " bloques no finitos; " + read);
+        }
         file.deleteFile();
     }
     check (true, "archivos: todos probados", juce::String (loaded) + " de " + juce::String (count) + " se cargaron pese al dano; pico " + juce::String (watch.loudest.load(), 2));
@@ -1012,7 +1242,25 @@ int main (int argc, char* argv[])
         Folder folder (1);
         confirm (argc > 2 ? juce::String (argv[2]) : juce::String ("todos"), folder.dir);
     }
+    else if (mode == "zipper" || mode == "zipperfx" || mode == "neutro" || mode == "materiales" || mode == "fabrica")
+    {
+        Folder folder (1);
+        const auto n = [&] (int k, int other) { return argc > k ? juce::String (argv[k]).getIntValue() : other; };
+        juce::Array<juce::File> files;
+        for (const auto& f : folder.files) files.add (f);
+        if (mode == "zipper") zipper (n (2, 0), n (3, 0), n (4, 9999), folder.dir);
+        else if (mode == "zipperfx") zipperFx (n (2, 1), n (3, 9999), folder.dir);
+        else if (mode == "neutro") neutral (n (2, 0), folder.dir);
+        else if (mode == "materiales") materials (n (2, 0), files, folder.dir);
+        else factory (n (2, 0), n (3, 9999), folder.dir);
+    }
+    else if (mode == "combina")
+    {
+        Folder folder (1);
+        combinations (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2])), (int) b, argc > 4 ? juce::String (argv[4]).getIntValue() : 1, folder.dir);
+    }
     else if (mode == "estado")    reduceState (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2])), b, argc > 4 ? juce::String (argv[4]).getIntValue() : 256);
+    else if (mode == "imposibles") impossible (argv[2], argc > 3 ? juce::String (argv[3]).getIntValue() : 0, argc > 4 ? juce::String (argv[4]).getIntValue() : 0, argc > 5 ? juce::String (argv[5]).getIntValue() : 9999);
     else if (mode == "frecuencia") damagedRate ((juce::uint32) a, b > 0.0);
     else { std::printf ("hilos <s> <semilla> [instancias] | rt <s> <semilla> | caos <semilla> <rondas> | archivos <semilla> <n>\n"); return 101; }
     std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);

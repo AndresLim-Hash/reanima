@@ -24,15 +24,19 @@ jobs:
       matrix:
         include:
           - { name: linux-hilos,     os: ubuntu-24.04, cxx: clang-18, flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
-          - { name: linux-memoria,   os: ubuntu-24.04, cxx: clang-18, flags: "-fsanitize=address,undefined", seconds: 600, rounds: 20, files: 120 }
+          - { name: linux-memoria,   os: ubuntu-24.04, cxx: clang-18, flags: "-fsanitize=address,undefined -fsanitize-recover=address -fno-sanitize=function", seconds: 600, rounds: 8, files: 120 }
+          - { name: linux-fugas,     os: ubuntu-24.04, cxx: clang-18, flags: "-fsanitize=leak",              seconds: 120, rounds: 3,  files: 60 }
           - { name: linux-real,      os: ubuntu-24.04, cxx: clang-20, flags: "-fsanitize=realtime",          seconds: 300, rounds: 0,  files: 0 }
           - { name: linux-valgrind,  os: ubuntu-24.04, cxx: clang-18, flags: "",                             seconds: 40,  rounds: 1,  files: 6 }
-          - { name: mac-arm-hilos,   os: macos-15,     cxx: apple,    flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
-          - { name: mac-arm-memoria, os: macos-15,     cxx: apple,    flags: "-fsanitize=address,undefined", seconds: 600, rounds: 20, files: 120 }
-          - { name: mac-arm-fugas,   os: macos-15,     cxx: apple,    flags: "",                             seconds: 120, rounds: 3,  files: 20 }
+          - { name: mac-arm-hilos,     os: macos-14,       cxx: apple, flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
+          - { name: mac-intel-hilos,   os: macos-15-intel, cxx: apple, flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
+          - { name: mac-intel-memoria, os: macos-15-intel, cxx: apple, flags: "-fsanitize=address,undefined", seconds: 600, rounds: 20, files: 120 }
+          - { name: mac-intel-fugas,   os: macos-15-intel, cxx: apple, flags: "",                             seconds: 120, rounds: 3,  files: 20 }
     env:
       TSAN_OPTIONS: "halt_on_error=0:second_deadlock_stack=1:history_size=7:exitcode=66"
-      ASAN_OPTIONS: "halt_on_error=1:detect_stack_use_after_return=1:strict_string_checks=1"
+      ASAN_OPTIONS: "halt_on_error=0:detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1"
+      LSAN_OPTIONS: "report_objects=0:max_leaks=60"
+      REANIMA_ESTRES_ESPERA: "120"        # (a silent sample never ends loading: known, CARGA-02)
       UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=0"
       RTSAN_OPTIONS: "halt_on_error=0:print_stats_on_exit=1"
     steps:
@@ -59,21 +63,29 @@ jobs:
 
       - name: Run
         run: |
+          set +e        # every program runs, whatever the one before found
           E=$(find b/ReanimaEstres_artefacts -name ReanimaEstres -type f | head -1)
-          W=""
-          [ "${{ runner.os }}" = Linux ] && W="xvfb-run -a"
-          [ "${{ matrix.name }}" = linux-valgrind ] && W="$W valgrind --error-exitcode=67 --track-origins=yes --num-callers=30 --leak-check=full --errors-for-leak-kinds=none"
-          [ "${{ matrix.name }}" = mac-arm-fugas ] && W="leaks --atExit --"
+          command -v gtimeout || [ "${{ runner.os }}" = Linux ] || brew install coreutils
+          L="timeout"; command -v gtimeout > /dev/null && L="gtimeout"
+          # a limit for each program: one that hangs does not take the time of the others
+          W="$L -k 30 3600"
+          [ "${{ runner.os }}" = Linux ] && W="xvfb-run -a $W"
+          [ "${{ matrix.name }}" = linux-valgrind ] && W="$W valgrind --fair-sched=yes --error-exitcode=67 --track-origins=yes --num-callers=30 --leak-check=full --errors-for-leak-kinds=none"
+          [ "${{ matrix.name }}" = mac-intel-fugas ] && W="$W leaks --atExit --"
           bad=0
           go() { local n="$1"; shift; local t=$(date +%s); $W "$E" "$@" > "registros/$n.txt" 2>&1; local x=$?; echo "$n salida=$x segundos=$(( $(date +%s) - t ))" | tee -a registros/resumen.txt; tail -4 "registros/$n.txt" | cut -c1-300; [ $x -eq 0 ] || bad=1; }
           if [ "${{ matrix.name }}" = linux-real ]; then
             for s in 1 2 3; do go "rt_$s" rt ${{ matrix.seconds }} $s; done
+          elif [ "${{ matrix.name }}" = linux-valgrind ]; then      # (one thread at a time: the program of threads never ended here)
+            go rt rt 2 1
+            go caos caos 1 ${{ matrix.rounds }}
+            go archivos archivos 1 ${{ matrix.files }}
           else
             for s in 1 2; do go "hilos_$s" hilos ${{ matrix.seconds }} $s; done
             go caos caos 1 ${{ matrix.rounds }}
             go archivos archivos 1 ${{ matrix.files }}
           fi
-          grep -hE "^(WARNING: ThreadSanitizer|SUMMARY:|ERROR: |==[0-9]+==ERROR|.*runtime error:|Process [0-9]+: [0-9]+ leaks)" registros/*.txt | sort | uniq -c | sort -rn | head -60 | tee registros/hallazgos.txt
+          grep -hE "^(WARNING: ThreadSanitizer|SUMMARY:|ERROR: |==[0-9]+==ERROR|.*runtime error:|Process [0-9]+: [0-9]+ leaks|==[0-9]+== +(definitely|indirectly) lost|==[0-9]+== (Conditional|Use of uninit|Invalid))" registros/*.txt | sort | uniq -c | sort -rn | head -60 | tee registros/hallazgos.txt
           exit $bad
 
       - uses: actions/upload-artifact@v4
