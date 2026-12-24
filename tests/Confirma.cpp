@@ -30,11 +30,32 @@
 #include <thread>
 
 // What freed memory is filled with (-1: left as it is, the usual on Windows). Only here, to see whether something reads it.
-std::atomic<int> freedFill { -1 };
+// REANIMA_LIBERADA=<two hexadecimal digits>: that value for the whole program; =guarda: what is freed stays whole and is not used again
+// until there are 512 MB of it (a read of freed memory finds then what was there).
+int fillAsked()
+{
+    const char* v = std::getenv ("REANIMA_LIBERADA");
+    return v == nullptr ? -1 : std::strcmp (v, "guarda") == 0 ? -2 : (int) std::strtol (v, nullptr, 16) & 0xff;
+}
+std::atomic<int> freedFill { fillAsked() };
 std::atomic<int> failIn { 0 }, memoryFaults { 0 };
 std::thread::id mainOne;
-#if defined (_MSC_VER) && ! defined (__SANITIZE_ADDRESS__) && ! defined (__clang__)
-#include <malloc.h>
+#if defined (__has_feature)
+ #if __has_feature (address_sanitizer) || __has_feature (thread_sanitizer) || __has_feature (realtime_sanitizer) || __has_feature (leak_sanitizer)
+  #define REANIMA_WATCHED 1
+ #endif
+#endif
+#if ! defined (__SANITIZE_ADDRESS__) && ! defined (REANIMA_WATCHED) && ! (defined (_MSC_VER) && defined (__clang__))
+#if defined (_MSC_VER)
+ #include <malloc.h>
+ std::size_t sizeOf (void* p) noexcept { return _msize (p); }
+#elif defined (__APPLE__)
+ #include <malloc/malloc.h>
+ std::size_t sizeOf (void* p) noexcept { return malloc_size (p); }
+#else
+ #include <malloc.h>
+ std::size_t sizeOf (void* p) noexcept { return malloc_usable_size (p); }
+#endif
 // Lack of memory made on purpose: the next large allocation of the thread chosen fails (0: none; 1: any thread but `mainOne`; 2: `mainOne`).
 bool mustFail (std::size_t n) noexcept
 {
@@ -45,12 +66,29 @@ bool mustFail (std::size_t n) noexcept
     ++memoryFaults;
     return true;
 }
+// The freed ones kept: a ring of a million, the oldest given back when it is full or over 512 MB
+struct Kept
+{
+    std::atomic_flag busy = ATOMIC_FLAG_INIT;
+    void* ring[1 << 20] {};
+    std::size_t first = 0, count = 0, bytes = 0;
+    void add (void* p) noexcept
+    {
+        while (busy.test_and_set (std::memory_order_acquire)) {}
+        ring[(first + count++) & ((1 << 20) - 1)] = p; bytes += sizeOf (p);
+        while (count == (1 << 20) || (bytes > (std::size_t) 512 << 20 && count > 0)) { void* old = ring[first]; first = (first + 1) & ((1 << 20) - 1); --count; bytes -= sizeOf (old); std::free (old); }
+        busy.clear (std::memory_order_release);
+    }
+};
+Kept kept;
 void* operator new (std::size_t n) { if (mustFail (n)) throw std::bad_alloc(); if (void* p = std::malloc (n > 0 ? n : 1)) return p; throw std::bad_alloc(); }
 void* operator new[] (std::size_t n) { return operator new (n); }
 void operator delete (void* p) noexcept
 {
     if (p == nullptr) return;
-    if (const int f = freedFill.load (std::memory_order_relaxed); f >= 0) std::memset (p, f, _msize (p));
+    const int f = freedFill.load (std::memory_order_relaxed);
+    if (f == -2) { kept.add (p); return; }
+    if (f >= 0) std::memset (p, f, sizeOf (p));
     std::free (p);
 }
 void operator delete[] (void* p) noexcept { operator delete (p); }

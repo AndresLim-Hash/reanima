@@ -12,6 +12,7 @@
 #include "PluginProcessor.h"
 #include "FactoryPresets.h"
 #include "FxRack.h"
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -423,6 +424,30 @@ double apart (const Audio& a, const Audio& b)       // the difference of two, ag
     for (int ch = 0; ch < 2; ++ch) d.addFrom (ch, 0, b, ch, 0, std::min (a.getNumSamples(), b.getNumSamples()), -1.0f);
     return level (d) - level (a);
 }
+// For what has chance of its own (engines B to F: a note never comes twice the same): the largest difference in any octave from 60 Hz,
+// of those within 40 dB of the loudest
+double colour (const Audio& a, const Audio& b, double rate = 48000.0)
+{
+    constexpr int order = 12, size = 1 << order;
+    const auto bands = [&] (const Audio& x)
+    {
+        juce::dsp::FFT fft (order); juce::dsp::WindowingFunction<float> window ((size_t) size, juce::dsp::WindowingFunction<float>::hann);
+        std::vector<double> out (9, 0.0); std::vector<float> d ((size_t) size * 2);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int from = 0; from + size <= x.getNumSamples(); from += size / 2)
+            {
+                std::fill (d.begin(), d.end(), 0.0f); std::copy_n (x.getReadPointer (ch, from), size, d.data());
+                window.multiplyWithWindowingTable (d.data(), (size_t) size); fft.performFrequencyOnlyForwardTransform (d.data());
+                for (int k = 1; k < size / 2; ++k) { const int band = (int) std::floor (std::log2 (k * rate / size / 60.0)); if (band >= 0 && band < 9) out[(size_t) band] += (double) d[(size_t) k] * d[(size_t) k]; }
+            }
+        return out;
+    };
+    const auto x = bands (a), y = bands (b);
+    const double most = *std::max_element (x.begin(), x.end());
+    double worst = 0.0;
+    for (size_t i = 0; i < x.size(); ++i) if (most > 0.0 && x[i] > most * 1.0e-4) worst = std::max (worst, std::abs (10.0 * std::log10 ((y[i] + 1.0e-12) / (x[i] + 1.0e-12))));
+    return worst;
+}
 juce::String n1 (double v) { return juce::String (v, 1); }
 const double allRates[] = { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 };
 
@@ -523,7 +548,12 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold();
               b.play (0.5);
               const auto before = b.play (1.0, key (true)); b.play (1.5, key (false));
-              const auto twice = b.play (1.0, key (true)); b.play (1.5, key (false));
+              double same = -200.0, sameColour = 0.0, sameLevel = 0.0;      // (what chance alone does to the note, the worst of eight)
+              for (int i = 0; i < 8; ++i)
+              {
+                  const auto twice = b.play (1.0, key (true)); b.play (1.5, key (false));
+                  same = std::max (same, apart (before, twice)); sameColour = std::max (sameColour, colour (before, twice)); sameLevel = std::max (sameLevel, std::abs (level (twice) - level (before)));
+              }
               bool good = true; double loudest = -200.0;
               std::vector<float> was; for (int p = 0; p < P::Count; ++p) was.push_back (b.par (p)->getValue());
               for (int round = 0; round < 40; ++round)
@@ -538,9 +568,9 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               b.play (0.1, calm);
               const double end = after (b, 6.0);
               const auto then = b.play (1.0, key (true));
-              const double same = apart (before, twice), now = apart (before, then);
-              check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0 && now < std::max (-50.0, same + 6.0), "M04: 16 filas al azar a tope 40 veces, motor " + juce::String (e),
-                     "pico " + n1 (loudest) + " dBFS, al soltar " + n1 (end) + " dB, bloques silenciados " + juce::String (b.proc.nonFiniteBlocks.load()) + "; quitadas, la nota difiere " + n1 (now) + " dB (antes, consigo misma, " + n1 (same) + ")");
+              const double now = apart (before, then), nowColour = colour (before, then), nowLevel = std::abs (level (then) - level (before));
+              check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0 && now < std::max (-50.0, same + 3.0) && nowColour < sameColour + 1.0 && nowLevel < sameLevel + 0.5, "M04: 16 filas al azar a tope 40 veces, motor " + juce::String (e),
+                     "pico " + n1 (loudest) + " dBFS, al soltar " + n1 (end) + " dB, bloques silenciados " + juce::String (b.proc.nonFiniteBlocks.load()) + "; quitadas, la nota difiere " + n1 (now) + " dB (antes, consigo misma, hasta " + n1 (same) + "), por octavas " + n1 (nowColour) + " (hasta " + n1 (sameColour) + "), nivel " + n1 (nowLevel) + " (hasta " + n1 (sameLevel) + ")");
           }
       } },
 
@@ -575,10 +605,10 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setBpm (bpm); p.setPpqPosition (ppq); p.setTimeSignature (TimeSignature { 4, 4 }); p.setIsPlaying (playing); return p; }
           };
           const auto file = write (dir, "bucle120", [] { auto a = tone (48000.0, 4.0, 130.8128, 0.4f, true); for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < a.getNumSamples(); ++i) a.setSample (ch, i, a.getSample (ch, i) * std::exp (-(float) (i % 24000) / 6000.0f)); return a; }(), 48000.0);
-          for (int warp = 0; warp <= (int) P::defs()[(size_t) P::LoopAlgo].max; ++warp)
+          for (int warp = 0; warp < 5; ++warp)        // Auto, Beats, Complex, Complex Pro, Rubber Band
           {
               Host host; Bench b; b.proc.setPlayHead (&host);
-              b.proc.loadSampleNow (file); b.wait(); b.set (P::PlayMode, 1.0f); b.set (P::LoopWarp, 1.0f); b.set (P::LoopSync, 1.0f); b.set (P::LoopPlay, 0.0f); b.set (P::LoopAlgo, (float) warp); b.wait();
+              b.proc.loadSampleNow (file); b.wait(); b.set (P::PlayMode, 1.0f); b.set (P::LoopWarp, 1.0f); b.set (P::LoopSync, 1.0f); b.set (P::LoopPlay, 0.0f); b.set (P::LoopAlgo, (float) warp); b.wait(); b.proc.setNonRealtime (warp == 4);
               juce::String text; bool good = true; double loudest = -200.0;
               const auto run = [&] (double seconds, const juce::MidiBuffer& m, const std::function<void (double)>& each)
               {
@@ -591,7 +621,7 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
                   const auto a = run (2.0, key (true), {}); run (0.5, key (false), {});
                   text << (int) bpm << ": " << n1 (level (a)) << " dB; "; good = good && level (a) > -60.0;
               }
-              run (4.0, key (true), [&] (double at) { host.bpm = 20.0 * std::pow (50.0, at); });
+              run (4.0, key (true), [&] (double at) { host.bpm = 20.0 * std::pow (50.0, warp == 4 ? std::floor (at * 5.0) / 5.0 : at); });
               juce::Random rng (3);
               run (4.0, {}, [&] (double) { if (rng.nextInt (40) == 0) host.ppq = rng.nextFloat() * 64.0; if (rng.nextInt (80) == 0) host.playing = ! host.playing; });
               const double end = after (b, 3.0);
@@ -654,7 +684,8 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               Bench b (rate, 64);
               b.proc.loadSampleNow (file); b.wait(); b.hold();
               b.play (0.5);
-              const auto before = b.play (0.6, key (true)); b.play (0.5, key (false));
+              const auto before = b.play (0.6, key (true)); b.play (0.5, key (false)); after (b, 4.0);
+              const auto twice = b.play (0.6, key (true)); b.play (0.5, key (false)); after (b, 4.0);     // (the control: the same note again, nothing touched)
               juce::Random rng (21); bool good = true; double loudest = -200.0;
               b.play (0.01, key (true));
               for (int round = 0; round < 60; ++round)
@@ -672,8 +703,8 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               b.set (P::FxBus1Send, 0.0f); b.set (P::FxBus2Send, 0.0f);
               const double end = after (b, 4.0);
               const auto then = b.play (0.6, key (true));
-              check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0 && apart (before, then) < -60.0, "M18: todos los huecos llenos y cambiando 60 veces, a " + juce::String ((int) rate) + " Hz",
-                     "pico " + n1 (loudest) + " dBFS, bloques silenciados " + juce::String (b.proc.nonFiniteBlocks.load()) + ", al soltar " + n1 (end) + " dB; vaciados, la nota difiere " + n1 (apart (before, then)) + " dB");
+              check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0 && apart (before, then) < std::max (-60.0, apart (before, twice) + 6.0), "M18: todos los huecos llenos y cambiando 60 veces, a " + juce::String ((int) rate) + " Hz",
+                     "pico " + n1 (loudest) + " dBFS, bloques silenciados " + juce::String (b.proc.nonFiniteBlocks.load()) + ", al soltar " + n1 (end) + " dB; vaciados, la nota difiere " + n1 (apart (before, then)) + " dB (antes, consigo misma, " + n1 (apart (before, twice)) + ")");
           }
       } },
 
@@ -804,6 +835,166 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               }
               const double end = after (b, 6.0);
               check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0, "M32: 16 canales con mensajes en cada muestra, motor " + juce::String (e), "pico " + n1 (loudest) + " dBFS, al soltar todo " + n1 (end) + " dB");
+          }
+      } },
+
+    { "M25", [] (const juce::File& dir)
+      {
+          // The ceiling of MASTER: nothing over it, at the samples and between them (eight points, a sinc of 64), by kind of sound and rate
+          std::vector<std::array<double, 64>> sinc (8);
+          for (int f = 0; f < 8; ++f)
+              for (int k = 0; k < 64; ++k) { const double x = k - 31 - f / 8.0, w = std::abs (x) < 32.0 ? 0.5 + 0.5 * std::cos (pi * x / 32.0) : 0.0; sinc[(size_t) f][(size_t) k] = (std::abs (x) < 1.0e-9 ? 1.0 : std::sin (pi * x) / (pi * x)) * w; }
+          const auto between = [&] (const Audio& a)
+          {
+              double most = 0.0;
+              for (int ch = 0; ch < 2; ++ch)
+                  for (int i = 32; i < a.getNumSamples() - 33; ++i)
+                      if (const auto* x = a.getReadPointer (ch, i - 31); std::max (std::abs (x[31]), std::abs (x[32])) > 0.5 * most)
+                          for (const auto& f : sinc) { double v = 0.0; for (int k = 0; k < 64; ++k) v += f[(size_t) k] * x[k]; most = std::max (most, std::abs (v)); }
+              return dB (most);
+          };
+          const char* kinds[] = { "ruido", "40 Hz", "impulsos", "cuadrada 1 kHz", "11 kHz" };
+          for (const double rate : allRates)
+              for (int kind = 0; kind < 5; ++kind)
+              {
+                  Audio src (2, (int) (2.5 * rate)); juce::Random rng (3);
+                  for (int i = 0; i < src.getNumSamples(); ++i)
+                  {
+                      const double t = i / rate;
+                      const double v = kind == 0 ? rng.nextDouble() * 2.0 - 1.0 : kind == 1 ? std::sin (2.0 * pi * 40.0 * t) : kind == 2 ? (i % (int) (rate * 0.05) == 0 ? 1.0 : 0.0)
+                                     : kind == 3 ? (std::sin (2.0 * pi * 1000.0 * t) > 0.0 ? 1.0 : -1.0) : std::sin (2.0 * pi * 11025.0 * t + 0.785);
+                      for (int ch = 0; ch < 2; ++ch) src.setSample (ch, i, 0.99f * (float) v);
+                  }
+                  const auto file = write (dir, "techo", src, rate);
+                  for (int mode = 1; mode < 3; ++mode)
+                  {
+                      Bench b (rate, 64);
+                      b.proc.loadSampleNow (file); b.wait(); b.hold(); b.norm (P::Volume, 1.0f); b.set (P::MstLimiter, (float) mode);
+                      juce::String text; double over = -200.0, overIn = -200.0; bool good = true;
+                      for (const float ceiling : { -12.0f, -6.0f, -1.0f, -0.1f })
+                      {
+                          b.set (P::MstCeiling, ceiling);
+                          juce::MidiBuffer m; for (const int n : { 60, 60, 60, 60 }) m.addEvent (Midi::noteOn (1, n, (juce::uint8) 127), 0);
+                          const auto a = b.play (1.2, m); b.play (0.4, key (false)); good = good && sound (a);
+                          over = std::max (over, top (a) - ceiling); overIn = std::max (overIn, between (a) - ceiling);
+                          text << n1 (ceiling) << ": " << juce::String (top (a), 2) << " / " << juce::String (between (a), 2) << "; ";
+                      }
+                      check (good && over < 0.05 && overIn < 0.3, "M25: techo de " + juce::String (mode == 1 ? "LIMITER" : "DIRECT") + " con " + kinds[kind] + " a " + juce::String ((int) rate) + " Hz",
+                             "se pasa " + juce::String (over, 2) + " dB en las muestras y " + juce::String (overIn, 2) + " entre ellas (techo: muestras / entre ellas) " + text);
+                  }
+              }
+      } },
+
+    { "M33", [] (const juce::File& dir)
+      {
+          // Where the notes of the arpeggiator and the turns of a synced LOOP fall, by the size of the host's block: a click as the sample
+          // (at 120 a sixteenth is 6000 samples), and a bar the host repeats, with the delay the plugin declares taken off
+          struct Host : juce::AudioPlayHead
+          {
+              double ppq = 0.0, bpm = 120.0;
+              juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setBpm (bpm); p.setPpqPosition (ppq); p.setPpqPositionOfLastBarStart (std::floor (ppq / 4.0) * 4.0); p.setTimeSignature (TimeSignature { 4, 4 }); p.setIsPlaying (true); return p; }
+          };
+          Audio click (2, 24000); click.clear();
+          for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 480; ++i) click.setSample (ch, i, 0.8f * std::exp (-(float) i / 60.0f) * (float) std::cos (2.0 * pi * 3000.0 * i / 48000.0));
+          const auto once = write (dir, "golpe", click, 48000.0);
+          Audio four (2, 96000); four.clear();
+          for (int beat = 0; beat < 4; ++beat) for (int ch = 0; ch < 2; ++ch) four.copyFrom (ch, beat * 24000, click, ch, 0, 24000);
+          const auto loop = write (dir, "compas120", four, 48000.0);
+          const auto onsets = [] (const Audio& a, int from)
+          {
+              std::vector<int> at; const float most = a.getMagnitude (0, from, a.getNumSamples() - from);
+              for (int i = from; i < a.getNumSamples(); ++i) if (most > 1.0e-4f && std::abs (a.getSample (0, i)) > 0.3f * most && (at.empty() || i - at.back() > 3000)) at.push_back (i);
+              return at;
+          };
+          for (int what = 0; what < 2; ++what)
+              for (const double bpm : { 120.0, 133.7 })
+              {
+                  const int grid = what == 0 ? 4 : 1;                     // (clicks in a beat)
+                  double firstLate = 0.0; bool have = false;
+                  for (const int block : { 16, 32, 64, 128, 441, 512, 1024, 2048, 0 })        // (0: a different size each time, as FL and others do)
+                  {
+                      Host host; host.bpm = bpm; Bench b (48000.0, block == 0 ? 1024 : block);
+                      b.proc.setPlayHead (&host);
+                      b.proc.loadSampleNow (what == 0 ? once : loop); b.wait();
+                      if (what == 0) { b.set (P::ArpOn, 1.0f); b.set (P::ArpRate, 9.0f); }
+                      else { b.set (P::PlayMode, 1.0f); b.set (P::LoopWarp, 1.0f); b.set (P::LoopSync, 1.0f); b.set (P::LoopAlgo, 1.0f); b.set (P::LoopBpm, 120.0f); b.set (P::LoopBeats, 4.0f); }
+                      b.wait(); b.play (0.2);
+                      const int declared = b.proc.getLatencySamples(), total = (int) (8.0 * 48000.0);
+                      Audio out (2, total + 2048), buf (std::max (2, b.proc.getTotalNumInputChannels()), 2048); out.clear();
+                      juce::Random rng (5); std::vector<double> beats; beats.reserve ((size_t) total);
+                      host.ppq = 0.0;
+                      for (int done = 0; done < total;)
+                      {
+                          const int n = block == 0 ? 1 + rng.nextInt (1024) : block;
+                          Audio view (buf.getArrayOfWritePointers(), buf.getNumChannels(), n); view.clear();
+                          b.proc.processBlock (view, done == 0 ? *std::make_unique<juce::MidiBuffer> (key (true)) : *std::make_unique<juce::MidiBuffer>());
+                          for (int ch = 0; ch < 2 && done + n <= out.getNumSamples(); ++ch) out.copyFrom (ch, done, view, ch, 0, n);
+                          done += n; host.ppq = done / 48000.0 * bpm / 60.0;
+                      }
+                      const auto at = onsets (out, 48000);
+                      double worst = 0.0, mean = 0.0; const double step = 48000.0 * 60.0 / bpm / grid;
+                      for (const int i : at) { const double where = i - declared, late = where - std::round (where / step) * step; mean += late; worst = std::max (worst, std::abs (late)); }
+                      mean /= std::max<size_t> (1, at.size());
+                      double spread = 0.0; for (const int i : at) { const double where = i - declared; spread = std::max (spread, std::abs (where - std::round (where / step) * step - mean)); }
+                      if (! have) { firstLate = mean; have = true; }
+                      const int expected = (int) (7.0 * 48000.0 / step);
+                      check (std::abs ((int) at.size() - expected) <= 1 && worst < 48.0 && std::abs (mean - firstLate) < 2.0,
+                             "M33: " + juce::String (what == 0 ? "ARP a 1/16" : "LOOP con el host") + " a " + juce::String (bpm, 1) + " BPM, buffer " + (block == 0 ? juce::String ("cambiante") : juce::String (block)),
+                             juce::String ((int) at.size()) + " golpes de " + juce::String (expected) + ", llegan de media " + juce::String (mean, 1) + " muestras tarde, varian " + juce::String (spread, 1) + ", el peor " + juce::String (worst / 48.0, 2) + " ms");
+                      b.proc.setPlayHead (&b.head);
+                  }
+              }
+      } },
+
+    { "M13", [] (const juce::File& dir)
+      {
+          // Where the hits of a loop fall when it is stretched, by algorithm and tempo: a click on each beat of a bar at 120; the delay
+          // declared is taken off. Late (+) or early (-) against the host's beat, in milliseconds.
+          struct Host : juce::AudioPlayHead
+          {
+              double ppq = 0.0, bpm = 120.0;
+              juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setBpm (bpm); p.setPpqPosition (ppq); p.setPpqPositionOfLastBarStart (std::floor (ppq / 4.0) * 4.0); p.setTimeSignature (TimeSignature { 4, 4 }); p.setIsPlaying (true); return p; }
+          };
+          juce::Random rng (8);
+          for (int material = 0; material < 2; ++material)        // a dry click; a drum with a body and noise under it
+          {
+              Audio four (2, 96000); four.clear();
+              for (int beat = 0; beat < 4; ++beat)
+                  for (int i = 0; i < 24000; ++i)
+                  {
+                      const double t = i / 48000.0;
+                      const double v = material == 0 ? (i < 480 ? 0.8 * std::exp (-i / 60.0) * std::cos (2.0 * pi * 3000.0 * t) : 0.0)
+                                                     : 0.7 * std::exp (-t * 18.0) * std::sin (2.0 * pi * 70.0 * t) + 0.5 * std::exp (-t * 200.0) * (rng.nextDouble() * 2.0 - 1.0) + 0.01 * (rng.nextDouble() * 2.0 - 1.0);
+                      for (int ch = 0; ch < 2; ++ch) four.setSample (ch, beat * 24000 + i, (float) v);
+                  }
+              const auto file = write (dir, "compas120", four, 48000.0);
+              const char* names[] = { "Auto", "Beats", "Complex", "Complex Pro", "Rubber Band" };
+              for (int algo = 0; algo < 5; ++algo)
+              {
+                  juce::String text; double worst = 0.0;
+                  for (const double bpm : { 60.0, 80.0, 100.0, 110.0, 120.0, 128.0, 140.0, 174.0, 240.0 })
+                  {
+                      Host host; host.bpm = bpm; Bench b (48000.0, 128);
+                      b.proc.setPlayHead (&host); b.proc.loadSampleNow (file); b.wait();
+                      b.set (P::PlayMode, 1.0f); b.set (P::LoopWarp, 1.0f); b.set (P::LoopSync, 1.0f); b.set (P::LoopAlgo, (float) algo); b.set (P::LoopBpm, 120.0f); b.set (P::LoopBeats, 4.0f);
+                      b.proc.setNonRealtime (algo == 4); b.wait(); b.play (0.2);
+                      const int declared = b.proc.getLatencySamples(); int done = 0; host.ppq = 0.0;
+                      const auto out = b.play (9.0 * 60.0 / bpm, key (true), [&] (double) { host.ppq = done / 48000.0 * bpm / 60.0; done += 128; });
+                      // each hit from the second beat on: where the first 1.5 ms over a third of its own peak begins
+                      const double step = 48000.0 * 60.0 / bpm; double mean = 0.0, far = 0.0; int n = 0;
+                      for (int beat = 1; beat < 8; ++beat)
+                      {
+                          const int from = (int) ((beat - 0.35) * step) + declared, to = std::min (out.getNumSamples(), (int) ((beat + 0.4) * step) + declared);
+                          const float most = out.getMagnitude (0, from, to - from); if (most < 1.0e-4f) continue;
+                          int i = from; while (i < to && std::abs (out.getSample (0, i)) < most / 3.0f) ++i;
+                          const double late = (i - declared - beat * step) / 48.0; mean += late; far = std::abs (late) > std::abs (far) ? late : far; ++n;
+                      }
+                      text << (int) bpm << ": " << (n == 7 ? juce::String (mean / n, 2) + " (" + juce::String (far, 2) + ")" : juce::String (n) + " golpes de 7") << "; ";
+                      worst = std::max (worst, n == 7 ? std::abs (far) : 99.0);
+                      b.proc.setPlayHead (&b.head);
+                  }
+                  check (worst < 3.0, "M13: golpes de un LOOP a otro tempo, " + juce::String (names[algo]) + ", " + (material == 0 ? "chasquido" : "bombo con ruido"), "ms de media (el que mas) por BPM: " + text);
+              }
           }
       } },
 

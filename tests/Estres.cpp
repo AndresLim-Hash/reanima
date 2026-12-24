@@ -513,7 +513,7 @@ int realtime (double seconds, juce::int64 seed)
         // turn of messages, and notes played on while it ran (rt 300 2 ended there with a segmentation fault on Linux)
         if (juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_SIN_ESPERAR", {}).isNotEmpty())
         {
-            while (proc.isLoading()) { juce::Thread::sleep (2); proc.serviceMessageThread(); }
+            for (int i = 0; proc.isLoading() && i < 10000; ++i) { juce::Thread::sleep (2); proc.serviceMessageThread(); }      // (a silent sample never ends: CARGA-02)
             proc.serviceMessageThread();
         }
         else

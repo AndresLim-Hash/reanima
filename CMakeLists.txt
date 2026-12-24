@@ -931,6 +931,14 @@ target_link_libraries(ReanimaHostCheck
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# The extreme audit (24-12-2026): projects of the real earlier versions opened by this one.
+juce_add_console_app(ReanimaAntiguas PRODUCT_NAME "ReanimaAntiguas")
+target_sources(ReanimaAntiguas PRIVATE tests/Antiguas.cpp)
+target_compile_options(ReanimaAntiguas PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(ReanimaAntiguas PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(ReanimaAntiguas PRIVATE juce::juce_audio_processors juce::juce_audio_utils juce::juce_dsp
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
 # Time-stretch lab (evaluation only): Signalsmith, Rubber Band (GPL, never linked into the plug-in), hybrid.
 if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/external/eval/rubberband/single/RubberBandSingle.cpp)
     juce_add_console_app(ReanimaStretchLab PRODUCT_NAME "ReanimaStretchLab")
