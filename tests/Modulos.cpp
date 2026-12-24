@@ -409,6 +409,33 @@ void factory (int first, int last, const juce::File& dir)
     check (true, "fabrica: acaba", juce::String (first) + "-" + juce::String (last) + " de " + juce::String ((int) all.size()));
 }
 
+// The presets of a folder (always of copies, and copied again here): opened, saved as a project, opened from it, and saved as a preset
+// from there: the same settings, the same data and the same level each time.
+void presetFiles (const juce::File& from, const juce::File& dir)
+{
+    const auto file = write (dir, "tono_presets", tone (48000.0, 2.0, 130.8128, 0.4f, true), 48000.0);
+    int n = 0, good = 0;
+    for (const auto& f : from.findChildFiles (juce::File::findFiles, true, "*.reanimapreset"))
+    {
+        ++n;
+        const auto copy = dir.getChildFile (juce::String (n) + "_" + f.getFileName()); f.copyFileTo (copy);
+        Bench a; a.proc.loadSampleNow (file); a.wait();
+        ReanimaProcessor::PresetLoad got; const bool opened = a.proc.loadPreset (copy, &got); a.wait(); a.play (0.05); a.wait();
+        juce::MemoryBlock saved, again; a.proc.getStateInformation (saved);
+        Bench o; o.proc.setStateInformation (saved.getData(), (int) saved.getSize()); o.wait(); o.play (0.05); o.wait(); o.proc.getStateInformation (again);
+        juce::StringArray moved, other;
+        for (int p = 0; p < (int) P::Count; ++p) { const auto& d = P::defs()[(size_t) p]; if (std::abs (a.get (p) - o.get (p)) > 1.0e-4f * std::max (1.0f, d.max - d.min)) moved.add (d.id); }
+        const auto xa = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize()), xo = juce::AudioProcessor::getXmlFromBinary (again.getData(), (int) again.getSize());
+        if (xa != nullptr && xo != nullptr) for (int k = 0; k < xa->getNumAttributes(); ++k) if (xo->getStringAttribute (xa->getAttributeName (k)) != xa->getAttributeValue (k)) other.add (xa->getAttributeName (k));
+        const double la = level (a.play (1.5, key (true))), lo = level (o.play (1.5, key (true)));
+        const bool same = copy.hasIdenticalContentTo (f), ok = opened && moved.isEmpty() && other.isEmpty() && same && a.proc.nonFiniteBlocks.load() == 0 && la > -70.0 && std::abs (la - lo) < 3.0;
+        good += ok ? 1 : 0;
+        std::printf ("PRESET|%d|%s|abre %s, sample %s|mandos distintos %d %s|datos distintos %s|nivel %.1f y %.1f\n", n, ok ? "bien" : "MIRAR", opened ? "si" : "no", got.sampleMissing ? "falta" : "bien",
+                     moved.size(), moved.joinIntoString (", ").substring (0, 300).toRawUTF8(), other.isEmpty() ? "ninguno" : other.joinIntoString (", ").toRawUTF8(), la, lo); std::fflush (stdout);
+    }
+    check (n > 0 && good == n, "presets de una carpeta: se abren, se guardan en el proyecto y vuelven iguales", juce::String (good) + " de " + juce::String (n));
+}
+
 //==============================================================================
 // What each module's row of the test table asks for beyond the common tests:   modulo <row> (M03, M04...), or `todos`.
 

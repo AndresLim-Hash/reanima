@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <mutex>
 #include <thread>
 
 #if defined (__clang__) && defined (__has_cpp_attribute)
@@ -38,6 +39,7 @@ void zipperFx (int first, int last, const juce::File& dir);
 void neutral (int engine, const juce::File& dir);
 void materials (int engine, const juce::Array<juce::File>& files, const juce::File& dir);
 void factory (int first, int last, const juce::File& dir);
+void presetFiles (const juce::File& from, const juce::File& dir);
 void modules (const juce::String& which, const juce::File& dir);
 
 namespace { int checks = 0, failures = 0; }
@@ -1277,12 +1279,37 @@ LONG WINAPI died (EXCEPTION_POINTERS* e)
 }
 #endif
 
+#if defined (_WIN32) && JUCE_LOG_ASSERTIONS
+// Built with JUCE's own checks: who asked for each one that fails (every different path once, with its count at the end).
+struct Assertions : juce::Logger
+{
+    struct Path { juce::String what; std::vector<unsigned long long> at; long times = 0; };
+    std::mutex m; std::vector<Path> paths;
+    void logMessage (const juce::String& what) override
+    {
+        void* stack[24]; const int n = (int) CaptureStackBackTrace (2, 24, stack, nullptr);
+        const auto base0 = (unsigned long long) GetModuleHandleW (nullptr);
+        std::vector<unsigned long long> at; for (int i = 0; i < std::min (n, 14); ++i) at.push_back ((unsigned long long) stack[i] - base0);
+        const std::lock_guard<std::mutex> l (m);
+        for (auto& p : paths) if (p.what == what && p.at == at) { ++p.times; return; }
+        paths.push_back ({ what, at, 1 });
+        if (paths.size() > 400) return;
+        std::printf ("\n%s\nCIERRE aserción:", what.toRawUTF8()); for (auto x : at) std::printf (" %llx", x); std::printf ("\n"); std::fflush (stdout);
+    }
+    ~Assertions() override { for (auto& p : paths) std::printf ("ASERCIONES %ld %s %llx\n", p.times, p.what.toRawUTF8(), p.at.empty() ? 0ull : p.at.front()); }
+};
+#endif
+
 int main (int argc, char* argv[])
 {
    #if defined (_WIN32) && ! defined (__SANITIZE_ADDRESS__)
     SetUnhandledExceptionFilter (died);
    #endif
     juce::ScopedJuceInitialiser_GUI juce;
+   #if defined (_WIN32) && JUCE_LOG_ASSERTIONS
+    Assertions assertions; juce::Logger::setCurrentLogger (&assertions);
+    const juce::ScopeGuard noLogger { [] { juce::Logger::setCurrentLogger (nullptr); } };
+   #endif
     ReanimaProcessor::loadKeyboardCalibration = false;
     ReanimaProcessor::offerDemo = false;
     const juce::String mode = argc > 1 ? argv[1] : "";
@@ -1298,7 +1325,7 @@ int main (int argc, char* argv[])
         Folder folder (1);
         confirm (argc > 2 ? juce::String (argv[2]) : juce::String ("todos"), folder.dir);
     }
-    else if (mode == "zipper" || mode == "zipperfx" || mode == "neutro" || mode == "materiales" || mode == "fabrica")
+    else if (mode == "zipper" || mode == "zipperfx" || mode == "neutro" || mode == "materiales" || mode == "fabrica" || mode == "presets")
     {
         Folder folder (1);
         const auto n = [&] (int k, int other) { return argc > k ? juce::String (argv[k]).getIntValue() : other; };
@@ -1308,6 +1335,7 @@ int main (int argc, char* argv[])
         else if (mode == "zipperfx") zipperFx (n (2, 1), n (3, 9999), folder.dir);
         else if (mode == "neutro") neutral (n (2, 0), folder.dir);
         else if (mode == "materiales") materials (n (2, 0), files, folder.dir);
+        else if (mode == "presets") presetFiles (juce::File (juce::String::fromUTF8 (argc > 2 ? argv[2] : "")), folder.dir);
         else factory (n (2, 0), n (3, 9999), folder.dir);
     }
     else if (mode == "modulo")

@@ -5398,15 +5398,20 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
     { "VENTANAS", []
       {
           // The window opened and closed 1000 times (REANIMA_VECES), each on another page and at another size, with the rolls between; then eight at once
-          const int times = juce::SystemStats::getEnvironmentVariable ("REANIMA_VECES", "1000").getIntValue(); juce::Random rng (8);
+          // REANIMA_SOLO: "ventana" without the rolls, "dado" without the window, "foto" the window without its picture
+          const int times = juce::SystemStats::getEnvironmentVariable ("REANIMA_VECES", "1000").getIntValue(); juce::Random rng (8); const auto only = juce::SystemStats::getEnvironmentVariable ("REANIMA_SOLO", {});
           Rig r; r.proc.setWelcomeShown(); r.proc.loadSampleNow (sound ("sine")); r.wait(); double first = 0.0; std::array<long, 4> was {}; juce::String text; double slowest = 0.0;
           for (int i = 0; i < times; ++i)
           {
               const auto t0 = juce::Time::getMillisecondCounterHiRes();
+              if (only != "dado")
+              {
               std::unique_ptr<juce::AudioProcessorEditor> e (r.proc.createEditorAndMakeActive()); slowest = std::max (slowest, juce::Time::getMillisecondCounterHiRes() - t0); messages (5);
               if (auto* ed = dynamic_cast<ReanimaEditor*> (e.get()); ed != nullptr && ed->nuevaUi() != nullptr) ed->nuevaUi()->setPage (i % 4);
-              e->setSize (500 + rng.nextInt (1500), 300 + rng.nextInt (1000)); messages (5); (void) e->createComponentSnapshot (e->getLocalBounds()); if (i % 10 == 0) { r.proc.rollFx(); r.run (0.05, { { 0.0, on (1, 60) }, { 0.04, off (1, 60) } }); }
+              e->setSize (500 + rng.nextInt (1500), 300 + rng.nextInt (1000)); messages (5); if (only != "foto") (void) e->createComponentSnapshot (e->getLocalBounds());
               r.proc.editorBeingDeleted (e.get()); e.reset(); messages (1);        // (as a host does)
+              }
+              if (i % 10 == 0 && only != "ventana" && only != "foto") { r.proc.rollFx(); r.run (0.05, { { 0.0, on (1, 60) }, { 0.04, off (1, 60) } }); messages (5); }
               if (i == 49 || i == times - 1 || i % 200 == 199) { const auto now = programResources(); const double mb = memoryMB(); if (i == 49) { first = mb; was = now; } text << i + 1 << ": " << juce::String ((int) mb) << " MB, asas " << now[0] << ", hilos " << now[1] << ", dibujo " << now[2] << ", ventanas " << now[3] << "; "; std::printf ("  %d veces\n", i + 1); std::fflush (stdout); }
           }
           const auto now = programResources();
