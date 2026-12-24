@@ -1,0 +1,45 @@
+# Where pluginval falls with the AU (audit of 24-12-2026): the same validation under lldb, which writes the stack of every thread.
+name: Pila Mac
+on:
+  push:
+    branches: [auditoria-extrema]
+    paths: [ "tests/lanzar_pila_mac.txt" ]
+permissions: { contents: read, actions: read }
+jobs:
+  pila:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: intel-a, os: macos-15-intel, from: 1 }
+          - { name: intel-b, os: macos-15-intel, from: 11 }
+          - { name: arm,     os: macos-15,       from: 1 }
+    name: pila-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Plugins and tools
+        run: |
+          mkdir -p registros p v
+          R=$(sed -n 's/^compilacion=//p' tests/lanzar_pila_mac.txt | tail -1)
+          gh run download "$R" -n Reanima-macOS -D p && (cd p && unzip -q Reanima-macOS.zip)
+          gh release download -R Tracktion/pluginval -p 'pluginval_macOS.zip' -D v && (cd v && unzip -q pluginval_macOS.zip)
+          mkdir -p ~/Library/Audio/Plug-Ins/Components && cp -R p/Reanima.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          codesign --force --deep --sign - v/pluginval.app
+          sudo DevToolsSecurity -enable || true
+          { sw_vers; uname -m; echo "compilacion $R"; } | tee registros/entorno.txt
+      - name: Validate under lldb
+        run: |
+          set +e
+          PV=v/pluginval.app/Contents/MacOS/pluginval; AU="$HOME/Library/Audio/Plug-Ins/Components/Reanima.component"
+          for s in $(seq ${{ matrix.from }} $(( ${{ matrix.from }} + 9 ))); do
+            t=$(date +%s)
+            lldb --batch -o "run" -k "thread backtrace all" -k "register read" -k "image list -b -o -f Reanima" -k "quit 1" -- "$PV" --strictness-level 10 --random-seed $s --timeout-ms 900000 --verbose --validate "$AU" > registros/au_$s.txt 2>&1
+            echo "au_$s segundos=$(( $(date +%s) - t )) cierre=$(grep -c 'stop reason = \(EXC\|signal\)' registros/au_$s.txt) $(grep -m1 'stop reason = ' registros/au_$s.txt)" | tee -a registros/resumen.txt
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "registros-pila-${{ matrix.name }}", path: registros }

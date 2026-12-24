@@ -21,6 +21,7 @@
 #include <functional>
 
 void check (bool ok, const juce::String& what, const juce::String& detail);
+double memoryMB();       // the memory this program holds; in Estres.cpp
 
 namespace
 {
@@ -1490,6 +1491,302 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0 && apart (before, then) < -50.0, "M34: los " + juce::String ((int) P::Count) + " mandos a la vez en cada bloque de " + juce::String (block),
                      "pico " + n1 (loudest) + " dBFS, bloques silenciados " + juce::String (b.proc.nonFiniteBlocks.load()) + ", al soltar " + n1 (end) + " dB; devueltos todos, la nota difiere " + n1 (apart (before, then)) + " dB" + (moved.isEmpty() ? "" : "; no vuelven: " + moved.joinIntoString (", ").substring (0, 200)));
           }
+      } },
+    { "FILTRO", [] (const juce::File& dir)
+      {
+          // What each type does to noise, by thirds of an octave: against FILTER off, with every circuit; and the same curve at every rate
+          const auto thirds = [] (const Audio& a, double rate)
+          {
+              constexpr int order = 13, size = 1 << order; juce::dsp::FFT fft (order); std::vector<float> d (size * 2); std::array<double, 24> out {};
+              for (int from = 0; from + size <= a.getNumSamples(); from += size / 2)
+              {
+                  std::fill (d.begin(), d.end(), 0.0f);
+                  for (int i = 0; i < size; ++i) d[(size_t) i] = a.getSample (0, from + i) * (float) (0.5 - 0.5 * std::cos (2.0 * pi * i / size));
+                  fft.performFrequencyOnlyForwardTransform (d.data());
+                  for (int k = 2; k < size / 2; ++k) { const int band = (int) std::lround (3.0 * std::log2 (k * rate / size / 62.5)); if (band >= 0 && band < 24) out[(size_t) band] += (double) d[(size_t) k] * d[(size_t) k]; }
+              }
+              return out;          // 62.5 Hz to 12.7 kHz; 1 kHz is number 12, 250 Hz number 6, 4 kHz number 18
+          };
+          const char* names[] { "Lowpass", "Highpass", "Bandpass", "Notch", "Morph", "DJ", "Comb", "Vowel", "Armonico" };
+          std::array<std::array<std::array<double, 24>, 9>, 5> at48 {};
+          for (const double rate : { 48000.0, 44100.0, 88200.0, 96000.0, 192000.0 })
+          {
+              const auto file = write (dir, "ruido", noise (rate, 4.0, 0.2f), rate);
+              const auto curve = [&] (int type, int circuit)
+              {
+                  Bench b (rate, 128); b.proc.loadSampleNow (file); b.wait(); b.hold(); b.set (P::MstLimiter, 0.0f); b.set (P::MonoBass, 0.0f);
+                  if (type >= 0) { b.set (P::FltOn, 1.0f); b.set (P::FltType, (float) type); b.set (P::FltCircuit, (float) circuit); b.set (P::FltSlope, 1.0f); b.set (P::FltFreq, 1000.0f); b.set (P::FltRes, 0.0f); }
+                  b.play (0.4, key (true)); return thirds (b.play (2.5), rate);
+              };
+              const auto off = curve (-1, 0);
+              for (int circuit = 0; circuit < 5; ++circuit)
+              {
+                  juce::String wrong, moved; double worst = 0.0;
+                  for (int type = 0; type < 9; ++type)
+                  {
+                      auto c = curve (type, circuit); for (size_t i = 0; i < 24; ++i) c[i] = 10.0 * std::log10 ((c[i] + 1.0e-20) / (off[i] + 1.0e-20));
+                      const double low = c[6], mid = c[12], high = c[18];
+                      const bool right = type == 0 ? high < -30.0 && std::abs (low) < 4.0 : type == 1 ? low < -30.0 && std::abs (high) < 4.0 : type == 2 ? low < mid - 8.0 && high < mid - 8.0
+                                       : type == 3 ? mid < low - 4.0 && mid < high - 4.0 : *std::max_element (c.begin(), c.end()) - *std::min_element (c.begin(), c.end()) > 3.0;
+                      if (! right) wrong << names[type] << " (250 Hz " << n1 (low) << ", 1 kHz " << n1 (mid) << ", 4 kHz " << n1 (high) << ") ";
+                      if (rate == 48000.0) at48[(size_t) circuit][(size_t) type] = c;
+                      else
+                          for (size_t i = 0; i < 24; ++i)
+                              if (const auto& was = at48[(size_t) circuit][(size_t) type]; was[i] > -40.0)
+                                  if (const double d = std::abs (c[i] - was[i]); d > worst) { worst = d; moved = juce::String (names[type]) + " en " + juce::String ((int) (62.5 * std::exp2 (i / 3.0))) + " Hz"; }
+                  }
+                  check (wrong.isEmpty() && worst < 2.0, "FILTRO: circuito " + juce::String (circuit) + " a " + juce::String ((int) rate) + " Hz, los 9 tipos hacen lo que dicen",
+                         (wrong.isEmpty() ? juce::String ("todos") : "no: " + wrong) + (rate == 48000.0 ? juce::String() : "; frente a 48 kHz, lo que mas cambia " + n1 (worst) + " dB, " + moved));
+              }
+          }
+      } },
+
+    { "RAMPA", [] (const juce::File& dir)
+      {
+          // Each destination of the matrix moved by Macro 1, and what comes by MIDI (7 bits), from end to end in one second: does it click?
+          const auto file = write (dir, "tono130", tone (48000.0, 8.0, 130.8128, 0.5f), 48000.0);
+          const auto dests = P::choicesOf (P::slotBase (0) + 1);
+          const auto one = [&] (const juce::String& name, int engine, const std::function<void (Bench&)>& setUp, const std::function<void (Bench&, double, juce::MidiBuffer&)>& go)
+          {
+              Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) engine); b.wait(); b.hold();
+              b.set (P::FltOn, 1.0f); b.set (P::FltFreq, 1500.0f); setUp (b); b.wait();
+              Edge edge (b.rate); edge.peak (b.play (0.7, key (true)));
+              const auto run = [&] (double seconds, bool moving, double from, double to)
+              {
+                  Audio out (2, (int) (seconds * b.rate) / b.block * b.block), buf (std::max (2, b.proc.getTotalNumInputChannels()), b.block);
+                  for (int at = 0; at < out.getNumSamples(); at += b.block)
+                  {
+                      buf.clear(); juce::MidiBuffer m; if (moving) go (b, from + (to - from) * at / out.getNumSamples(), m);
+                      b.proc.processBlock (buf, m); for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, at, buf, ch, 0, b.block); b.head.samples += b.block;
+                  }
+                  b.proc.serviceMessageThread(); return out;
+              };
+              const auto still = run (0.4, false, 0, 0); const double lv = level (still), a = edge.peak (still);
+              const double up = edge.peak (run (1.0, true, 0.0, 1.0)); const double c = edge.peak (run (0.4, false, 0, 0)), down = edge.peak (run (1.0, true, 1.0, 0.0));
+              const double over = std::max (up, down) - std::max (a, c); const bool clicks = std::max (up, down) > -60.0 && over > 12.0;
+              check (! clicks, "RAMPA: " + name + ", motor " + juce::String (engine), "rampa " + n1 (std::max (up, down)) + " dBFS por encima de 6 kHz, quieto " + n1 (std::max (a, c)) + ", la nota " + n1 (lv));
+          };
+          for (int d = 1; d < P::NumDests; ++d)
+          {
+              const auto n = dests[d]; const int engine = d >= P::DstDroneHarm && d <= P::DstDroneWidth ? 5 : d >= P::DstGrainDensity && d <= P::DstGrainWidth ? 4 : d == P::DstGrain || d == P::DstSpray || d == P::DstGrainShape ? 4
+                                                    : d == P::DstMotion || d == P::DstGrainBlend ? 1 : d == P::DstNoise ? 2 : d == P::DstToneGain || d == P::DstAirGain ? 3 : 0;
+              one (n, engine, [&] (Bench& b) { b.set (P::slotBase (0), (float) P::SrcMacro1); b.set (P::slotBase (0) + 1, (float) d); b.set (P::slotBase (0) + 2, d == P::DstVolume ? -1.0f : 1.0f); b.set (P::MstValveOn, d == P::DstMstAmount || d == P::DstMstCharacter ? 1.0f : 0.0f); },
+                   [] (Bench& b, double at, juce::MidiBuffer&) { b.norm (P::Macro1, (float) at); });
+          }
+          for (int e = 0; e < 6; ++e)
+          {
+              one ("bend de -8192 a 8191", e, [] (Bench& b) { b.set (P::BendRange, 12.0f); }, [] (Bench&, double at, juce::MidiBuffer& m) { m.addEvent (Midi::pitchWheel (1, (int) (at * 16383.0)), 0); });
+              one ("CC11 (expresion)", e, [] (Bench&) {}, [] (Bench&, double at, juce::MidiBuffer& m) { m.addEvent (Midi::controllerEvent (1, 11, 127 - (int) (at * 127.0)), 0); });
+              one ("CC1 al corte del filtro", e, [] (Bench& b) { b.set (P::slotBase (0), (float) P::SrcModWheel); b.set (P::slotBase (0) + 1, (float) P::DstCutoff); b.set (P::slotBase (0) + 2, 1.0f); }, [] (Bench&, double at, juce::MidiBuffer& m) { m.addEvent (Midi::controllerEvent (1, 1, (int) (at * 127.0)), 0); });
+              one ("presion al volumen", e, [] (Bench& b) { b.set (P::slotBase (0), (float) P::SrcAftertouch); b.set (P::slotBase (0) + 1, (float) P::DstVolume); b.set (P::slotBase (0) + 2, -1.0f); }, [] (Bench&, double at, juce::MidiBuffer& m) { m.addEvent (Midi::channelPressureChange (1, (int) (at * 127.0)), 0); });
+          }
+      } },
+
+    { "MODOS", [] (const juce::File& dir)
+      {
+          // From each way of playing to each other with a note down: how loud the click is; and the next note, is it the one a plugin set that way from the start plays?
+          const auto file = write (dir, "bucle130", [] { auto a = tone (48000.0, 2.0, 130.8128, 0.4f); for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < a.getNumSamples(); ++i) a.setSample (ch, i, a.getSample (ch, i) * (0.35f + 0.65f * std::exp (-(float) (i % 24000) / 9000.0f))); return a; }(), 48000.0);
+          const char* names[] { "ONE SHOT", "LOOP", "Slice", "Trozo" };
+          const auto put = [] (Bench& b, int mode) { b.set (P::PlayMode, mode == 0 ? 0.0f : 1.0f); b.set (P::LoopKind, mode >= 2 ? 1.0f : 0.0f); b.set (P::SliceShot, mode == 3 ? 1.0f : 0.0f); b.set (P::LoopPlay, 0.0f); b.wait(); };
+          for (const int e : { 0, 3, 5 })
+          {
+              std::vector<Audio> fresh;
+              for (int m = 0; m < 4; ++m) { Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); put (b, m); for (int i = 0; i < 60; ++i) { b.play (0.02); juce::Thread::sleep (5); } fresh.push_back (b.play (0.6, key (true))); }
+              for (int from = 0; from < 4; ++from)
+                  for (int to = 0; to < 4; ++to)
+                  {
+                      if (from == to) continue;
+                      Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); put (b, from); for (int i = 0; i < 60; ++i) { b.play (0.02); juce::Thread::sleep (5); }
+                      Edge edge (48000.0); edge.peak (b.play (0.3, key (true))); const auto still = b.play (0.2); const double s = edge.peak (still);
+                      put (b, to); const auto jump = b.play (0.3); const double j = edge.peak (jump);
+                      double plain = -200.0; { Bench c; c.proc.loadSampleNow (file); c.wait(); c.set (P::Engine, (float) e); c.wait(); c.hold(); put (c, from); for (int i = 0; i < 60; ++i) { c.play (0.02); juce::Thread::sleep (5); } Edge other (48000.0); other.peak (c.play (0.3, key (true))); other.peak (c.play (0.2)); plain = other.peak (c.play (0.3)); }      // (the same moment of the sample without the change)
+                      b.play (0.5, key (false)); b.play (1.5); for (int i = 0; i < 60; ++i) { b.play (0.02); juce::Thread::sleep (5); }
+                      const auto next = b.play (0.6, key (true)); const double dl = level (next) - level (fresh[(size_t) to]), dc = colour (fresh[(size_t) to], next);
+                      check (! (j > -60.0 && j > std::max (s, plain) + 12.0) && std::abs (dl) < 1.5 && dc < 2.5, juce::String ("MODOS: de ") + names[from] + " a " + names[to] + " sonando, motor " + juce::String (e),
+                             "al cambiar " + n1 (j) + " dBFS por encima de 6 kHz (en el mismo momento sin cambiar " + n1 (plain) + ", antes " + n1 (s) + ", la nota " + n1 (level (still)) + "); la nota siguiente, " + n1 (dl) + " dB y " + n1 (dc) + " dB por octavas frente a la de un Reanima puesto asi");
+                  }
+          }
+      } },
+
+    { "WARPX", [] (const juce::File& dir)
+      {
+          // Pitch and time at both ends at once: Warp with every engine at the ends of the keyboard and of the bend; LOOP at 20 and 999 BPM in the first and last keys
+          const auto file = write (dir, "tono130", tone (48000.0, 3.0, 130.8128, 0.4f, true), 48000.0);
+          for (int e = 1; e < 6; ++e)
+              for (int warp = 0; warp < 3; ++warp)
+              {
+                  Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); b.set (P::WarpMode, (float) warp); b.set (P::BendRange, 24.0f); b.wait();
+                  bool good = true; double loudest = -200.0; juce::String text;
+                  for (const int n : { 0, 24, 60, 96, 127 })
+                      for (const int bend : { 0, 8192, 16383 })
+                      {
+                          auto m = key (true, n); m.addEvent (Midi::pitchWheel (1, bend), 0);
+                          const auto a = b.play (0.5, m), t = b.play (0.3, key (false, n)); good = good && sound (a) && sound (t); loudest = std::max (loudest, top (a));
+                          if (bend == 8192) text << n << ": " << n1 (level (a)) << "; ";
+                      }
+                  juce::MidiBuffer calm; calm.addEvent (Midi::pitchWheel (1, 8192), 0); b.play (0.05, calm);
+                  const double end = after (b, 4.0);
+                  check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0 && loudest < 6.0, "WARPX: motor " + juce::String (e) + ", Warp " + juce::String (warp) + ", teclas 0 a 127 y bend a los dos lados", "nivel por tecla: " + text + "pico " + n1 (loudest) + ", al soltar " + n1 (end));
+              }
+          struct Host : juce::AudioPlayHead { double bpm = 120.0, ppq = 0.0; juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setBpm (bpm); p.setPpqPosition (ppq); p.setTimeSignature (TimeSignature { 4, 4 }); p.setIsPlaying (true); return p; } };
+          for (int algo = 0; algo < 4; ++algo)
+          {
+              Host host; Bench b; b.proc.setPlayHead (&host); b.proc.loadSampleNow (file); b.wait(); b.set (P::PlayMode, 1.0f); b.set (P::LoopPlay, 0.0f); b.set (P::LoopAlgo, (float) algo); b.set (P::BendRange, 24.0f); b.wait();
+              bool good = true; double loudest = -200.0;
+              for (const double bpm : { 20.0, 999.0 })
+                  for (const int n : { 0, 24, 96, 127 })
+                      for (const int bend : { 0, 16383 })
+                      {
+                          host.bpm = bpm; auto m = key (true, n); m.addEvent (Midi::pitchWheel (1, bend), 0); const auto tick = [&] (double) { host.ppq += 128.0 / 48000.0 * host.bpm / 60.0; };
+                          const auto a = b.play (0.8, m, tick), t = b.play (0.2, key (false, n), tick); good = good && sound (a) && sound (t); loudest = std::max (loudest, top (a));
+                      }
+              const double end = after (b, 4.0);
+              check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -100.0, "WARPX: LOOP, calidad " + juce::String (algo) + ", 20 y 999 BPM en las teclas 0 a 127 con el bend a tope", "pico " + n1 (loudest) + ", al soltar " + n1 (end)); b.proc.setPlayHead (&b.head);
+          }
+      } },
+
+    { "BUSES", [] (const juce::File& dir)
+      {
+          // Sends and levels add what they say; then both buses full of anything, all of it moving in every block
+          const auto file = write (dir, "tono130", tone (48000.0, 6.0, 130.8128, 0.1f), 48000.0);
+          const auto with = [&] (float send, float busLevel, bool toMain, int bus)
+          {
+              Bench b; b.proc.loadSampleNow (file); b.wait(); b.hold(); b.set (P::MstLimiter, 0.0f); const int slot = P::fxMainSlots + (bus == 1 ? P::fxBusSlots : 0);
+              int hyper = 0; for (int t = 1; t < Fx::NumTypes; ++t) if (juce::String (Fx::spec (t).name) == "Chorus") hyper = t;
+              b.proc.setFxSlotType (slot, hyper); b.set (P::fxOn (slot), 1.0f); b.set (P::fxMix (slot), 0.0f);      // (an effect that lets the sound through as it comes)
+              b.set (bus == 1 ? P::FxBus2Send : P::FxBus1Send, send); b.set (bus == 1 ? P::FxBus2Level : P::FxBus1Level, busLevel); b.set (bus == 1 ? P::FxBus2ToMain : P::FxBus1ToMain, toMain ? 1.0f : 0.0f); b.wait();
+              b.play (0.5, key (true)); return level (b.play (0.5));
+          };
+          for (int bus = 0; bus < 2; ++bus)
+          {
+              const double dry = with (0.0f, 1.0f, false, bus);
+              for (const auto& [send, lv] : { std::pair { 1.0f, 1.0f }, { 0.5f, 1.0f }, { 1.0f, 0.5f }, { 0.25f, 0.5f }, { 1.0f, 0.0f } })
+                  for (const bool main : { false, true })
+                  {
+                      const double got = with (send, lv, main, bus) - dry, want = dB (1.0 + send * lv) - dB (1.0);
+                      check (std::abs (got - want) < 0.1, "BUSES: BUS " + juce::String (bus + 1) + ", envio " + juce::String (send) + " y nivel " + juce::String (lv) + (main ? ", a Main" : ""), "suma " + juce::String (got, 2) + " dB, le toca " + juce::String (want, 2));
+                  }
+          }
+          Bench b; b.proc.loadSampleNow (file); b.wait(); b.hold(); juce::Random rng (5); bool good = true; double loudest = -200.0;
+          for (int round = 0; round < 30; ++round)
+          {
+              for (int s = P::fxMainSlots; s < P::numFxSlots; ++s) { b.proc.setFxSlotType (s, 1 + rng.nextInt ((int) Fx::NumTypes - 1)); b.set (P::fxOn (s), 1.0f); for (int k = 0; k < P::fxParamsPerSlot; ++k) b.norm (P::fxParam (s, k), rng.nextBool() ? 1.0f : 0.0f); }
+              b.set (P::FxBus1ToMain, (float) (round % 2)); b.set (P::FxBus2ToMain, (float) (round / 2 % 2));
+              const auto a = b.play (0.6, key (true, 48 + round % 12), [&] (double) { for (const int p : { P::FxBus1Send, P::FxBus2Send, P::FxBus1Level, P::FxBus2Level }) b.set (p, rng.nextBool() ? 1.0f : 0.0f); });
+              good = good && sound (a); loudest = std::max (loudest, top (a)); b.play (0.01, key (false, 48 + round % 12));
+          }
+          for (int s = P::fxMainSlots; s < P::numFxSlots; ++s) b.set (P::fxOn (s), 0.0f);
+          const double end = after (b, 10.0); check (good && b.proc.nonFiniteBlocks.load() == 0 && end < -90.0 && loudest < 0.5, "BUSES: los dos llenos, con mandos en los extremos, envios y niveles a saltos en cada bloque", "pico " + n1 (loudest) + " dBFS, apagados y sueltas las teclas " + n1 (end));
+      } },
+
+    { "PASOS", [] (const juce::File& dir)
+      {
+          // STEP FX switched on and off with a note down, for each of its effects: the click, and whether the note comes back the same
+          const auto file = write (dir, "tono130", tone (48000.0, 8.0, 130.8128, 0.4f), 48000.0);
+          for (int target = 1; target < StepFx::numTargets; ++target)
+          {
+              const auto play = [&] (bool use, double& s, double& j)
+              {
+                  Bench b; b.proc.loadSampleNow (file); b.wait(); b.hold(); juce::Random rng (target); StepFx::Pattern p; p.lane[0].target = target; p.lane[0].rate = 6; StepFx::generate (p, 0, rng); b.proc.setStepFxPattern (p); b.set (P::StepFxStart, 0.0f);
+                  Edge edge (48000.0); edge.peak (b.play (0.5, key (true))); s = edge.peak (b.play (0.3)); j = -200.0;
+                  if (use) b.set (P::StepFxOn, 1.0f); const double during = edge.peak (b.play (1.0));
+                  if (use) b.set (P::StepFxOn, 0.0f); const double out = edge.peak (b.play (0.1)); edge.peak (b.play (0.4)); j = edge.peak (b.play (0.2)); if (use) std::printf ("  al apagarlo %.1f dBFS por encima de 6 kHz; dibujado y sonando, %.1f\n", out, during); b.play (0.9); return b.play (0.5);
+              };
+              double s = 0, j = 0, s0 = 0, j0 = 0; const auto a = play (true, s, j), plain = play (false, s0, j0); const double d = apart (plain, a); double off = 0.0; for (int i = 0; i < a.getNumSamples(); ++i) off += a.getSample (0, i); off = dB (std::abs (off / a.getNumSamples()));
+              check (sound (a) && (d < -40.0 || std::abs (level (a) - level (plain)) < 0.1) && j < s + 12.0 && off < -60.0, "PASOS: apagar STEP FX " + P::u8 (StepFx::targetName (target)) + " con la nota sonando la deja como estaba", "difiere " + n1 (d) + " dB, nivel " + n1 (level (a) - level (plain)) + ", continua " + n1 (off) + ", por encima de 6 kHz " + n1 (j) + " (antes " + n1 (s) + ")");
+          }
+      } },
+
+    { "AMANO", [] (const juce::File& dir)
+      {
+          // What ARP and CHD generate against the same notes played by hand
+          const auto file = write (dir, "tono130", tone (48000.0, 4.0, 130.8128, 0.3f, true), 48000.0);
+          for (int e = 0; e < 6; ++e)
+          {
+              const auto chord = [&] (bool chd, int type)
+              {
+                  Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); b.play (0.3);
+                  if (chd) { b.set (P::ChdOn, 1.0f); b.set (P::SecChdSeq, 1.0f); b.set (P::ChdMode, 1.0f); b.set (P::ChdType, (float) type); b.set (P::ChdLead, 0.0f); b.set (P::ChdStrum, 0.0f); b.set (P::ChdHumanize, 0.0f); return b.play (1.0, key (true)); }
+                  juce::MidiBuffer m; for (const int n : { 60, type == 2 ? 63 : 64, 67 }) m.addEvent (Midi::noteOn (1, n, (juce::uint8) 100), 0); return b.play (1.0, m);
+              };
+              for (const int type : { 1, 2 })
+              {
+                  const auto hand = chord (false, type), hand2 = chord (false, type), made = chord (true, type); const double same = apart (hand, hand2), d = apart (hand, made), dl = level (made) - level (hand), dc = colour (hand, made);
+                  check (d < std::max (-60.0, same + 3.0) && std::abs (dl) < 0.5 && dc < 1.5, "AMANO: acorde de CHD (" + juce::String (type == 1 ? "Mayor" : "Menor") + ") contra las mismas tres teclas, motor " + juce::String (e), "difiere " + n1 (d) + " dB (dos veces a mano, " + n1 (same) + "), nivel " + n1 (dl) + ", por octavas " + n1 (dc));
+              }
+              const auto line = [&] (bool arp)
+              {
+                  Bench b (48000.0, 125); b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); b.play (0.3 - 0.3 + 0.25);
+                  b.head.samples = 0;
+                  if (arp) { b.set (P::ArpOn, 1.0f); b.set (P::SecChdSeq, 1.0f); b.set (P::ArpMode, 0.0f); b.set (P::ArpRate, 6.0f); b.set (P::ArpGate, 50.0f); b.set (P::ArpOctaves, 1.0f); return b.play (2.0, key (true)); }
+                  Audio out (2, 96000), buf (std::max (2, b.proc.getTotalNumInputChannels()), 125);        // eighths at 120: every 12,000 samples, half of it held
+                  for (int at = 0; at < 96000; at += 125) { buf.clear(); juce::MidiBuffer m; if (at % 12000 == 0) m = key (true); else if (at % 12000 == 6000) m = key (false); b.proc.processBlock (buf, m); for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, at, buf, ch, 0, 125); b.head.samples += 125; }
+                  return out;
+              };
+              const auto hand = line (false), made = line (true); Edge x (48000.0), y (48000.0); const double dl = level (made) - level (hand), dc = colour (hand, made), eh = x.peak (hand), em = y.peak (made);
+              if (std::abs (dl) >= 0.5) for (int i = 0; i < 16; ++i) { Audio x1 (2, 6000), y1 (2, 6000); for (int ch = 0; ch < 2; ++ch) { x1.copyFrom (ch, 0, hand, ch, i * 6000, 6000); y1.copyFrom (ch, 0, made, ch, i * 6000, 6000); } std::printf ("  semicorchea %2d: a mano %6.1f dB, ARP %6.1f dB\n", i, level (x1), level (y1)); }
+              check (std::abs (dl) < 0.5 && dc < 1.5 && em < eh + 3.0, "AMANO: ARP a corcheas contra las mismas notas tocadas, motor " + juce::String (e), "nivel " + n1 (dl) + " dB, por octavas " + n1 (dc) + ", por encima de 6 kHz " + n1 (em) + " (a mano " + n1 (eh) + ")");
+          }
+      } },
+
+    { "DOSTONOS", [] (const juce::File& dir)
+      {
+          // Two tones (5003 and 6997 Hz) through the valve and the circuits of FILTER with Drive: what falls where no product of the two can fall is aliasing
+          for (const double rate : { 44100.0, 48000.0, 96000.0 })
+          {
+              const auto file = write (dir, "dos", [&] { Audio a (2, (int) (3.0 * rate)); for (int i = 0; i < a.getNumSamples(); ++i) for (int ch = 0; ch < 2; ++ch) a.setSample (ch, i, 0.25f * (float) (std::sin (2.0 * pi * 5003.0 * i / rate) + std::sin (2.0 * pi * 6997.0 * i / rate))); return a; }(), rate);
+              for (int k = -1; k < 8; ++k)
+              {
+                  Bench b (rate, 128); b.proc.loadSampleNow (file); b.wait(); b.hold(); b.set (P::MstLimiter, 0.0f); b.set (P::SnapC, 0.0f); b.set (P::MonoBass, 0.0f);
+                  if (k >= 0 && k < 3) { b.set (P::MstValveOn, 1.0f); b.set (P::MstCircuit, (float) k); b.set (P::MstAmount, 100.0f); }
+                  if (k >= 3) { b.set (P::FltOn, 1.0f); b.set (P::FltType, 0.0f); b.set (P::FltCircuit, (float) (k - 3)); b.set (P::FltFreq, 20000.0f); b.set (P::FltRes, 0.0f); b.set (P::FltDrive, 24.0f); }
+                  b.wait(); b.play (0.5, key (true)); const int n = (int) (0.4 * rate); const auto a = b.play (0.5);
+                  const double most = std::max (partial (a, 5003.0, rate, 0, n), partial (a, 6997.0, rate, 0, n)); double product = -200.0, other = -200.0, at = 0.0;
+                  for (double f = 60.0; f < std::min (18000.0, 0.45 * rate); f += 3.0)
+                  {
+                      double near = 1.0e9; for (int p = -9; p <= 9; ++p) for (int q = -9; q <= 9; ++q) if (std::abs (p) + std::abs (q) <= 9) near = std::min (near, std::abs (f - std::abs (p * 5003.0 + q * 6997.0)));
+                      const double v = partial (a, f, rate, 0, n); if (near < 25.0) { if (std::min (std::abs (f - 5003.0), std::abs (f - 6997.0)) > 25.0) product = std::max (product, v); } else if (near > 60.0 && v > other) { other = v; at = f; }
+                  }
+                  const char* circuits[] { "Clean", "OSR", "MS2", "SMP", "PRD" };
+                  check (sound (a) && other - most < -50.0, "DOSTONOS: " + (k < 0 ? juce::String ("sin nada") : k < 3 ? "valvula " + juce::String (k) + " al 100 %" : juce::String ("FILTER ") + circuits[k - 3] + " con Drive 24 dB") + " a " + juce::String ((int) rate) + " Hz",
+                         "intermodulacion " + n1 (product - most) + " dB, fuera de sitio " + n1 (other - most) + " dB (en " + juce::String ((int) at) + " Hz)");
+              }
+          }
+      } },
+
+    { "PREVIA", [] (const juce::File& dir)
+      {
+          // The browser's preview: its pitch and level whatever the rates, no click at its start, its end or when another is chosen, and the note that sounds untouched
+          for (const double rate : { 44100.0, 48000.0, 96000.0 })
+              for (const double fileRate : { 22050.0, 44100.0, 48000.0, 96000.0 })
+              {
+                  const auto file = write (dir, "previa" + juce::String ((int) fileRate), tone (fileRate, 1.0, 500.0, 0.25f), fileRate); const auto other = write (dir, "previa2", tone (48000.0, 1.0, 700.0, 0.25f), 48000.0);
+                  Bench b (rate, 128); b.play (0.1); Edge edge (rate); const auto ready = [&] { for (int i = 0; i < 2000 && b.proc.isPreviewDecoding(); ++i) juce::Thread::sleep (2); };
+                  b.proc.previewFile (file); ready(); const auto a = b.play (0.6); double best = -200.0, at = 0.0; const int n = (int) (0.3 * rate);
+                  for (double f = 480.0; f < 520.0; f += 0.5) if (const double p = partial (a, f, rate, (int) (0.2 * rate), n); p > best) { best = p; at = f; }
+                  const double begin = edge.peak (a); b.proc.previewFile (other); ready(); const double change = edge.peak (b.play (0.3)); b.proc.stopPreview(); const double stop = edge.peak (b.play (0.3)), end = level (b.play (0.3)); b.proc.previewFile (file); ready(); const double whole = edge.peak (b.play (1.5));
+                  check (std::abs (at - 500.0) < 1.0 && end < -100.0 && std::max ({ begin, change, stop, whole }) < -50.0, "PREVIA: archivo a " + juce::String ((int) fileRate) + " Hz en un proyecto a " + juce::String ((int) rate),
+                         "suena a " + n1 (at) + " Hz y " + n1 (best) + " dBFS; por encima de 6 kHz: al empezar " + n1 (begin) + ", al elegir otro " + n1 (change) + ", al parar " + n1 (stop) + ", hasta el final " + n1 (whole) + "; parada, " + n1 (end));
+              }
+          Bench b, c; const auto file = write (dir, "nota", tone (48000.0, 4.0, 130.8128, 0.3f, true), 48000.0), other = write (dir, "previa2", tone (48000.0, 1.0, 700.0, 0.25f), 48000.0);
+          for (auto* x : { &b, &c }) { x->proc.loadSampleNow (file); x->wait(); x->hold(); x->play (0.5, key (true)); }
+          b.proc.previewFile (other); for (int i = 0; i < 2000 && b.proc.isPreviewDecoding(); ++i) juce::Thread::sleep (2); b.play (0.5); c.play (0.5); b.proc.stopPreview(); b.play (0.5); c.play (0.5);
+          const auto x = b.play (0.5), y = c.play (0.5); check (apart (y, x) < -100.0, "PREVIA: la nota que sonaba sigue igual despues", "difiere " + n1 (apart (y, x)) + " dB");
+      } },
+    { "REPOSO", [] (const juce::File& dir)
+      {
+          // Does it keep memory? Every control moved at random for a while (engine, sense and all, so analyses too), the first project back, and the memory at rest: 12 times
+          const auto file = write (dir, "bucle", tone (48000.0, 3.0, 130.8128, 0.4f, true), 48000.0);
+          Bench b (48000.0, 64); b.proc.loadSampleNow (file); b.wait(); juce::MemoryBlock start; b.proc.getStateInformation (start); juce::Random rng (3);
+          const auto rest = [&] { b.proc.setStateInformation (start.getData(), (int) start.getSize()); b.wait(); juce::MidiBuffer m; for (int n = 0; n < 128; ++n) m.addEvent (Midi::noteOff (1, n), 0); b.play (3.0, m); for (int i = 0; i < 100; ++i) { b.play (0.01); juce::Thread::sleep (10); } b.wait(); return memoryMB(); };
+          std::vector<double> mb { rest() };
+          for (int cycle = 0; cycle < 12; ++cycle)
+          {
+              for (int i = 0; i < 60; ++i) { b.play (0.15, key (true, 48 + rng.nextInt (24)), [&] (double) { for (int k = 0; k < 40; ++k) { const int p = rng.nextInt (P::Count); b.norm (p, rng.nextFloat()); } }); b.play (0.05, key (false, 48 + rng.nextInt (24))); juce::Thread::sleep (20); }
+              mb.push_back (rest()); std::printf ("  vuelta %d: %.0f MB en reposo\n", cycle + 1, mb.back()); std::fflush (stdout);
+          }
+          double early = 0.0, late = 0.0; for (int i = 1; i <= 4; ++i) { early += mb[(size_t) i] / 4.0; late += mb[(size_t) i + 8] / 4.0; }
+          check (late < early + 20.0, "REPOSO: la memoria en reposo no crece vuelta a vuelta", "al principio " + n1 (mb[0]) + " MB; vueltas 1 a 4, " + n1 (early) + "; 9 a 12, " + n1 (late));
       } },
     };
     return all;

@@ -34,6 +34,7 @@
 void check (bool ok, const juce::String& what, const juce::String& detail);
 void confirm (const juce::String& which, const juce::File& sounds);     // Confirma.cpp
 void combinations (const juce::File& table, int first, int rows, const juce::File& folder);     // Combina.cpp
+void combinationsOfRest (const juce::File& table, int first, int rows, const juce::File& folder);     // Combina2.cpp
 void zipper (int engine, int first, int last, const juce::File& dir);                                // Modulos.cpp
 void zipperFx (int first, int last, const juce::File& dir);
 void neutral (int engine, const juce::File& dir);
@@ -1349,6 +1350,11 @@ int main (int argc, char* argv[])
     {
         Folder folder (1);
         combinations (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2])), (int) b, argc > 4 ? juce::String (argv[4]).getIntValue() : 1, folder.dir);
+    }
+    else if (mode == "combina2")
+    {
+        Folder folder (1);
+        combinationsOfRest (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2])), (int) b, argc > 4 ? juce::String (argv[4]).getIntValue() : 1, folder.dir);
     }
     else if (mode == "estado")    reduceState (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2])), b, argc > 4 ? juce::String (argv[4]).getIntValue() : 256);
     else if (mode == "imposibles") impossible (argv[2], argc > 3 ? juce::String (argv[3]).getIntValue() : 0, argc > 4 ? juce::String (argv[4]).getIntValue() : 0, argc > 5 ? juce::String (argv[5]).getIntValue() : 9999);

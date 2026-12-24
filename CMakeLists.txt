@@ -756,6 +756,7 @@ target_sources(ReanimaEstres
         tests/Estres.cpp
         tests/Confirma.cpp
         tests/Combina.cpp
+        tests/Combina2.cpp
         tests/Modulos.cpp
         tests/Noche.cpp
         tests/Larga.cpp
