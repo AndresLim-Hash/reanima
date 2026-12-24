@@ -142,6 +142,16 @@ juce::File sample (const juce::File& dir, int kind)
 }
 }
 
+// Handles, threads, drawing objects and window objects of this program (0 where the system does not say)
+std::array<long, 4> programResources()
+{
+    const auto c = counts(); std::array<long, 4> r { c.handles, c.threads, 0, 0 };
+   #if JUCE_WINDOWS
+    r[2] = (long) GetGuiResources (GetCurrentProcess(), GR_GDIOBJECTS); r[3] = (long) GetGuiResources (GetCurrentProcess(), GR_USEROBJECTS);
+   #endif
+    return r;
+}
+
 int night (double seconds, int scenario)
 {
    #if JUCE_WINDOWS

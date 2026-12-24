@@ -1,0 +1,40 @@
+# The extreme audit (24-12-2026): the long run on Apple Silicon with more room, and what the program was doing if it does not end.
+name: Arm
+
+on:
+  push:
+    branches: [auditoria-extrema]
+    paths: ['tests/lanzar_arm.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  arm:
+    runs-on: macos-15
+    timeout-minutes: 170
+    env: { REANIMA_ESTRES_SIN_ESPERAR: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          brew install ninja > /dev/null 2>&1 || true
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DREANIMA_ONE_ARCH=ON
+          cmake --build b --target ReanimaEstres
+          mkdir -p registros
+      - name: Run
+        run: |
+          set +e
+          E=$(find b/ReanimaEstres_artefacts -name ReanimaEstres -type f | head -1)
+          k=0
+          for s in 1 2 1 2 3 7 8 9 10 11 12 13; do
+            k=$((k+1)); t=$(date +%s); "$E" rt 240 $s > "registros/rt_${k}_semilla_$s.txt" 2>&1 & p=$!
+            for i in $(seq 1 140); do sleep 5; kill -0 $p 2>/dev/null || break; done
+            if kill -0 $p 2>/dev/null; then sample $p 5 -file "registros/parado_$k.txt" > /dev/null 2>&1; kill -9 $p; fi
+            wait $p; x=$?
+            echo "rt_$k semilla=$s salida=$x segundos=$(( $(date +%s) - t )) rondas=$(grep -c '^ronda' registros/rt_${k}_semilla_$s.txt)" | tee -a registros/resumen.txt
+          done
+          sleep 20; cp ~/Library/Logs/DiagnosticReports/ReanimaEstres* registros/ 2>/dev/null; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: registros-arm, path: registros }

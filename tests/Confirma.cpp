@@ -37,6 +37,7 @@
 extern "C" __declspec(dllimport) int __stdcall CreateDirectoryW (const wchar_t*, void*);
 extern "C" __declspec(dllimport) int __stdcall CopyFileW (const wchar_t*, const wchar_t*, int);
 #endif
+std::array<long, 4> programResources();        // Noche.cpp
 double memoryMB();       // the memory this program holds (0 where it is not looked up); in Estres.cpp
 
 // What freed memory is filled with (-1: left as it is, the usual on Windows). Only here, to see whether something reads it.
@@ -5393,6 +5394,44 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               for (auto& [c, k] : all) c->setCachedComponentImage (nullptr);
           }
           e.reset(); check (busy == 0, "UI-18: con todo quieto la ventana no se repinta sin parar", text);
+      } },
+    { "VENTANAS", []
+      {
+          // The window opened and closed 1000 times (REANIMA_VECES), each on another page and at another size, with the rolls between; then eight at once
+          const int times = juce::SystemStats::getEnvironmentVariable ("REANIMA_VECES", "1000").getIntValue(); juce::Random rng (8);
+          Rig r; r.proc.setWelcomeShown(); r.proc.loadSampleNow (sound ("sine")); r.wait(); double first = 0.0; std::array<long, 4> was {}; juce::String text; double slowest = 0.0;
+          for (int i = 0; i < times; ++i)
+          {
+              const auto t0 = juce::Time::getMillisecondCounterHiRes();
+              std::unique_ptr<juce::AudioProcessorEditor> e (r.proc.createEditorAndMakeActive()); slowest = std::max (slowest, juce::Time::getMillisecondCounterHiRes() - t0); messages (5);
+              if (auto* ed = dynamic_cast<ReanimaEditor*> (e.get()); ed != nullptr && ed->nuevaUi() != nullptr) ed->nuevaUi()->setPage (i % 4);
+              e->setSize (500 + rng.nextInt (1500), 300 + rng.nextInt (1000)); messages (5); (void) e->createComponentSnapshot (e->getLocalBounds()); if (i % 10 == 0) { r.proc.rollFx(); r.run (0.05, { { 0.0, on (1, 60) }, { 0.04, off (1, 60) } }); }
+              r.proc.editorBeingDeleted (e.get()); e.reset(); messages (1);        // (as a host does)
+              if (i == 49 || i == times - 1 || i % 200 == 199) { const auto now = programResources(); const double mb = memoryMB(); if (i == 49) { first = mb; was = now; } text << i + 1 << ": " << juce::String ((int) mb) << " MB, asas " << now[0] << ", hilos " << now[1] << ", dibujo " << now[2] << ", ventanas " << now[3] << "; "; std::printf ("  %d veces\n", i + 1); std::fflush (stdout); }
+          }
+          const auto now = programResources();
+          check (times < 60 || (memoryMB() - first < 60.0 && now[0] - was[0] < 30 && now[1] - was[1] < 3 && now[2] - was[2] < 30 && now[3] - was[3] < 30), "VENTANAS: abrir y cerrar " + juce::String (times) + " veces no deja nada atras", text + "la que mas tarda en abrirse, " + juce::String ((int) slowest) + " ms");
+          std::vector<std::unique_ptr<Rig>> rigs; std::vector<std::unique_ptr<juce::AudioProcessorEditor>> windows;
+          for (int i = 0; i < 8; ++i) { rigs.push_back (std::make_unique<Rig>()); auto& q = *rigs.back(); q.proc.setWelcomeShown(); q.proc.loadSampleNow (sound (i % 2 ? "saw" : "sine")); q.wait(); windows.emplace_back (q.proc.createEditorAndMakeActive()); messages (20); }
+          for (int k = 0; k < 40; ++k) { const auto w = (size_t) rng.nextInt (8); if (auto* ed = dynamic_cast<ReanimaEditor*> (windows[w].get()); ed != nullptr && ed->nuevaUi() != nullptr) ed->nuevaUi()->setPage (rng.nextInt (4)); if (k % 5 == 0) { rigs[w]->proc.editorBeingDeleted (windows[w].get()); windows[w].reset(); messages (5); windows[w].reset (rigs[w]->proc.createEditorAndMakeActive()); } rigs[w]->proc.rollFx(); messages (20); (void) windows[w]->createComponentSnapshot (windows[w]->getLocalBounds()); }
+          for (size_t w = 0; w < 8; ++w) rigs[w]->proc.editorBeingDeleted (windows[w].get());
+          windows.clear(); rigs.clear(); messages (50); check (true, "VENTANAS: ocho a la vez, cambiando y cerrandose en desorden", "memoria al acabar " + juce::String ((int) memoryMB()) + " MB");
+      } },
+    { "MEMORIA", []
+      {
+          // What each Reanima holds, by how many are open and by voices; then 1000 opened and closed, half of them in the middle of loading
+          const double empty = memoryMB(); std::vector<std::unique_ptr<Rig>> rigs; juce::String text; double each = 0.0;
+          for (const int n : { 1, 2, 4, 8, 16, 32 }) { while ((int) rigs.size() < n) { rigs.push_back (std::make_unique<Rig>()); rigs.back()->proc.loadSampleNow (sound ("sine")); rigs.back()->wait(); } for (auto& q : rigs) q->run (0.05, {}); each = (memoryMB() - empty) / n; text << n << ": " << juce::String ((int) (memoryMB() - empty)) << " MB; "; std::printf ("  %d abiertas\n", n); std::fflush (stdout); }
+          { std::vector<Event> notes; for (int k = 0; k < 32; ++k) notes.push_back ({ 0.001 * k, on (1, 40 + k) }); const double before = memoryMB(); rigs[0]->run (1.0, notes); text << "32 notas anaden " << juce::String (memoryMB() - before, 1) << " MB; "; }
+          rigs.clear(); messages (200); const double after = memoryMB(); check (after - empty < 60.0 && each < 150.0, "MEMORIA: 32 Reanimas abiertas y cerradas", text + "cerradas todas quedan " + juce::String ((int) (after - empty)) + " MB de mas");
+          juce::Random rng (10); double first = 0.0; std::array<long, 4> was {}; const int times = juce::SystemStats::getEnvironmentVariable ("REANIMA_VECES", "1000").getIntValue(); juce::String steps; double slowest = 0.0;
+          for (int i = 0; i < times; ++i)
+          {
+              auto q = std::make_unique<Rig>(); q->proc.loadSampleNow (sound (i % 3 == 0 ? "saw" : "sine")); q->set (P::Engine, (float) (i % 6)); if (i % 2 == 0) q->run (0.02, { { 0.0, on (1, 60) } }); else juce::Thread::sleep (rng.nextInt (40)); q->proc.serviceMessageThread();
+              const auto t0 = juce::Time::getMillisecondCounterHiRes(); q.reset(); slowest = std::max (slowest, juce::Time::getMillisecondCounterHiRes() - t0);
+              if (i == 49 || i == times - 1 || i % 200 == 199) { const auto now = programResources(); const double mb = memoryMB(); if (i == 49) { first = mb; was = now; } steps << i + 1 << ": " << juce::String ((int) mb) << " MB, asas " << now[0] << ", hilos " << now[1] << "; "; std::printf ("  %d veces\n", i + 1); std::fflush (stdout); }
+          }
+          const auto now = programResources(); check (memoryMB() - first < 60.0 && now[0] - was[0] < 30 && now[1] - was[1] < 3, "MEMORIA: " + juce::String (times) + " abiertas y cerradas cargando", steps + "la que mas tarda en cerrarse, " + juce::String ((int) slowest) + " ms");
       } },
     { "UI-19", []
       {

@@ -12,6 +12,7 @@
 #include "PluginProcessor.h"
 #include "FactoryPresets.h"
 #include "FxRack.h"
+#include "SampleLibrary.h"
 #include "StepFx.h"
 #include "StepSeq.h"
 #include <array>
@@ -1119,6 +1120,43 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
           }
       } },
 
+    { "RETARDOS", [] (const juce::File& dir)
+      {
+          // The delay of every module, measured (noise against itself without the module, lags to 5 ms each way), against what the plugin declares, by rate
+          for (const double rate : allRates)
+          {
+              const auto file = write (dir, "ruido", noise (rate, 2.0, 0.05f), rate); juce::String text, wrong; int right = 0, all = 0;
+              const auto run = [&] (const std::function<void (Bench&)>& put, int& told)
+              {
+                  Bench b (rate, 64); b.proc.loadSampleNow (file); b.wait(); b.hold(); b.set (P::MstLimiter, 0.0f); b.set (P::MonoBass, 0.0f); if (put) put (b); b.wait(); b.play (0.4); told = b.proc.getLatencySamples(); return b.play (0.4, key (true));
+              };
+              int told0 = 0; const auto dry = run ({}, told0);
+              const auto one = [&] (const juce::String& name, const std::function<void (Bench&)>& put)
+              {
+                  int told = 0; const auto wet = run (put, told); const int reach = (int) (0.005 * rate), from = (int) (0.12 * rate), n = (int) (0.12 * rate); double best = 0.0, dd = 1e-20, ww = 1e-20; int at = 0;
+                  for (int i = from; i < from + n; ++i) dd += (double) dry.getSample (0, i) * dry.getSample (0, i);
+                  for (int d = -reach; d <= reach; ++d) { double c = 0.0; for (int i = from; i < from + n; ++i) c += (double) dry.getSample (0, i) * wet.getSample (0, i + d); if (std::abs (c) > std::abs (best)) { best = c; at = d; } }
+                  for (int i = from; i < from + n; ++i) ww += (double) wet.getSample (0, i + at) * wet.getSample (0, i + at);
+                  const double like = std::abs (best) / std::sqrt (dd * ww); ++all; const int declared = told - told0;
+                  if (like < 0.3) { text << name << ": no se puede medir (parecido " << juce::String (like, 2) << "); "; --all; return; }
+                  if (at == declared) ++right; else wrong << name << ": declara " << declared << ", medido " << at << " (parecido " << juce::String (like, 2) << "); ";
+              };
+              for (int type = 1; type < (int) Fx::NumTypes; ++type)
+                  for (const float mix : { 0.0f, 1.0f })
+                  {
+                      const bool ofTime = type == Fx::Delay || type == Fx::Reverb || type == Fx::Chorus || type == Fx::Flanger || type == Fx::HyperDim || type == Fx::Phaser || type == Fx::Bode; if (ofTime && mix > 0.0f) continue;
+                      one (P::u8 (Fx::spec (type).name) + (mix > 0.0f ? " Mix 100" : " Mix 0"), [&] (Bench& b) { b.proc.setFxSlotType (0, type); b.set (P::fxOn (0), 1.0f); b.set (P::fxMix (0), mix); });
+                  }
+              const char* circuits[] = { "Clean", "OSR", "MS2", "SMP", "PRD" };
+              for (int c = 0; c < 5; ++c) one ("FILTER " + juce::String (circuits[c]), [&] (Bench& b) { b.set (P::FltOn, 1.0f); b.set (P::FltType, 0.0f); b.set (P::FltCircuit, (float) c); b.norm (P::FltFreq, 1.0f); b.set (P::FltRes, 0.0f); });
+              one ("STEP FX", [] (Bench& b) { b.set (P::StepFxOn, 1.0f); });
+              one ("Graves mono", [] (Bench& b) { b.set (P::MonoBass, 120.0f); });
+              for (int c = 0; c < 3; ++c) one ("valvula " + juce::String (c), [&] (Bench& b) { b.set (P::MstValveOn, 1.0f); b.set (P::MstCircuit, (float) c); b.set (P::MstAmount, 50.0f); });
+              one ("LIMITER", [] (Bench& b) { b.set (P::MstLimiter, 1.0f); }); one ("DIRECT", [] (Bench& b) { b.set (P::MstLimiter, 2.0f); });
+              check (wrong.isEmpty(), "RETARDOS: cada modulo tarda lo que declara, a " + juce::String ((int) rate) + " Hz", juce::String (right) + " de " + juce::String (all) + ". " + wrong + text);
+          }
+      } },
+
     { "M28", [] (const juce::File& dir)
       {
           // The meter of correlation against the one worked out here from the same output, with eight sounds
@@ -1155,6 +1193,53 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
           for (int n = 60; n < 72; ++n) b.play (0.01, key (false, n));
           const double end = after (b, 40.0);
           check (good && b.proc.nonFiniteBlocks.load() == 0, "M30: 10 000 tiradas de los dados de FX y ARP sonando", "pico " + n1 (loudest) + " dBFS, a los 40 s de soltar " + n1 (end) + " dB");
+      } },
+
+    { "M31", [] (const juce::File& dir)
+      {
+          // The browser's catalogue: 10 000 files in 400 folders (odd names, damaged ones, one held open by another program), read; asked for;
+          // half of them deleted while it reads again; closed in the middle; and its saved list damaged 60 times
+          const auto root = dir.getChildFile ("biblioteca"), cache = dir.getChildFile ("catalogo"); juce::Random rng (31); juce::MemoryBlock good;
+          { const auto f = write (dir, "chico", tone (48000.0, 0.02, 440.0, 0.3f), 48000.0); f.loadFileAsData (good); }
+          const char* words[] = { "Piano C3", "kick 120bpm", "Pad Am", "loop_95_Fm", "guitar", "\xf0\x9f\x8e\xb9 tecla", "se\xc3\xb1or  ", "a.b.c", "100% & co", "bass F#1" }; int made = 0;
+          for (int d = 0; d < 400; ++d)
+          {
+              auto folder = root.getChildFile ("Carpeta " + juce::String (d % 20)).getChildFile (P::u8 (words[d % 10]) + " " + juce::String (d)); if (d % 50 == 0) for (int k = 0; k < 12; ++k) folder = folder.getChildFile ("dentro de otra " + juce::String (k));
+              if (! folder.createDirectory()) continue;
+              for (int k = 0; k < 25; ++k)
+              {
+                  juce::MemoryBlock b (good); auto* x = static_cast<char*> (b.getData()); for (int i = 0; i < 40; ++i) x[b.getSize() - 1 - (size_t) rng.nextInt (1500)] = (char) rng.nextInt (256);     // (no two alike)
+                  if (k == 7) for (int i = 0; i < 6; ++i) x[rng.nextInt (60)] = (char) rng.nextInt (256); if (k == 8) b.setSize ((size_t) rng.nextInt (200));
+                  if (folder.getChildFile (P::u8 (words[k % 10]) + " " + juce::String (k) + (k == 9 ? juce::String::repeatedString ("x", 90) : juce::String()) + ".wav").replaceWithData (b.getData(), b.getSize())) ++made;
+              }
+          }
+          const auto t = [] { return juce::Time::getMillisecondCounterHiRes(); };
+          {
+              Catalog::Catalogue c; c.setCacheFolder (cache); auto t0 = t(); const int lib = c.addLibrary (root, "Prueba", false); c.setActive (true); double slowest = 0.0; int asked = 0;
+              while (! c.waitUntilDone (50) && t() - t0 < 1800000.0) { Catalog::Filter f; f.text = asked % 2 ? "piano" : ""; const auto q0 = t(); (void) c.query (f); slowest = std::max (slowest, t() - q0); ++asked; }
+              const double read = t() - t0; const int all = c.totalFiles(); Catalog::Filter f; f.text = "piano"; t0 = t(); const auto found = c.query (f, 100000); const double ask = t() - t0; const auto bad = c.failures (lib);
+              check (std::abs (all - made) < 2 && ! c.busy(), "M31: biblioteca de 10 000 archivos con nombres raros y danados", juce::String (made) + " escritos, " + juce::String (all) + " encontrados, " + juce::String ((int) bad.size()) + " con error, leida en " + n1 (read / 1000.0) + " s; buscar piano: " + juce::String ((int) found.size()) + " en " + n1 (ask) + " ms, la busqueda mas lenta mientras lee " + n1 (slowest) + " ms (en el hilo de la ventana)");
+              c.refreshAll(); juce::Thread::sleep (300); int gone = 0; for (int d = 0; d < 20; d += 2) { root.getChildFile ("Carpeta " + juce::String (d)).deleteRecursively(); ++gone; juce::Thread::sleep (30); }
+              c.waitUntilDone (900000); c.refreshAll(); c.waitUntilDone (900000); const int left = root.getNumberOfChildFiles (juce::File::findFiles, "*"); juce::Array<juce::File> real; root.findChildFiles (real, juce::File::findFiles, true, "*.wav"); juce::ignoreUnused (left);
+              check (std::abs (c.totalFiles() - real.size()) < 2, "M31: la mitad borrada mientras lee", juce::String (gone) + " carpetas borradas: quedan " + juce::String (real.size()) + " en el disco y " + juce::String (c.totalFiles()) + " en la lista");
+              const auto aside = root.getSiblingFile ("biblioteca apartada"); root.moveFileTo (aside); c.refreshAll(); c.waitUntilDone (900000); const auto state = c.libraries().front().state; const int without = c.totalFiles(); aside.moveFileTo (root); c.refreshAll(); c.waitUntilDone (900000);
+              check (std::abs (c.totalFiles() - real.size()) < 2, "M31: la carpeta desaparece y vuelve (un disco externo)", "sin ella, estado " + juce::String ((int) state) + " y " + juce::String (without) + " archivos en la lista; de vuelta " + juce::String (c.totalFiles()));
+          }
+          { double slow = 0.0; for (int i = 0; i < 12; ++i) { cache.deleteRecursively(); auto c = std::make_unique<Catalog::Catalogue>(); c->setCacheFolder (cache); c->addLibrary (root, "Prueba", false); c->setActive (true); juce::Thread::sleep (rng.nextInt (1500)); const auto t0 = t(); c.reset(); slow = std::max (slow, t() - t0); } check (slow < 1500.0, "M31: cerrar a mitad de lectura, 12 veces", "la que mas tarda, " + n1 (slow) + " ms"); }
+          {
+              cache.deleteRecursively(); { Catalog::Catalogue c; c.setCacheFolder (cache); c.addLibrary (root, "Prueba", false); c.setActive (true); c.waitUntilDone (900000); }
+              juce::Array<juce::File> files; cache.findChildFiles (files, juce::File::findFiles, true); juce::MemoryBlock whole; int ok = 0; int expected = -1;
+              for (const auto& f : files) if (f.getSize() > (juce::int64) whole.getSize()) f.loadFileAsData (whole);
+              juce::File big; for (const auto& f : files) if (f.getSize() == (juce::int64) whole.getSize()) big = f;
+              for (int i = 0; i < 60 && whole.getSize() > 0; ++i)
+              {
+                  juce::MemoryBlock x (whole); auto* d = static_cast<char*> (x.getData()); if (i % 3 == 0) x.setSize ((size_t) rng.nextInt ((int) x.getSize())); else for (int k = 0; k < 1 + rng.nextInt (60); ++k) d[rng.nextInt ((int) std::min<size_t> (x.getSize(), i % 3 == 1 ? 400 : x.getSize()))] = (char) rng.nextInt (256);
+                  big.replaceWithData (x.getData(), x.getSize()); Catalog::Catalogue c; c.setCacheFolder (cache); c.addLibrary (root, "Prueba", false); c.setActive (true); c.waitUntilDone (300000); if (expected < 0) { juce::Array<juce::File> real; root.findChildFiles (real, juce::File::findFiles, true, "*.wav"); expected = real.size(); }
+                  if (std::abs (c.totalFiles() - expected) < 2) ++ok; (void) c.query ({}); c.setActive (false);
+              }
+              check (ok == 60, "M31: la lista guardada, danada 60 veces, se rehace", juce::String (ok) + " de 60 con todos los archivos (" + juce::String (expected) + "); archivo de " + juce::String ((int) whole.getSize() / 1024) + " KB");
+          }
+          root.deleteRecursively();
       } },
 
     { "M32", [] (const juce::File& dir)
