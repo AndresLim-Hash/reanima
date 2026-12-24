@@ -5884,6 +5884,44 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           juce::Random rng (2); const auto t0 = juce::Time::getMillisecondCounter(); while (juce::Time::getMillisecondCounter() - t0 < 60000u) { r.set (P::LoopBpm, 80.0f + (float) rng.nextInt (80)); if (rng.nextInt (3) == 0) r.set (P::Transpose, (float) (rng.nextInt (13) - 6)); messages (30 + rng.nextInt (200)); r.proc.serviceMessageThread(); }
           stop.store (true); audio.join(); check (good.load() && blocks.load() > 10, "AUD-14: bloques de un segundo con Rubber Band cambiando debajo", juce::String (blocks.load()) + " bloques");
       } },
+    { "COMB-02-48", []
+      {
+          // LOOP with Por golpe and Mecanismo por golpe, and the mechanism taken from the sample: nothing else touched. Does it read before the sample at each turn of the loop?
+          const double rate = 48000.0; const auto file = folder.getChildFile ("golpes_48.wav");
+          {
+              Audio t (2, (int) (4.0 * rate)); juce::Random rnd (8); const int beat = (int) (0.5 * rate);
+              for (int i = 0; i < t.getNumSamples(); ++i) for (int ch = 0; ch < 2; ++ch) { const double at = (double) (i % beat) / rate; t.setSample (ch, i, (float) ((0.5 * std::sin (at * 2.0 * juce::MathConstants<double>::pi * (90.0 + 60.0 * std::exp (-at * 30.0))) + 0.25 * (rnd.nextDouble() * 2.0 - 1.0) * std::exp (-at * 40.0)) * std::exp (-at * 9.0))); }
+              file.deleteFile(); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), rate, 2, 24, {}, 0)); if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+          }
+          for (const int algo : { 2, 3, 0, 1 })         // Complex, Complex Pro, Auto and last Beats, which plays each part from a little before its hit
+              for (int engine = 0; engine < 6; engine += 4)
+              {
+                  std::printf ("  motor %d, calidad %d\n", engine, algo); std::fflush (stdout);
+                  Rig r (rate, 128); r.tempo.playing = true; r.proc.setPlayHead (&r.tempo); r.proc.loadSampleNow (file); r.wait(); r.set (P::Engine, (float) engine); r.wait();
+                  r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, (float) algo); r.set (P::LoopHitEnv, 1.0f); r.set (P::MechPerHit, 1.0f); r.set (P::MechOn, 1.0f); r.set (P::MechType, 5.0f); r.set (P::RelNoise, 0.5f); r.wait();
+                  bool good = true; const auto a = r.run (20.0, { { 0.0, on (1, 60) }, { 19.0, off (1, 60) } }); for (int i = 0; i < a.getNumSamples(); ++i) good = good && std::isfinite (a.getSample (0, i));
+                  check (good && a.getMagnitude (0, a.getNumSamples()) > 0.01f, "COMB-02: LOOP con Mecanismo por golpe Del sample, 20 s", "motor " + juce::String (engine) + ", calidad " + juce::String (algo) + ", a " + juce::String ((int) rate) + " Hz, pico " + juce::String (a.getMagnitude (0, a.getNumSamples()), 2));
+              }
+      } },
+    { "COMB-02-96", []
+      {
+          // LOOP with Por golpe and Mecanismo por golpe, and the mechanism taken from the sample: nothing else touched. Does it read before the sample at each turn of the loop?
+          const double rate = 96000.0; const auto file = folder.getChildFile ("golpes_96.wav");
+          {
+              Audio t (2, (int) (4.0 * rate)); juce::Random rnd (8); const int beat = (int) (0.5 * rate);
+              for (int i = 0; i < t.getNumSamples(); ++i) for (int ch = 0; ch < 2; ++ch) { const double at = (double) (i % beat) / rate; t.setSample (ch, i, (float) ((0.5 * std::sin (at * 2.0 * juce::MathConstants<double>::pi * (90.0 + 60.0 * std::exp (-at * 30.0))) + 0.25 * (rnd.nextDouble() * 2.0 - 1.0) * std::exp (-at * 40.0)) * std::exp (-at * 9.0))); }
+              file.deleteFile(); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), rate, 2, 24, {}, 0)); if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+          }
+          for (const int algo : { 2, 3, 0, 1 })         // Complex, Complex Pro, Auto and last Beats, which plays each part from a little before its hit
+              for (int engine = 0; engine < 6; engine += 4)
+              {
+                  std::printf ("  motor %d, calidad %d\n", engine, algo); std::fflush (stdout);
+                  Rig r (rate, 128); r.tempo.playing = true; r.proc.setPlayHead (&r.tempo); r.proc.loadSampleNow (file); r.wait(); r.set (P::Engine, (float) engine); r.wait();
+                  r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, (float) algo); r.set (P::LoopHitEnv, 1.0f); r.set (P::MechPerHit, 1.0f); r.set (P::MechOn, 1.0f); r.set (P::MechType, 5.0f); r.set (P::RelNoise, 0.5f); r.wait();
+                  bool good = true; const auto a = r.run (20.0, { { 0.0, on (1, 60) }, { 19.0, off (1, 60) } }); for (int i = 0; i < a.getNumSamples(); ++i) good = good && std::isfinite (a.getSample (0, i));
+                  check (good && a.getMagnitude (0, a.getNumSamples()) > 0.01f, "COMB-02: LOOP con Mecanismo por golpe Del sample, 20 s", "motor " + juce::String (engine) + ", calidad " + juce::String (algo) + ", a " + juce::String ((int) rate) + " Hz, pico " + juce::String (a.getMagnitude (0, a.getNumSamples()), 2));
+              }
+      } },
     };
     return list;
 }
