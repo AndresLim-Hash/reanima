@@ -1,0 +1,2 @@
+24-12-2026: los validadores en los dos tipos de Mac
+compilacion=51662205049

@@ -5474,6 +5474,33 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           check (wrong.isEmpty() && seen.size() > 100, "P03: lo que se ve es lo que suena, tras cada operacion", juce::String (operations) + " operaciones, " + juce::String ((int) seen.size()) + " mandos con control a la vista, " + juce::String (controls) + " comparaciones, " + juce::String (wrong.size()) + " distintas");
           r.proc.editorBeingDeleted (editor.get());
       } },
+    { "VENTANA-SONIDO", []
+      {
+          // The same notes with the window shut, and with it opened, resized, turned from page to page and shut while they sound: bit by bit (engine A)
+          Audio out[3];
+          for (int k = 0; k < 3; ++k)
+          {
+              Rig r; r.proc.setWelcomeShown(); r.proc.loadSampleNow (sound ("pluck")); r.wait(); r.set (P::FltOn, 1.0f); r.set (P::FltFreq, 3000.0f); r.wait(); juce::Random rng (4);
+              std::unique_ptr<juce::AudioProcessorEditor> e; Audio all (2, 0);
+              for (int turn = 0; turn < 60; ++turn)
+              {
+                  if (k == 2)
+                  {
+                      if (turn % 15 == 2) { e.reset (r.proc.createEditorAndMakeActive()); }
+                      if (turn % 15 == 13 && e != nullptr) { r.proc.editorBeingDeleted (e.get()); e.reset(); }
+                      if (e != nullptr) { if (auto* ed = dynamic_cast<ReanimaEditor*> (e.get()); ed != nullptr && ed->nuevaUi() != nullptr) ed->nuevaUi()->setPage (turn % 4); e->setSize (600 + rng.nextInt (1200), 400 + rng.nextInt (800)); }
+                  }
+                  messages (20);
+                  const auto a = r.run (0.1, { { 0.01, turn % 2 ? off (1, 60) : on (1, 60) } });
+                  const int at = all.getNumSamples(); all.setSize (2, at + a.getNumSamples(), true); for (int ch = 0; ch < 2; ++ch) all.copyFrom (ch, at, a, ch, 0, a.getNumSamples());
+              }
+              if (e != nullptr) { r.proc.editorBeingDeleted (e.get()); e.reset(); }
+              out[k] = all;
+          }
+          const auto apart = [&] (const Audio& a, const Audio& b) { float most = 0.0f; for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < std::min (a.getNumSamples(), b.getNumSamples()); ++i) most = std::max (most, std::abs (a.getSample (ch, i) - b.getSample (ch, i))); return juce::Decibels::gainToDecibels (most, -200.0f); };
+          check (apart (out[0], out[2]) <= apart (out[0], out[1]) && out[0].getMagnitude (0, out[0].getNumSamples()) > 0.01f, "VENTANA-SONIDO: mover la ventana no cambia el sonido",
+                 "sin ventana, dos veces: " + juce::String (apart (out[0], out[1]), 1) + " dB de diferencia; con ventana: " + juce::String (apart (out[0], out[2]), 1) + " dB; pico " + juce::String (juce::Decibels::gainToDecibels (out[0].getMagnitude (0, out[0].getNumSamples())), 1) + " dBFS");
+      } },
     { "VENTANAS", []
       {
           // The window opened and closed 1000 times (REANIMA_VECES), each on another page and at another size, with the rolls between; then eight at once

@@ -1,0 +1,53 @@
+# The extreme audit (24-12-2026): the validators on both kinds of Mac, window included, on the plugins the macOS workflow has already built.
+name: Valida Mac
+
+on:
+  push:
+    branches: [auditoria-extrema]
+    paths: ['tests/lanzar_valida_mac.txt']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  valida:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: intel, os: macos-15-intel }
+          - { name: arm,   os: macos-15 }
+    name: valida-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 170
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Plugins and tools
+        run: |
+          mkdir -p registros p v c
+          R=$(sed -n 's/^compilacion=//p' tests/lanzar_valida_mac.txt | tail -1)
+          gh run download "$R" -n Reanima-macOS -D p && (cd p && unzip -q Reanima-macOS.zip)
+          gh release download -R Tracktion/pluginval -p 'pluginval_macOS.zip' -D v && (cd v && unzip -q pluginval_macOS.zip)
+          gh release download -R free-audio/clap-validator -p '*macos*' -D c && (cd c && for f in *; do case "$f" in *.zip) unzip -q "$f";; *.tar.gz) tar xzf "$f";; esac; done) || echo "sin clap-validator"
+          mkdir -p ~/Library/Audio/Plug-Ins/Components && cp -R p/Reanima.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          { sw_vers; uname -m; sysctl -n machdep.cpu.brand_string; v/pluginval.app/Contents/MacOS/pluginval --version; echo "compilacion $R"; shasum -a 256 p/Reanima.vst3/Contents/MacOS/Reanima; } | tee registros/entorno.txt
+      - name: Validate
+        run: |
+          set +e
+          PV=v/pluginval.app/Contents/MacOS/pluginval
+          t=$(date +%s); auval -strict -v aumu Rnm1 Bpnd > registros/auval.txt 2>&1; echo "auval salida=$? segundos=$(( $(date +%s) - t ))" | tee -a registros/resumen.txt
+          C=$(find c -name 'clap-validator*' -type f -perm +111 | head -1)
+          if [ -n "$C" ]; then "$C" validate p/Reanima.clap > registros/clap.txt 2>&1; echo "clap salida=$?" | tee -a registros/resumen.txt; fi
+          for s in 1 2 3 4 5 6 7 8 9 10; do
+            for f in p/Reanima.vst3 "$HOME/Library/Audio/Plug-Ins/Components/Reanima.component"; do
+              k=$(basename "$f" | sed 's/.*\.//'); t=$(date +%s); "$PV" --strictness-level 10 --random-seed $s --timeout-ms 900000 --verbose --validate "$f" > "registros/pluginval_${k}_$s.txt" 2>&1; x=$?
+              echo "pluginval_${k}_$s salida=$x segundos=$(( $(date +%s) - t )) ventana=$(grep -ci 'editor' registros/pluginval_${k}_$s.txt)" | tee -a registros/resumen.txt
+            done
+          done
+          sleep 15; cp ~/Library/Logs/DiagnosticReports/* registros/ 2>/dev/null; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "registros-valida-${{ matrix.name }}", path: registros }
