@@ -5813,17 +5813,16 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
       } },
     { "SEQ-13", []
       {
-          // One Reanima makes its deck of the general die (the first of the program); meanwhile another one, which asked for a roll too, is taken away
-          const auto took = [&] (int ms, bool alone)
+          // One Reanima makes the decks of the dice (the first of the program does); meanwhile another one, which only asked for them too, is taken away. No roll: waiting for a roll is EST-07.
+          const auto took = [&] (int ms)
           {
               auto a = std::make_unique<Rig>(), b = std::make_unique<Rig>(); for (auto* x : { a.get(), b.get() }) { x->proc.loadSampleNow (sound ("sine")); x->wait(); }
-              if (! alone) a->proc.rollInBackground ((int) Dice::Global);
-              juce::Thread::sleep (30); b->proc.rollInBackground ((int) Dice::Global); juce::Thread::sleep (ms);
+              a->proc.prepareDice(); juce::Thread::sleep (30); b->proc.prepareDice(); juce::Thread::sleep (ms);
               const auto t0 = juce::Time::getMillisecondCounterHiRes(); b.reset(); const double s = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
-              for (int i = 0; i < 4000 && a->proc.isRolling(); ++i) { a->proc.serviceMessageThread(); juce::Thread::sleep (10); }
+              { std::atomic<bool> go { false }; for (const int kind : { (int) Dice::ArpSeq, (int) Dice::Steps, (int) Dice::Effects, (int) Dice::Global, (int) Dice::DeckSoft, (int) Dice::DeckWild }) Dice::prepare (kind, go); }       // until all are made
               return s;
           };
-          const double first = took (100, false), then = took (100, false);
+          const double first = took (100), then = took (100);
           check (first < then + 0.5 && first < 1.0, "SEQ-13: quitar un Reanima no espera a la baraja de otro", juce::String (first, 2) + " s mientras se hace la baraja; ya hecha, " + juce::String (then, 2) + " s");
       } },
     { "UI-22", []

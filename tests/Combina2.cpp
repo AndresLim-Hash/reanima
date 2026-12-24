@@ -147,12 +147,23 @@ void combinationsOfRest (const juce::File& table, int first, int rows, const juc
             if ((done / block) % 16 == 0) p.serviceMessageThread();
             if (juce::Time::getMillisecondCounterHiRes() - t0 > 240000.0) { ++stuck; break; }
         }
-        const bool settled = wait (240000); const auto r0 = juce::Time::getMillisecondCounter(); while (p.isRolling() && juce::Time::getMillisecondCounter() - r0 < 120000u) { p.serviceMessageThread(); juce::Thread::sleep (2); }
+        bool settled = wait (240000); const auto r0 = juce::Time::getMillisecondCounter(); while (p.isRolling() && juce::Time::getMillisecondCounter() - r0 < 120000u) { p.serviceMessageThread(); juce::Thread::sleep (2); }
+        settled = wait (240000) && settled;      // (a dice that ends by turning the sample round asks for one more analysis)
         const double peak = dB (std::max (all.getMagnitude (0, 0, (int) done), all.getMagnitude (1, 0, (int) done))); const int endN = (int) std::min ((juce::int64) (0.5 * rate), done);
         const double last = dB (std::max (all.getMagnitude (0, (int) done - endN, endN), all.getMagnitude (1, (int) done - endN, endN))); double e = 0.0; for (int i = 0; i < (int) std::min (end, done); ++i) e += all.getSample (0, i) * (double) all.getSample (0, i);
         const double rms = dB (std::sqrt (e / (double) std::max ((juce::int64) 1, std::min (end, done))));
 
-        juce::MemoryBlock saved; p.getStateInformation (saved); juce::StringArray differ;
+        juce::String tail;              // what still sounds: does it die away, or stay?
+        if (last > -60.0 && stuck == 0)
+            for (int turn = 1; turn < 4; ++turn)
+            {
+                const int blocks = (int) (20.0 * rate / block); float loud = 0.0f; double beats = 0.0;
+                for (int b = 0; b < blocks; ++b) { Audio view (buf.getArrayOfWritePointers(), std::max (2, p.getTotalNumInputChannels()), block); view.clear(); juce::MidiBuffer none; p.processBlock (view, none); if (b > blocks - (int) (rate / block)) loud = std::max (loud, view.getMagnitude (0, block)); if (b % 16 == 0) p.serviceMessageThread(); }
+                int voices = 0; for (const auto& h : p.engine.playheads) voices += h.load() >= 0.0f ? 1 : 0;
+                juce::ignoreUnused (beats); tail << ", " << 14 + 20 * turn << " s: " << juce::String (dB (loud), 1) << " dB, " << voices << " voces";
+            }
+
+        juce::MemoryBlock saved; const bool busy = p.isLoading() || p.isRolling(); p.getStateInformation (saved); juce::StringArray differ;
         {
             auto o = std::make_unique<ReanimaProcessor>(); o->setPlayConfigDetails (o->getTotalNumInputChannels(), 2, rate, block); o->prepareToPlay (rate, block); o->setStateInformation (saved.getData(), (int) saved.getSize());
             const auto w0 = juce::Time::getMillisecondCounter(); for (o->serviceMessageThread(); o->isLoading() && juce::Time::getMillisecondCounter() - w0 < 240000u; o->serviceMessageThread()) juce::Thread::sleep (2);
@@ -161,7 +172,7 @@ void combinationsOfRest (const juce::File& table, int first, int rows, const juc
         juce::StringArray why, look; const bool drawn = ! is ("dado", "nada") || ! is ("preset", "nada") || is ("automatizacion", "todos") || is ("automatizacion", "8 mandos") || ! is ("matriz", "vacia");
         if (! loaded || ! settled) why.add ("la carga no acaba"); if (bad > 0) why.add (juce::String (bad) + " valores que no son numeros"); if (p.nonFiniteBlocks.load() != before) why.add (juce::String (p.nonFiniteBlocks.load() - before) + " bloques silenciados");
         if (stuck > 0) look.add ("no da tiempo a tocarlo entero en 240 s"); if (peak > p.paramValue (P::MstCeiling) + 0.3 && p.paramValue (P::MstLimiter) > 0.5f && ! is ("preset", "de fabrica") && ! is ("dado", "general")) why.add ("pasa del techo: " + juce::String (peak, 2));
-        if (last > -60.0 && stuck == 0) (drawn ? look : why).add ("sigue sonando 14 s despues: " + juce::String (last, 1) + " dB"); if (rms < -90.0) (drawn ? look : why).add ("no suena"); if (! differ.isEmpty()) why.add ("al abrir el proyecto cambian " + juce::String (differ.size()) + ": " + differ.joinIntoString (", ", 0, 4));
+        if (last > -60.0 && stuck == 0) (drawn ? look : why).add ("sigue sonando 14 s despues: " + juce::String (last, 1) + " dB" + tail); if (rms < -90.0) (drawn ? look : why).add ("no suena"); if (! differ.isEmpty() && busy) look.add ("guardado mientras analizaba"); if (! differ.isEmpty()) why.add ("al abrir el proyecto cambian " + juce::String (differ.size()) + ": " + differ.joinIntoString (", ", 0, 4));
         std::printf ("CASO|%s|%s|pico %.2f|rms %.2f|final %.1f|%s|%s\n", id.toRawUTF8(), why.isEmpty() ? "PASS" : "FAIL", peak, rms, last, why.joinIntoString ("; ").toRawUTF8(), look.joinIntoString ("; ").toRawUTF8()); std::fflush (stdout);
         p.setPlayHead (nullptr); proc.reset(); wav.deleteFile(); wav2.deleteFile();
     }

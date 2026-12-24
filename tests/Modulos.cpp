@@ -1494,10 +1494,10 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
       } },
     { "FILTRO", [] (const juce::File& dir)
       {
-          // What each type does to noise, by thirds of an octave: against FILTER off, with every circuit; and the same curve at every rate
+          // What each type does to noise, by thirds of an octave: against FILTER off, with every circuit; and the same curve at every rate (measured with the same width in Hz)
           const auto thirds = [] (const Audio& a, double rate)
           {
-              constexpr int order = 13, size = 1 << order; juce::dsp::FFT fft (order); std::vector<float> d (size * 2); std::array<double, 24> out {};
+              const int order = 13 + (int) std::lround (std::log2 (rate / 48000.0)), size = 1 << order; juce::dsp::FFT fft (order); std::vector<float> d (size * 2); std::array<double, 24> out {};
               for (int from = 0; from + size <= a.getNumSamples(); from += size / 2)
               {
                   std::fill (d.begin(), d.end(), 0.0f);
@@ -1509,8 +1509,10 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
           };
           const char* names[] { "Lowpass", "Highpass", "Bandpass", "Notch", "Morph", "DJ", "Comb", "Vowel", "Armonico" };
           std::array<std::array<std::array<double, 24>, 9>, 5> at48 {};
+          const auto one = juce::SystemStats::getEnvironmentVariable ("REANIMA_SOLO", {}).getIntValue();       // a rate: the Clean circuit alone, at 48 kHz and there
           for (const double rate : { 48000.0, 44100.0, 88200.0, 96000.0, 192000.0 })
           {
+              if (one > 0 && rate != 48000.0 && (int) rate != one) continue;
               const auto file = write (dir, "ruido", noise (rate, 4.0, 0.2f), rate);
               const auto curve = [&] (int type, int circuit)
               {
@@ -1519,9 +1521,9 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
                   b.play (0.4, key (true)); return thirds (b.play (2.5), rate);
               };
               const auto off = curve (-1, 0);
-              for (int circuit = 0; circuit < 5; ++circuit)
+              for (int circuit = 0; circuit < (one > 0 ? 1 : 5); ++circuit)
               {
-                  juce::String wrong, moved; double worst = 0.0;
+                  juce::String wrong, moved; double worst = 0.0; std::array<juce::String, 9> lines;
                   for (int type = 0; type < 9; ++type)
                   {
                       auto c = curve (type, circuit); for (size_t i = 0; i < 24; ++i) c[i] = 10.0 * std::log10 ((c[i] + 1.0e-20) / (off[i] + 1.0e-20));
@@ -1529,12 +1531,14 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
                       const bool right = type == 0 ? high < -30.0 && std::abs (low) < 4.0 : type == 1 ? low < -30.0 && std::abs (high) < 4.0 : type == 2 ? low < mid - 8.0 && high < mid - 8.0
                                        : type == 3 ? mid < low - 4.0 && mid < high - 4.0 : *std::max_element (c.begin(), c.end()) - *std::min_element (c.begin(), c.end()) > 3.0;
                       if (! right) wrong << names[type] << " (250 Hz " << n1 (low) << ", 1 kHz " << n1 (mid) << ", 4 kHz " << n1 (high) << ") ";
+                      if (rate != 48000.0) for (size_t i = 0; i < 24; ++i) lines[(size_t) type] << " " << n1 (at48[(size_t) circuit][(size_t) type][i]) << "/" << n1 (c[i]);
                       if (rate == 48000.0) at48[(size_t) circuit][(size_t) type] = c;
                       else
                           for (size_t i = 0; i < 24; ++i)
                               if (const auto& was = at48[(size_t) circuit][(size_t) type]; was[i] > -40.0)
                                   if (const double d = std::abs (c[i] - was[i]); d > worst) { worst = d; moved = juce::String (names[type]) + " en " + juce::String ((int) (62.5 * std::exp2 (i / 3.0))) + " Hz"; }
                   }
+                  if (one > 0 && rate != 48000.0) for (int type = 0; type < 9; ++type) std::printf ("  %s\n", (juce::String (names[type]) + lines[(size_t) type]).toRawUTF8());
                   check (wrong.isEmpty() && worst < 2.0, "FILTRO: circuito " + juce::String (circuit) + " a " + juce::String ((int) rate) + " Hz, los 9 tipos hacen lo que dicen",
                          (wrong.isEmpty() ? juce::String ("todos") : "no: " + wrong) + (rate == 48000.0 ? juce::String() : "; frente a 48 kHz, lo que mas cambia " + n1 (worst) + " dB, " + moved));
               }
@@ -1588,19 +1592,21 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
           const auto file = write (dir, "bucle130", [] { auto a = tone (48000.0, 2.0, 130.8128, 0.4f); for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < a.getNumSamples(); ++i) a.setSample (ch, i, a.getSample (ch, i) * (0.35f + 0.65f * std::exp (-(float) (i % 24000) / 9000.0f))); return a; }(), 48000.0);
           const char* names[] { "ONE SHOT", "LOOP", "Slice", "Trozo" };
           const auto put = [] (Bench& b, int mode) { b.set (P::PlayMode, mode == 0 ? 0.0f : 1.0f); b.set (P::LoopKind, mode >= 2 ? 1.0f : 0.0f); b.set (P::SliceShot, mode == 3 ? 1.0f : 0.0f); b.set (P::LoopPlay, 0.0f); b.wait(); };
+          const auto one = juce::SystemStats::getEnvironmentVariable ("REANIMA_SOLO", {});
           for (const int e : { 0, 3, 5 })
           {
+              if (one.isNotEmpty() && one.getIntValue() != e) continue;
               std::vector<Audio> fresh;
-              for (int m = 0; m < 4; ++m) { Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); put (b, m); for (int i = 0; i < 60; ++i) { b.play (0.02); juce::Thread::sleep (5); } fresh.push_back (b.play (0.6, key (true))); }
+              for (int m = 0; m < 4; ++m) { Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); put (b, m); for (int i = 0; i < 300; ++i) { b.play (0.02); juce::Thread::sleep (12); } b.play (0.8, key (true)); b.play (0.5, key (false)); b.play (1.5); for (int i = 0; i < 300; ++i) { b.play (0.02); juce::Thread::sleep (12); } fresh.push_back (b.play (0.6, key (true))); }
               for (int from = 0; from < 4; ++from)
                   for (int to = 0; to < 4; ++to)
                   {
                       if (from == to) continue;
-                      Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); put (b, from); for (int i = 0; i < 60; ++i) { b.play (0.02); juce::Thread::sleep (5); }
+                      Bench b; b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); put (b, from); for (int i = 0; i < 300; ++i) { b.play (0.02); juce::Thread::sleep (12); }
                       Edge edge (48000.0); edge.peak (b.play (0.3, key (true))); const auto still = b.play (0.2); const double s = edge.peak (still);
                       put (b, to); const auto jump = b.play (0.3); const double j = edge.peak (jump);
-                      double plain = -200.0; { Bench c; c.proc.loadSampleNow (file); c.wait(); c.set (P::Engine, (float) e); c.wait(); c.hold(); put (c, from); for (int i = 0; i < 60; ++i) { c.play (0.02); juce::Thread::sleep (5); } Edge other (48000.0); other.peak (c.play (0.3, key (true))); other.peak (c.play (0.2)); plain = other.peak (c.play (0.3)); }      // (the same moment of the sample without the change)
-                      b.play (0.5, key (false)); b.play (1.5); for (int i = 0; i < 60; ++i) { b.play (0.02); juce::Thread::sleep (5); }
+                      double plain = -200.0; { Bench c; c.proc.loadSampleNow (file); c.wait(); c.set (P::Engine, (float) e); c.wait(); c.hold(); put (c, from); for (int i = 0; i < 300; ++i) { c.play (0.02); juce::Thread::sleep (12); } Edge other (48000.0); other.peak (c.play (0.3, key (true))); other.peak (c.play (0.2)); plain = other.peak (c.play (0.3)); }      // (the same moment of the sample without the change)
+                      b.play (0.5, key (false)); b.play (1.5); for (int i = 0; i < 300; ++i) { b.play (0.02); juce::Thread::sleep (12); }
                       const auto next = b.play (0.6, key (true)); const double dl = level (next) - level (fresh[(size_t) to]), dc = colour (fresh[(size_t) to], next);
                       check (! (j > -60.0 && j > std::max (s, plain) + 12.0) && std::abs (dl) < 1.5 && dc < 2.5, juce::String ("MODOS: de ") + names[from] + " a " + names[to] + " sonando, motor " + juce::String (e),
                              "al cambiar " + n1 (j) + " dBFS por encima de 6 kHz (en el mismo momento sin cambiar " + n1 (plain) + ", antes " + n1 (s) + ", la nota " + n1 (level (still)) + "); la nota siguiente, " + n1 (dl) + " dB y " + n1 (dc) + " dB por octavas frente a la de un Reanima puesto asi");
@@ -1793,13 +1799,17 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
           // Each destination of the matrix with what it needs switched on: moved up and down from the middle by Macro 1, is it heard?
           const auto file = write (dir, "tono130", [] { auto a = tone (48000.0, 4.0, 130.8128, 0.3f, true); juce::Random r (4); for (int i = 0; i < a.getNumSamples(); ++i) { const float x = 0.02f * (r.nextFloat() * 2.0f - 1.0f); a.addSample (0, i, x); a.addSample (1, i, -x); } return a; }(), 48000.0);
           const auto dests = P::choicesOf (P::slotBase (0) + 1);
+          // a note whose brightness comes and goes, for Movimiento
+          const auto alive = write (dir, "brillo130", [] { Audio a (2, 4 * 48000); for (int i = 0; i < a.getNumSamples(); ++i) { const double at = i / 48000.0, open = 0.5 + 0.5 * std::sin (2.0 * pi * 1.7 * at); double v = 0.0; for (int h = 1; h <= 16; ++h) v += std::sin (2.0 * pi * 130.8128 * h * at + h) * std::pow (0.35 + 0.6 * open, h - 1.0); for (int ch = 0; ch < 2; ++ch) a.setSample (ch, i, (float) (0.12 * v)); } return a; }(), 48000.0);
+          const auto only = juce::SystemStats::getEnvironmentVariable ("REANIMA_SOLO", {}).getIntValue();      // 1: only the six that need more than the rest
           for (int d = 1; d < P::NumDests; ++d)
           {
-              const int engine = d >= P::DstDroneHarm && d <= P::DstDroneWidth ? 5 : (d >= P::DstGrainDensity && d <= P::DstGrainWidth) || d == P::DstGrain || d == P::DstSpray || d == P::DstGrainShape || d == P::DstStart ? 4
+              if (only && d != P::DstBow && d != P::DstBreath && d != P::DstXyX && d != P::DstXyY && d != P::DstMotion && d != P::DstLife) continue;
+              const int engine = d == P::DstBreath ? 1 : d == P::DstBow ? 2 : d >= P::DstDroneHarm && d <= P::DstDroneWidth ? 5 : (d >= P::DstGrainDensity && d <= P::DstGrainWidth) || d == P::DstGrain || d == P::DstSpray || d == P::DstGrainShape || d == P::DstStart ? 4
                                : d == P::DstMotion || d == P::DstGrainBlend ? 1 : d == P::DstNoise || d == P::DstTransient ? 2 : d == P::DstToneGain || d == P::DstAirGain ? 3 : 0;
               const auto play = [&] (float amount)
               {
-                  Bench b (48000.0, 128); b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) engine); b.wait(); b.hold();
+                  Bench b (48000.0, 128); b.proc.loadSampleNow (d == P::DstMotion || d == P::DstLife ? alive : file); b.wait(); b.set (P::Engine, (float) engine); b.wait(); b.hold();
                   // the middle of the control it moves, and what makes that control matter
                   b.set (P::FltOn, 1.0f); b.set (P::FltType, d == P::DstMorph ? (float) P::Morph : 0.0f); b.set (P::FltCircuit, 1.0f); b.set (P::FltFreq, 900.0f); b.set (P::FltRes, 0.4f); b.set (P::FltDrive, d == P::DstDrive ? 6.0f : 0.0f);
                   if (d == P::DstFltMix) b.norm (P::FltMix, 0.5f);
@@ -1808,8 +1818,10 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
                   if (d == P::DstDetune) { b.set (P::Unison, 4.0f); }
                   if (d == P::DstLfo1Rate || d == P::DstLfo2Rate || d == P::DstLfo3Rate) { b.set (P::slotBase (1), (float) (d == P::DstLfo1Rate ? P::SrcLfo1 : d == P::DstLfo2Rate ? P::SrcLfo2 : P::SrcLfo3)); b.set (P::slotBase (1) + 1, (float) P::DstVolume); b.set (P::slotBase (1) + 2, -1.0f); }
                   if (d == P::DstFltEnv) { b.set (P::slotBase (1), 0.0f); }
-                  if (d == P::DstBow || d == P::DstBreath) { b.set (P::Bow, 0.5f); b.set (P::Breath, 0.5f); }
-                  if (d == P::DstXyX || d == P::DstXyY) { b.set (P::StepFxOn, 1.0f); StepFx::Pattern p; p.lane[0].target = 1; juce::Random r (1); StepFx::generate (p, 0, r); b.proc.setStepFxPattern (p); }
+                  if (d == P::DstBow || d == P::DstBreath) { b.set (P::Bow, 0.5f); b.set (P::Breath, 0.5f); b.set (P::SustainType, 1.0f); b.set (P::AmpD, 600.0f); b.set (P::AmpS, 0.2f); }
+                  if (d == P::DstLife) { b.set (P::SustainType, 1.0f); b.norm (P::BedLife, 0.5f); }
+                  if (d == P::DstMotion) { b.set (P::SustainType, 1.0f); b.set (P::SustainMotion, 0.5f); }
+                  if (d == P::DstXyX || d == P::DstXyY) { b.set (P::StepFxOn, 1.0f); StepFx::Pattern p; p.lane[0].target = 1; juce::Random r (1); StepFx::generate (p, 0, r); p.xy[0] = StepFx::XyDepth1; p.xy[2] = StepFx::XyMix; b.set (P::StepFxX, 0.5f); b.set (P::StepFxY, 0.5f); b.proc.setStepFxPattern (p); }
                   if (d == P::DstBus1Send || d == P::DstBus1Level || d == P::DstBus2Send || d == P::DstBus2Level || d == P::DstFxMain) for (const int slot : { 0, P::fxMainSlots, P::fxMainSlots + P::fxBusSlots }) { b.proc.setFxSlotType (slot, 8); b.set (P::fxOn (slot), 1.0f); b.set (P::fxMix (slot), 0.8f); b.set (P::FxBus1Send, 0.5f); b.set (P::FxBus2Send, 0.5f); b.set (P::FxBus1Level, 0.5f); b.set (P::FxBus2Level, 0.5f); b.set (P::FxMainLevel, 0.5f); }
                   if (d == P::DstArpGate || d == P::DstArpSwing || d == P::DstArpDensity) { b.set (P::ArpOn, 1.0f); b.set (P::SecChdSeq, 1.0f); b.set (P::ArpRate, 9.0f); b.set (P::ArpGate, 60.0f); b.set (P::ArpSwing, 50.0f); b.set (P::ArpDensity, 0.0f); }
                   if (d == P::DstMstAmount || d == P::DstMstCharacter) { b.set (P::MstValveOn, 1.0f); b.set (P::MstAmount, 50.0f); }

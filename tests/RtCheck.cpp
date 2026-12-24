@@ -90,6 +90,7 @@ namespace
 int failures = 0;
 bool startsToo = false;         // REANIMA_ARRANQUE: see afresh()
 juce::String startOf;
+int starts = 0;
 
 struct Host
 {
@@ -166,6 +167,7 @@ void afresh()
     if (startsToo)
     {
         const bool ok = allocs == 0 && frees == 0;
+        ++starts;
         if (! ok) { std::printf ("[FAIL] ARRANQUE, %s  %lld allocations, %lld frees, %lld bytes\n", startOf.toRawUTF8(), allocs.load(), frees.load(), bytes.load()); ++failures; }
     }
     allocs = frees = bytes = 0;
@@ -445,6 +447,8 @@ int main (int argc, char* argv[])
                              100.0 * host.totalMs / (host.played * 1000.0 * block / rate));
             }
 
+    if (startsToo)
+        std::printf ("\nARRANQUE: %d starts counted on their own\n", starts);
     std::printf ("\n%s (%d failures)\n", failures == 0 ? "ALL PASSED" : "SOME CHECKS FAILED", failures);
     return failures == 0 ? 0 : 1;
 }
