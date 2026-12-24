@@ -5786,6 +5786,104 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           check (std::abs (hz[1] / hz[0] - 1.0) < 0.06, "CAO-01: con Glide, un proyecto recien abierto no depende de lo que se toco antes",
                  "a los 0,15 s suena a " + juce::String (hz[1], 0) + " Hz; en un Reanima recien puesto, a " + juce::String (hz[0], 0));
       } },
+    { "AUD-13", []
+      {
+          // The preview stopped a moment after it is asked for, 500 times, each at another moment: does it ever play afterwards?
+          const auto lengthy = [&] (const char* name, double hz)
+          {
+              const auto f = folder.getChildFile (name); Audio t (2, 96000 * 16);
+              for (int i = 0; i < t.getNumSamples(); ++i) for (int ch = 0; ch < 2; ++ch) t.setSample (ch, i, 0.4f * (float) std::sin (i * 2.0 * juce::MathConstants<double>::pi * hz / 96000.0));
+              f.deleteFile(); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (f), 96000.0, 2, 24, {}, 0));
+              if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples());
+              return f;
+          };
+          const auto a = lengthy ("previa_a.wav", 300.0), b = lengthy ("previa_b.wav", 500.0);
+          Rig r; juce::Random rng (5); int after = 0, control = 0; double whole = 0.0;
+          const auto ready = [&] { for (int i = 0; i < 4000 && r.proc.isPreviewDecoding(); ++i) juce::Thread::sleep (1); };
+          { const auto t0 = juce::Time::getMillisecondCounterHiRes(); r.proc.previewFile (a); ready(); whole = juce::Time::getMillisecondCounterHiRes() - t0; if (r.run (0.3, {}).getMagnitude (0, 4000) > 0.01f) ++control; r.proc.stopPreview(); r.run (0.3, {}); }
+          for (int i = 0; i < 500; ++i)
+          {
+              r.proc.previewFile (a); ready(); r.run (0.05, {}); r.proc.previewFile (b); r.run (0.05, {});           // one playing, the other on its way, and the trash full
+              const double until = juce::Time::getMillisecondCounterHiRes() + whole * (0.5 + rng.nextDouble() * 0.7); while (juce::Time::getMillisecondCounterHiRes() < until) { r.run (0.003, {}); juce::Thread::yield(); }
+              r.proc.stopPreview(); ready(); r.run (0.2, {});
+              if (r.run (0.1, {}).getMagnitude (0, 4000) > 0.001f) ++after;
+              r.proc.stopPreview(); r.run (0.1, {});
+          }
+          check (control == 1 && after == 0, "AUD-13: parada la preescucha, nunca suena despues", "suena despues de pararla " + juce::String (after) + " de 500 veces (preparar un archivo, " + juce::String (whole, 0) + " ms)" + (control == 1 ? "" : "; la prueba no la oye ni sin pararla"));
+      } },
+    { "SEQ-13", []
+      {
+          // One Reanima makes its deck of the general die (the first of the program); meanwhile another one, which asked for a roll too, is taken away
+          const auto took = [&] (int ms, bool alone)
+          {
+              auto a = std::make_unique<Rig>(), b = std::make_unique<Rig>(); for (auto* x : { a.get(), b.get() }) { x->proc.loadSampleNow (sound ("sine")); x->wait(); }
+              if (! alone) a->proc.rollInBackground ((int) Dice::Global);
+              juce::Thread::sleep (30); b->proc.rollInBackground ((int) Dice::Global); juce::Thread::sleep (ms);
+              const auto t0 = juce::Time::getMillisecondCounterHiRes(); b.reset(); const double s = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+              for (int i = 0; i < 4000 && a->proc.isRolling(); ++i) { a->proc.serviceMessageThread(); juce::Thread::sleep (10); }
+              return s;
+          };
+          const double first = took (100, false), then = took (100, false);
+          check (first < then + 0.5 && first < 1.0, "SEQ-13: quitar un Reanima no espera a la baraja de otro", juce::String (first, 2) + " s mientras se hace la baraja; ya hecha, " + juce::String (then, 2) + " s");
+      } },
+    { "UI-22", []
+      {
+          // What dragging the sound out holds the window for: the render runs on the thread of the window
+          juce::String text; double worst = 0.0;
+          for (int k = 0; k < 4; ++k)
+          {
+              Rig r; r.proc.loadSampleNow (sound ("sine")); r.wait();
+              if (k == 1) { r.set (P::AmpR, 8000.0f); r.set (P::EnvLock, 1.0f); }
+              if (k == 2) { r.proc.setFxSlotType (0, 8); r.set (P::fxOn (0), 1.0f); r.set (P::fxMix (0), 0.7f); }
+              if (k == 3) { r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, 4.0f); r.set (P::LoopBpm, 97.0f); r.wait(); }
+              juce::String error; const auto t0 = juce::Time::getMillisecondCounterHiRes(); const auto f = r.proc.renderDragFile (error); const double s = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+              const char* names[] { "tal cual", "Release de 8 s", "con reverb", "LOOP con Rubber Band" }; text << names[k] << " " << juce::String (s, 2) << " s" << (f.existsAsFile() ? "" : " (sin archivo: " + error + ")") << "; "; worst = std::max (worst, s); f.deleteFile();
+          }
+          check (worst < 0.5, "UI-22: arrastrar el sonido fuera no detiene la ventana", text + "(equipo ocupado: el tiempo a solas esta por medir)");
+      } },
+    { "UI-23", []
+      {
+          // The mouse from the mark of one slice straight to the next: what is drawn changes; is it asked to be painted again?
+          struct Watch : juce::CachedComponentImage { int* n; explicit Watch (int* c) : n (c) {} void paint (juce::Graphics&) override {} bool invalidateAll() override { ++*n; return true; } bool invalidate (const juce::Rectangle<int>&) override { ++*n; return true; } void releaseResources() override {} };
+          Rig r; r.proc.loadSampleNow (sound ("kick")); r.wait(); r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopKind, (float) P::LoopSlice); r.set (P::SliceBy, 1.0f); r.set (P::SliceDivision, 4.0f);
+          std::unique_ptr<juce::AudioProcessorEditor> editor (r.proc.createEditorAndMakeActive()); messages (900); r.wait(); messages (300);
+          auto* view = dynamic_cast<WaveformView*> (find (*editor, [] (juce::Component& c) { return dynamic_cast<WaveformView*> (&c) != nullptr; }));
+          if (view == nullptr || view->getWidth() < 50) { check (false, "UI-23: (la prueba no encuentra la onda)", {}); return; }
+          const auto move = [&] (float x, float y) { view->mouseMove (mouse (*view, { x, y }, { x, y })); };
+          const auto seen = [&] { const auto i = view->createComponentSnapshot (view->getLocalBounds()); const juce::Image::BitmapData d (i, juce::Image::BitmapData::readOnly); juce::uint64 h = 1469598103934665603ull; for (int y = 0; y < d.height; ++y) for (int x = 0; x < d.width; ++x) h = (h ^ d.getPixelColour (x, y).getARGB()) * 1099511628211ull; return h; };
+          int pairs = 0, missed = 0, marks = 0;
+          for (const float part : { 0.05f, 0.3f, 0.6f, 0.95f })
+          {
+              const float y = part * (float) view->getHeight(); std::vector<std::pair<float, juce::uint64>> lit; move (1.0f, y); const auto rest = seen();
+              for (float x = 2.0f; x < (float) view->getWidth(); x += 3.0f) { move (x, y); if (const auto h = seen(); h != rest && (lit.empty() || h != lit.back().second)) lit.push_back ({ x, h }); }
+              marks = std::max (marks, (int) lit.size()); int count = 0; view->setCachedComponentImage (new Watch (&count));
+              for (size_t i = 1; i < lit.size(); ++i) { move (lit[i - 1].first, y); if (seen() != lit[i - 1].second) continue; count = 0; move (lit[i].first, y); if (seen() != lit[i - 1].second) { ++pairs; missed += count == 0 ? 1 : 0; } }
+              view->setCachedComponentImage (nullptr);
+          }
+          check (pairs > 0 && missed == 0, "UI-23: al pasar de una marca a la siguiente se vuelve a pintar", juce::String (missed) + " de " + juce::String (pairs) + " pasos cambian lo que tendria que verse sin pedir que se pinte (" + juce::String (marks) + " marcas)");
+      } },
+    { "AUD-17", []
+      {
+          // Removing the plugin while Rubber Band prepares a sample of two minutes
+          const auto lengthy = folder.getChildFile ("largo_rb.wav");
+          { Audio t (1, 48000 * 118); juce::Random rnd (3); for (int i = 0; i < t.getNumSamples(); ++i) t.setSample (0, i, 0.3f * (float) std::sin (i * 0.031) + 0.05f * (rnd.nextFloat() - 0.5f)); lengthy.deleteFile(); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (lengthy), 48000.0, 1, 24, {}, 0)); if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples()); }
+          double base = 0.0, worst = 0.0; juce::String text;
+          for (const int ms : { -1, 100, 400, 1500, 4000 })
+          {
+              auto r = std::make_unique<Rig>(); r->proc.loadSampleNow (lengthy); r->wait (300000); if (ms >= 0) { r->set (P::PlayMode, (float) P::PlayLoop); r->set (P::LoopAlgo, 4.0f); r->set (P::LoopBpm, 90.0f); for (int at = 0; at < ms; at += 20) { r->run (0.02, {}); r->proc.serviceMessageThread(); juce::Thread::sleep (20); } }
+              const auto t0 = juce::Time::getMillisecondCounterHiRes(); r.reset(); const double s = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0; if (ms < 0) base = s; else worst = std::max (worst, s); text << (ms < 0 ? juce::String ("sin Rubber Band") : "a los " + juce::String (ms) + " ms") << ", " << juce::String (s, 2) << " s; ";
+          }
+          check (worst < base + 0.5, "AUD-17: quitar Reanima mientras Rubber Band prepara dos minutos no detiene el programa", text);
+      } },
+    { "AUD-14", []
+      {
+          // Blocks of a second, as an export may ask for, with Rubber Band sounding and its render changed under it (for the memory detector)
+          Rig r (48000.0, 48000); r.proc.setNonRealtime (true); r.proc.loadSampleNow (sound ("kick")); r.wait(); r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, 4.0f); r.wait();
+          std::atomic<bool> stop { false }, good { true }; std::atomic<int> blocks { 0 };
+          std::thread audio ([&] { Audio b (4, 48000); int n = 0; while (! stop.load()) { b.clear(); juce::MidiBuffer m; for (int k = 0; k < 6; ++k) { m.addEvent (on (1, 48 + (n + k) % 24), k * 8000); m.addEvent (off (1, 48 + (n + k) % 24), k * 8000 + 6000); } r.proc.processBlock (b, m); for (int i = 0; i < 48000; ++i) if (! std::isfinite (b.getSample (0, i))) good.store (false); ++n; blocks.store (n); } });
+          juce::Random rng (2); const auto t0 = juce::Time::getMillisecondCounter(); while (juce::Time::getMillisecondCounter() - t0 < 60000u) { r.set (P::LoopBpm, 80.0f + (float) rng.nextInt (80)); if (rng.nextInt (3) == 0) r.set (P::Transpose, (float) (rng.nextInt (13) - 6)); messages (30 + rng.nextInt (200)); r.proc.serviceMessageThread(); }
+          stop.store (true); audio.join(); check (good.load() && blocks.load() > 10, "AUD-14: bloques de un segundo con Rubber Band cambiando debajo", juce::String (blocks.load()) + " bloques");
+      } },
     };
     return list;
 }

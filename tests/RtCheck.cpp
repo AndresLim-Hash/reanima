@@ -88,6 +88,8 @@ void operator delete[] (void* p, std::size_t, std::align_val_t) noexcept { relea
 namespace
 {
 int failures = 0;
+bool startsToo = false;         // REANIMA_ARRANQUE: see afresh()
+juce::String startOf;
 
 struct Host
 {
@@ -118,6 +120,7 @@ struct Host
     // applied on the audio thread as hosts do).
     void play (const juce::String& where, int blocks, std::initializer_list<int> notes, int automate = -1, float lo = 0, float hi = 1)
     {
+        startOf = where;
         for (int b = 0; b < blocks; ++b)
         {
             juce::MidiBuffer midi;
@@ -130,6 +133,10 @@ struct Host
             if (b % 7 == 3)
                 midi.addEvent (juce::MidiMessage::pitchWheel (1, 8192 + rng.nextInt ({ -3000, 3000 })), 5);
             buffer.clear();
+            if (startsToo)            // the sidechain fed too
+                for (int ch = 0; ch < proc.getTotalNumInputChannels() && ch < buffer.getNumChannels(); ++ch)
+                    for (int i = 0; i < block; ++i)
+                        buffer.setSample (ch, i, rng.nextFloat() * 0.5f - 0.25f);
             inAudio = true;
             if (automate >= 0)
                 set (automate, lo + (hi - lo) * rng.nextFloat());
@@ -152,12 +159,26 @@ struct Host
     }
 };
 
+// The counts set to zero before a check. With REANIMA_ARRANQUE (audit of 24-12-2026, EXP-20) what was counted until then,
+// the blocks in which an engine, an effect or a module starts, is a check of its own instead of being forgotten.
+void afresh()
+{
+    if (startsToo)
+    {
+        const bool ok = allocs == 0 && frees == 0;
+        if (! ok) { std::printf ("[FAIL] ARRANQUE, %s  %lld allocations, %lld frees, %lld bytes\n", startOf.toRawUTF8(), allocs.load(), frees.load(), bytes.load()); ++failures; }
+    }
+    allocs = frees = bytes = 0;
+}
+
 void report (const char* what, long long a, long long f, long long by)
 {
     const bool ok = a == 0 && f == 0;
     std::printf ("[%s] %s  %lld allocations, %lld frees, %lld bytes\n", ok ? "PASS" : "FAIL", what, a, f, by);
     if (! ok)
         ++failures;
+    if (startsToo)
+        allocs = frees = bytes = 0;       // told already
 }
 } // namespace
 
@@ -171,13 +192,14 @@ int main (int argc, char* argv[])
         return 1;
     }
     juce::ScopedJuceInitialiser_GUI juce;
+    startsToo = std::getenv ("REANIMA_ARRANQUE") != nullptr;
 
     for (int a = 1; a < argc; ++a)
         for (const double rate : { 44100.0, 96000.0 })
             for (const int block : { 32, 512 })
             {
                 auto proc = std::make_unique<ReanimaProcessor>();
-                proc->setPlayConfigDetails (0, 2, rate, block);
+                proc->setPlayConfigDetails (startsToo ? proc->getTotalNumInputChannels() : 0, 2, rate, block);
                 proc->prepareToPlay (rate, block);
                 const juce::File file (juce::String::fromUTF8 (argv[a]));
                 if (! proc->loadSampleNow (file))
@@ -202,14 +224,14 @@ int main (int argc, char* argv[])
                     for (int warp = 0; warp < 3; ++warp)
                     {
                         host.set (P::WarpMode, (float) warp);
-                        allocs = frees = bytes = 0;
+                        afresh();
                         host.play ("engine " + juce::String (engine) + " warp " + juce::String (warp), blocks, { 48, 60, 67, 72, 84 });
                         const auto label = juce::String ("engine ") + "ABCDEF"[engine] + ", Warp " + juce::String (warp) + ", chord";
                         report (label.toRawUTF8(), allocs, frees, bytes);
                     }
                     host.set (P::WarpMode, 0.0f);
 
-                    allocs = frees = bytes = 0;
+                    afresh();
                     host.set (P::RelNoise, 0.6f);
                     for (int type = 0; type < Mechanism::NumTypes; ++type)
                     {
@@ -221,7 +243,7 @@ int main (int argc, char* argv[])
                     proc->engine.listen.store (SynthEngine::ListenAll);
                     report ((juce::String ("engine ") + "ABCDEF"[engine] + ", Mecanismo, every type").toRawUTF8(), allocs, frees, bytes);
 
-                    allocs = frees = bytes = 0;
+                    afresh();
                     host.set (P::Unison, 8.0f);
                     host.set (P::GrainMix, 0.5f);
                     host.play (juce::String ("engine ") + "ABCDEF"[engine] + " unison", blocks, { 60, 64, 67 }, P::UniDetune, 0.0f, 100.0f);
@@ -229,7 +251,7 @@ int main (int argc, char* argv[])
                     host.set (P::GrainMix, 0.0f);
                     report ((juce::String ("engine ") + "ABCDEF"[engine] + ", 8 unison voices + Textura, detune automated").toRawUTF8(), allocs, frees, bytes);
 
-                    allocs = frees = bytes = 0;
+                    afresh();
                     host.play (juce::String ("engine ") + "ABCDEF"[engine] + " transpose", blocks, { 60 }, P::Transpose, -24.0f, 24.0f);
                     host.set (P::Transpose, 0.0f);
                     report ((juce::String ("engine ") + "ABCDEF"[engine] + ", Transponer automated").toRawUTF8(), allocs, frees, bytes);
@@ -243,7 +265,7 @@ int main (int argc, char* argv[])
                     {
                         host.set (P::LoopAlgo, (float) algo);
                         host.set (P::LoopWarp, warp);
-                        allocs = frees = bytes = 0;
+                        afresh();
                         host.play ("loop", blocks / 2, { 48, 60, 67 }, P::Transpose, -12.0f, 12.0f);
                         host.play ("loop length", blocks / 3, { 60 }, P::LoopBeats, 0.0f, 12.0f);
                         host.set (P::Transpose, 0.0f);
@@ -252,7 +274,7 @@ int main (int argc, char* argv[])
                                  + ", key and length automated").toRawUTF8(), allocs, frees, bytes);
                     }
                 host.set (P::LoopKind, (float) P::LoopSlice);
-                allocs = frees = bytes = 0;
+                afresh();
                 host.play ("slice", blocks / 2, { 60, 61, 62, 63, 64, 65, 66, 67 }, P::Transpose, -12.0f, 12.0f);
                 host.set (P::Transpose, 0.0f);
                 report ("LOOP Slice, 8 keys, transpose automated", allocs, frees, bytes);
@@ -262,7 +284,7 @@ int main (int argc, char* argv[])
                 // The filter, each circuit, cutoff automated.
                 host.set (P::Engine, 0.0f);
                 host.set (P::FltOn, 1.0f);
-                allocs = frees = bytes = 0;
+                afresh();
                 for (int circuit = 0; circuit < 5; ++circuit)
                     for (int type = 0; type <= P::Harmonic; ++type)
                     {
@@ -275,7 +297,7 @@ int main (int argc, char* argv[])
                 report ("filter, 5 circuits x 9 types (Armonico included), cutoff automated", allocs, frees, bytes);
 
                 // Movimiento (B and D held), LFO Deriva with Suavidad on Tono fino, the Sidechain source on the cutoff.
-                allocs = frees = bytes = 0;
+                afresh();
                 host.set (P::SustainType, 1.0f);
                 host.set (P::SustainMotion, 1.0f);
                 host.set (P::Lfo1Shape, (float) P::Drift);
@@ -310,7 +332,7 @@ int main (int argc, char* argv[])
                     proc->setFxSlotType (0, type);
                     host.messageThread();
                     host.play ("fx warm-up", 2, {});
-                    allocs = frees = bytes = 0;
+                    afresh();
                     host.play ("fx", blocks / 2, { 60, 67 }, P::fxMix (0), 0.0f, 1.0f);
                     report ((juce::String ("effect type ") + juce::String (type) + " in slot 1, mix automated").toRawUTF8(), allocs, frees, bytes);
                 }
@@ -333,7 +355,7 @@ int main (int argc, char* argv[])
                         proc->setStepFxPattern (pattern);
                         host.messageThread();
                         host.play ("step fx warm-up", 2, {});
-                        allocs = frees = bytes = 0;
+                        afresh();
                         host.play ("step fx", blocks / 2, { 60, 64, 67 }, P::StepFxStart, 0.0f, 2.0f);
                         report ((juce::String ("STEP FX lanes from effect ") + juce::String (first) + ", Inicio automated").toRawUTF8(), allocs, frees, bytes);
                     }
@@ -365,7 +387,7 @@ int main (int argc, char* argv[])
                     {
                         host.set (P::ArpOn, section == P::ArpOn ? 1.0f : 0.0f);
                         host.play ("switch warm-up", 2, {});
-                        allocs = frees = bytes = 0;
+                        afresh();
                         host.play ("switch off", blocks / 4, { 60, 64, 67 }, section, 1.0f, 0.0f);
                         host.play ("switch on", blocks / 4, { 60, 64, 67 }, section, 0.0f, 1.0f);
                         report ((juce::String ("tab switch ") + P::defs()[(size_t) section].id + " off and on, chord held").toRawUTF8(), allocs, frees, bytes);
@@ -394,7 +416,7 @@ int main (int argc, char* argv[])
                     host.set (P::ArpSwing, 60.0f);
                     host.set (P::ArpOctaves, 4.0f);
                     host.play ("arp warm-up", 2, {});
-                    allocs = frees = bytes = 0;
+                    afresh();
                     for (int style = 0; style < 7; ++style)
                     {
                         host.set (P::ArpStyle, (float) style);
@@ -413,7 +435,7 @@ int main (int argc, char* argv[])
                 }
 
                 // Polyphony beyond the voices: stealing.
-                allocs = frees = bytes = 0;
+                afresh();
                 for (int k = 0; k < 6; ++k)
                     host.play ("stealing", 8, { 36 + k, 43 + k, 50 + k, 57 + k, 64 + k, 71 + k, 78 + k, 85 + k });
                 report ("48 notes on 32 voices (stealing)", allocs, frees, bytes);

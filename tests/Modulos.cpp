@@ -1515,7 +1515,7 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               const auto curve = [&] (int type, int circuit)
               {
                   Bench b (rate, 128); b.proc.loadSampleNow (file); b.wait(); b.hold(); b.set (P::MstLimiter, 0.0f); b.set (P::MonoBass, 0.0f);
-                  if (type >= 0) { b.set (P::FltOn, 1.0f); b.set (P::FltType, (float) type); b.set (P::FltCircuit, (float) circuit); b.set (P::FltSlope, 1.0f); b.set (P::FltFreq, 1000.0f); b.set (P::FltRes, 0.0f); }
+                  if (type >= 0) { b.set (P::FltOn, 1.0f); b.set (P::FltType, (float) type); b.set (P::FltCircuit, (float) circuit); b.set (P::FltSlope, 1.0f); b.set (P::FltFreq, 1000.0f); b.set (P::FltRes, type == 6 ? 0.7f : 0.0f); if (type == 5) b.norm (P::FltMorph, 0.2f); }      // (DJ in the middle and Comb with no resonance let everything through)
                   b.play (0.4, key (true)); return thirds (b.play (2.5), rate);
               };
               const auto off = curve (-1, 0);
@@ -1718,7 +1718,7 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
               {
                   Bench b (48000.0, 125); b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) e); b.wait(); b.hold(); b.play (0.3 - 0.3 + 0.25);
                   b.head.samples = 0;
-                  if (arp) { b.set (P::ArpOn, 1.0f); b.set (P::SecChdSeq, 1.0f); b.set (P::ArpMode, 0.0f); b.set (P::ArpRate, 6.0f); b.set (P::ArpGate, 50.0f); b.set (P::ArpOctaves, 1.0f); return b.play (2.0, key (true)); }
+                  if (arp) { StepSeq::Pattern p; p.value[(size_t) StepSeq::Gate].fill (1.0f); b.proc.setSeqPattern (p); b.set (P::ArpOn, 1.0f); b.set (P::SecChdSeq, 1.0f); b.set (P::ArpMode, 0.0f); b.set (P::ArpRate, 6.0f); b.set (P::ArpGate, 50.0f); b.set (P::ArpOctaves, 1.0f); return b.play (2.0, key (true)); }
                   Audio out (2, 96000), buf (std::max (2, b.proc.getTotalNumInputChannels()), 125);        // eighths at 120: every 12,000 samples, half of it held
                   for (int at = 0; at < 96000; at += 125) { buf.clear(); juce::MidiBuffer m; if (at % 12000 == 0) m = key (true); else if (at % 12000 == 6000) m = key (false); b.proc.processBlock (buf, m); for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, at, buf, ch, 0, 125); b.head.samples += 125; }
                   return out;
@@ -1787,6 +1787,84 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
           }
           double early = 0.0, late = 0.0; for (int i = 1; i <= 4; ++i) { early += mb[(size_t) i] / 4.0; late += mb[(size_t) i + 8] / 4.0; }
           check (late < early + 20.0, "REPOSO: la memoria en reposo no crece vuelta a vuelta", "al principio " + n1 (mb[0]) + " MB; vueltas 1 a 4, " + n1 (early) + "; 9 a 12, " + n1 (late));
+      } },
+    { "DESTINOS", [] (const juce::File& dir)
+      {
+          // Each destination of the matrix with what it needs switched on: moved up and down from the middle by Macro 1, is it heard?
+          const auto file = write (dir, "tono130", [] { auto a = tone (48000.0, 4.0, 130.8128, 0.3f, true); juce::Random r (4); for (int i = 0; i < a.getNumSamples(); ++i) { const float x = 0.02f * (r.nextFloat() * 2.0f - 1.0f); a.addSample (0, i, x); a.addSample (1, i, -x); } return a; }(), 48000.0);
+          const auto dests = P::choicesOf (P::slotBase (0) + 1);
+          for (int d = 1; d < P::NumDests; ++d)
+          {
+              const int engine = d >= P::DstDroneHarm && d <= P::DstDroneWidth ? 5 : (d >= P::DstGrainDensity && d <= P::DstGrainWidth) || d == P::DstGrain || d == P::DstSpray || d == P::DstGrainShape || d == P::DstStart ? 4
+                               : d == P::DstMotion || d == P::DstGrainBlend ? 1 : d == P::DstNoise || d == P::DstTransient ? 2 : d == P::DstToneGain || d == P::DstAirGain ? 3 : 0;
+              const auto play = [&] (float amount)
+              {
+                  Bench b (48000.0, 128); b.proc.loadSampleNow (file); b.wait(); b.set (P::Engine, (float) engine); b.wait(); b.hold();
+                  // the middle of the control it moves, and what makes that control matter
+                  b.set (P::FltOn, 1.0f); b.set (P::FltType, d == P::DstMorph ? (float) P::Morph : 0.0f); b.set (P::FltCircuit, 1.0f); b.set (P::FltFreq, 900.0f); b.set (P::FltRes, 0.4f); b.set (P::FltDrive, d == P::DstDrive ? 6.0f : 0.0f);
+                  if (d == P::DstFltMix) b.norm (P::FltMix, 0.5f);
+                  if (d == P::DstGrainBlend) { b.set (P::SustainType, 1.0f); b.norm (P::GrainBlend, 0.5f); }
+                  if (d == P::DstDroneWidth) b.norm (P::DroneWidth, 0.5f);
+                  if (d == P::DstDetune) { b.set (P::Unison, 4.0f); }
+                  if (d == P::DstLfo1Rate || d == P::DstLfo2Rate || d == P::DstLfo3Rate) { b.set (P::slotBase (1), (float) (d == P::DstLfo1Rate ? P::SrcLfo1 : d == P::DstLfo2Rate ? P::SrcLfo2 : P::SrcLfo3)); b.set (P::slotBase (1) + 1, (float) P::DstVolume); b.set (P::slotBase (1) + 2, -1.0f); }
+                  if (d == P::DstFltEnv) { b.set (P::slotBase (1), 0.0f); }
+                  if (d == P::DstBow || d == P::DstBreath) { b.set (P::Bow, 0.5f); b.set (P::Breath, 0.5f); }
+                  if (d == P::DstXyX || d == P::DstXyY) { b.set (P::StepFxOn, 1.0f); StepFx::Pattern p; p.lane[0].target = 1; juce::Random r (1); StepFx::generate (p, 0, r); b.proc.setStepFxPattern (p); }
+                  if (d == P::DstBus1Send || d == P::DstBus1Level || d == P::DstBus2Send || d == P::DstBus2Level || d == P::DstFxMain) for (const int slot : { 0, P::fxMainSlots, P::fxMainSlots + P::fxBusSlots }) { b.proc.setFxSlotType (slot, 8); b.set (P::fxOn (slot), 1.0f); b.set (P::fxMix (slot), 0.8f); b.set (P::FxBus1Send, 0.5f); b.set (P::FxBus2Send, 0.5f); b.set (P::FxBus1Level, 0.5f); b.set (P::FxBus2Level, 0.5f); b.set (P::FxMainLevel, 0.5f); }
+                  if (d == P::DstArpGate || d == P::DstArpSwing || d == P::DstArpDensity) { b.set (P::ArpOn, 1.0f); b.set (P::SecChdSeq, 1.0f); b.set (P::ArpRate, 9.0f); b.set (P::ArpGate, 60.0f); b.set (P::ArpSwing, 50.0f); b.set (P::ArpDensity, 0.0f); }
+                  if (d == P::DstMstAmount || d == P::DstMstCharacter) { b.set (P::MstValveOn, 1.0f); b.set (P::MstAmount, 50.0f); }
+                  b.set (P::slotBase (0), (float) P::SrcMacro1); b.set (P::slotBase (0) + 1, (float) d); b.set (P::slotBase (0) + 2, amount); b.set (P::Macro1, 1.0f); b.wait(); b.play (0.3); b.head.samples = 0;
+                  return b.play (2.0, key (true));
+              };
+              const auto none = play (0.0f), again = play (0.0f), up = play (1.0f), down = play (-1.0f); const double same = apart (none, again), same2 = colour (none, again), u = apart (none, up), w = apart (none, down);
+              const double cu = std::max (colour (none, up), std::abs (level (up) - level (none))), cw = std::max (colour (none, down), std::abs (level (down) - level (none)));
+              const bool acts = engine == 0 || same < -60.0 ? std::max (u, w) > std::max (-50.0, same + 10.0) : std::max (cu, cw) > same2 + 0.5;
+              check (acts, "DESTINOS: " + dests[d] + ", motor " + juce::String (engine), "arriba " + n1 (u) + " dB, abajo " + n1 (w) + " (repetida, " + n1 (same) + "); por octavas " + n1 (cu) + " y " + n1 (cw) + " (repetida, " + n1 (same2) + ")");
+          }
+      } },
+
+    { "VALVULA", [] (const juce::File& dir)
+      {
+          // The valve with tones of 100 Hz, 1 and 10 kHz at three levels: more harmonics with more Amount, nothing out of place, and the level held
+          for (const double hz : { 100.0, 1000.0, 10000.0 })
+              for (const float gain : { 0.01f, 0.1f, 0.9f })
+                  for (int circuit = 0; circuit < 3; ++circuit)
+                  {
+                      const double rate = 48000.0; const auto file = write (dir, "tono", [&] { Audio a (2, 96000); for (int i = 0; i < a.getNumSamples(); ++i) for (int ch = 0; ch < 2; ++ch) a.setSample (ch, i, gain * (float) std::sin (2.0 * pi * hz * i / rate)); return a; }(), rate);
+                      double harm[3] {}, other[3] {}, lv[3] {}; bool good = true; const float amounts[] { 0.0f, 50.0f, 100.0f };
+                      for (int k = 0; k < 3; ++k)
+                      {
+                          Bench b (rate, 128); b.proc.loadSampleNow (file); b.wait(); b.hold(); b.set (P::MstLimiter, 0.0f); b.set (P::SnapC, 0.0f); b.set (P::MonoBass, 0.0f); b.set (P::Volume, 0.0f); b.set (P::MstValveOn, 1.0f); b.set (P::MstCircuit, (float) circuit); b.set (P::MstAmount, amounts[k]);
+                          b.play (0.5, key (true)); const auto a = b.play (0.5); const int n = 19200; good = good && sound (a); const double f0 = partial (a, hz, rate, 0, n); harm[k] = other[k] = -200.0; lv[k] = level (a);
+                          for (int h = 2; h * hz < 20000.0 && h < 30; ++h) harm[k] = std::max (harm[k], partial (a, h * hz, rate, 0, n) - f0);
+                          for (double f = 40.0; f < 20000.0; f += 7.0) if (std::abs (f - hz * std::round (f / hz)) > 25.0) other[k] = std::max (other[k], partial (a, f, rate, 0, n) - f0);
+                      }
+                      check (good && other[2] < -60.0 && (hz > 9999.0 || harm[2] >= harm[1] - 1.0), "VALVULA: circuito " + juce::String (circuit) + ", " + juce::String ((int) hz) + " Hz a " + n1 (dB (gain)) + " dBFS",
+                             "armonicos con Amount 0, 50 y 100: " + n1 (harm[0]) + ", " + n1 (harm[1]) + ", " + n1 (harm[2]) + " dB; fuera de sitio " + n1 (other[0]) + ", " + n1 (other[1]) + ", " + n1 (other[2]) + "; nivel " + n1 (lv[0]) + ", " + n1 (lv[1]) + ", " + n1 (lv[2]));
+                  }
+      } },
+    { "CORRELA", [] (const juce::File& dir)
+      {
+          // The correlation shown against the one of what really comes out, with everything else at work: engines, modes, FX, STEP FX, WIDTH, valve and limiter
+          juce::Random rng (17); double worst = 0.0; juce::String where; int asked = 0, wrong = 0;
+          for (int k = 0; k < 48; ++k)
+          {
+              Audio s = noise (48000.0, 3.0, 0.2f, 100 + k); for (int i = 0; i < s.getNumSamples(); ++i) s.setSample (1, i, s.getSample (0, i) * (k % 3 - 1) * 0.6f + s.getSample (1, i) * 0.5f);
+              Bench b (k % 2 == 0 ? 48000.0 : 44100.0, 64 << (k % 4)); b.proc.loadSampleNow (write (dir, "corr", s, 48000.0)); b.wait(); b.set (P::Engine, (float) (k % 6)); b.wait(); b.hold();
+              b.set (P::PlayMode, k % 4 == 3 ? 1.0f : 0.0f); b.set (P::Width, (float) rng.nextInt (151)); b.set (P::MonoBass, (float) rng.nextInt (300)); b.set (P::MstValveOn, (float) rng.nextInt (2)); b.set (P::MstLimiter, (float) rng.nextInt (3));
+              for (int f = 0; f < 3; ++f) { b.proc.setFxSlotType (f, 1 + rng.nextInt ((int) Fx::NumTypes - 1)); b.set (P::fxOn (f), 1.0f); b.set (P::fxMix (f), rng.nextFloat()); }
+              if (k % 5 == 0) { b.set (P::StepFxOn, 1.0f); StepFx::Pattern p; p.lane[0].target = 1 + rng.nextInt (StepFx::numTargets - 1); StepFx::generate (p, 0, rng); b.proc.setStepFxPattern (p); }
+              b.wait(); b.play (0.5, key (true));
+              for (int i = 0; i < 4; ++i)
+              {
+                  const auto a = b.play (2.0); double ll = 0.0, rr = 0.0, lr = 0.0;       // the same running mean, of 300 ms, over what came out
+                  for (int n = 0; n < a.getNumSamples(); ++n) { const double c = 1.0 / (0.3 * b.rate), l = a.getSample (0, n), r = a.getSample (1, n); ll += c * (l * l - ll); rr += c * (r * r - rr); lr += c * (l * r - lr); }
+                  if (ll < 1.0e-9 || rr < 1.0e-9) continue;
+                  const double real = lr / std::sqrt (ll * rr), shown = b.proc.correlationNow().value; ++asked; if (! std::isfinite (shown) || std::abs (shown) > 1.0001) ++wrong;
+                  if (std::abs (real - shown) > worst) { worst = std::abs (real - shown); where = "caso " + juce::String (k) + ": sale " + juce::String (real, 3) + ", ensena " + juce::String (shown, 3); }
+              }
+          }
+          check (asked > 100 && wrong == 0 && worst < 0.08, "CORRELA: la correlacion que ensena contra la de la salida, con 48 mezclas de motores, modos y efectos", juce::String (asked) + " medidas, la que mas difiere " + juce::String (worst, 3) + " (" + where + ")");
       } },
     };
     return all;
