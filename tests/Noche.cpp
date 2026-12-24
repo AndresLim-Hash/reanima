@@ -152,6 +152,23 @@ std::array<long, 4> programResources()
     return r;
 }
 
+// For the tests of what happens when there is no memory left: the system refuses this program anything over the limit, so the computer
+// itself never runs short. It lasts until the program ends.
+bool limitMemory (int gigabytes)
+{
+   #if JUCE_WINDOWS
+    const auto job = CreateJobObjectW (nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit {};
+    limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    limit.ProcessMemoryLimit = (SIZE_T) gigabytes << 30;
+    return job != nullptr && SetInformationJobObject (job, JobObjectExtendedLimitInformation, &limit, sizeof (limit)) != 0
+        && AssignProcessToJobObject (job, GetCurrentProcess()) != 0;
+   #else
+    juce::ignoreUnused (gigabytes);
+    return false;
+   #endif
+}
+
 int night (double seconds, int scenario)
 {
    #if JUCE_WINDOWS

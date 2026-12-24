@@ -38,6 +38,7 @@ extern "C" __declspec(dllimport) int __stdcall CreateDirectoryW (const wchar_t*,
 extern "C" __declspec(dllimport) int __stdcall CopyFileW (const wchar_t*, const wchar_t*, int);
 #endif
 std::array<long, 4> programResources();        // Noche.cpp
+bool limitMemory (int gigabytes);               // Noche.cpp: this program can take no more than this from the system
 double memoryMB();       // the memory this program holds (0 where it is not looked up); in Estres.cpp
 
 // What freed memory is filled with (-1: left as it is, the usual on Windows). Only here, to see whether something reads it.
@@ -5395,6 +5396,104 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           }
           e.reset(); check (busy == 0, "UI-18: con todo quieto la ventana no se repinta sin parar", text);
       } },
+    { "EST-21", []
+      {
+          // A project whose embedded sample is damaged text (its size, written in it, is absurd). Opened over a plugin with a sample; then
+          // the plugin is taken out of the project. A watchdog says whether that ends.
+          const auto file = sound ("saw");
+          // (REANIMA_NUEVO=1: over a plugin just made, as a project is opened, and nothing else served meanwhile)
+          const bool fresh = std::getenv ("REANIMA_NUEVO") != nullptr;
+          for (const char* text : { "1:-5.AAAA", "1:2147483647.AAAA", "1:0.", "1:12.", "nan:4.AAAA" })
+          {
+              auto proc = std::make_unique<ReanimaProcessor>();
+              proc->setPlayConfigDetails (proc->getTotalNumInputChannels(), 2, 48000.0, 128);
+              proc->prepareToPlay (48000.0, 128);
+              proc->loadSampleNow (file);
+              juce::MemoryBlock state;
+              proc->getStateInformation (state);
+              auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+              xml->setAttribute ("sampleAudio", juce::String (text));
+              xml->setAttribute ("samplePath", "Z:\\no\\existe.wav");
+              juce::AudioProcessor::copyXmlToBinary (*xml, state);
+              if (fresh)
+              {
+                  proc = std::make_unique<ReanimaProcessor>();
+                  proc->setPlayConfigDetails (proc->getTotalNumInputChannels(), 2, 48000.0, 128);
+                  proc->prepareToPlay (48000.0, 128);
+              }
+              proc->setStateInformation (state.getData(), (int) state.getSize());
+              const auto t0 = juce::Time::getMillisecondCounter();
+              while (proc->isLoading() && juce::Time::getMillisecondCounter() - t0 < 15000u) { juce::Thread::sleep (5); if (! fresh) proc->serviceMessageThread(); }
+              const bool loaded = ! proc->isLoading();
+              check (loaded, "EST-21: un proyecto con el sample danado (" + juce::String (text) + ") acaba de abrirse",
+                     loaded ? "aviso: " + proc->takeLoadError() : juce::String ("sigue \"analizando\" a los 15 s"));
+              std::atomic<bool> closed { false };
+              std::thread watchdog ([&]
+              {
+                  for (int i = 0; i < 200 && ! closed.load(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (100));
+                  if (closed.load()) return;
+                  std::printf ("[FAIL] EST-21: quitar el plugin con ese proyecto acaba  sigue esperando a los 20 s (%s)\n", text);
+                  std::fflush (stdout);
+                  std::_Exit (99);
+              });
+              proc.reset();
+              closed = true;
+              watchdog.join();
+              check (true, "EST-21: quitar el plugin con ese proyecto acaba", text);
+          }
+      } },
+   #if JUCE_WINDOWS
+    { "EXP-02", []
+      {
+          // The preview of a sound whose header states an absurd length and rate (RF64: JUCE does not check it against the file). The
+          // program is given 6 GB at most, so that the 17 GB it asks for are refused at once and the computer is not touched.
+          if (! limitMemory (6)) { check (false, "EXP-02: (la prueba no ha podido limitar su memoria: no se ejecuta)", {}); return; }
+          juce::MemoryOutputStream w;
+          const juce::int64 frames = 2147483000;
+          w.write ("RF64", 4); w.writeInt (-1); w.write ("WAVE", 4);
+          w.write ("ds64", 4); w.writeInt (28); w.writeInt64 (frames * 2 + 80); w.writeInt64 (frames * 2); w.writeInt64 (frames); w.writeInt (0);
+          w.write ("fmt ", 4); w.writeInt (16); w.writeShort (1); w.writeShort (1); w.writeInt (2000000000); w.writeInt (-294967296); w.writeShort (2); w.writeShort (16);
+          w.write ("data", 4); w.writeInt (0);       // (JUCE takes the length from "ds64")
+          for (int i = 0; i < 4000; ++i) w.writeShort ((short) (9000.0 * std::sin (i * 0.06)));
+          const auto bad = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("cabecera_absurda.wav");
+          bad.replaceWithData (w.getData(), w.getDataSize());
+          {
+              juce::AudioFormatManager formats; formats.registerBasicFormats();
+              const auto reader = SampleAnalysis::openReader (formats, bad);
+              std::printf ("  (lo que se lee de su cabecera: %s)\n", reader == nullptr ? "nada: rechazado"
+                           : (juce::String (reader->lengthInSamples) + " muestras a " + juce::String (reader->sampleRate) + " Hz, " + juce::String ((int) reader->numChannels) + " canales").toRawUTF8());
+              bool refused = false;
+              try { juce::AudioBuffer<float> a (2, 2147483000); } catch (const std::bad_alloc&) { refused = true; }
+              std::printf ("  (pedir 17 GB: %s)\n", refused ? "negado" : "concedido"); std::fflush (stdout);
+          }
+          const auto good = sound ("saw");
+          auto proc = std::make_unique<ReanimaProcessor>();
+          proc->setPlayConfigDetails (proc->getTotalNumInputChannels(), 2, 48000.0, 128);
+          proc->prepareToPlay (48000.0, 128);
+          const auto listen = [&] (const juce::File& f)
+          {
+              proc->previewFile (f);
+              const auto t0 = juce::Time::getMillisecondCounter();
+              while (proc->isPreviewDecoding() && juce::Time::getMillisecondCounter() - t0 < 10000u) juce::Thread::sleep (5);
+              return ! proc->isPreviewDecoding();
+          };
+          check (listen (good), "EXP-02: (control) la preescucha de un sonido sano acaba de leerse", "");
+          check (listen (bad), "EXP-02: la preescucha de un archivo con la cabecera absurda acaba", "a los 10 s");
+          std::atomic<bool> closed { false };
+          std::thread watchdog ([&]
+          {
+              for (int i = 0; i < 200 && ! closed.load(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (100));
+              if (closed.load()) return;
+              std::printf ("[FAIL] EXP-02: quitar el plugin despues acaba  sigue esperando a los 20 s\n");
+              std::fflush (stdout);
+              std::_Exit (99);
+          });
+          proc.reset();
+          closed = true;
+          watchdog.join();
+          check (true, "EXP-02: quitar el plugin despues acaba", "");
+      } },
+   #endif
     { "TXT-01", []
       {
           // Texts with accents or a middle dot made without their conversion: the title of a step of the tour, and the label of a LOOP
