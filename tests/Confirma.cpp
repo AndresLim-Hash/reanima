@@ -25,8 +25,24 @@ struct Event { double at; Midi m; };       // seconds from the start of the run
 
 juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 
+// A host stopped at 140 beats per minute: without a tempo a LOOP is not stretched.
+struct Tempo : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setBpm (140.0);
+        p.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+        p.setPpqPosition (0.0);
+        p.setTimeInSamples (0);
+        p.setIsPlaying (false);
+        return p;
+    }
+};
+
 struct Rig
 {
+    Tempo tempo;
     ReanimaProcessor proc;
     double rate;
     int block;
@@ -444,6 +460,7 @@ const std::vector<Case>& cases()
               Rig r;
               r.proc.loadSampleNow (sound ("loop"));
               r.wait();
+              r.proc.setPlayHead (&r.tempo);
               r.set (P::PlayMode, (float) P::PlayLoop);
               r.set (P::LoopAlgo, (float) (k == 0 ? P::LoopComplex : P::LoopBeatsAlgo));
               r.set (P::LoopSync, 1.0f);
@@ -467,6 +484,7 @@ const std::vector<Case>& cases()
               Rig r (48000.0, k == 0 ? 2048 : 128);
               r.proc.loadSampleNow (sound ("loop"));
               r.wait();
+              r.proc.setPlayHead (&r.tempo);
               r.set (P::PlayMode, (float) P::PlayLoop);
               r.set (P::LoopAlgo, (float) P::LoopComplex);
               r.set (P::LoopSync, 1.0f);
@@ -487,11 +505,13 @@ const std::vector<Case>& cases()
               Rig r;
               r.proc.loadSampleNow (sound ("loop"));
               r.wait();
+              r.proc.setPlayHead (&r.tempo);
               r.set (P::PlayMode, (float) P::PlayLoop);
               r.set (P::LoopSync, 1.0f);
               r.set (P::LoopBpm, 105.0f);
               r.set (P::LoopAlgo, (float) (k == 0 ? P::LoopRubberBand : k == 1 ? P::LoopComplex : P::LoopBeatsAlgo));
               r.proc.serviceMessageThread();
+              r.run (0.3, {});
               juce::String error;
               r.proc.renderSound (48000.0, out[k], error);
           }
