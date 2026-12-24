@@ -4,6 +4,10 @@
 
 #include "Params.h"
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "EditPage.h"
+#include "NuevaUi.h"
+#include "SampleBrowser.h"
 #include "FactoryPresets.h"
 #include "FxRack.h"
 #include <cmath>
@@ -142,6 +146,31 @@ void fx (Rig& r, int slot, int type, const std::vector<std::pair<int, float>>& v
         r.set (P::fxParam (slot, k), Fx::toNorm (spec.params[(size_t) k], v));
     r.set (P::fxMix (slot), mix);
     r.proc.serviceMessageThread();
+}
+
+// The window: messages for a while, a component found inside another, the mouse over it.
+void messages (int ms)
+{
+    const auto t0 = juce::Time::getMillisecondCounter();
+    while (juce::Time::getMillisecondCounter() - t0 < (juce::uint32) ms)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+}
+
+juce::Component* find (juce::Component& in, const std::function<bool (juce::Component&)>& is)
+{
+    if (is (in))
+        return &in;
+    for (auto* c : in.getChildren())
+        if (auto* f = find (*c, is))
+            return f;
+    return nullptr;
+}
+
+juce::MouseEvent mouse (juce::Component& c, juce::Point<float> at, juce::Point<float> down)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+             &c, &c, now, down, now, 1, at != down };
 }
 
 juce::File folder;
@@ -512,6 +541,7 @@ const std::vector<Case>& cases()
           r.set (P::Lfo1Shape, (float) P::Square);
           r.set (P::Lfo1Sync, 0.0f);
           r.set (P::Lfo1Rate, 8.0f);
+          r.set (P::Transpose, 48.0f);
           const int rows[] = { P::M1Src, P::M2Src, P::M3Src, P::M4Src, P::M5Src, P::M6Src, P::M7Src, P::M8Src, P::M9Src, P::M10Src, P::M11Src, P::M12Src, P::M13Src, P::M14Src, P::M15Src, P::M16Src };
           for (const int row : rows) { r.set (row, (float) P::SrcLfo1); r.set (row + 1, (float) P::DstPitch); r.set (row + 2, 100.0f); }
           std::printf ("  (si el programa muere aqui, MOT2-13 esta confirmado)\n");
@@ -661,6 +691,7 @@ const std::vector<Case>& cases()
           r.wait();
           r.sustained();
           r.set (P::Engine, 0.0f);
+          r.set (P::WarpMode, (float) P::WarpRepitch);
           r.set (P::Transpose, 48.0f);
           r.set (P::PitchEnvAmt, 48.0f);
           r.set (P::Macro1, 100.0f);
@@ -769,6 +800,149 @@ const std::vector<Case>& cases()
           for (double t = 1.0; t < 8.9; t += 0.01)
               if (const double l = db (a, t, t + 0.02, 48000.0); l > most) { most = l; at = t; }
           check (std::abs (at - 8.0) < 0.08, "FX-10: Delay en Sync a «4 comp» repite a los 8 s (120 BPM)", four < 0 ? names.joinIntoString ("|") : "repite a los " + juce::String (at, 2) + " s (" + juce::String (most, 0) + " dB)");
+      } },
+    { "EXP-01", []
+      {
+          // two libraries of one's own, the second open; the browser is hidden, the second folder goes, it is shown again
+          const auto a = folder.getChildFile ("biblioteca_a"), b = folder.getChildFile ("biblioteca_b");
+          for (const auto& d : { a, b })
+          {
+              d.createDirectory();
+              sound ("kick").copyFileTo (d.getChildFile ("golpe_" + d.getFileName() + ".wav"));
+          }
+          PresetBar::settingsFile().setValue ("browserFavourites", a.getFullPathName() + "|" + b.getFullPathName());
+          Rig r;
+          SampleBrowser browser (r.proc);
+          browser.setBounds (0, 0, 1100, 640);
+          browser.setVisible (false);
+          browser.setVisible (true);
+          int index = -1;
+          for (int i = 0; i < (int) browser.sources.size(); ++i)
+              if (browser.sources[(size_t) i].folder == b)
+                  index = i;
+          browser.openSource (index);
+          auto* scope = dynamic_cast<juce::ComboBox*> (find (browser, [] (juce::Component& c) { auto* k = dynamic_cast<juce::ComboBox*> (&c); return k != nullptr && k->getNumItems() == 3 && k->getItemText (1) == "En esta biblioteca"; }));
+          if (index < 0 || scope == nullptr)
+          {
+              check (false, "EXP-01: (la prueba no encuentra la biblioteca o el selector)", juce::String (index));
+              return;
+          }
+          scope->setSelectedItemIndex (1, juce::sendNotificationSync);
+          browser.filterForTests().text = "golpe";
+          messages (1500);
+          const int before = (int) browser.sources.size();
+          browser.setVisible (false);
+          for (int i = 0; i < 100 && b.isDirectory(); ++i)       // (the catalogue may still be reading it)
+          {
+              b.moveFileTo (folder.getChildFile ("desconectada"));
+              messages (50);
+          }
+          if (b.isDirectory())
+          {
+              check (false, "EXP-01: (la prueba no puede quitar la carpeta)", "");
+              return;
+          }
+          browser.setVisible (true);
+          std::printf ("  (bibliotecas: %d antes, %d ahora, abierta la %d; si el programa muere aqui, EXP-01 esta confirmado)\n", before, (int) browser.sources.size(), index);
+          std::fflush (stdout);
+          browser.applyFiltersForTests();
+          messages (500);
+          auto* label = dynamic_cast<juce::Label*> (find (browser, [&] (juce::Component& c) { auto* l = dynamic_cast<juce::Label*> (&c); return l != nullptr && l->getText() == "biblioteca_b"; }));
+          check (index < (int) browser.sources.size() && label == nullptr, "EXP-01: al volver a abrir el Explorador no usa una biblioteca que ya no esta",
+                 "usa la numero " + juce::String (index) + " de " + juce::String ((int) browser.sources.size()) + (label != nullptr ? "; muestra el nombre ya destruido" : ""));
+      } },
+    { "UI-05", []
+      {
+          Rig r;
+          r.proc.loadSampleNow (sound ("kick"));
+          r.wait();
+          r.set (P::PlayMode, (float) P::PlayLoop);
+          r.set (P::LoopKind, (float) P::LoopSlice);
+          r.set (P::SliceBy, 1.0f);
+          r.set (P::SliceDivision, 4.0f);
+          std::unique_ptr<juce::AudioProcessorEditor> editor (r.proc.createEditorAndMakeActive());
+          messages (600);
+          auto* strip = find (*editor, [] (juce::Component& c) { auto* t = dynamic_cast<juce::TooltipClient*> (&c); return t != nullptr && t->getTooltip().startsWith ("Orden de los trozos (LOOP en Slice)"); });
+          const auto count = [&] { return (int) r.proc.getSliceOrder().size(); };
+          int most = 0, least = 1 << 20, mostAt = 0, leastAt = 0;
+          for (int div = 0; div < 8; ++div)
+          {
+              r.set (P::SliceDivision, (float) div);
+              messages (250);
+              if (count() > most) { most = count(); mostAt = div; }
+              if (count() > 1 && count() < least) { least = count(); leastAt = div; }
+          }
+          if (strip == nullptr || most <= least)
+          {
+              check (false, "UI-05: (la prueba no encuentra la tira o no cambia el numero de trozos)", juce::String (most) + " / " + juce::String (least));
+              return;
+          }
+          r.set (P::SliceDivision, (float) mostAt);
+          messages (400);
+          strip->setSize (640, 24);
+          const juce::Point<float> last (636.0f, 12.0f), first (3.0f, 12.0f);
+          strip->mouseDown (mouse (*strip, last, last));
+          r.set (P::SliceDivision, (float) leastAt);
+          messages (400);
+          strip->mouseDrag (mouse (*strip, first, last));
+          std::printf ("  (se cogio el ultimo de %d trozos y ahora hay %d; si el programa muere aqui, UI-05 esta confirmado)\n", most, count());
+          std::fflush (stdout);
+          strip->mouseUp (mouse (*strip, first, last));
+          const auto now = r.proc.getSliceOrder();
+          bool ok = true;
+          for (const int k : now)
+              ok = ok && k >= 0 && k < (int) now.size();
+          check (ok, "UI-05: soltar un trozo que ya no existe no rompe el orden", juce::String ((int) now.size()) + " trozos");
+          editor.reset();
+      } },
+    { "UI-17", []
+      {
+          Rig r;
+          r.proc.serviceMessageThread();
+          std::unique_ptr<juce::AudioProcessorEditor> editor (r.proc.createEditorAndMakeActive());
+          messages (300);
+          if (auto* ed = dynamic_cast<ReanimaEditor*> (editor.get()); ed != nullptr && ed->nuevaUi() != nullptr)
+          {
+              ed->nuevaUi()->setPage (0);
+              ed->nuevaUi()->setEditing (true);
+          }
+          messages (300);
+          r.proc.loadSample (sound ("sine"));
+          for (int i = 0; i < 600 && (r.proc.getSample() == nullptr || r.proc.isLoading()); ++i)
+          {
+              messages (50);
+              r.proc.serviceMessageThread();
+          }
+          messages (600);
+          auto* view = dynamic_cast<EditView*> (find (*editor, [] (juce::Component& c) { return dynamic_cast<EditView*> (&c) != nullptr; }));
+          if (view == nullptr || r.proc.getSample() == nullptr)
+          {
+              check (false, "UI-17: (la prueba no encuentra EDICION)", juce::String (view == nullptr ? "falta la vista " : "") + (r.proc.getSample() == nullptr ? "falta el sample" : ""));
+              return;
+          }
+          view->setSize (900, 300);
+          juce::Component& c = *view;
+          // the handle of INICIO: where a drag moves it
+          juce::Point<float> at;
+          for (float x = 0.0f; x < 60.0f && at.x == 0.0f; x += 2.0f)
+          {
+              const juce::Point<float> p (x, 150.0f), q (x + 100.0f, 150.0f);
+              c.mouseDown (mouse (c, p, p));
+              c.mouseDrag (mouse (c, q, p));
+              c.mouseUp (mouse (c, q, p));
+              if (r.get (P::StartPos) > 0.01f)
+                  at = { x + 100.0f, 150.0f };
+          }
+          messages (300);
+          c.mouseDown (mouse (c, at, at));
+          int undone = 0;
+          while (r.proc.getSample() != nullptr && undone < 60) { r.proc.undo(); messages (30); r.wait(); ++undone; }
+          std::printf ("  (INICIO cogido en x = %.0f; tras %d Deshacer %s; si el programa muere aqui, UI-17 esta confirmado)\n", at.x, undone, r.proc.getSample() == nullptr ? "no hay sample" : "sigue el sample");
+          std::fflush (stdout);
+          c.mouseDrag (mouse (c, at.translated (40.0f, 0.0f), at));
+          c.mouseUp (mouse (c, at.translated (40.0f, 0.0f), at));
+          check (r.proc.getSample() == nullptr && at.x > 0.0f, "UI-17: Deshacer el primer sample con INICIO cogido no cierra el programa", at.x > 0.0f ? juce::String() : "(la prueba no encontro el tirador)");
+          editor.reset();
       } },
     };
     return list;

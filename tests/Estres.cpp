@@ -663,7 +663,7 @@ int chaos (juce::int64 seed, int rounds)
 
         for (int step = 0; step < 6; ++step)
         {
-            const int op = rng.nextInt (9);
+            const int op = rng.nextInt (seed >= 1000 ? 8 : 9);       // seeds from 1000 on: no values that are not numbers
             log << " | ";
             if (op == 0) { const int k = rng.nextInt ((int) Factory::presets().size()); log << "preset " << k; proc.applyFactoryPreset (k); }
             else if (op == 1 || op == 2) { const int k = 5 + rng.nextInt (60); log << k << " parametros"; for (int i = 0; i < k; ++i) randomParameter (proc, rng); }
@@ -723,8 +723,8 @@ int chaos (juce::int64 seed, int rounds)
         fresh.getStateInformation (project);
         ReanimaProcessor clean;
         const auto a = soundOf (clean, project, 48000.0, 256);
-        ReanimaProcessor clean2;
-        const auto a2 = soundOf (clean2, project, 48000.0, 256);
+        // (the same processor again, not another new one: in two new ones the chance of the preset starts alike)
+        const auto a2 = soundOf (clean, project, 48000.0, 256);
         const auto b = soundOf (proc, project, 48000.0, 256);
         Audio d (a), d2 (a);
         for (int ch = 0; ch < 2; ++ch)
@@ -736,7 +736,41 @@ int chaos (juce::int64 seed, int rounds)
         // presets with chance in them (two processors just opened differ too) cannot be compared this way
         check (std::isfinite (levelDb (b)) && (same < -60.0 || same <= chance + 6.0 || levelDb (a) < -90.0),
                "caos: tras el caos suena como uno recien abierto (ronda " + juce::String (round) + ")",
-               "diferencia " + juce::String (same, 1) + " dB, entre dos recien abiertos " + juce::String (chance, 1) + " dB, nivel " + juce::String (levelDb (a), 1) + (same < -60.0 ? juce::String() : "  " + fresh.getPresetName() + "  " + log));
+               "diferencia " + juce::String (same, 1) + " dB, el limpio consigo mismo " + juce::String (chance, 1) + " dB, nivel " + juce::String (levelDb (a), 1) + (same < -60.0 ? juce::String() : "  " + fresh.getPresetName() + "  " + log));
+        if (same >= -60.0 && same > chance + 6.0 && levelDb (a) >= -90.0)
+        {
+            // where the difference is: a value that did not come back, or something that is not in the project
+            const auto differs = [&] (const Audio& x, const char* what)
+            {
+                Audio y (a);
+                for (int ch = 0; ch < 2; ++ch) y.addFrom (ch, 0, x, ch, 0, x.getNumSamples(), -1.0f);
+                std::printf ("    %s: diferencia %.1f dB\n", what, levelDb (y) - levelDb (a));
+            };
+            const auto& pa = clean.getParameters();
+            const auto& pb = proc.getParameters();
+            for (int i = 0; i < pa.size(); ++i)
+                if (! (std::abs (pa[i]->getValue() - pb[i]->getValue()) < 1.0e-6f))
+                    std::printf ("    parametro %s: %f en el limpio, %f tras el caos\n", pa[i]->getName (60).toRawUTF8(), pa[i]->getValue(), pb[i]->getValue());
+            juce::MemoryBlock sa, sb;
+            clean.getStateInformation (sa);
+            proc.getStateInformation (sb);
+            if (auto xa = juce::AudioProcessor::getXmlFromBinary (sa.getData(), (int) sa.getSize()), xb = juce::AudioProcessor::getXmlFromBinary (sb.getData(), (int) sb.getSize()); xa != nullptr && xb != nullptr)
+                for (int i = 0; i < std::max (xa->getNumAttributes(), xb->getNumAttributes()); ++i)
+                    for (const auto& [x, y] : { std::pair (xa.get(), xb.get()), std::pair (xb.get(), xa.get()) })
+                        if (i < x->getNumAttributes() && x->getAttributeValue (i) != y->getStringAttribute (x->getAttributeName (i)))
+                            std::printf ("    del proyecto, %s: %s / %s\n", x->getAttributeName (i).toRawUTF8(), x->getAttributeValue (i).substring (0, 40).toRawUTF8(), y->getStringAttribute (x->getAttributeName (i)).substring (0, 40).toRawUTF8());
+            differs (soundOf (proc, project, 48000.0, 256), "otra vez el mismo proyecto");
+            proc.reset();
+            differs (soundOf (proc, project, 48000.0, 256), "despues de reset()");
+            Audio one (4, 256);
+            juce::MidiBuffer m;
+            for (int ch = 1; ch <= 16; ++ch) m.addEvent (juce::MidiMessage::controllerEvent (ch, 121, 0), 0);
+            Audio view (one.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), 256);
+            view.clear();
+            proc.processBlock (view, m);
+            differs (soundOf (proc, project, 48000.0, 256), "despues de «Reset All Controllers»");
+            std::fflush (stdout);
+        }
     }
     proc.setPlayHead (nullptr);
     return failures;
