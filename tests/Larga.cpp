@@ -6,6 +6,15 @@
 // One Reanima playing blocks of 64 at 48 kHz at the pace of a clock, in a thread of its own, while the message thread moves what the module
 // has, four times a second. One line a minute. Before and after: the same note from the same saved state (did it drift?), and between them,
 // with all keys up, is there silence after 35 s?
+//
+//   ReanimaEstres coste <CONTROL|M01..M35|BLOQUES|MAPA|PERFIL> <seconds>
+//
+// How long the blocks take. To be run with the computer free: with anything else running the numbers mean nothing.
+//   CONTROL  a fixed piece of work instead of Reanima, at the same pace: what the system itself adds
+//   M01..    at the pace of a clock: engine A with nothing on, the module on, the module on and its controls moving
+//   BLOQUES  at the pace of a clock: each engine, plain and with the whole chain, in blocks of 32 to 512
+//   MAPA     as fast as it goes: engines x voices x effects x rates x blocks
+//   PERFIL   as fast as it goes: where the processor is, looked at every millisecond (addresses, for perfil.py and the .map)
 
 #include "Params.h"
 #include "PluginProcessor.h"
@@ -13,12 +22,14 @@
 #include "FxRack.h"
 #include "StepFx.h"
 #include "SampleBrowser.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -38,8 +49,8 @@ namespace
 {
 using Audio = juce::AudioBuffer<float>;
 using Midi = juce::MidiMessage;
-constexpr int block = 64;
-constexpr double rate = 48000.0;
+int block = 64;              // (only the measures of cost change these two, before any sound is made)
+double rate = 48000.0;
 
 struct Head : juce::AudioPlayHead
 {
@@ -59,6 +70,7 @@ struct Long
     std::atomic<int> low { 40 }, span { 44 }, chord { 5 };
     std::atomic<float> peak { 0.0f }; std::atomic<int> late { 0 }, odd { 0 }; std::atomic<juce::int64> made { 0 };
     std::vector<int> down; std::thread thread;
+    std::vector<float> took; std::atomic<int> tookN { 0 }; bool dummy = false; double dummySum = 0.0;     // microseconds of each block, when somebody makes room for them
 
     juce::RangedAudioParameter* par (int id) { return proc->apvts.getParameter (P::defs()[(size_t) id].id); }
     void set (int id, float v) { auto* q = par (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); }
@@ -71,7 +83,7 @@ struct Long
     void run()
     {
        #if JUCE_WINDOWS
-        SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        SetThreadPriority (GetCurrentThread(), took.empty() ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_TIME_CRITICAL);
        #endif
         Audio buf (std::max (4, proc->getTotalNumInputChannels()), block); juce::Random r (77); juce::int64 done = 0, next = 0; auto start = juce::Time::getMillisecondCounterHiRes();
         while (! stop.load())
@@ -104,8 +116,10 @@ struct Long
                     const int id = r.nextInt ((int) P::Count); auto* q = par (id); q->setValue (r.nextFloat()); q->sendValueChangedMessageToListeners (q->getValue());
                 }
             buf.clear(); const auto t0 = juce::Time::getHighResolutionTicks();
-            proc->processBlock (buf, m);
-            if (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) > block / rate) ++late;
+            if (dummy) for (int i = 0; i < 12000; ++i) dummySum += std::sin (dummySum + i); else proc->processBlock (buf, m);
+            const double lasted = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+            if (lasted > block / rate) ++late;
+            if (const int k = tookN.load(); k < (int) took.size()) { took[(size_t) k] = (float) (lasted * 1.0e6); tookN.store (k + 1); }
             const float most = std::max (buf.getMagnitude (0, 0, block), buf.getMagnitude (1, 0, block)); if (! std::isfinite (most)) ++odd; else if (most > peak.load()) peak.store (most);
             done += block; made += block; advance();
         }
@@ -271,6 +285,161 @@ int longRun (const juce::String& row, double seconds)
     check (std::abs (mean (before) - mean (after)) < 2.0f, name + "la misma nota suena igual que al principio", juce::String (mean (before), 2) + " -> " + juce::String (mean (after), 2) + " dBFS");
     std::printf ("[DATO] %sbloques tarde %d de %lld (equipo ocupado: no vale como medida de tiempo)\n", name.toRawUTF8(), o.late.load(), (long long) (o.made.load() / block)); std::fflush (stdout);
     o.proc->setPlayHead (nullptr);
+   #if JUCE_WINDOWS
+    timeEndPeriod (1);
+   #endif
+    return 0;
+}
+
+//==================================================================================================
+namespace
+{
+void prepare (Long& o, const juce::String& folder)
+{
+    o.dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (folder); o.dir.createDirectory(); o.rng = juce::Random (folder.hashCode64());
+    o.proc->setPlayConfigDetails (o.proc->getTotalNumInputChannels(), 2, rate, 512); o.proc->prepareToPlay (rate, 512); o.proc->setPlayHead (&o.head);
+    o.proc->loadSampleNow (sound (o.dir, 0)); if (! o.wait()) std::printf ("AVISO: no acaba de cargar\n");
+}
+// Six effects in the rack, two in each bus, STEP FX, FILTER, the matrix, the valve and the limiter
+void wholeChain (Long& o)
+{
+    o.set (P::MstValveOn, 1.0f); o.set (P::MstAmount, 60.0f); o.set (P::MstLimiter, 1.0f); o.set (P::FltOn, 1.0f); o.set (P::FltFreq, 4000.0f);
+    const int main[] = { Fx::HyperDim, Fx::Distortion, Fx::Phaser, Fx::Delay, Fx::Reverb, Fx::EQ }, bus[] = { Fx::Chorus, Fx::Compressor };
+    for (int s = 0; s < P::numFxSlots; ++s)
+    {
+        const int k = s < P::fxMainSlots ? -1 : (s - P::fxMainSlots) % P::fxBusSlots, type = k < 0 ? main[s] : k < 2 ? bus[k] : 0;
+        if (type != 0) { o.proc->setFxSlotType (s, type); o.set (P::fxOn (s), 1.0f); o.set (P::fxMix (s), 0.4f); }
+    }
+    o.set (P::FxBus1Send, 0.4f); o.set (P::FxBus2Send, 0.4f);
+    o.set (P::M1Src, (float) P::SrcLfo1); o.set (P::M1Dst, (float) P::DstCutoff); o.set (P::M1Amt, 0.4f);
+    StepFx::Pattern p; const int targets[] = { StepFx::LowPass, StepFx::Volume, StepFx::EchoTime };
+    for (int lane = 0; lane < StepFx::numLanes; ++lane) { p.lane[(size_t) lane].target = targets[lane]; StepFx::generate (p, lane, o.rng); }
+    o.proc->setStepFxPattern (p); o.set (P::StepFxOn, 1.0f);
+}
+// One line: mean, median, 99 %, 99.9 %, the worst, how many over their time, and all of it against the time of a block
+void line (const juce::String& what, std::vector<float> v)
+{
+    if (v.empty()) { std::printf ("COSTE|%s|sin bloques\n", what.toRawUTF8()); return; }
+    std::sort (v.begin(), v.end()); double sum = 0.0; int over = 0; const double have = block / rate * 1.0e6; for (const float x : v) { sum += x; over += x > have ? 1 : 0; }
+    const auto at = [&] (double q) { return (double) v[(size_t) std::min ((double) v.size() - 1.0, q * (double) v.size())]; }; const double mean = sum / (double) v.size();
+    std::printf ("COSTE|%s|%d|%d|%d|%.1f|%.1f|%.1f|%.1f|%.1f|%d|%.1f|%.1f\n", what.toRawUTF8(), (int) rate, block, (int) v.size(), mean, at (0.5), at (0.99), at (0.999), (double) v.back(), over, 100.0 * mean / have, 100.0 * at (0.999) / have); std::fflush (stdout);
+}
+// At the pace of a clock, moving the controls or not
+void paced (Long& o, const juce::String& what, double seconds, const Module* moving = nullptr)
+{
+    o.took.assign ((size_t) (seconds * rate / block) + 4096, 0.0f); o.tookN.store (0); o.go();
+    const auto t0 = juce::Time::getMillisecondCounterHiRes(); double next = 0.0; int tick = 0;
+    for (;;)
+    {
+        o.service(); juce::Thread::sleep (10); const double now = (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001;
+        if (moving != nullptr && moving->tick && now >= next) { next = now + 0.25; moving->tick (o, tick++); }
+        if (now >= seconds) break;
+    }
+    o.halt(); const int n = o.tookN.load(), first = std::min (n, (int) (0.5 * rate / block));     // (the first half second warms up)
+    line (what, { o.took.begin() + first, o.took.begin() + n }); o.wait();
+}
+// As fast as it goes, from this thread, with these keys held
+void flatOut (Long& o, const juce::String& what, double seconds, int notes)
+{
+    std::vector<float> v; const int blocks = (int) (seconds * rate / block); v.reserve ((size_t) blocks); Audio buf (std::max (4, o.proc->getTotalNumInputChannels()), block);
+    for (int b = -16; b < blocks; ++b)
+    {
+        juce::MidiBuffer m; if (b == -16) { m = o.up(); for (int k = 0; k < notes; ++k) { const int n = 36 + k * 2; m.addEvent (Midi::noteOn (1, n, (juce::uint8) 100), 2); o.down.push_back (n); } }
+        buf.clear(); const auto t0 = juce::Time::getHighResolutionTicks(); o.proc->processBlock (buf, m); const double us = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1.0e6;
+        if (b >= 0) v.push_back ((float) us);
+        if (b % 32 == 0) o.service();
+        o.advance();
+    }
+    line (what, std::move (v));
+}
+}
+
+int costRun (const juce::String& what, double seconds)
+{
+   #if JUCE_WINDOWS
+    timeBeginPeriod (1);
+   #endif
+    std::printf ("COSTE|que|Hz|bloque|bloques|media us|mediana|99 %%|99,9 %%|el peor|fuera de tiempo|media %% del tiempo|99,9 %% del tiempo\n");
+    const char* engines = "ABCDEF";
+    if (what == "CONTROL")
+    {
+        for (const int b : { 32, 64, 128 }) { block = b; Long o; prepare (o, "coste_control"); o.dummy = true; paced (o, "control", seconds); o.proc->setPlayHead (nullptr); if (o.dummySum == 0.5) std::printf ("\n"); }
+    }
+    else if (what == "BLOQUES")
+    {
+        for (int e = 0; e < 6; ++e)
+        {
+            for (const int whole : { 0, 1 })
+                for (const double hz : { 48000.0, 44100.0 })
+                {
+                    rate = hz; Long o; prepare (o, "coste_bloques"); o.set (P::Engine, (float) e); o.wait(); o.chord.store (8); if (whole) wholeChain (o); o.wait();
+                    for (const int b : { 32, 64, 128, 256, 512 }) if (hz == 48000.0 || b == 64) { block = b; paced (o, juce::String ("motor ") + engines[e] + (whole ? " con toda la cadena" : " solo") + ", 8 notas", seconds); }
+                    o.proc->setPlayHead (nullptr);
+                }
+        }
+    }
+    else if (what == "MAPA")
+    {
+        for (int e = 0; e < 6; ++e)
+            for (const double hz : { 48000.0, 96000.0, 192000.0 })
+            {
+                rate = hz; block = 512; Long o; prepare (o, "coste_mapa"); o.set (P::Engine, (float) e); o.set (P::PlayMode, 0.0f); o.set (P::EnvLock, 1.0f); o.set (P::SustainType, (float) P::SustainHold); o.set (P::AmpA, 1.0f); o.set (P::AmpS, 1.0f); o.set (P::AmpR, 50.0f); o.wait();
+                for (const int whole : { 0, 1 })
+                {
+                    if (whole) { wholeChain (o); o.wait(); }
+                    for (const int notes : { 8, 32 }) for (const int b : { 32, 64, 128, 256, 512 }) { block = b; flatOut (o, juce::String ("motor ") + engines[e] + (whole ? " con toda la cadena, " : " solo, ") + juce::String (notes) + " notas", seconds, notes); }
+                }
+                o.proc->setPlayHead (nullptr);
+            }
+    }
+    else if (what == "PERFIL")
+    {
+       #if JUCE_WINDOWS
+        for (int e = 0; e < 6; ++e)
+            for (const int whole : { 0, 1 })
+            {
+                Long o; prepare (o, "coste_perfil"); o.set (P::Engine, (float) e); o.wait(); if (whole) wholeChain (o); o.wait();
+                HANDLE me = nullptr; DuplicateHandle (GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE, DUPLICATE_SAME_ACCESS);
+                std::vector<juce::uint64> seen (200000); std::atomic<int> n { 0 }; std::atomic<bool> end { false };
+                std::thread watcher ([&]
+                {
+                    SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+                    while (! end.load() && n.load() < (int) seen.size())
+                    {
+                        Sleep (1); CONTEXT c {}; c.ContextFlags = CONTEXT_CONTROL;      // (nothing here may ask for memory while the other thread is stopped)
+                        if (SuspendThread (me) == (DWORD) -1) continue;
+                        const bool good = GetThreadContext (me, &c) != 0; ResumeThread (me);
+                        if (good) { seen[(size_t) n.load()] = (juce::uint64) c.Rip; ++n; }
+                    }
+                });
+                block = 64; const auto name = juce::String ("motor ") + engines[e] + (whole ? " con toda la cadena" : " solo") + ", 16 notas";
+                const auto t0 = juce::Time::getMillisecondCounterHiRes(); do { flatOut (o, name, 10.0, 16); } while (juce::Time::getMillisecondCounterHiRes() - t0 < seconds * 1000.0);
+                end.store (true); watcher.join(); CloseHandle (me); o.proc->setPlayHead (nullptr);
+                const auto base = (juce::uint64) GetModuleHandleW (nullptr); std::map<juce::uint64, int> count; for (int i = 0; i < n.load(); ++i) ++count[seen[(size_t) i]];
+                std::printf ("PERFIL|%s|muestras|%d\n", name.toRawUTF8(), n.load());
+                for (const auto& [at, times] : count)
+                {
+                    HMODULE module = nullptr; char file[MAX_PATH] = "?"; GetModuleHandleExA (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR) at, &module);
+                    if ((juce::uint64) module == base) std::printf ("EN|%llx|%d\n", (unsigned long long) (at - base), times);
+                    else { if (module != nullptr) GetModuleFileNameA (module, file, MAX_PATH); std::printf ("FUERA|%s|%d\n", juce::File (file).getFileName().toRawUTF8(), times); }
+                }
+                std::fflush (stdout);
+            }
+       #else
+        std::printf ("solo en Windows\n");
+       #endif
+    }
+    else
+    {
+        const Module* module = nullptr; for (const auto& m : moduleList()) if (what == m.row) module = &m;
+        if (module == nullptr) { std::printf ("no hay modulo %s\n", what.toRawUTF8()); return 2; }
+        Long o; prepare (o, "coste_" + what); const auto name = what + " " + module->name;
+        paced (o, name + ": sin el", seconds * 0.5);
+        o.set (P::Engine, (float) module->engine); o.wait(); if (module->setup) module->setup (o);
+        o.wait(); paced (o, name + ": puesto", seconds); paced (o, name + ": moviendolo", seconds, module);
+        std::printf ("[DATO] %s: silenciados %d, valores raros %d\n", name.toRawUTF8(), (int) o.proc->nonFiniteBlocks.load(), o.odd.load());
+        o.flood.store (false); o.automate.store (false); o.proc->setPlayHead (nullptr);
+    }
    #if JUCE_WINDOWS
     timeEndPeriod (1);
    #endif

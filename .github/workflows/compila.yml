@@ -1,0 +1,47 @@
+# The extreme audit: the stress program on a Windows of GitHub (Windows Server 2025, a newer Windows than the computer of the audit).
+# Only on the audit branch, only synthetic sounds. The times it says mean nothing there: a shared computer.
+name: Compila
+
+on:
+  push:
+    branches: [auditoria-extrema]
+    paths: ['tests/lanzar_compila.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      REANIMA_ESTRES_ESPERA: "120"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release || exit /b 1
+          cmake --build b --target ReanimaEstres || exit /b 1
+
+      - name: Run
+        run: |
+          set +e        # every program runs, whatever the one before found
+          mkdir -p registros
+          E=$(find b/ReanimaEstres_artefacts -name ReanimaEstres.exe -type f | head -1)
+          r() { local n=$1; shift; timeout -k 30 3000 "$E" "$@" > "registros/$n.txt" 2>&1; echo "salida=$?" >> "registros/$n.txt"; echo "$n $(tail -1 "registros/$n.txt")"; }
+          cmd //c ver > registros/sistema.txt
+          r coste_control coste CONTROL 2; r coste_M05 coste M05 2; r coste_M18 coste M18 2; r coste_bloques coste BLOQUES 0.6; r coste_mapa coste MAPA 0.05; r coste_perfil coste PERFIL 1
+          for m in $(grep -oE '^    \{ "[A-Z0-9]+"' tests/Modulos.cpp | grep -oE '[A-Z0-9]+'); do r "mod_$m" modulo "$m"; done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registros-windows-2025
+          path: registros

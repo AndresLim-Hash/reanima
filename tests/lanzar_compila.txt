@@ -1,0 +1,1 @@
+25-12-2026: el banco de medidas de tiempo compila y arranca; todos los modulos en Windows Server 2025
