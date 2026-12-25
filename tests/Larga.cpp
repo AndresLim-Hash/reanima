@@ -14,6 +14,7 @@
 //   M01..    at the pace of a clock: engine A with nothing on, the module on, the module on and its controls moving
 //   BLOQUES  at the pace of a clock: each engine, plain and with the whole chain, in blocks of 32 to 512
 //   MAPA     as fast as it goes: engines x voices x effects x rates x blocks
+//   CARGADO  each engine at the pace of a clock, with the computer free and with every core busy with something else
 //   PERFIL   as fast as it goes: where the processor is, looked at every millisecond (addresses, for perfil.py and the .map)
 
 #include "Params.h"
@@ -393,6 +394,23 @@ int costRun (const juce::String& what, double seconds)
                 }
                 o.proc->setPlayHead (nullptr);
             }
+    }
+    else if (what == "CARGADO")
+    {
+        // The computer full of other people's work at normal priority: which engine makes the sound wait, and for how long (AUD-05)
+        for (const bool full : { false, true })
+        {
+            std::atomic<bool> end { false }; std::vector<std::thread> others; std::atomic<double> sink { 0.0 };
+            std::vector<std::unique_ptr<Long>> ready; block = 64; for (int e = 0; e < 6; ++e) { ready.push_back (std::make_unique<Long>()); auto& o = *ready.back(); prepare (o, "coste_cargado"); o.set (P::Engine, (float) e); o.wait(); o.chord.store (8); }     // (loaded before: the loading has the lowest turn)
+            if (full) for (int i = 0; i < juce::SystemStats::getNumCpus(); ++i) others.emplace_back ([&end, &sink, i] { double x = i; while (! end.load()) for (int k = 0; k < 20000; ++k) x += std::sin (x + k); sink.store (x); });
+            for (int e = 0; e < 6; ++e)
+            {
+                const auto only = juce::SystemStats::getEnvironmentVariable ("REANIMA_SOLO", "ABCDEF"); if (! only.containsChar (engines[e])) continue; auto& o = *ready[(size_t) e]; paced (o, juce::String ("motor ") + engines[e] + (full ? ", ordenador lleno" : ", ordenador libre"), seconds);
+                int longOnes = 0; for (int i = 0; i < o.tookN.load(); ++i) longOnes += o.took[(size_t) i] > 2667.0f ? 1 : 0;
+                std::printf ("LARGOS|motor %c|%s|bloques de mas de 2,67 ms: %d\n", engines[e], full ? "lleno" : "libre", longOnes); std::fflush (stdout); o.proc->setPlayHead (nullptr);
+            }
+            end.store (true); for (auto& t : others) t.join();
+        }
     }
     else if (what == "PERFIL")
     {
