@@ -1,0 +1,10 @@
+PRUEBAS DE REANIMA EN EL MAC
+
+1. Instala antes el Reanima publicado (el .dmg de siempre): los validadores prueban ese.
+2. Copia esta carpeta entera al Escritorio.
+3. Clic derecho en PROBAR_REANIMA.command > Abrir > Abrir.
+   Si no deja: Ajustes del Sistema > Privacidad y seguridad > Abrir igualmente.
+4. Espera entre una y dos horas. No suena nada. Se abrirá alguna ventana sola: déjala.
+5. Trae de vuelta el archivo Resultados_Reanima_Mac.zip.
+
+No instala nada, no toca tus presets ni tus proyectos y no envía nada por internet. Para quitarlo, borra la carpeta.

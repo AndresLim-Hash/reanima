@@ -285,6 +285,8 @@ int longRun (const juce::String& row, double seconds)
     check (std::abs (mean (before) - mean (after)) < 2.0f, name + "la misma nota suena igual que al principio", juce::String (mean (before), 2) + " -> " + juce::String (mean (after), 2) + " dBFS");
     std::printf ("[DATO] %sbloques tarde %d de %lld (equipo ocupado: no vale como medida de tiempo)\n", name.toRawUTF8(), o.late.load(), (long long) (o.made.load() / block)); std::fflush (stdout);
     o.proc->setPlayHead (nullptr);
+    const double stopped = memoryMB(); o.proc.reset(); juce::Thread::sleep (500);
+    std::printf ("[DATO] %smemoria al parar %.0f MB, con Reanima cerrado %.0f\n", name.toRawUTF8(), stopped, memoryMB()); std::fflush (stdout);
    #if JUCE_WINDOWS
     timeEndPeriod (1);
    #endif

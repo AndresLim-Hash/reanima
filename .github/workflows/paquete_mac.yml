@@ -1,0 +1,43 @@
+# The extreme audit: the tests to take to a Mac of the user, for Apple Silicon and Intel in one program, and a short trial of them here.
+name: Paquete Mac
+
+on:
+  push:
+    branches: [auditoria-extrema]
+    paths: ['tests/lanzar_paquete_mac.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  paquete:
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          command -v ninja || brew install ninja
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build b --target ReanimaEstres
+          mkdir -p "p/Pruebas de Reanima/programas"
+          D="p/Pruebas de Reanima"
+          cp "$(find b/ReanimaEstres_artefacts -name ReanimaEstres -type f | head -1)" "$D/programas/"
+          gh release download -R Tracktion/pluginval -p 'pluginval_macOS.zip' -D v && (cd "$D/programas" && unzip -q "$GITHUB_WORKSPACE/v/pluginval_macOS.zip")
+          cp tests/paquete_mac/PROBAR_REANIMA.command tests/paquete_mac/LEEME.txt "$D/"; chmod +x "$D/PROBAR_REANIMA.command"
+          codesign --force --sign - "$D/programas/ReanimaEstres"; lipo -info "$D/programas/ReanimaEstres" | tee /dev/stderr | grep -q arm64
+          (cd p && ditto -c -k --keepParent "Pruebas de Reanima" ../paquete.zip)
+      - name: A short trial, and that it leaves the home folder alone
+        run: |
+          find "$HOME/Library/Application Support" "$HOME/Library/Preferences" "$HOME/Documents" "$HOME/Music" -newer paquete.zip -type f 2>/dev/null > antes.txt || true
+          cp -R "p/Pruebas de Reanima" "prueba con espacios"; REANIMA_PAQUETE_LISTA="M12 M18 M22 MOTORES" "./prueba con espacios/PROBAR_REANIMA.command"
+          cat "prueba con espacios/Resultados/sistema.txt" "prueba con espacios/Resultados/resumen.txt"
+          echo "archivos con el nombre de Reanima fuera de la carpeta de pruebas:"; find "$HOME/Library" "$HOME/Documents" "$HOME/Music" -newer paquete.zip -iname '*reanima*' 2>/dev/null | grep -v DiagnosticReports | tee fuera.txt; test ! -s fuera.txt
+          test "$(grep -c 'salida=0' 'prueba con espacios/Resultados/resumen.txt')" = 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: paquete-mac, path: "paquete.zip" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: registros-paquete-mac, path: "prueba con espacios/Resultados" }
