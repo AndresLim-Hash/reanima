@@ -1653,7 +1653,8 @@ struct HalfBandUp
         float sum = 0.0f;
         for (int j = 0; j < 2 * half; ++j)
             sum += odd[j] * h[2 * half - 1 - j];
-        first = h[half];                            // the sample the interpolated one follows
+        first = h[half - 1];                        // the sample the interpolated one follows (h[half] until 27-12-2026, the one
+                                                    // after it: each pair came out back to front, MOT1-01)
         second = sum;
     }
 };
