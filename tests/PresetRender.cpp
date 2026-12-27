@@ -398,6 +398,9 @@ int main (int argc, char* argv[])
                 std::printf ("KNOBS\t%d\t%s", preset, Factory::presets()[(size_t) preset].name);
                 for (int k = 0; k < P::Count; ++k)
                     std::printf ("\t%s=%s", P::defs()[(size_t) k].id, proc.apvts.getParameter (P::defs()[(size_t) k].id)->getCurrentValueAsText().toRawUTF8());
+                if (const auto d = proc.getSample())     // the envelope found, and the one 0.9.5 would have
+                    for (const auto* e : { &d->detected, &d->earlierDetected })
+                        std::printf ("\tDET %.2f %.2f %.2f %.3f %.2f %.1f pico %.1f inicio %.1f n %d periodo %.2f nota %.2f", e->attack * 1000.0, e->curve, e->decay * 1000.0, e->sustain, e->fadeDbPerSec, e->release * 1000.0, (double) d->peak, (double) d->onset, (int) d->length, (double) d->period, (double) d->rootMidi);
                 std::printf ("\n");
                 continue;
             }
