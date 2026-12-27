@@ -2961,7 +2961,8 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
                 sides[ch] += (double) d->audio.getSample (ch, i) * d->audio.getSample (ch, i);
             sum += (double) mono[(size_t) i] * mono[(size_t) i];
         }
-        if (sum < 0.001 * 0.5 * (sides[0] + sides[1]))
+        d->opposed = sum < 0.001 * 0.5 * (sides[0] + sides[1]);
+        if (d->opposed)
             std::copy (d->audio.getReadPointer (sides[1] > sides[0] ? 1 : 0), d->audio.getReadPointer (sides[1] > sides[0] ? 1 : 0) + n, mono.begin());
     }
     d->peakLevel = std::max ({ 1.0e-6f, d->audio.getMagnitude (0, 0, n), d->audio.getMagnitude (1, 0, n) });

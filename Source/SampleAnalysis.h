@@ -102,6 +102,7 @@ struct SampleData
     Excitation excitation;
 
     bool pitched = false;
+    bool opposed = false;               // its two sides cancel each other: one is the other inverted (ANA-04)
     float rootMidi = 60.0f;             // fractional MIDI note (C3 = 60)
 
     // Loop or one shot (SampleAnalysis, detectLoop), and what LOOP needs to play it in time.

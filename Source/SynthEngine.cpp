@@ -5376,6 +5376,9 @@ private:
                 st.request.speed = tempo;
                 st.request.pitch = pitchRatio;
                 const int fifoSize = (int) st.fifo[0].size(), ringSize = (int) st.cache[0].size(), ringMask = ringSize - 1;
+                // Bungee follows the sound in the sum of its sides: with one the other inverted there is nothing in it, and the
+                // level wavered 4 dB under the sample's (LOOP-05, 27-12-2026). It gets them alike, and they come out as they were.
+                const float turn = s.opposed ? -1.0f : 1.0f;
                 for (int guard = 0; st.fifoCount < num + (st.started ? 0 : (int) st.owed) && guard < 64; ++guard)
                 {
                     // Starting takes a few grains at once (Bungee's preroll): a budget per block for all the notes
@@ -5406,7 +5409,7 @@ private:
                         else
                             readSeamed (x, natural, st.coefs, l, r);
                         st.cache[0][(size_t) (st.cacheEnd & ringMask)] = l;
-                        st.cache[1][(size_t) (st.cacheEnd & ringMask)] = r;
+                        st.cache[1][(size_t) (st.cacheEnd & ringMask)] = r * turn;
                     }
                     for (int i = 0; i < frames; ++i)
                     {
@@ -5438,7 +5441,7 @@ private:
                         }
                         const int w = (st.fifoStart + st.fifoCount) % fifoSize;
                         st.fifo[0][(size_t) w] = out.data[f];
-                        st.fifo[1][(size_t) w] = out.data[f + out.channelStride];
+                        st.fifo[1][(size_t) w] = out.data[f + out.channelStride] * turn;
                         ++st.fifoCount;
                         st.lastOut = at;
                     }
