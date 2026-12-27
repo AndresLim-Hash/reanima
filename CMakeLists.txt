@@ -5,6 +5,11 @@ project(REANIMA VERSION 1.0.0)
 # Windows: the C++ library travels inside the plug-in (27-12-2026). It used the one of the system, and with an old one there
 # (Visual C++ 14.28) Reanima closed the host as soon as it was put in a project; with none it could not be loaded.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# But not the C one, a part of Windows itself since Windows 10: sines and exponentials stay the ones Reanima has always used. The
+# one of the compiler rounds otherwise in the last digit, and the sound was no longer the same sample for sample.
+if(MSVC)
+    add_link_options("$<$<CONFIG:Release>:/NODEFAULTLIB:libucrt.lib>" "$<$<CONFIG:Release>:/DEFAULTLIB:ucrt.lib>")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
