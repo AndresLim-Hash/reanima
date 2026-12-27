@@ -3978,7 +3978,7 @@ private:
         // there, and the note fell silent after its first hit: a clap stem lost every clap but the first.
         const bool asRecorded = flatten <= 0.001f && matchesSample (s, user, hold);
         const bool stretch = p[P::Stretch] > 0.5f;
-        const float userA = std::max (1.0e-4f, p[P::AmpA] * 0.001f), userD = std::max (1.0e-3f, p[P::AmpD] * 0.001f);
+        const float userA = user.attack, userD = std::max (1.0e-3f, p[P::AmpD] * 0.001f);
         const double kA = stretch ? (double) s.detected.attack / userA : 1.0;
         const double kD = stretch ? (double) s.detected.decay / userD : 1.0;
         const int mode = (int) p[P::SustainMode];
@@ -4252,7 +4252,7 @@ private:
     {
         const bool asRecorded = flatten <= 0.001f && matchesSample (s, user, hold);        // (see renderSampled)
         const bool stretch = p[P::Stretch] > 0.5f;
-        const float userA = std::max (1.0e-4f, p[P::AmpA] * 0.001f), userD = std::max (1.0e-3f, p[P::AmpD] * 0.001f);
+        const float userA = user.attack, userD = std::max (1.0e-3f, p[P::AmpD] * 0.001f);
         const double kA = stretch ? (double) s.detected.attack / userA : 1.0;
         const double kD = stretch ? (double) s.detected.decay / userD : 1.0;
         const int mode = (int) p[P::SustainMode];
