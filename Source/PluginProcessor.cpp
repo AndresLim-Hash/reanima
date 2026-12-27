@@ -2443,7 +2443,19 @@ bool ReanimaProcessor::linkHeard()
         linkCountSeen = c;
         linkSeenAt = now;
     }
-    return now - linkSeenAt < 2.5;
+    if (now - linkSeenAt < 2.5)
+        return true;
+    const auto* net = masterLink();
+    return net != nullptr && net->alive() && net->key().received;
+}
+
+masterlink::Receiver* ReanimaProcessor::masterLink()
+{
+    if (! masterLinkOn || ! keySync())
+        return nullptr;
+    if (masterLinkReceiver == nullptr)
+        masterLinkReceiver = masterlink::Receiver::shared();
+    return masterLinkReceiver.get();
 }
 
 ReanimaProcessor::PanelKeys ReanimaProcessor::panelKeys() const noexcept
@@ -2515,7 +2527,17 @@ ReanimaProcessor::KeyInUse ReanimaProcessor::keyInUse()
     if (keySync())
     {
         const bool heard = linkHeard();
-        const int root = linkRoot.load(), mode = linkMode.load(), low = linkLow.load(), high = linkHigh.load();
+        int root = linkRoot.load(), mode = linkMode.load(), low = linkLow.load(), high = linkHigh.load();
+        // nothing by the own track's controllers: MASTER LINK's, from any track
+        if (heard && juce::Time::getMillisecondCounterHiRes() * 0.001 - linkSeenAt >= 2.5)
+            if (const auto* net = masterLink())
+            {
+                const auto key = net->key();
+                root = key.root % 12;
+                mode = key.scaleMode ? 1 : 0;
+                low = key.mask & 63;
+                high = (key.mask >> 6) & 63;
+            }
         if (heard && mode == 1 && root >= 0 && low >= 0 && high >= 0)
         {
             k.root = root;

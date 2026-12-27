@@ -115,6 +115,7 @@ target_sources(Reanima
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -162,6 +163,7 @@ target_sources(ReanimaTests
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -216,6 +218,7 @@ target_sources(ReanimaSnapshot
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -271,6 +274,7 @@ target_sources(ReanimaRtCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -329,6 +333,7 @@ target_sources(ReanimaCpuBench
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -383,6 +388,7 @@ target_sources(ReanimaPresetRender
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -437,6 +443,7 @@ target_sources(ReanimaLoopLab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -491,6 +498,7 @@ target_sources(ReanimaClickCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -545,6 +553,7 @@ target_sources(ReanimaDiceCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -579,6 +588,7 @@ target_sources(ReanimaDemos
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -613,6 +623,7 @@ target_sources(ReanimaBatch
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -649,6 +660,7 @@ target_sources(ReanimaKeyLab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -681,6 +693,7 @@ target_sources(ReanimaRelease
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -735,6 +748,7 @@ target_sources(ReanimaAudit
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -803,6 +817,7 @@ target_sources(ReanimaEstres
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -858,6 +873,7 @@ target_sources(ReanimaCable
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -913,6 +929,7 @@ target_sources(ReanimaMasterLab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -968,6 +985,7 @@ target_sources(ReanimaEngineALab
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp
@@ -1057,6 +1075,7 @@ target_sources(ReanimaResizeCheck
         Source/SampleAnalysis.cpp
         Source/KeyDetect.cpp
         Source/StepSeq.cpp
+        Source/MasterLink.cpp
         Source/ChordGen.cpp
         Source/StepFx.cpp
         Source/PatternPresets.cpp

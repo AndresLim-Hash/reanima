@@ -440,7 +440,7 @@ private:
         menu.addSubMenu (P::u8 ("Tonalidad de: ") + sources[source], from);
         menu.addSubMenu (P::u8 ("Tónica MANUAL: ") + rootNames[root], roots);
         menu.addSubMenu (P::u8 ("Escala MANUAL: ") + scaleNames[scale], scales);
-        menu.addItem (1, P::u8 ("SYNC DAW (la tonalidad de Live, con REANIMA Link)"), true, proc.keySync());
+        menu.addItem (1, P::u8 ("SYNC DAW (la tonalidad de Live, con MASTER LINK o REANIMA Link)"), true, proc.keySync());
         menu.addSeparator();
         menu.addItem (2, P::u8 ("Ver el panel completo (GENERADOR)"));
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),

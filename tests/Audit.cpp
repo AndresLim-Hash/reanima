@@ -6304,6 +6304,7 @@ void auditChdLink()
         allocations += allocationCount.load();
         return buf.getMagnitude (0, 256);
     };
+    proc.masterLinkOn = false;      // first the controllers alone, whatever Live is open on this computer
     // Live's key as REANIMA Link sends it: each value after a 127, channel 16
     const auto link = [&] (int root, int mode, int mask)
     {
@@ -6381,6 +6382,52 @@ void auditChdLink()
     juce::Thread::sleep (2700);
     k = proc.keyInUse();
     check (! k.fromLive && k.liveWaiting && k.root == 0, "Sin señal de REANIMA Link 2,5 s: vuelve a Tonalidad de y lo dice", "");
+    // 5. MASTER LINK (27-12-2026): the scale by the network, from any track, with nothing on the own one
+    {
+        proc.masterLinkOn = true;
+        proc.setKeySync (false);
+        check (proc.masterLink() == nullptr, "MASTER LINK: con SYNC DAW apagado no se abre ningún puerto", "");
+        proc.setKeySync (true);
+        auto* net = proc.masterLink();
+        check (net != nullptr && net->port() >= masterlink::firstPort, "MASTER LINK: con SYNC DAW encendido escucha", juce::String (net != nullptr ? net->port() : 0));
+        if (net != nullptr && net->alive())
+            std::printf ("  (hay un MASTER LINK de verdad enviando en este ordenador: puede mezclarse)\n");
+        juce::DatagramSocket out;
+        const auto send = [&] (int root, int mode, int mask)
+        {
+            juce::MemoryOutputStream o;
+            const auto text = [&o] (const char* s) { const int n = (int) std::strlen (s); o.write (s, (size_t) n); for (int i = n; i < ((n + 4) & ~3); ++i) o.writeByte (0); };
+            text ("/ml/key");
+            text (",iiiiis");
+            for (const int v : { 1, 4242, mode, root, mask })
+                o.writeIntBigEndian (v);
+            text ("prueba");
+            out.write ("127.0.0.1", net->port(), o.getData(), (int) o.getDataSize());
+            juce::Thread::sleep (40);
+            proc.serviceMessageThread();
+        };
+        if (net != nullptr && net->port() > 0)
+        {
+            send (2, 1, 1709);
+            k = proc.keyInUse();
+            check (k.fromLive && k.root == 2 && k.scale == StepSeq::ScaleDorian, "MASTER LINK: Re dórica desde otra pista pasa a ser la tonalidad en uso", juce::String (k.root) + " " + StepSeq::scaleName (k.scale));
+            ReanimaProcessor other;
+            other.setKeySync (true);
+            const auto k2 = other.keyInUse();
+            check (other.masterLink() == net && k2.fromLive && k2.root == 2, "MASTER LINK: otra instancia recibe lo mismo por el mismo puerto", "");
+            link (7, 1, 2741);
+            k = proc.keyInUse();
+            check (k.fromLive && k.root == 7 && k.scale == StepSeq::ScaleMajor, "MASTER LINK: si la propia pista trae su Link, manda el de la pista", "");
+            juce::Thread::sleep (2600);
+            send (5, 0, 2741);
+            k = proc.keyInUse();
+            check (! k.fromLive && k.liveScaleOff && k.root == 0, "MASTER LINK: con la escala de Live apagada vuelve a Tonalidad de y lo dice", "");
+            juce::Thread::sleep (3200);
+            k = proc.keyInUse();
+            check (! k.fromLive && k.liveWaiting && k.root == 0, "MASTER LINK: sin señal 3 s vuelve a Tonalidad de y lo dice", "");
+        }
+        proc.masterLinkOn = false;
+    }
     proc.setKeySync (false);
     proc.serviceMessageThread();
 

@@ -2385,7 +2385,7 @@ public:
         setClickingTogglesState (true);
         setToggleState (proc.keySync(), juce::dontSendNotification);
         setTooltip (P::u8 ("SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). "
-                           "Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\n"
+                           "Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima.\n"
                            "Sin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. "
                            "Se guarda con el proyecto, no con los presets."));
         onClick = [this] { proc.setKeySync (getToggleState()); };
@@ -2435,7 +2435,7 @@ private:
             }
             else
             {
-                t = P::u8 ("Sin señal de REANIMA Link");
+                t = P::u8 ("Sin señal de MASTER LINK ni REANIMA Link");
                 c = Theme::warning;
             }
         }

@@ -10,6 +10,7 @@
 #include "EngineAdvice.h"
 #include "HitEdits.h"
 #include "KeyDetect.h"
+#include "MasterLink.h"
 #include "StepSeq.h"
 #include "ChordGen.h"
 #include "PatternPresets.h"
@@ -317,7 +318,12 @@ public:
         if (on) apvts.state.setProperty ("keySync", true, nullptr); else apvts.state.removeProperty ("keySync", nullptr);
         noteUserChange();
     }
-    bool linkHeard();                                   // REANIMA Link's signal in the last 2.5 s
+    bool linkHeard();                                   // REANIMA Link's signal (2.5 s) or MASTER LINK's (3 s)
+    // MASTER LINK (27-12-2026): one device in any track of the Live Set tells every Blackpanda plugin its scale, over
+    // UDP within this computer (Source/MasterLink.h, a copy of the common receiver). Listened to only once SYNC DAW is
+    // on. The controllers of the own track, when they come, are heard first. false: only the controllers (tests).
+    bool masterLinkOn = true;
+    masterlink::Receiver* masterLink();                 // message thread only; nullptr with SYNC DAW off
     // CHD: the notes it plays now, as a chord (for the detector), and the notes themselves.
     KeyDetect::Chord chdChord() const;
     std::vector<int> chdNotes() const;
@@ -759,6 +765,7 @@ private:
     std::atomic<unsigned> linkCount { 0 };
     unsigned linkCountSeen = 0;
     double linkSeenAt = -100.0;
+    std::shared_ptr<masterlink::Receiver> masterLinkReceiver;      // shared by the instances; the port closes with the last
     StepSeq::Settings seqSettings (const ParamSnapshot& p, bool modulated) const noexcept;     // modulated: with the matrix (audio thread only)
     // the sidechain: mono, from the audio thread through a ring (some 2.7 s at 48 kHz) to the key's stream
     // The sidechain of the block, copied before the engine writes its output over the same channels (the input and

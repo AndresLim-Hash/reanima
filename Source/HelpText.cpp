@@ -344,7 +344,7 @@ const char* controlHelp (int index)
                                    "MANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. "
                                    "Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\n"
                                    "Una estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\n"
-                                   "Con SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live.";
+                                   "Con SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live.";
         case KeyRoot:       return "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL.";
         case KeyScale:      return "Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, "
                                    "escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.\n"
