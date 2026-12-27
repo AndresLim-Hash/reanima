@@ -7815,23 +7815,25 @@ void SynthEngine::guardCpu() noexcept
 
 Voice* SynthEngine::allocateVoice (const ParamSnapshot& p)
 {
-    for (auto& v : voices)
-        if (! v->isActive())
-            return v.get();
+    const bool stretched = (int) p[P::PlayMode] == P::PlayLoop || (int) p[P::Engine] == P::EngineDrone;
+    const auto last = voices.begin() + (stretched ? stretchedVoices : physicalVoices);
+    for (auto v = voices.begin(); v != last; ++v)
+        if (! (*v)->isActive())
+            return v->get();
 
     // None free (more than the spares' worth of notes within one 4 ms fade: a big chord on the pedal, a glissando, a
     // fast arpeggio): the one stopped at once is the quietest of those already fading out, the furthest into its fade.
     // Before, the oldest was stopped whatever it was doing, and the oldest could still be sounding in full: a click.
     Voice* chosen = nullptr;
-    for (auto& v : voices)
-        if (v->isFading() && (chosen == nullptr || v->fadeLevel() < chosen->fadeLevel()))
-            chosen = v.get();
+    for (auto v = voices.begin(); v != last; ++v)
+        if ((*v)->isFading() && (chosen == nullptr || (*v)->fadeLevel() < chosen->fadeLevel()))
+            chosen = v->get();
     if (chosen == nullptr)
     {
         chosen = voices.front().get();
-        for (auto& v : voices)
-            if (v->getOrder() < chosen->getOrder())
-                chosen = v.get();
+        for (auto v = voices.begin(); v != last; ++v)
+            if ((*v)->getOrder() < chosen->getOrder())
+                chosen = v->get();
     }
     fadeStolen (*chosen, p);
     chosen->stopImmediately();

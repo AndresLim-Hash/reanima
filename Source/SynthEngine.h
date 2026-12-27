@@ -60,7 +60,10 @@ public:
     static void setWarpEndFade (bool on) noexcept;
 
     static constexpr int maxVoices = 32;
-    static constexpr int physicalVoices = maxVoices + 8;   // spares so stolen voices can fade out
+    // Spares so stolen voices can fade out (COST-01, 27-12-2026: eight of them. A chord of 30 over another of 30 left twenty
+    // without one, and their fades, 4 ms each, were made at once in the block of the chord; with 32 they go on by themselves)
+    static constexpr int physicalVoices = maxVoices + 32;
+    static constexpr int stretchedVoices = maxVoices + 8;  // those that may play LOOP or engine F: each has a stretcher or a stream of its own
 
     SynthEngine();
     ~SynthEngine();
@@ -291,14 +294,14 @@ private:
     // never on the audio thread. One for every voice, stolen ones fading out included: with fewer (there were 8),
     // the 9th note sounding at once, release tails counted, found none and played as Textura, broken until
     // an earlier note ended (ReanimaAudit estres).
-    static constexpr int numStretchers = physicalVoices;
+    static constexpr int numStretchers = stretchedVoices;
     std::vector<std::unique_ptr<LoopStretcher>> stretchers;
     std::atomic<bool> stretchersReady { false };
     void buildStretchers (double sr);
 
     // Engine F needs long buffers; they are made the first time it is chosen, off the audio thread. One for
     // every voice (with 16, the 17th note at once had none and was left empty).
-    static constexpr int numDroneStreams = physicalVoices;
+    static constexpr int numDroneStreams = stretchedVoices;
     std::unique_ptr<Drone::Shared> droneShared;
     std::unique_ptr<Drone::Shared> workerShared;           // the worker's own scratch (never the audio thread's)
     std::unique_ptr<juce::Thread> droneWorker;             // prepares engine F's frames (see Drone::Stream::lock)
