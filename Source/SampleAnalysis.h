@@ -45,6 +45,9 @@ struct SampleData
     // Those models as the new engines make them (23-12-2026, see Modern.h). Projects and presets saved before keep the
     // ones they had, and sound the same.
     bool modern = false;
+    // Its note is looked for before its loudest moment too, when nothing is left after it (TONO-01, 27-12-2026). Not in a sample
+    // that a project saved before: with Snap a C it would be another height.
+    bool growing = true;
 
     // Envelope (RMS, normalised so the peak is 1) at envHop resolution.
     std::vector<float> env;
@@ -448,7 +451,7 @@ private:
 // other engines are left out when `forAllEngines` is false.
 std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, double sampleRate,
                                      const juce::String& name, bool reverse, bool forAllEngines = true, bool beds = true,
-                                     bool modern = true);
+                                     bool modern = true, bool growing = true);
 
 juce::String midiNoteName (float midi);   // Ableton naming: 60 = C3
 

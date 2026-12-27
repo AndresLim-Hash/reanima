@@ -247,9 +247,11 @@ class DroneCurveView : public ParamView
 {
 public:
     explicit DroneCurveView (ReanimaProcessor& p);
+    ~DroneCurveView() override { hold (false); }
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent& e) override;
     void mouseDoubleClick (const juce::MouseEvent& e) override;
 
 private:
@@ -257,8 +259,10 @@ private:
     float xFor (float hz) const;
     float yFor (float db) const;
     void drawTo (juce::Point<float> p);
+    void hold (bool down);
 
     juce::Point<float> last;
+    bool held = false;
 };
 
 // The menu of one row of the matrix (its amount, or remove it), from the row itself or from a knob it moves.

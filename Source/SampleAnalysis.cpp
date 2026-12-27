@@ -2860,12 +2860,17 @@ float quickNote (const float* mono, int n, double sr, float& sure)
         return readings.size() >= 2 && total > 0.0f && bestScore >= 0.35f * total;
     };
     bool holds = vote();
-    if (! holds && tried < 4)       // (as analyse does: it grows to its end, and is read before it)
+    auto lastLoud = level.end() - 1;
+    while (lastLoud > loudest && *lastLoud < *loudest * 0.03f)
+        --lastLoud;
+    if (! holds && tried < 4 && (int) (lastLoud - loudest) * hop < window + 4 * stride)       // (as analyse does: it grows to its end, and is read before it)
     {
-        for (int pos = std::min (n - window - 1, loudestAt); pos >= 0 && (int) readings.size() < 64; pos -= stride)
+        readings.clear();
+        tried = 0;
+        for (int pos = std::min (n - window - 1, loudestAt); pos >= 0 && tried < 64; pos -= stride, ++tried)
             if (! readAt (pos))
                 break;
-        holds = vote();
+        holds = vote() && readings.size() >= 3 && (int) readings.size() * 4 >= tried * 3 && bestScore >= 0.7f * total;
     }
     if (! holds)
         return -1.0f;
@@ -2901,10 +2906,11 @@ SampleData::LoopInfo analyseLoop (const juce::AudioBuffer<float>& source, double
 }
 
 std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, double sr,
-                                     const juce::String& name, bool reverse, bool forAllEngines, bool beds, bool modern)
+                                     const juce::String& name, bool reverse, bool forAllEngines, bool beds, bool modern, bool growing)
 {
     auto d = std::make_shared<SampleData>();
     d->modern = modern;
+    d->growing = growing;
     const int n = source.getNumSamples();
     constexpr int pad = 8;
 
@@ -3099,13 +3105,20 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
         };
         bool holds = vote();
         // A sound that grows to its end has nothing after its loudest moment to read: read before it then, backwards
-        // (TONO-01, 27-12-2026: a plain sine rising 1 dB came without a note). One with a note already keeps it as it was.
-        if (! holds && tried < 4)
+        // (TONO-01, 27-12-2026: a plain sine rising 1 dB came without a note). One with a note already keeps it as it was, and
+        // it must be a note nearly all the way: a short drum is not given the one of a moment of it, nor a loop with silences.
+        int lastLoud = (int) rough.size() - 1;
+        while (lastLoud > roughPeak && rough[(size_t) lastLoud] < roughMax * 0.03f)
+            --lastLoud;
+        const bool endsThere = (lastLoud - roughPeak) * hop < window + 4 * stride;
+        if (! holds && tried < 4 && endsThere && growing)
         {
-            for (int pos = std::min (n - window - 1, roughPeak * hop); pos >= (int) d->onset && (int) readings.size() < 64 && ! askedToStop(); pos -= stride)
+            readings.clear();
+            tried = 0;
+            for (int pos = std::min (n - window - 1, roughPeak * hop); pos >= (int) d->onset && tried < 64 && ! askedToStop(); pos -= stride, ++tried)
                 if (! readAt (pos))
                     break;
-            holds = vote();
+            holds = vote() && readings.size() >= 3 && (int) readings.size() * 4 >= tried * 3 && bestScore >= 0.7f * total;
         }
 
         // A sweep or a riser has no pitch that holds: better no root than a wrong one.

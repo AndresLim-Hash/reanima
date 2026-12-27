@@ -64,7 +64,7 @@ public:
     // arrives through a change message. Offline tools can wait for it with loadSampleNow().
     void loadSample (const juce::File& file);
     // Snap a C may use the note of the file name for this sample (CP9: samples loaded from 0.9.6 on).
-    bool usesNameRoot() const noexcept { return nameRootHint.load(); }
+    bool usesNameRoot() const noexcept { return nameRootHint.load() > 0; }
     bool loadSampleNow (const juce::File& file);
     bool isLoading() const noexcept { return loading.load(); }
     // Offline tools without a message loop: what the timer and the async updates would do now.
@@ -110,6 +110,7 @@ public:
     bool canUndo() const noexcept { return historyPos > 0; }
     bool canRedo() const noexcept { return historyPos < (int) history.size(); }
     void endOpenGestures();             // the window goes with a knob or a handle held: let go here
+    void holdStroke (bool down) noexcept;       // something drawn by hand that is not a parameter: no step of the history until it ends
     void noteUserChange() noexcept;     // for changes made without a parameter gesture (a step of the history)
 
     // What the output did since the last call, for the meter.
@@ -402,6 +403,7 @@ private:
         juce::String name;
         bool reverse = false, forAllEngines = true, applyDetected = true;
         bool modern = true;                                     // the models of the new engines (P::NewEngines)
+        bool growing = true;                                    // (SampleData::growing)
         std::shared_ptr<std::atomic<bool>> stop;                // set while it runs: it gives up at its next stage
         bool sameSound = false;                                 // only more analysis of the sample that sounds
         bool inPlace = false;                                   // the sample there is, analysed once more (Reverse, the other engines): it stays if that fails
@@ -423,7 +425,8 @@ private:
         double rateBefore = 44100.0;
         juce::String nameBefore;
         juce::File fileBefore;
-        bool editedBefore = false, nameRootBefore = false;
+        bool editedBefore = false;
+        int nameRootBefore = 0;
         std::shared_ptr<SampleData> data;
     };
 
@@ -431,6 +434,7 @@ private:
     // replaces (or none). Kept from startLoad to finishLoad; guarded by savedLock.
     struct Arriving
     {
+        int id = 0;                                             // its load
         bool active = false, fresh = false, applyDetected = false;
         bool replacing = false;                                 // over another sample, still the one in rawAudio
         juce::File file;
@@ -439,8 +443,24 @@ private:
         double rate = 44100.0;
         juce::File fileBefore;                                  // the one it replaces, if it cannot be read
         juce::String nameBefore;
-        bool editedBefore = false, nameRootBefore = false;
+        bool editedBefore = false;
+        int nameRootBefore = 0;
     } arriving;
+    // What a project saved now takes, whole: its name, its audio, its file and its marks are those of one sample, whatever thread
+    // the host saves from (EST-23, 27-12-2026: in the middle of a load it could take the audio of one with the name of another).
+    // Changed in one go (keepForSaving), at the end of what changes the sample; guarded by savedLock.
+    struct Kept
+    {
+        juce::File file;
+        Audio audio;
+        double rate = 44100.0;
+        juce::String name;
+        bool edited = false;
+        int nameRoot = 0;
+        Arriving arriving;
+    } kept;
+    int changingSample = 0;                                     // message thread: a load is being put in, kept stays until it is
+    void keepForSaving();
     void writeSample (juce::ValueTree& state);
     void unloadSample();
     static void sectionBypass (ParamSnapshot& p, float filterGain, float matrixGain) noexcept;
@@ -580,7 +600,7 @@ private:
         juce::String nameBefore, nameAfter;
         juce::File fileBefore, fileAfter;
         bool editedBefore = false, editedAfter = false;
-        bool nameRootBefore = false, nameRootAfter = false;
+        int nameRootBefore = 0, nameRootAfter = 0;
     };
     Curve currentCurve() const;
     void commitHistory (bool atOnce = false);
@@ -644,8 +664,9 @@ private:
     double clipboardRate = 44100.0;
     bool edited = false;
     // Snap a C may use the note of the file name (CP9): for samples loaded from 0.9.6 on; a project saved before
-    // has no such mark and plays as it did.
-    std::atomic<bool> nameRootHint { false };
+    // has no such mark and plays as it did. 2 (27-12-2026): its note is looked for in all of it (SampleData::growing).
+    static constexpr int readsAsNow = 2;
+    std::atomic<int> nameRootHint { 0 };
 
     // The sample as it goes into a project, prepared in the background after each load.
     juce::CriticalSection savedLock;

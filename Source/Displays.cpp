@@ -693,9 +693,23 @@ void DroneCurveView::paint (juce::Graphics& g)
     g.drawText (on ? P::u8 ("FILTRO DIBUJADO") : P::u8 ("FILTRO DIBUJADO · apagado"), r.reduced (6.0f, 2.0f).toNearestInt(), juce::Justification::topLeft);
 }
 
+// The stroke is one step of the history from the press to the release, also with the mouse still for a while (UI-10).
+void DroneCurveView::hold (bool down)
+{
+    if (down != held)
+        proc.holdStroke (down);
+    held = down;
+}
+
+void DroneCurveView::mouseUp (const juce::MouseEvent&)
+{
+    hold (false);
+}
+
 void DroneCurveView::mouseDown (const juce::MouseEvent& e)
 {
     proc.noteUserChange();
+    hold (true);
     if (auto* param = proc.apvts.getParameter (P::defs()[P::DroneCurveOn].id); param != nullptr && param->getValue() < 0.5f)
         param->setValueNotifyingHost (1.0f);
     last = e.position;
@@ -718,7 +732,7 @@ void DroneCurveView::mouseDoubleClick (const juce::MouseEvent&)
 // Every point the mouse passed over since the last event takes the height of the stroke there.
 void DroneCurveView::drawTo (juce::Point<float> p)
 {
-    proc.noteUserChange();          // all the stroke is one step of the history, however long it takes (UI-10)
+    proc.noteUserChange();
     const auto r = plot();
     const auto dbAt = [&] (float y) { return Drone::curveMaxDb - (y - r.getY()) / r.getHeight() * (Drone::curveMaxDb - Drone::curveMinDb); };
     const float x0 = std::min (last.x, p.x), x1 = std::max (last.x, p.x);
