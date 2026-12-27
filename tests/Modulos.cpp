@@ -954,11 +954,14 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
     { "M03", [] (const juce::File& dir)
       {
           // Every type and circuit at every rate, with all the resonance: the cutoff jumping from end to end with noise, then silence
+          // REANIMA_M03 = 96000:4: only that rate and that circuit (under the memory detector all of them take over six hours)
+          const auto only = juce::SystemStats::getEnvironmentVariable ("REANIMA_M03", {});
           for (const double rate : allRates)
           {
               const auto file = write (dir, "ruido", noise (rate, 3.0, 0.3f), rate);
               for (int circuit = 0; circuit < 5; ++circuit)
               {
+                  if (only.isNotEmpty() && only != juce::String ((int) rate) + ":" + juce::String (circuit)) continue;
                   double loudest = -200.0, worstEnd = -200.0; bool good = true; int silenced = 0; juce::String where;
                   for (int type = 0; type < 9; ++type)
                       for (int slope = 0; slope < 2; ++slope)
