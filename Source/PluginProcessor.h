@@ -393,6 +393,7 @@ private:
         bool modern = true;                                     // the models of the new engines (P::NewEngines)
         const std::atomic<bool>* stop = nullptr;                // set while it runs: it gives up at its next stage
         bool sameSound = false;                                 // only more analysis of the sample that sounds
+        bool inPlace = false;                                   // the sample there is, analysed once more (Reverse, the other engines): it stays if that fails
         float oldStart = -1.0f;                                 // "Inicio" saved by an earlier version
         bool earlierDetection = false;                          // saved before the attack of a swelling note was read where it settles
         bool edit = false, structural = false, followDetected = false;  // an edit, one that moved the timing, an envelope left as detected

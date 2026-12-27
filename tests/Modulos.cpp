@@ -438,12 +438,12 @@ void presetFiles (const juce::File& from, const juce::File& dir)
 }
 
 // What the plug-in plays, written whole (32-bit floats, left then right), so that two builds can be compared sample by sample
-// (compara_huella.py): every sound with every engine, the loop's ways of playing, and the factory presets.
+// (compara_huella.py): every sound with every engine, the loop's ways of playing, and the factory presets. A sound is analysed once,
+// for all the engines, and then played each way; `first` and `last` count sounds (motores, loop) or presets (fabrica).
 void prints (const juce::String& what, int first, int last, const juce::Array<juce::File>& files, const juce::File& to, const juce::File& dir)
 {
     to.createDirectory();
-    int written = 0, at = 0;
-    const auto mine = [&] { const int k = at++; return k >= first && k < last; };
+    int written = 0;
     const auto keep = [&] (const juce::String& name, const Audio& a)
     {
         const auto f = to.getChildFile (juce::File::createLegalFileName (name) + ".f32"); f.deleteFile();
@@ -458,36 +458,39 @@ void prints (const juce::String& what, int first, int last, const juce::Array<ju
         juce::MidiBuffer m; m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0); add (b.play (0.75, m));
         m.clear(); m.addEvent (juce::MidiMessage::noteOn (1, 67, 0.5f), 0); m.addEvent (juce::MidiMessage::noteOn (1, 48, 1.0f), 3); add (b.play (0.75, m));
         m.clear(); for (const int k : { 48, 60, 67 }) m.addEvent (juce::MidiMessage::noteOff (1, k), 0); add (b.play (1.0, m));
+        m.clear(); m.addEvent (juce::MidiMessage::allSoundOff (1), 0); b.play (0.5, m);
         return out;
     };
-    if (what == "motores")
-        for (const auto& f : files)
-            for (int e = 0; e < 6; ++e)
-                for (int modern = 0; modern < 2; ++modern)
+    const auto settle = [] (Bench& b) { b.wait(); b.play (0.05); b.wait(); };
+    if (what == "motores" || what == "loop")
+        for (int k = first; k < std::min (last, files.size()); ++k)
+            for (int modern = what == "loop" ? 1 : 0; modern < 2; ++modern)
+            {
+                const auto name = files[k].getFileNameWithoutExtension() + (modern == 1 ? "_nuevo" : "_clasico");
+                Bench b; b.set (P::NewEngines, (float) modern); b.proc.loadSampleNow (files[k]); b.wait();
+                b.set (P::NewEngines, (float) modern); b.set (P::Engine, (float) P::EngineReenvelope); settle (b);        // (all the engines' analysis)
+                if (what == "loop") { b.set (P::PlayMode, (float) P::PlayLoop); settle (b); }
+                for (int e = 0; e < 6; ++e)
                 {
-                    if (! mine()) continue;
-                    Bench b; b.proc.loadSampleNow (f); b.wait();
-                    b.set (P::NewEngines, (float) modern); b.set (P::Engine, (float) e); b.wait(); b.play (0.05); b.wait();
-                    keep (f.getFileNameWithoutExtension() + "_motor" + juce::String (e) + (modern == 1 ? "_nuevo" : "_clasico"), notes (b));
+                    b.set (P::Engine, (float) e); settle (b);
+                    if (what == "motores") { keep (name + "_motor" + juce::String (e), notes (b)); continue; }
+                    for (int kind = 0; kind < 6; ++kind)         // the five qualities, then the slices
+                    {
+                        b.set (P::LoopKind, kind == 5 ? (float) P::LoopSlice : 0.0f); b.set (P::LoopAlgo, (float) (kind % 5)); settle (b);
+                        keep (name + "_loop" + juce::String (kind) + "_motor" + juce::String (e), notes (b));
+                    }
                 }
-    else if (what == "loop")
-        for (const auto& f : files)
-            for (int kind = 0; kind < 6; ++kind)
-                for (int fit = 0; fit < 3; ++fit)
-                {
-                    if (! mine()) continue;
-                    Bench b; b.proc.loadSampleNow (f); b.wait();
-                    b.set (P::PlayMode, (float) P::PlayLoop); b.set (P::LoopKind, (float) kind); b.set (P::Engine, (float) (fit * 2)); b.wait(); b.play (0.05); b.wait();
-                    keep (f.getFileNameWithoutExtension() + "_loop" + juce::String (kind) + "_motor" + juce::String (fit * 2), notes (b));
-                }
+                std::printf ("  %s\n", name.toRawUTF8()); std::fflush (stdout);
+            }
     else
     {
         const auto file = write (dir, "tono_huella", tone (48000.0, 2.0, 130.8128, 0.4f, true), 48000.0);
-        for (int i = 0; i < (int) Factory::presets().size(); ++i)
+        std::unique_ptr<Bench> b;
+        for (int i = first; i < std::min (last, (int) Factory::presets().size()); ++i)
         {
-            if (! mine()) continue;
-            Bench b; b.proc.loadSampleNow (file); b.wait(); b.proc.applyFactoryPreset (i); b.wait(); b.play (0.05); b.wait();
-            keep ("fabrica_" + juce::String (i).paddedLeft ('0', 3), notes (b));
+            if ((i - first) % 15 == 0) { b = std::make_unique<Bench>(); b->proc.loadSampleNow (file); settle (*b); }
+            b->proc.applyFactoryPreset (i); settle (*b);
+            keep ("fabrica_" + juce::String (i).paddedLeft ('0', 3), notes (*b));
         }
     }
     check (written > 0, "huella: escrita", juce::String (written) + " piezas de " + what);

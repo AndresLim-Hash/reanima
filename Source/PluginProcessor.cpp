@@ -3035,10 +3035,18 @@ void ReanimaProcessor::finishLoad (Load& load)
                 setParam (P::Reverse, uiSample->reversed ? 1.0f : 0.0f);
             }
         }
+        else if (load.inPlace)
+        {
+            if (uiSample != nullptr && wantedReverse != uiSample->reversed)
+            {
+                wantedReverse = uiSample->reversed;
+                setParam (P::Reverse, uiSample->reversed ? 1.0f : 0.0f);
+            }
+        }
         // A project (27-12-2026): it is left with no sample, and with what says which one it was: its path, and its own copy if it
         // brought one that could not be read. The sample of the project open before stayed in its place, and saving this one kept
         // that audio inside it, under the name of the one missing.
-        else if (! load.sameSound)
+        else
         {
             const auto file = sampleFile;
             const bool wasEdited = edited, nameRoot = nameRootHint.load();
@@ -4254,6 +4262,7 @@ void ReanimaProcessor::handleAsyncUpdate()
     load.reverse = reverse;
     load.applyDetected = reversing;
     load.sameSound = ! reversing;       // only the other engines' part of the analysis is new
+    load.inPlace = true;
     startLoad (std::move (load));
 }
 

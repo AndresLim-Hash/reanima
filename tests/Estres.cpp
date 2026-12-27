@@ -1182,6 +1182,60 @@ int files (juce::int64 seed, int count)
 
 // AUD-02 (24-12-2026): a normal WAV whose sample rate is damaged in the header, loaded as a user would; then the plugin is
 // taken out of the project. A watchdog says whether that ends.
+// The same with one plug-in and one analysis: the state goes without its sample, so the one loaded stays (as a template's does). Every control
+// alone with that value: what it is read as, and a chord let go and another. The last line written says which one closed it.
+int impossibleFast (const juce::String& value, int engine, int first, int last)
+{
+    Folder folder (1);
+    auto held = std::make_unique<ReanimaProcessor>(); auto& proc = *held;
+    proc.setPlayConfigDetails (proc.getTotalNumInputChannels(), 2, 48000.0, 128);
+    proc.prepareToPlay (48000.0, 128);
+    proc.loadSampleNow (folder.files[Pluck]);
+    auto* e = proc.apvts.getParameter (P::defs()[(size_t) P::Engine].id);
+    for (const int k : { (int) P::EngineReenvelope, engine }) { e->setValueNotifyingHost (e->convertTo0to1 ((float) k)); proc.serviceMessageThread(); waitLoaded (proc); }
+    juce::MemoryBlock whole; proc.getStateInformation (whole);
+    auto good = juce::AudioProcessor::getXmlFromBinary (whole.getData(), (int) whole.getSize());
+    for (const auto* a : { "sampleAudio", "samplePath", "sampleName" }) good->removeAttribute (a);
+    int bad = 0, tried = 0, notDefault = 0;
+    for (int i = first; i < std::min (last, (int) P::Count); ++i)
+    {
+        auto xml = std::make_unique<juce::XmlElement> (*good);
+        const juce::String id (P::defs()[(size_t) i].id);
+        bool put = false;
+        std::function<void (juce::XmlElement&)> walk = [&] (juce::XmlElement& x)
+        {
+            if (x.getStringAttribute ("id") == id && x.hasAttribute ("value")) { x.setAttribute ("value", value); put = true; }
+            for (auto* c : x.getChildIterator()) walk (*c);
+        };
+        walk (*xml);
+        if (! put) { std::printf ("motor %d mando %d %s NO ESTA EN EL ESTADO\n", engine, i, id.toRawUTF8()); ++bad; continue; }
+        juce::MemoryBlock state; juce::AudioProcessor::copyXmlToBinary (*xml, state);
+        const int before = proc.nonFiniteBlocks.load();
+        proc.setStateInformation (state.getData(), (int) state.getSize()); proc.serviceMessageThread(); waitLoaded (proc);
+        const float read = proc.paramValue (i), def = P::defs()[(size_t) i].def;
+        const bool isDefault = std::abs (read - def) <= 1.0e-3f * std::max (1.0f, std::abs (def));
+        std::printf ("motor %d mando %d %s=%s leido %f (de fabrica %f)", engine, i, id.toRawUTF8(), value.toRawUTF8(), read, def); std::fflush (stdout);
+        Audio buf (4, 128); float peak = 0.0f; bool finite = true;
+        for (int b = 0; b < 250; ++b)
+        {
+            Audio view (buf.getArrayOfWritePointers(), std::max (2, proc.getTotalNumInputChannels()), 128); view.clear();
+            juce::MidiBuffer midi;
+            if (b == 0 || b == 110) for (const int n : { 48, 60, 67 }) midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 3);
+            if (b == 90 || b == 200) for (const int n : { 48, 60, 67 }) midi.addEvent (juce::MidiMessage::noteOff (1, n), 3);
+            proc.processBlock (view, midi);
+            for (int ch = 0; ch < 2; ++ch) for (int k = 0; k < 128; ++k) finite = finite && std::isfinite (view.getSample (ch, k));
+            peak = std::max (peak, view.getMagnitude (0, 128));
+        }
+        const int silenced = proc.nonFiniteBlocks.load() - before;
+        std::printf ("  silenciados %d, pico %.3f%s\n", silenced, peak, isDefault ? "" : "  NO ES EL DE FABRICA"); std::fflush (stdout);
+        ++tried; notDefault += isDefault ? 0 : 1; bad += silenced > 0 || ! finite ? 1 : 0;
+    }
+    check (tried > 0 && bad == 0 && notDefault == 0, "cada mando guardado como «" + value + "» vuelve a su valor de fabrica y suena, motor " + juce::String (engine),
+           juce::String (tried) + " mandos; con bloques callados o sin estar en el estado " + juce::String (bad) + ", con otro valor " + juce::String (notDefault));
+    std::printf ("fin motor %d\n", engine);
+    return bad;
+}
+
 int damagedRate (juce::uint32 rateInFile, bool alsoSave)
 {
     Folder folder (1);
@@ -1370,6 +1424,7 @@ int main (int argc, char* argv[])
     }
     else if (mode == "estado")    reduceState (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2])), b, argc > 4 ? juce::String (argv[4]).getIntValue() : 256);
     else if (mode == "imposibles") impossible (argv[2], argc > 3 ? juce::String (argv[3]).getIntValue() : 0, argc > 4 ? juce::String (argv[4]).getIntValue() : 0, argc > 5 ? juce::String (argv[5]).getIntValue() : 9999);
+    else if (mode == "imposibles1") impossibleFast (argv[2], argc > 3 ? juce::String (argv[3]).getIntValue() : 0, argc > 4 ? juce::String (argv[4]).getIntValue() : 0, argc > 5 ? juce::String (argv[5]).getIntValue() : 9999);
     else if (mode == "frecuencia") damagedRate ((juce::uint32) a, b > 0.0);
     else { std::printf ("hilos <s> <semilla> [instancias] | rt <s> <semilla> | caos <semilla> <rondas> | archivos <semilla> <n>\n"); return 101; }
     std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);

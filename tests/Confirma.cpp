@@ -553,6 +553,27 @@ const std::vector<Case>& cases()
                          "suena a " + juce::String (db (a, 0.1, 2.0, 48000.0), 1) + " dB, bloques callados por no ser numeros: " + juce::String (r.proc.nonFiniteBlocks.load()));
               }
       } },
+    { "EST-06R", []
+      {
+          // Memory runs out (on purpose) while the sample there is is analysed again: by Reverse, then by an engine that needs more. It stays, and is saved.
+          if (! canFill) return;
+          mainOne = std::this_thread::get_id();
+          for (int k = 0; k < 2; ++k)
+          {
+              Rig r; r.proc.loadSampleNow (sound ("saw")); r.wait(); r.sustained();
+              const auto* before = r.proc.getSample().get(); const int faults = memoryFaults.load(); juce::ignoreUnused (before);
+              failIn = 1;
+              if (k == 0) r.set (P::Reverse, 1.0f); else r.set (P::Engine, (float) P::EngineReenvelope);
+              r.proc.serviceMessageThread(); const bool ended = r.wait (60000); failIn = 0;
+              const auto now = r.proc.getSample(); const auto a = r.run (0.5, { { 0.05, on (1, 60) } });
+              juce::MemoryBlock saved; r.proc.getStateInformation (saved); auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize());
+              const int inside = xml->getStringAttribute ("sampleAudio").length(); const double level = db (a, 0.1, 0.5, 48000.0);
+              const bool agrees = now != nullptr && (r.get (P::Reverse) > 0.5f) == now->reversed;
+              check (memoryFaults.load() > faults && ended && now != nullptr && agrees && level > -60.0 && inside > 1000, juce::String ("EST-06: si falta memoria al ") + (k == 0 ? "pulsar Reverse" : "cambiar de motor") + ", el sample sigue ahi",
+                     juce::String (memoryFaults.load() - faults) + " faltas provocadas; " + (ended ? "acaba" : "no acaba") + ", " + (now == nullptr ? "SIN SAMPLE" : agrees ? "Reverse y el sonido coinciden" : "Reverse dice una cosa y el sonido otra")
+                         + ", suena a " + juce::String (level, 1) + " dB, guardado con " + juce::String (inside) + " letras de audio");
+          }
+      } },
     { "EST-06", []
       {
           // A project whose sample is not inside nor on disk, opened over an instance that has another sample; then saved.
@@ -5344,6 +5365,35 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           r.proc.setPlayHead (nullptr);
           check (std::abs (worst) < 3.0, "SEQ-22: a " + juce::String (bpm, 2) + " bpm el clip cae en la rejilla", juce::String (count) + " notas, la peor a " + juce::String (worst, 0) + " tics de donde le toca (una cada 240): " + text);
       } },
+    { "SEQ-22F", []
+      {
+          // The clip with notes that go past its end (the longest gate, swing, ratchets): it ends, every note has its end inside the clip, and lasts something
+          for (const double bpm : { 95.0, 115.0, 118.0, 127.3, 135.0, 140.0, 174.0 })
+              for (int mode = 0; mode < 2; ++mode)
+                  for (const float swing : { 0.0f, 1.0f })
+                  {
+                      Rig r; r.tempo.bpm = bpm; r.proc.setPlayHead (&r.tempo); r.proc.loadSampleNow (sound ("sine")); r.wait();
+                      r.set (P::ArpOn, 1.0f); r.set (P::ArpMode, (float) mode); r.set (P::ArpSync, 1.0f); r.set (P::ArpGate, 1000.0f); r.set (P::ArpSwing, swing * 1000.0f);
+                      { auto pat = r.proc.seqPattern(); pat.length[StepSeq::Gate] = 16; for (int k = 0; k < 16; ++k) pat.value[StepSeq::Gate][(size_t) k] = 1000.0f; pat.value[StepSeq::Ratchet][15] = 4.0f; r.proc.setSeqPattern (StepSeq::Pattern::fromString (pat.toString())); }
+                      r.run (0.2, { { 0.05, on (1, 60) }, { 0.06, on (1, 64) } });
+                      std::printf ("  %.1f bpm, modo %d, swing %.0f...\n", bpm, mode, swing); std::fflush (stdout);
+                      const auto file = r.proc.writeSeqMidi (2); juce::FileInputStream in (file); juce::MidiFile mf; mf.readFrom (in);
+                      int count = 0, open = 0, empty = 0, late = 0, atEnd = 0;
+                      for (int n = 0; n < mf.getNumTracks(); ++n)
+                      {
+                          juce::MidiMessageSequence t (*mf.getTrack (n)); t.updateMatchedPairs();
+                          for (const auto* e : t)
+                              if (e->message.isNoteOn())
+                              {
+                                  ++count; const double from = e->message.getTimeStamp(), to = e->noteOffObject != nullptr ? e->noteOffObject->message.getTimeStamp() : -1.0;
+                                  open += to < 0.0 ? 1 : 0; empty += to >= 0.0 && to <= from ? 1 : 0; late += to > 8.0 * 960.0 || from >= 8.0 * 960.0 ? 1 : 0; atEnd += to == 8.0 * 960.0 ? 1 : 0;
+                              }
+                      }
+                      r.proc.setPlayHead (nullptr);
+                      check (count > 0 && open == 0 && empty == 0 && late == 0, "SEQ-22: clip con notas hasta el final, " + juce::String (bpm, 1) + " bpm, modo " + juce::String (mode) + ", swing " + juce::String (swing, 0),
+                             juce::String (count) + " notas, " + juce::String (atEnd) + " cortadas al final del clip; sin final " + juce::String (open) + ", vacias " + juce::String (empty) + ", fuera " + juce::String (late));
+                  }
+      } },
     { "SEQ-17", []
       {
           // The pattern written as a MIDI clip twice, with an LFO on Swing going round in between
@@ -5465,7 +5515,7 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               }
               proc->setStateInformation (state.getData(), (int) state.getSize());
               const auto t0 = juce::Time::getMillisecondCounter();
-              while (proc->isLoading() && juce::Time::getMillisecondCounter() - t0 < 15000u) { juce::Thread::sleep (5); if (! fresh) proc->serviceMessageThread(); }
+              while (proc->isLoading() && juce::Time::getMillisecondCounter() - t0 < 15000u) { juce::Thread::sleep (5); if (! fresh || juce::Time::getMillisecondCounter() - t0 > 3000u) proc->serviceMessageThread(); }   // (a new one: nobody attends it for 3 s)
               const bool loaded = ! proc->isLoading();
               check (loaded, "EST-21: un proyecto con el sample danado (" + juce::String (text) + ") acaba de abrirse",
                      loaded ? "aviso: " + proc->takeLoadError() : juce::String ("sigue \"analizando\" a los 15 s"));
