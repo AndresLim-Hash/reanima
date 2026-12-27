@@ -289,5 +289,5 @@
     .why ("El bombo del break amen: dos golpes al empezar y dos pegados en el 3. Tempo orientativo del género: 160–178 BPM (sigue el del proyecto)."); add (b); }
 { ArpBuilder b ("Drum & bass y jungle", "Caja del amen con redobles"); b.group ("Electrónica").seq (Forward, A16).on ("....x..x.x..x..x").vel ({ 100, 100, 100, 100, 120, 100, 100, 95, 100, 95, 100, 100, 120, 100, 100, 95 }).rat ({ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2 }).gates ({ 0.3f })
     .why ("La caja del amen con su síncopa y un redoble al final, como en el jungle troceado. Tempo orientativo del género: 160–178 BPM (sigue el del proyecto)."); add (b); }
-{ ArpBuilder b ("Drum & bass y jungle", "Shaker de drum and bass"); b.group ("Electrónica").seq (Forward, A16).on ("xxxxxxxxxxxxxxxx").vel ({ 95, 120, 45, 95, 95, 120, 45, 95, 95, 120, 45, 95, 95, 120, 45, 95 }).gates ({ 0.2f })
+{ ArpBuilder b ("Drum & bass y jungle", "Shaker de drum and bass"); b.group ("Electrónica").seq (Forward, A16).on ("xxxxxxxxxxxxxxxx").vel ({ 95, 45, 120, 95, 95, 45, 120, 95, 95, 45, 120, 95, 95, 45, 120, 95 }).gates ({ 0.2f })
     .why ("Semicorcheas con acento en el contratiempo: el brillo rápido que va por encima. Tempo orientativo del género: 160–178 BPM (sigue el del proyecto)."); add (b); }

@@ -52,7 +52,7 @@ add (peines, "Voz de robot", "La voz metálica de los robots de la ciencia ficci
 add (peines, "Campanas de anillo", "Golpes de campana inarmónica en algunos pasos, con cola de reverb, como las texturas de Aphex Twin y el IDM.",
      fx ({ { Ring, R16, rings ({ 0, 0, 1200, 0, 0, 0, 1700, 0, 0, 900, 0, 0, 2100, 0, 0, 0 }) }, { ReverbSend, R16, gate ("..o...o..o..o...") } }));
 add (peines, "Anillo industrial", "El metal del techno industrial (Surgeon, Ancient Methods): anillo en los contratiempos y una puerta seca.",
-     fx ({ { Ring, R16, rings ({ 0, 0, 340, 0, 0, 0, 520, 0, 0, 0, 340, 0, 0, 0, 760, 0 }) }, { Volume, R16, gate ("xxx.xxx.xxx.xx.x") } }));
+     fx ({ { Ring, R16, rings ({ 0, 0, 340, 0, 0, 0, 520, 0, 0, 0, 340, 0, 0, 0, 760, 0 }) }, { Volume, R16, gate ("xxx.xxx.xxx.xxxx") } }));
 add (peines, "Aleteo metálico", "Un anillo muy grave que hace aletear el sonido como un trémolo áspero, como los pads rotos de Oneohtrix Point Never.",
      fx ({ { Ring, R4, rings ({ 35, 48, 0, 42 }), 0.5f } }));
 

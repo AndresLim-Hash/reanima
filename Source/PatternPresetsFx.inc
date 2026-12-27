@@ -92,7 +92,7 @@ add (ritmo, "Acentos de caja", "Acentos de volumen y de filtro como los de un re
      fx ({ { Volume, R16, { 1.0f, 0.35f, 0.6f, 0.35f, 0.9f, 0.35f, 0.6f, 0.5f } }, { LowPass, R16, cuts ({ 14000, 2500, 5000, 2500 }) } }));
 add (ritmo, "Shuffle en tresillos", "El shuffle de blues y de boogie, en tresillos de semicorchea.", fx ({ { Volume, R16T, gate ("x.xx.xx.xx.-") } }));
 add (ritmo, "Breakbeat", "El ritmo partido del breakbeat, con el paso alto marcando las cajas.",
-     fx ({ { Volume, R16, gate ("x.x..xx.x.x..x.x") }, { HighPass, R16, cuts ({ 20, 20, 20, 20, 400, 20, 20, 20, 20, 20, 20, 20, 400, 20, 20, 20 }) } }));
+     fx ({ { Volume, R16, gate ("x.x.xxx.x.x.xx.x") }, { HighPass, R16, cuts ({ 20, 20, 20, 20, 400, 20, 20, 20, 20, 20, 20, 20, 400, 20, 20, 20 }) } }));
 add (ritmo, "Polirritmo 3 contra 4", "Un volumen de 3 pasos contra un filtro de 4: los dos se desplazan como en la música de Aphex Twin.",
      fx ({ { Volume, R16, gate ("x-.") }, { LowPass, R16, cuts ({ 12000, 1800, 4000, 900 }) } }));
 add (ritmo, "Bossa nova", "La clave de la bossa nova de João Gilberto y Jobim, con los golpes suaves que no cierran del todo.",
@@ -105,7 +105,7 @@ add (ritmo, "Dembow", "El dembow del reguetón: el bombo en cada tiempo y la caj
 add (ritmo, "Shuffle de Purdie", "El shuffle con notas fantasma de Bernard Purdie y Jeff Porcaro: golpes fuertes y otros apenas susurrados.",
      fx ({ { Volume, R16T, gate ("x.ox.ox.ox.o"), 0.1f } }));
 add (ritmo, "Amen", "El patrón del break «Amen» que fundó el jungle y el drum and bass, con el paso alto en las cajas.",
-     fx ({ { Volume, R16, gate ("x.x...x.x.x..x.x") }, { HighPass, R16, cuts ({ 20, 20, 20, 20, 350, 20, 20, 350, 20, 20, 20, 20, 350, 20, 20, 20 }) } }));
+     fx ({ { Volume, R16, gate ("x.x.x.xxx.x.xx.x") }, { HighPass, R16, cuts ({ 20, 20, 20, 20, 350, 20, 20, 350, 20, 20, 20, 20, 350, 20, 20, 20 }) } }));
 add (ritmo, "Bembé 6/8", "La campana del bembé afrocubano en 12 pulsos: la base de la rumba y del jazz afrocubano.",
      fx ({ { Volume, R8T, gate ("x.x.xx.x.x.x") } }));
 add (ritmo, "Ride de jazz", "El «spang-a-lang» del platillo ride del swing: negra, corchea de tresillo y negra.",
