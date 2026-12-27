@@ -41,6 +41,7 @@ struct LoopStretcher
     int fifoStart = 0, fifoCount = 0;
     double startAt = 0.0;
     bool started = false;
+    int sinceStart = 0;         // grains made since it was started: the first two chunks out are still of the note before (MOT2-01)
     long long owed = 0;         // frames the time line went on while the start waited: dropped from its output
     // Beats's tails: the position of the last frame out, how far the requests run ahead of what plays, and
     // whether the reading is held short of the next hit.
@@ -5284,6 +5285,7 @@ private:
                     st.fifoStart = st.fifoCount = 0;
                     st.cacheBegin = st.cacheEnd = 0;
                     st.started = false;
+                    st.sinceStart = 0;
                     st.owed = 0;
                     st.held = false;
                     st.lead = 0.0;
@@ -5339,6 +5341,10 @@ private:
                     st.request.reset = false;
                     if (limit >= 0.0)
                         st.request.position = limit / natural;      // held there: the tail before the next hit
+                    // What comes out lies between the grain before last and the last one: until both are of this note, it is the
+                    // end of the note that had this stretcher before, and its places say nothing about this one.
+                    if (++st.sinceStart < 3)
+                        continue;
                     const double from = out.request[0]->position, to = out.request[1]->position;
                     for (int f = 0; f < out.frameCount && st.fifoCount < fifoSize; ++f)
                     {
