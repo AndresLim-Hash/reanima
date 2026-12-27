@@ -228,10 +228,13 @@ int night (double seconds, int scenario)
     std::printf ("MINUTO|hora|memoria MB|asas|hilos|por motor: media us, 99.9 %%, el peor, fuera de tiempo, pico dBFS|bloques silenciados|atraso ms\n"); std::fflush (stdout);
     const auto t0 = juce::Time::getMillisecondCounterHiRes(); int minute = 0, quietChecks = 0, noisy = 0; juce::int64 late = 0, made = 0; double firstMB = 0.0, lastMB = 0.0, mostMB = 0.0, slip = 0.0; long firstHandles = 0, lastHandles = 0, firstThreads = 0, lastThreads = 0; float loudest = 0.0f;
     double nextMinute = 60.0;
+    double nextPreset = 3.0; int changes = 0;
     for (;;)
     {
         service(); juce::Thread::sleep (25);
         const double now = (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001;
+        // 4: a factory preset every 3 s, one Reanima after another and every preset in order: does the memory stop growing once all has been used?
+        if (scenario == 4 && now >= nextPreset) { nextPreset = now + 3.0; const int total = (int) Factory::presets().size(); auto& o = *all[(size_t) (changes % 6)]; o.proc->applyFactoryPreset ((changes / 6 * 7 + changes % 6 * 60) % total); ++changes; }
         if (now < nextMinute && now < seconds) continue;
         ++minute; nextMinute += 60.0;
         juce::String text; int silenced = 0; double behind = 0.0;

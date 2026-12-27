@@ -1204,7 +1204,7 @@ const std::vector<Case>& cases()
           }
           messages (300);
           r.proc.loadSample (sound ("sine"));
-          for (int i = 0; i < 600 && (r.proc.getSample() == nullptr || r.proc.isLoading()); ++i)
+          for (int i = 0; i < 12000 && (r.proc.getSample() == nullptr || r.proc.isLoading()); ++i)
           {
               messages (50);
               r.proc.serviceMessageThread();

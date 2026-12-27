@@ -42,11 +42,12 @@ double cpuSeconds()
    #endif
 }
 
-// The analysis runs in the plugin's own threads and VST3 does not tell when it ends: until the process has done nearly nothing for 2 s
+// The analysis runs in the plugin's own threads and VST3 does not tell when it ends: until the process has done nearly nothing for 8 s
+// (2 s until 27-12-2026: on a full computer the analysis, at low priority, stood still for longer, and the sound was played without it)
 void settle()
 {
     wait (600);
-    for (int quiet = 0, turns = 0; quiet < 4 && turns < 240; ++turns)
+    for (int quiet = 0, turns = 0; quiet < 16 && turns < 1200; ++turns)
     {
         const double c = cpuSeconds();
         wait (500);
@@ -72,6 +73,9 @@ struct Host
         auto p = found.isEmpty() ? nullptr : format.createInstanceFromDescription (*found[0], rate, block, error);
         if (p == nullptr) { check (false, "abrir el plugin", error); return nullptr; }
         p->setPlayHead (&clock);
+        // Offline, as when exporting: playing live, Proteccion de CPU lets voices go when the computer is busy, and the same project
+        // sounds one way or another (27-12-2026). REANIMA_DIRECTO=1: live, as it was.
+        p->setNonRealtime (juce::SystemStats::getEnvironmentVariable ("REANIMA_DIRECTO", "0") != "1");
         p->prepareToPlay (rate, block);
         return p;
     }
