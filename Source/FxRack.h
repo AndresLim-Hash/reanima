@@ -138,6 +138,7 @@ private:
         std::array<float, 6> bands {};      // splitters: each band's gain and its part that is processed, at the end of the last piece
         float mix = 1.0f;           // value at the end of the last piece, to ramp from
         float in = 0.0f;            // 0: the signal as it came; 1: the effect in the chain
+        float feed = 1.0f;          // what goes into an effect that repeats it later, coming in (its first echo has no edge)
         float duck = 1.0f;          // a choice of the effect (its type, mode...) changes while it is at 0
         int settling = 0;           // samples left before it comes in: its filters fill first
         int dryFed = 0;             // samples the dry of Mix has been through its filters without a stop

@@ -90,7 +90,7 @@ add (modula, "Chorus que respira", "Un chorus que se abre y se cierra a negras, 
 add (modula, "Coro cada cuatro compases", "Un ensanche que llega en el último compás de cada cuatro, como el estribillo que se abre en el pop electrónico.",
      fx ({ { Chorus, R1, amount ("...x"), 0.3f }, { Exciter, R1, amount ("...o"), 0.3f } }));
 add (modula, "Brillo en los tiempos", "Armónicos agudos sólo en los tiempos fuertes, como el empuje de las baterías y acordes del pop de radio (Max Martin).",
-     fx ({ { Exciter, R16, amount ("x...x...x...x...") } }));
+     fx ({ { Exciter, R16, amount ("x...x...x...x..."), 0.0f, 0.9f } }));
 add (modula, "Brillo de shaker", "El brillo de los shakers del amapiano: excitador en las semicorcheas débiles y una puerta corta.",
      fx ({ { Exciter, R16, amount (".x.-.x.-.x.-.x.x") }, { Volume, R16, gate ("x-xxx-xxx-xxx-xx") } }));
 add (modula, "Flanger de reese", "El reese de neurofunk y drum & bass (Pendulum, Netsky): flanger en los golpes del bajo y un hueco que se mueve.",

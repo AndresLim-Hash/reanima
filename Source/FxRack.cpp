@@ -1823,6 +1823,15 @@ bool changesAtOnce (int type, int k) noexcept
     }
 }
 
+// Effects with a memory of what came before: put while a note sounds, that sound comes into them over some milliseconds
+// (FX-06, 27-12-2026: the first echo, or the first turn of the flanger, began with an edge). Those with the direct sound inside
+// are not heard until that is over and their memory is full.
+bool repeats (int type) noexcept
+{
+    return type == Fx::Delay || type == Fx::Reverb || type == Fx::Chorus || type == Fx::HyperDim || type == Fx::Flanger || type == Fx::Bode;
+}
+double fillSeconds (int type) noexcept { return type == Fx::HyperDim ? 0.036 : type == Fx::Flanger || type == Fx::Bode ? 0.012 : 0.0; }
+
 // ... and with it the delay of the dry it is blended with: both go down.
 bool ducksAll (int type) noexcept { return type == Fx::Distortion || type == Fx::PhaseDist || type == Fx::Filter || type == Fx::Compressor; }
 
@@ -1958,7 +1967,9 @@ void FxRack::enter (Slot& slot, int s, int type, const ParamSnapshot& p, bool at
         module->jump();
         if (module->shifts (slot.knobs.data()))
             settle = module->settleSeconds();
+        settle = std::max (settle, fillSeconds (type));
     }
+    slot.feed = atOnce || ! repeats (type) ? 1.0f : 0.0f;
     slot.running = type;
     slot.mix = p[(size_t) P::fxMix (s)];
     slot.in = ! atOnce || (type == Fx::PhaseDist && slot.mix <= 0.0f) ? 0.0f : 1.0f;
@@ -2047,6 +2058,15 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
         scratch.copyFrom (2, 0, L, n);
         scratch.copyFrom (3, 0, R, n);
     }
+
+    if (slot.feed < 1.0f)
+        for (int i = 0; i < n; ++i)
+        {
+            slot.feed = std::min (1.0f, slot.feed + (float) (1.0 / (inSeconds * sampleRate)));
+            const float g = smooth (slot.feed);
+            L[i] *= g;
+            R[i] *= g;
+        }
 
     module->ran = true;
     const bool side = type == Fx::Impronta && sideL != nullptr && sideStart + n <= sideLen;
