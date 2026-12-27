@@ -327,9 +327,23 @@ juce::String UserTags::keyOf (const Catalog::Entry& e) const
     return e.print != 0 ? "print:" + juce::String::toHexString ((juce::int64) e.print) : "path:" + e.path;
 }
 
+void UserTags::change (const std::function<void()>& make)
+{
+    juce::InterProcessLock others ("ReanimaEtiquetas");
+    const bool alone = others.enter (2000);
+    load();
+    make();
+    ++changes;
+    save();
+    if (alone)
+        others.exit();
+}
+
 void UserTags::load()
 {
     if (auto xml = juce::XmlDocument::parse (file))
+    {
+        byKey.clear();
         for (auto* f : xml->getChildIterator())
         {
             Change c;
@@ -339,6 +353,9 @@ void UserTags::load()
                 if (const int t = find (n.trim()); t >= 0) c.remove.set ((size_t) t);
             byKey[f->getStringAttribute ("key")] = c;
         }
+    }
+    else if (file.getSize() > 0)        // it cannot be read: put aside, never written over
+        file.moveFileTo (file.getNonexistentSibling());
 }
 
 void UserTags::save() const
@@ -377,25 +394,23 @@ void UserTags::set (const Catalog::Entry& e, int tag, bool on, const Set& automa
     if (tag < 0 || tag >= numTags)
         return;
     const juce::ScopedLock sl (lock);
-    auto& c = byKey[keyOf (e)];
-    c.add.reset ((size_t) tag);
-    c.remove.reset ((size_t) tag);
-    if (on && ! automaticTags.test ((size_t) tag)) c.add.set ((size_t) tag);
-    if (! on && automaticTags.test ((size_t) tag)) c.remove.set ((size_t) tag);
-    if (c.add.none() && c.remove.none())
-        byKey.erase (keyOf (e));
-    ++changes;
-    save();
+    change ([&]
+    {
+        auto& c = byKey[keyOf (e)];
+        c.add.reset ((size_t) tag);
+        c.remove.reset ((size_t) tag);
+        if (on && ! automaticTags.test ((size_t) tag)) c.add.set ((size_t) tag);
+        if (! on && automaticTags.test ((size_t) tag)) c.remove.set ((size_t) tag);
+        if (c.add.none() && c.remove.none())
+            byKey.erase (keyOf (e));
+    });
 }
 
 void UserTags::reset (const Catalog::Entry& e)
 {
     const juce::ScopedLock sl (lock);
-    if (byKey.erase (keyOf (e)) > 0)
-    {
-        ++changes;
-        save();
-    }
+    if (byKey.count (keyOf (e)) > 0)
+        change ([&] { byKey.erase (keyOf (e)); });
 }
 
 bool UserTags::edited (const Catalog::Entry& e) const

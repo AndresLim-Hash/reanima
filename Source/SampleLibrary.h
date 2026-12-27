@@ -6,6 +6,7 @@
 #include "TonalAnalysis.h"
 #include "SampleTags.h"
 #include <atomic>
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -169,8 +170,11 @@ public:
     // What the browser shows: copies, taken under the lock.
     std::vector<Library> libraries() const;
     int libraryIndex (const juce::File& root) const;
-    std::vector<Entry> query (const Filter& f, int limit = 5000) const;
+    // The lock is held a few hundred files at a time, so that nobody waits for a whole search; stop: asked now and then, true
+    // gives it up (what it has found is not all).
+    std::vector<Entry> query (const Filter& f, int limit = 5000, const std::function<bool()>& stop = {}) const;
     bool find (const juce::String& path, Entry& out) const;
+    std::map<juce::String, Entry> findAll (const juce::StringArray& paths) const;       // those it knows, by path, in one go
     // Its tags and family (from the tags when they say one) worked out; what query, inFolder and find hand out has them.
     void decorate (Entry& e) const;
     Tags::UserTags& userTags() noexcept { return *user; }
@@ -190,21 +194,28 @@ private:
     void readLight (Entry& e, const juce::File& file);
     void notice (bool now = false);
     void markDuplicates();
-    void save (int index);
+    void save (int index);              // only if it has changed since it was read or written
+    void saveChanged (bool allNow);     // each at most once a minute, or all of them now
     void load (int index);
-    juce::File cacheFileFor (const juce::File& root) const;
+    juce::File cacheFileFor (const juce::File& root, int version) const;
+    std::vector<Entry> copyOf (int index) const;        // for the worker: the lock held a piece at a time
 
     mutable juce::CriticalSection lock;
     std::vector<Library> libs;
     std::vector<std::vector<Entry>> entries;        // per library
     std::vector<bool> needsScan, needsLoad;
+    std::vector<bool> changed;                      // not on disk yet
+    std::vector<bool> keepFile;                     // its file is a newer Reanima's: never written over
+    std::vector<bool> retryFailed;                  // asked for by the user: what could not be read is tried again
+    std::vector<juce::uint32> savedAt;
+    std::vector<int> analyseFrom;                   // all before this one are analysed (the worker's own)
     std::atomic<int> activeCount { 0 };
     std::atomic<bool> working { false }, cancel { false };
     juce::WaitableEvent wake;
     juce::File cacheDir;
     juce::AudioFormatManager formats;
     juce::AudioBuffer<float> scratch;               // the 30 s read for the analysis (the worker's own)
-    juce::uint32 lastNotice = 0;
+    std::atomic<juce::uint32> lastNotice { 0 };
     juce::SharedResourcePointer<Tags::UserTags> user;
     mutable std::map<juce::String, Tags::Set> autoTagCache;    // by path and stage (under the lock)
 };

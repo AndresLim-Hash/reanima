@@ -1,6 +1,7 @@
 #include "SampleLibrary.h"
 #include "SampleAnalysis.h"
 #include "KeyDetect.h"
+#include <set>
 #include <cstring>
 
 namespace Catalog
@@ -140,6 +141,75 @@ void writeEntry (juce::OutputStream& o, const Entry& e)
     o.writeShort (e.notesMask); o.writeByte ((char) e.bassPc);
 }
 
+// What a damaged file may bring out of its table back to "unknown" (they index names).
+void bound (Entry& e)
+{
+    const auto within = [] (auto& v, int from, int to) { if ((int) v < from || (int) v > to) v = (std::remove_reference_t<decltype (v)>) -1; };
+    within (e.keyRoot, -1, 11);
+    within (e.noteClass, -1, 11);
+    within (e.tonalRoot, -1, 11);
+    within (e.chordRoot, -1, 11);
+    within (e.bassPc, -1, 11);
+    within (e.registerBand, -1, 3);
+    within (e.instrument, -1, NumInstruments - 1);
+    within (e.kind, -1, NumKinds - 1);
+    within (e.harmony, -1, 1);
+    for (auto* from : { &e.bpmFrom, &e.keyFrom, &e.noteFrom, &e.instFrom, &e.kindFrom, &e.harmonyFrom })
+        if ((int) *from < 0 || (int) *from > (int) From::Estimate)
+            *from = From::Unknown;
+    for (auto* v : { &e.bpm, &e.bpmSure, &e.keySure, &e.noteMidi, &e.noteSure, &e.instSure, &e.kindSure, &e.harmonySure, &e.percussive, &e.soundSeconds })
+        if (! std::isfinite (*v))
+            *v = 0.0f;
+    if (! std::isfinite (e.seconds)) e.seconds = 0.0;
+    if (! std::isfinite (e.rate)) e.rate = 0.0;
+}
+
+// On Windows a path of 260 letters or more is only reached with this in front (EXP-18, 27-12-2026).
+juce::File reaching (const juce::File& f)
+{
+   #if JUCE_WINDOWS
+    const auto p = f.getFullPathName();
+    if (p.length() > 240 && p[1] == ':')
+        return juce::File ("\\\\?\\" + p);
+   #endif
+    return f;
+}
+juce::File plain (const juce::File& f)
+{
+   #if JUCE_WINDOWS
+    const auto p = f.getFullPathName();
+    if (p.startsWith ("\\\\?\\") && p.length() - 4 < 260)
+        return juce::File (p.substring (4));
+   #endif
+    return f;
+}
+
+// Every file under a folder, the hidden ones apart: f (entry, file, its folder inside root with '/') gives false to stop. A link
+// to a folder is followed once, and not when it leads back into the library (EXP-13, 27-12-2026: it went round for ever).
+bool walk (const juce::File& root, const juce::File& dir, const juce::String& inside, int depth, std::set<juce::String>& links,
+           const std::function<bool (const juce::DirectoryEntry&, const juce::File&, const juce::String&)>& f)
+{
+    for (const auto& item : juce::RangedDirectoryIterator (reaching (dir), false, "*", juce::File::findFilesAndDirectories | juce::File::ignoreHiddenFiles))
+    {
+        const auto file = plain (item.getFile());
+        if (! item.isDirectory())
+        {
+            if (! f (item, file, inside))
+                return false;
+            continue;
+        }
+        if (file.isSymbolicLink())
+        {
+            const auto target = plain (file.getLinkedTarget());
+            if (target != file && (target == root || target.isAChildOf (root) || root.isAChildOf (target) || ! links.insert (target.getFullPathName()).second))
+                continue;
+        }
+        if (depth < 100 && ! walk (root, file, inside.isEmpty() ? file.getFileName() : inside + "/" + file.getFileName(), depth + 1, links, f))
+            return false;
+    }
+    return true;
+}
+
 Entry readEntry (juce::InputStream& in, int version)
 {
     Entry e;
@@ -176,7 +246,50 @@ Entry readEntry (juce::InputStream& in, int version)
         e.noteLevel = (juce::int8) (e.noteFrom != From::Unknown ? (e.noteFrom == From::Analysis ? 2 : 3) : 0);
         e.harmonyLevel = (juce::int8) (e.harmony >= 0 ? (e.harmonyFrom == From::Name ? 3 : 2) : 0);
     }
+    bound (e);
     return e;
+}
+// A library's catalogue from its file: 1 read; 0 none, or damaged (put aside, with ".mal" after its name, and the folder is read
+// again: EXP-10, 27-12-2026, one with an impossible count stopped every library); -1 a newer Reanima's, which stays as it is.
+int readFile (const juce::File& file, const juce::File& root, int index, std::vector<Entry>& list)
+{
+    int result = 0;
+    bool damaged = false;
+    {
+        juce::BufferedInputStream in (new juce::FileInputStream (file), 1 << 16, true);
+        if (in.getTotalLength() <= 0)
+            return 0;
+        // The file is found by the folder's path in lower case; the folder is the same however Live writes its path this
+        // time (30-11-2026: on its first open in Live the cache was refused, and every library analysed again, when the
+        // path came back spelt otherwise: compared letter by letter, "c:\..." is not "C:\...").
+        const auto magic = in.readString();
+        const int version = magic == "RCAT" ? in.readInt() : 0;
+        if (version > formatVersion)
+            return -1;
+        damaged = version < 1;
+        if (! damaged && juce::File (in.readString()) != root)
+            return 0;
+        const int count = damaged ? 0 : in.readInt();
+        damaged = damaged || count < 0 || (juce::int64) count * 100 > in.getTotalLength() - in.getPosition();      // (one takes over 100 bytes)
+        if (! damaged)
+            list.reserve ((size_t) count);
+        for (int i = 0; i < count && ! damaged; ++i)
+        {
+            damaged = in.isExhausted();
+            auto e = readEntry (in, version);
+            damaged = damaged || e.path.isEmpty();
+            e.library = index;
+            if (! damaged)
+                list.push_back (std::move (e));
+        }
+        result = damaged ? 0 : 1;
+    }
+    if (damaged)
+    {
+        list.clear();
+        file.moveFileTo (file.getSiblingFile (file.getFileName() + ".mal"));
+    }
+    return result;
 }
 }
 
@@ -647,19 +760,36 @@ Catalogue::~Catalogue()
     signalThreadShouldExit();
     wake.signal();
     stopThread();           // waited for, never killed (see JobPool.h)
-    // a library whose catalogue was never read from disk (closed at once) is not written: it would be written empty
-    for (int i = 0; i < (int) libs.size(); ++i)
-        if (! needsLoad[(size_t) i])
-            save (i);
+    // (a library whose catalogue was never read from disk is not written: it would be written empty; nor one that has not changed)
+    saveChanged (true);
 }
 
 juce::File Catalogue::cacheFolder() const { return cacheDir; }
 void Catalogue::setCacheFolder (const juce::File& f) { const juce::ScopedLock sl (lock); cacheDir = f; }
 
-juce::File Catalogue::cacheFileFor (const juce::File& root) const
+// Each format in a file of its own from the fourth on (the first three share one, as the versions already out write it): an older
+// Reanima opened beside a newer one does not touch its catalogue (EXP-15, 27-12-2026).
+juce::File Catalogue::cacheFileFor (const juce::File& root, int version) const
 {
     const auto key = juce::String::toHexString (root.getFullPathName().toLowerCase().hashCode64());
-    return cacheDir.getChildFile ("biblioteca_" + key + ".cat");
+    return cacheDir.getChildFile ("biblioteca_" + key + (version > 3 ? "_v" + juce::String (version) : juce::String()) + ".cat");
+}
+
+std::vector<Entry> Catalogue::copyOf (int index) const
+{
+    std::vector<Entry> out;
+    for (size_t at = 0;;)
+    {
+        const juce::ScopedLock sl (lock);
+        const auto& list = entries[(size_t) index];
+        if (out.empty())
+            out.reserve (list.size());
+        const auto to = std::min (list.size(), at + 512);
+        for (; at < to; ++at)
+            out.push_back (list[at]);
+        if (at >= list.size())
+            return out;
+    }
 }
 
 int Catalogue::addLibrary (const juce::File& root, const juce::String& name, bool fromLive)
@@ -682,6 +812,11 @@ int Catalogue::addLibrary (const juce::File& root, const juce::String& name, boo
         entries.emplace_back();
         needsScan.push_back (true);         // checked against the folder on every start: new, changed, moved
         needsLoad.push_back (true);         // its catalogue read from disk by the worker (never on the message thread)
+        changed.push_back (false);
+        keepFile.push_back (false);
+        retryFailed.push_back (false);
+        savedAt.push_back (juce::Time::getMillisecondCounter());
+        analyseFrom.push_back (0);
         index = (int) libs.size() - 1;
     }
     wake.signal();
@@ -710,7 +845,7 @@ void Catalogue::rescan (int library)
     {
         const juce::ScopedLock sl (lock);
         if (library >= 0 && library < (int) needsScan.size() && libs[(size_t) library].root != juce::File())
-            needsScan[(size_t) library] = true;
+            needsScan[(size_t) library] = retryFailed[(size_t) library] = true;
     }
     cancel = true;          // what runs now stops; the rescan comes first
     wake.signal();
@@ -721,7 +856,7 @@ void Catalogue::refreshAll()
     {
         const juce::ScopedLock sl (lock);
         for (size_t i = 0; i < libs.size(); ++i)
-            if (libs[i].root != juce::File())
+            if (libs[i].root != juce::File() && libs[i].state != Library::Scanning)     // (it is being read already)
                 needsScan[i] = true;
     }
     wake.signal();
@@ -762,7 +897,7 @@ int Catalogue::totalFiles() const
 void Catalogue::notice (bool now)
 {
     const auto t = juce::Time::getMillisecondCounter();
-    if (now || t - lastNotice > 300)
+    if (now || t - lastNotice.load() > 300)
     {
         lastNotice = t;
         sendChangeMessage();
@@ -798,7 +933,7 @@ void Catalogue::decorate (Entry& e) const
     }
 }
 
-std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
+std::vector<Entry> Catalogue::query (const Filter& f, int limit, const std::function<bool()>& stop) const
 {
     std::vector<Entry> out;
     const auto search = Tags::parse (f.text);
@@ -806,13 +941,28 @@ std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
     const float hi = f.bpmMax > 0.0f ? f.bpmMax + (f.bpmMax == f.bpmMin ? 0.5f : 0.0f) : 1.0e9f;
     const bool bpmAsked = f.bpmMin > 0.0f || f.bpmMax > 0.0f;
     const auto inRange = [&] (float b) { return b >= lo && b <= hi; };
-    const juce::ScopedLock sl (lock);
-    for (int l = 0; l < (int) entries.size(); ++l)
+    // With a text the best matches are kept, wherever they are (EXP-18): all of them first. A piece at a time under the lock.
+    const bool best = ! search.empty();
+    int libraryCount = 0;
+    {
+        const juce::ScopedLock sl (lock);
+        libraryCount = (int) entries.size();
+    }
+    for (int l = 0; l < libraryCount; ++l)
     {
         if (f.library >= 0 && l != f.library)
             continue;
-        for (const auto& stored : entries[(size_t) l])
+        for (size_t at = 0;;)
         {
+        if (stop && stop())
+            return out;
+        const juce::ScopedLock sl (lock);
+        const auto& list = entries[(size_t) l];
+        if (at >= list.size())
+            break;
+        for (const auto to = std::min (list.size(), at + 256); at < to; ++at)
+        {
+            const auto& stored = list[at];
             if (f.library >= 0 && f.folder.isNotEmpty() && stored.folder != f.folder && ! stored.folder.startsWith (f.folder + "/"))
                 continue;
             Entry e = stored;
@@ -862,9 +1012,15 @@ std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
                     continue;
             }
             out.push_back (std::move (e));
-            if ((int) out.size() >= limit)
+            if (! best && (int) out.size() >= limit)
                 return out;
         }
+        }
+    }
+    if ((int) out.size() > limit)
+    {
+        std::stable_sort (out.begin(), out.end(), [] (const Entry& a, const Entry& b) { return a.relevance > b.relevance; });
+        out.resize ((size_t) limit);
     }
     return out;
 }
@@ -872,15 +1028,46 @@ std::vector<Entry> Catalogue::query (const Filter& f, int limit) const
 std::map<juce::String, Entry> Catalogue::inFolder (int library, const juce::String& folder) const
 {
     std::map<juce::String, Entry> out;
-    const juce::ScopedLock sl (lock);
-    if (library >= 0 && library < (int) entries.size())
-        for (const auto& e : entries[(size_t) library])
-            if (e.folder == folder)
+    for (size_t at = 0;;)               // (a piece at a time, as query)
+    {
+        const juce::ScopedLock sl (lock);
+        if (library < 0 || library >= (int) entries.size() || at >= entries[(size_t) library].size())
+            return out;
+        const auto& list = entries[(size_t) library];
+        for (const auto to = std::min (list.size(), at + 512); at < to; ++at)
+            if (list[at].folder == folder)
             {
-                auto copy = e;
+                auto copy = list[at];
                 decorate (copy);
-                out.emplace (e.path, std::move (copy));
+                out.emplace (copy.path, std::move (copy));
             }
+    }
+}
+
+std::map<juce::String, Entry> Catalogue::findAll (const juce::StringArray& paths) const
+{
+    std::map<juce::String, Entry> out;
+    std::set<juce::String> wanted;
+    for (const auto& p : paths)
+        wanted.insert (p);
+    for (size_t l = 0; ! wanted.empty(); ++l)
+        for (size_t at = 0;;)
+        {
+            const juce::ScopedLock sl (lock);
+            if (l >= entries.size())
+                return out;
+            const auto& list = entries[l];
+            if (at >= list.size() || wanted.empty())
+                break;
+            for (const auto to = std::min (list.size(), at + 512); at < to; ++at)
+                if (const auto it = wanted.find (list[at].path); it != wanted.end())
+                {
+                    auto copy = list[at];
+                    decorate (copy);
+                    out.emplace (copy.path, std::move (copy));
+                    wanted.erase (it);
+                }
+        }
     return out;
 }
 
@@ -943,12 +1130,14 @@ void Catalogue::run()
         if (toLoad < 0 && activeCount.load() <= 0)
         {
             working = false;
+            saveChanged (true);         // the browsers are closed: what is new goes to disk, here and not on the thread of the windows
             wake.wait (500);
             continue;
         }
         if (toLoad >= 0)
         {
-            load (toLoad);
+            try { load (toLoad); }
+            catch (...) {}              // (no memory for it: it is read from the folder again)
             {
                 const juce::ScopedLock sl (lock);
                 needsLoad[(size_t) toLoad] = false;
@@ -963,37 +1152,55 @@ void Catalogue::run()
                     scan = (int) i;
             if (scan < 0)
                 for (size_t i = 0; i < libs.size() && analyse < 0; ++i)
-                    for (const auto& e : entries[i])
-                        if (e.stage < 2)
-                        {
-                            analyse = (int) i;
-                            break;
-                        }
+                {
+                    if (libs[i].state == Library::Missing)      // its disk is not there: nothing to read until it comes back
+                        continue;
+                    auto& from = analyseFrom[i];
+                    while (from < (int) entries[i].size() && entries[i][(size_t) from].stage >= 2)
+                        ++from;
+                    if (from < (int) entries[i].size())
+                        analyse = (int) i;
+                }
         }
         if (scan < 0 && analyse < 0)
         {
             if (working.exchange (false))
                 notice (true);
+            saveChanged (true);
             wake.wait (1000);
             continue;
         }
         working = true;
         cancel = false;
-        if (scan >= 0)
-            scanLibrary (scan);
-        else
-            analyseSome (analyse, 8);
+        // One that fails (no memory left) does not take the others with it (EXP-10): it is left as not there until it is read again
+        try
+        {
+            if (scan >= 0)
+                scanLibrary (scan);
+            else
+                analyseSome (analyse, 8);
+        }
+        catch (...)
+        {
+            const juce::ScopedLock sl (lock);
+            const auto i = (size_t) std::max (scan, analyse);
+            libs[i].state = Library::Missing;
+            needsScan[i] = false;
+        }
+        saveChanged (false);
         notice();
     }
     working = false;
 }
+
+static constexpr const char* unreadable = "No se puede leer: formato no admitido o archivo dañado";
 
 void Catalogue::readLight (Entry& e, const juce::File& file)
 {
     std::unique_ptr<juce::AudioFormatReader> r (SampleAnalysis::openReader (formats, file));
     if (r == nullptr || r->sampleRate <= 0.0 || r->lengthInSamples <= 0)
     {
-        e.error = u8 ("No se puede leer: formato no admitido o archivo dañado");
+        e.error = u8 (unreadable);
         e.stage = 2;
         return;
     }
@@ -1071,47 +1278,48 @@ void Catalogue::readLight (Entry& e, const juce::File& file)
 bool Catalogue::scanLibrary (int index)
 {
     juce::File root;
-    std::vector<Entry> old;
+    bool retry = false;
     {
         const juce::ScopedLock sl (lock);
         root = libs[(size_t) index].root;
-        old = entries[(size_t) index];
         libs[(size_t) index].state = Library::Scanning;
+        needsScan[(size_t) index] = false;          // (asked for again while it reads, it is read again)
+        retry = retryFailed[(size_t) index];
     }
-    if (! root.isDirectory())
+    const auto old = copyOf (index);
+    const auto missing = [&]
     {
         const juce::ScopedLock sl (lock);
-        libs[(size_t) index].state = Library::Missing;
-        needsScan[(size_t) index] = false;
+        if (libs[(size_t) index].root == root)
+            libs[(size_t) index].state = Library::Missing;
         return false;
-    }
+    };
+    if (! root.isDirectory())
+        return missing();
     std::map<juce::String, int> byPath;
     for (int i = 0; i < (int) old.size(); ++i)
         byPath[old[(size_t) i].path] = i;
     std::vector<bool> seen (old.size(), false);
     std::vector<Entry> fresh;
     fresh.reserve (old.size());
-    int added = 0, changed = 0;
+    int added = 0, differ = 0;
     std::vector<int> newOnes;
 
-    for (const auto& item : juce::RangedDirectoryIterator (root, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+    std::set<juce::String> links;
+    const bool whole = walk (root, root, {}, 0, links, [&] (const juce::DirectoryEntry& item, const juce::File& file, const juce::String& folder)
     {
         if (threadShouldExit() || cancel.load() || activeCount.load() <= 0)
-        {
-            const juce::ScopedLock sl (lock);
-            libs[(size_t) index].state = Library::Waiting;
-            return false;           // needsScan stays: read again from the start next time
-        }
-        const auto file = item.getFile();
+            return false;
         // macOS leaves "._name" files beside the real ones on other disks (their Finder data, not audio): not samples
         if (file.getFileName().startsWith ("._") || ! SampleAnalysis::isAudioFile (file))
-            continue;
+            return true;
         const auto path = file.getFullPathName();
         const auto size = item.getFileSize();
         const auto modified = item.getModificationTime().toMilliseconds();
-        const auto folder = file.getParentDirectory().getRelativePathFrom (root).replaceCharacter ('\\', '/');
         const auto it = byPath.find (path);
-        if (it != byPath.end() && old[(size_t) it->second].size == size && old[(size_t) it->second].modified == modified)
+        // What could not be read is tried again when the user asks for it, or when it was the disk that had gone (EXP-03)
+        const auto again = [&] (const Entry& e) { return e.error.isNotEmpty() && (retry || e.error != u8 (unreadable)); };
+        if (it != byPath.end() && old[(size_t) it->second].size == size && old[(size_t) it->second].modified == modified && ! again (old[(size_t) it->second]))
         {
             seen[(size_t) it->second] = true;
             auto e = old[(size_t) it->second];
@@ -1124,7 +1332,7 @@ bool Catalogue::scanLibrary (int index)
             Entry e;
             e.path = path;
             e.name = file.getFileNameWithoutExtension();
-            e.folder = folder == "." ? juce::String() : folder;
+            e.folder = folder;
             e.library = index;
             e.size = size;
             e.modified = modified;
@@ -1132,7 +1340,7 @@ bool Catalogue::scanLibrary (int index)
             if (it != byPath.end())
             {
                 seen[(size_t) it->second] = true;
-                ++changed;
+                ++differ;
             }
             else
             {
@@ -1149,7 +1357,35 @@ bool Catalogue::scanLibrary (int index)
             }
             notice();
         }
+        return true;
+    });
+
+    if (! whole)
+    {
+        // Stopped (the browser closed, another library first): what is new so far is kept beside what was known, nothing counts as
+        // deleted, and it is read again from the start another time (EXP-11, 27-12-2026: it was lost, and a large library never ended)
+        if (added + differ > 0)
+            for (size_t i = 0; i < old.size(); ++i)
+                if (! seen[i])
+                    fresh.push_back (old[i]);
+        const juce::ScopedLock sl (lock);
+        auto& l = libs[(size_t) index];
+        if (l.root != root)
+            return false;
+        l.state = Library::Waiting;
+        needsScan[(size_t) index] = true;
+        if (added + differ > 0)
+        {
+            entries[(size_t) index] = std::move (fresh);
+            analyseFrom[(size_t) index] = 0;
+            changed[(size_t) index] = true;
+        }
+        l.files = (int) entries[(size_t) index].size();
+        return false;
     }
+    // The listing ends just the same when the disk goes half way (EXP-09): what was known stays
+    if (! root.isDirectory())
+        return missing();
 
     // Gone from where they were: moved (or renamed) when the same audio turned up as a new file (its analysis kept).
     int moved = 0, removed = 0;
@@ -1199,7 +1435,12 @@ bool Catalogue::scanLibrary (int index)
         h.tonal.keyMinor = was.keyMinor;
         h.tonal.predominant = was.tonalRoot;
         h.tonal.noteMidi = was.noteFrom == From::Analysis ? was.noteMidi : -1.0f;
+        h.tonal.notesMask = was.notesMask;
+        h.tonal.bassPc = was.bassPc;
         decide (e, reading, &h);
+        // heard as a key, but the key kept was the old name's: what was heard is not known any more, so it is heard again (EXP-17)
+        if (was.tonalWhat == (juce::int8) Tonal::What::Key && was.keyFrom != From::Analysis && reading.keyRoot < 0)
+            e.stage = 1;
         goneByPrint.erase (g);
         ++moved;
         --added;
@@ -1208,10 +1449,17 @@ bool Catalogue::scanLibrary (int index)
 
     {
         const juce::ScopedLock sl (lock);
-        entries[(size_t) index] = std::move (fresh);
         auto& l = libs[(size_t) index];
+        if (l.root != root)             // taken out while it was read (EXP-16)
+            return false;
+        // (one that comes back empty is not written over what is on disk: a disk that answers with nothing)
+        if (added + differ + removed + moved > 0)
+            changed[(size_t) index] = ! fresh.empty();
+        entries[(size_t) index] = std::move (fresh);
+        analyseFrom[(size_t) index] = 0;
+        retryFailed[(size_t) index] = false;
         l.files = (int) entries[(size_t) index].size();
-        l.added = added; l.changed = changed; l.removed = removed; l.moved = moved;
+        l.added = added; l.changed = differ; l.removed = removed; l.moved = moved;
         l.analysed = l.failed = 0;
         bool pending = false;
         for (const auto& e : entries[(size_t) index])
@@ -1221,7 +1469,6 @@ bool Catalogue::scanLibrary (int index)
             pending = pending || e.stage < 2;
         }
         l.state = pending ? Library::Analysing : Library::UpToDate;
-        needsScan[(size_t) index] = false;
     }
     markDuplicates();
     save (index);
@@ -1241,7 +1488,7 @@ bool Catalogue::analyseSome (int index, int count)
         {
             const juce::ScopedLock sl (lock);
             auto& list = entries[(size_t) index];
-            for (int i = 0; i < (int) list.size(); ++i)
+            for (int i = analyseFrom[(size_t) index]; i < (int) list.size(); ++i)
                 if (list[(size_t) i].stage < 2)
                 {
                     at = i;
@@ -1264,8 +1511,28 @@ bool Catalogue::analyseSome (int index, int count)
 
         const juce::File file (e.path);
         bool ok = false;
+        // It cannot be read because its whole disk has gone: not the file's fault. It waits as it is (EXP-03, 27-12-2026: a disk
+        // pulled out half way left all the rest of its library as failed, for good).
+        const auto diskGone = [&]
+        {
+            juce::File root;
+            {
+                const juce::ScopedLock sl (lock);
+                root = libs[(size_t) index].root;
+            }
+            if (root == juce::File() || root.isDirectory())
+                return false;
+            const juce::ScopedLock sl (lock);
+            if (libs[(size_t) index].root == root)
+                libs[(size_t) index].state = Library::Missing;
+            return true;
+        };
         if (e.stage == 0)
+        {
             readLight (e, file);
+            if (e.error.isNotEmpty() && diskGone())
+                return false;
+        }
         if (e.stage == 1)
         {
             std::unique_ptr<juce::AudioFormatReader> r (SampleAnalysis::openReader (formats, file));
@@ -1285,6 +1552,8 @@ bool Catalogue::analyseSome (int index, int count)
                     ok = true;
                 }
             }
+            if (! ok && diskGone())
+                return false;
             if (! ok)
                 e.error = file.existsAsFile() ? u8 ("No se pudo leer el audio") : u8 ("El archivo ya no está");
             e.stage = 2;
@@ -1299,61 +1568,97 @@ bool Catalogue::analyseSome (int index, int count)
                 auto& l = libs[(size_t) index];
                 ++l.analysed;
                 l.failed += e.error.isNotEmpty() ? 1 : 0;
+                changed[(size_t) index] = true;
             }
         }
-        bool saveNow = false;
-        {
-            const juce::ScopedLock sl (lock);
-            saveNow = libs[(size_t) index].analysed > 0 && libs[(size_t) index].analysed % 200 == 0;
-        }
-        if (saveNow)
-            save (index);       // out of the lock
         notice();
     }
     return true;
 }
 
+// (worked out off the lock, which is held a piece at a time: only this thread changes the lists)
 void Catalogue::markDuplicates()
 {
-    const juce::ScopedLock sl (lock);
-    std::map<std::pair<juce::uint64, juce::int64>, std::pair<int, int>> first;      // (print, size) -> (library, entry)
-    int flat = 0;
-    for (int l = 0; l < (int) entries.size(); ++l)
-        for (int i = 0; i < (int) entries[(size_t) l].size(); ++i, ++flat)
+    struct Audio { juce::uint64 print; juce::int64 ms; };
+    std::vector<std::vector<Audio>> all;
+    for (size_t l = 0;; ++l)
+    {
+        all.emplace_back();
+        bool any = true;
+        for (size_t at = 0;;)
         {
-            auto& e = entries[(size_t) l][(size_t) i];
-            e.duplicateOf = -1;
-            if (e.print == 0 || e.error.isNotEmpty())
-                continue;
-            const auto key = std::make_pair (e.print, (juce::int64) std::llround (e.seconds * 1000.0));
-            const auto it = first.find (key);
-            if (it == first.end())
-                first.emplace (key, std::make_pair (l, i));
-            else
+            const juce::ScopedLock sl (lock);
+            any = l < entries.size();
+            if (! any || at >= entries[l].size())
+                break;
+            for (const auto to = std::min (entries[l].size(), at + 2048); at < to; ++at)
             {
-                e.duplicateOf = it->second.second;
-                entries[(size_t) it->second.first][(size_t) it->second.second].duplicateOf = it->second.second;
+                const auto& e = entries[l][at];
+                all.back().push_back ({ e.error.isNotEmpty() ? 0 : e.print, (juce::int64) std::llround (e.seconds * 1000.0) });
             }
         }
+        if (! any)
+            break;
+    }
+    std::vector<std::vector<int>> of (all.size());
+    std::map<std::pair<juce::uint64, juce::int64>, std::pair<size_t, size_t>> first;      // (print, length) -> (library, entry)
+    for (size_t l = 0; l < all.size(); ++l)
+    {
+        of[l].assign (all[l].size(), -1);
+        for (size_t i = 0; i < all[l].size(); ++i)
+        {
+            if (all[l][i].print == 0)
+                continue;
+            const auto [it, isNew] = first.emplace (std::make_pair (all[l][i].print, all[l][i].ms), std::make_pair (l, i));
+            if (! isNew)
+                of[l][i] = of[it->second.first][it->second.second] = (int) it->second.second;
+        }
+    }
+    for (size_t l = 0; l < of.size(); ++l)
+        for (size_t at = 0;;)
+        {
+            const juce::ScopedLock sl (lock);
+            if (l >= entries.size() || entries[l].size() != of[l].size() || at >= of[l].size())
+                break;
+            for (const auto to = std::min (of[l].size(), at + 2048); at < to; ++at)
+                entries[l][at].duplicateOf = of[l][at];
+        }
+}
+
+void Catalogue::saveChanged (bool allNow)
+{
+    for (int i = 0;; ++i)
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            if (i >= (int) libs.size())
+                return;
+            if (! changed[(size_t) i] || (! allNow && juce::Time::getMillisecondCounter() - savedAt[(size_t) i] < 60000u))
+                continue;
+        }
+        save (i);
+    }
 }
 
 void Catalogue::save (int index)
 {
     {
         const juce::ScopedLock sl (lock);
-        if (index < 0 || index >= (int) needsLoad.size() || needsLoad[(size_t) index])
-            return;     // not read yet: what is on disk stays
+        // not read yet, or a newer Reanima's: what is on disk stays. Nothing new: nothing to write (EXP-12)
+        if (index < 0 || index >= (int) needsLoad.size() || needsLoad[(size_t) index] || keepFile[(size_t) index] || ! changed[(size_t) index])
+            return;
+        changed[(size_t) index] = false;
+        savedAt[(size_t) index] = juce::Time::getMillisecondCounter();
     }
     juce::File file, root;
-    std::vector<Entry> copy;
     {
         const juce::ScopedLock sl (lock);
-        if (index < 0 || index >= (int) libs.size() || libs[(size_t) index].root == juce::File())
+        if (libs[(size_t) index].root == juce::File())
             return;
         root = libs[(size_t) index].root;
-        file = cacheFileFor (root);
-        copy = entries[(size_t) index];         // written out of the lock: the browser never waits on the disk
+        file = cacheFileFor (root, formatVersion);
     }
+    const auto copy = copyOf (index);           // written out of the lock: the browser never waits on the disk
     juce::MemoryOutputStream o;
     o.writeString ("RCAT");
     o.writeInt (formatVersion);
@@ -1373,29 +1678,17 @@ void Catalogue::load (int index)
     {
         const juce::ScopedLock sl (lock);
         root = libs[(size_t) index].root;
-        file = cacheFileFor (root);
+        file = cacheFileFor (root, formatVersion);
+        for (int v = formatVersion - 1; v >= 3 && ! file.existsAsFile(); --v)       // the first time after an update: the one before
+            file = cacheFileFor (root, v);
     }
-    juce::BufferedInputStream in (new juce::FileInputStream (file), 1 << 16, true);
-    if (in.getTotalLength() <= 0)
-        return;
-    // The file is found by the folder's path in lower case; the folder is the same however Live writes its path this
-    // time (30-11-2026: on its first open in Live the cache was refused, and every library analysed again, when the
-    // path came back spelt otherwise: compared letter by letter, "c:\..." is not "C:\...").
-    const auto magic = in.readString();
-    const int version = magic == "RCAT" ? in.readInt() : -1;
-    const juce::File stored (version >= 1 && version <= formatVersion ? in.readString() : juce::String());
-    if (version < 1 || version > formatVersion || stored != root)
-        return;
-    const int count = in.readInt();
     std::vector<Entry> list;
-    list.reserve ((size_t) std::max (0, count));
-    for (int i = 0; i < count && ! in.isExhausted(); ++i)
-    {
-        auto e = readEntry (in, version);
-        e.library = index;
-        list.push_back (std::move (e));
-    }
+    const int read = readFile (file, root, index, list);
     const juce::ScopedLock sl (lock);
+    if (read < 0)
+        keepFile[(size_t) index] = true;
+    if (read <= 0 || libs[(size_t) index].root != root)
+        return;
     entries[(size_t) index] = std::move (list);
     auto& l = libs[(size_t) index];
     l.files = (int) entries[(size_t) index].size();

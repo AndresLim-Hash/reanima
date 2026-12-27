@@ -94,6 +94,14 @@ juce::File SampleBrowser::newestLiveLibraryCfg()
 // folder of the user's choosing), the User Library, and the folders the user added to Live's browser (Places).
 std::vector<SampleBrowser::Source> SampleBrowser::liveSources (const juce::File& cfg)
 {
+    auto out = liveFolders (cfg);
+    out.erase (std::remove_if (out.begin(), out.end(), [] (const Source& s) { return ! s.folder.isDirectory(); }), out.end());
+    return out;
+}
+
+// (whether they are there or not: no disk is asked but the one with the settings)
+std::vector<SampleBrowser::Source> SampleBrowser::liveFolders (const juce::File& cfg)
+{
     std::vector<Source> out;
     const auto xml = juce::XmlDocument::parse (cfg);
     if (xml == nullptr)
@@ -117,16 +125,16 @@ std::vector<SampleBrowser::Source> SampleBrowser::liveSources (const juce::File&
     walk (*xml);
     const auto spliceDownloads = spliceMode == "Custom" && splicePath.isNotEmpty() ? juce::File (splicePath)
                                                                                   : userLibrary.getChildFile ("Samples").getChildFile ("Splice");
-    if (spliceDownloads.isDirectory())
+    if (spliceDownloads != juce::File())
         out.push_back ({ u8 ("Splice (descargas de Live)"), spliceDownloads });
     for (auto& p : places)
-        if (p.folder.isDirectory())
+        if (p.folder != juce::File())
         {
             if (p.name.isEmpty())
                 p.name = p.folder.getFileName();
             out.push_back (p);
         }
-    if (userLibrary.isDirectory())
+    if (userLibrary != juce::File())
         out.push_back ({ "User Library", userLibrary });
     return out;
 }
@@ -135,6 +143,8 @@ std::vector<SampleBrowser::Source> SampleBrowser::liveSources (const juce::File&
 SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
 {
     setWantsKeyboardFocus (true);
+    // Kept by the plug-in from now on: closing the window waits neither for the file being analysed nor for a network drive (EXP-06)
+    proc.browserKeeps = std::make_shared<std::pair<juce::SharedResourcePointer<Catalog::Catalogue>, juce::SharedResourcePointer<DiskThreads>>>();
     listen = prefs().getBoolValue ("browserListen", true);
     catalogue->addChangeListener (this);
 
@@ -344,6 +354,7 @@ SampleBrowser::~SampleBrowser()
         catalogue->setActive (false);
     cancel->store (true);
     closing->store (true);
+    searchNow->store (-1);
     pool.finish();
     proc.stopPreview();
 }
@@ -355,20 +366,101 @@ int SampleBrowser::libraryOfSource (int index) const
     return catalogue->libraryIndex (sources[(size_t) index].folder);
 }
 
+// (without asking whether they are there: whoever looks in them does it off the thread of the windows)
 std::vector<juce::File> SampleBrowser::libraryFolders()
 {
     std::vector<juce::File> out;
-    for (const auto& s : liveSources (newestLiveLibraryCfg()))
-        if (s.folder.isDirectory())
-            out.push_back (s.folder);
+    for (const auto& s : liveFolders (newestLiveLibraryCfg()))
+        out.push_back (s.folder);
     for (const auto& f : favouriteFolders())
-        if (juce::File (f).isDirectory())
+        if (f.isNotEmpty())
             out.push_back (juce::File (f));
     return out;
 }
 
+void SampleBrowser::askDisk (const juce::File& where, std::function<void()> question, std::function<void()> answer, int ms)
+{
+    struct State { juce::WaitableEvent done; std::atomic<bool> taken { false }; };
+    auto state = std::make_shared<State>();
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    disks->ask (where, [self, state, question = std::move (question), answer]
+    {
+        question();
+        state->done.signal();
+        juce::MessageManager::callAsync ([self, state, answer]
+        {
+            if (! state->taken.exchange (true) && self != nullptr)
+                answer();
+        });
+    });
+    if (ms > 0 && state->done.wait (ms) && ! state->taken.exchange (true))
+        answer();
+}
+
+// The folders there may be are asked for, each to its disk, and the list is made with those that answer: all of them at once but for
+// a disk that takes long (a network drive switched off), whose folders come in when it does.
 void SampleBrowser::rebuildSources()
 {
+    juce::StringArray folders;
+    for (const auto& s : liveFolders (newestLiveLibraryCfg()))
+        folders.addIfNotAlreadyThere (s.folder.getFullPathName());
+    folders.addArray (favouriteFolders());
+    folders.removeDuplicates (false);
+    folders.removeEmptyStrings();
+    notAnswered = folders;
+    struct Answers { juce::CriticalSection guard; std::map<juce::String, bool> there; juce::WaitableEvent one; };
+    auto answers = std::make_shared<Answers>();
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    for (const auto& path : folders)
+        disks->ask (juce::File (path), [self, answers, path]
+        {
+            const bool there = juce::File (path).isDirectory();
+            {
+                const juce::ScopedLock sl (answers->guard);
+                answers->there[path] = there;
+            }
+            answers->one.signal();
+            juce::MessageManager::callAsync ([self, path, there]
+            {
+                if (self == nullptr || ! self->notAnswered.contains (path))
+                    return;                                 // (it answered in time)
+                self->notAnswered.removeString (path);
+                const auto before = self->thereNow.find (path);
+                const bool changed = before == self->thereNow.end() ? there : before->second != there;
+                self->thereNow[path] = there;
+                if (changed)
+                    self->buildSources();
+            });
+        });
+    const auto until = juce::Time::getMillisecondCounter() + 200u;
+    for (;;)
+    {
+        {
+            const juce::ScopedLock sl (answers->guard);
+            if ((int) answers->there.size() >= folders.size())
+                break;
+        }
+        const auto now = juce::Time::getMillisecondCounter();
+        if (now >= until)
+            break;
+        answers->one.wait ((int) (until - now));
+    }
+    {
+        const juce::ScopedLock sl (answers->guard);
+        for (const auto& [path, there] : answers->there)
+        {
+            thereNow[path] = there;
+            notAnswered.removeString (path);
+        }
+    }
+    buildSources();
+    if (! notAnswered.isEmpty())
+        status.setText (u8 ("No contesta todavía: ") + notAnswered.joinIntoString (", "), juce::dontSendNotification);
+}
+
+void SampleBrowser::buildSources()
+{
+    const auto isThere = [this] (const juce::File& f) { const auto it = thereNow.find (f.getFullPathName()); return it != thereNow.end() && it->second; };
     // The one open is the same folder afterwards, wherever it falls in the list, or none (27-12-2026: with one gone, its old
     // place was read past the end of the list).
     const bool wasOpen = currentSource >= 0 && currentSource < (int) sources.size();
@@ -376,15 +468,16 @@ void SampleBrowser::rebuildSources()
     const auto openFolderWas = wasOpen ? sources[(size_t) currentSource].folder : juce::File();
     currentSource = -1;
     sources.clear();
-    for (const auto& s : liveSources (newestLiveLibraryCfg()))
-        sources.push_back (s);
+    for (const auto& s : liveFolders (newestLiveLibraryCfg()))
+        if (isThere (s.folder))
+            sources.push_back (s);
     // Splice first (what it is for), then its most recent files, then the rest of Live's folders.
     const auto isSplice = [] (const Source& s) { return s.name.containsIgnoreCase ("splice") || s.folder.getFullPathName().containsIgnoreCase ("splice"); };
     const auto firstOther = std::stable_partition (sources.begin(), sources.end(), isSplice);
     if (firstOther != sources.begin())
         sources.insert (firstOther, { u8 ("Recientes de Splice"), {}, false, true });
     for (const auto& f : favouriteFolders())
-        if (juce::File (f).isDirectory())
+        if (isThere (juce::File (f)))
             sources.push_back ({ juce::File (f).getFileName(), juce::File (f), true });
     // Every folder is a library of the catalogue (Live's too: the user's choice, 30-11-2026).
     for (const auto& s : sources)
@@ -425,12 +518,12 @@ void SampleBrowser::loadLatestSplice()
         return;
     status.setText (u8 ("Buscando el último de Splice..."), juce::dontSendNotification);
     juce::Component::SafePointer<SampleBrowser> self (this);
-    pool.addJob ([self, roots, stop = closing]
+    disks->ask (roots.front(), [self, roots, stop = closing]
     {
         juce::File newest;
         juce::Time when;
         for (const auto& r : roots)
-            for (const auto& entry : juce::RangedDirectoryIterator (r, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+            for (const auto& entry : juce::RangedDirectoryIterator (r, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles, juce::File::FollowSymlinks::noCycles))
             {
                 if (stop->load())       // the window closed: nothing waits for the rest of the disk
                     return;
@@ -469,6 +562,8 @@ void SampleBrowser::visibilityChanged()
     if (isVisible())
     {
         rebuildSources();       // Live's folders may have changed while it was closed
+        if (refreshCountdown == 0)
+            refreshCountdown = 1;       // and what the catalogue knows: nothing is refreshed while it is hidden (EXP-07)
         catalogue->refreshAll();     // and the files in them: new, changed, deleted, moved
         fileList.grabKeyboardFocus();
     }
@@ -508,7 +603,7 @@ bool SampleBrowser::searching() const
 
 // What the filters and the text say now, and the rows again: the folder as it is (folders, then files, with what the
 // catalogue knows of each), or what the filters find in the folder, its library or all of them.
-void SampleBrowser::refreshRows()
+void SampleBrowser::refreshRows (bool now)
 {
     filter.text = search.getText().trim();
     scope = scopeBox.getSelectedItemIndex();
@@ -531,131 +626,268 @@ void SampleBrowser::refreshRows()
     const int library = libraryOfSource (currentSource);
     if (recentMode && ! searching())
     {
+        searchNow->store (-1);
         if (rowsAreResults)         // the last filter taken off: the recent files again, not what it had found (22-12-2026)
         {
             startRecent();
             return;
         }
-        fillKnown();
+        fillKnown (now);
         countTags();
-        fileList.updateContent();
-        fileList.repaint();
+        showRows();
         return;
     }
-    rows.clear();
-    rowsAreResults = searching();
     if (! searching())
     {
         cancel->store (true);
         cancel = std::make_shared<std::atomic<bool>> (false);
+        searchNow->store (-1);
         recentMode = false;
-        for (const auto& d : folder.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles, false))
-            rows.push_back ({ d, true });
-        std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.file.getFileName().compareNatural (b.file.getFileName()) < 0; });
-        std::vector<Row> files;
-        for (const auto& f : folder.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false))
-            if (! f.getFileName().startsWith ("._") && SampleAnalysis::isAudioFile (f))
-                files.push_back ({ f, false });
-        rows.insert (rows.end(), files.begin(), files.end());
-        fillKnown();
-        sortRows();
-        countTags();
-        pathLabel.setText (folder.getRelativePathFrom (root.getParentDirectory()), juce::dontSendNotification);
-        status.setText (juce::String ((int) files.size()) + u8 (" archivos de audio"), juce::dontSendNotification);
+        listFolder();
+        return;
     }
+    auto f = filter;
+    // the errors are those of the library shown, as their button says (22-12-2026: with "todas", those of all)
+    f.library = scope == ScopeAll && ! (showingErrors && library >= 0) ? -1 : library;
+    if (scope == ScopeFolder && library >= 0 && folder != root)
+        f.folder = folder.getRelativePathFrom (root).replaceCharacter ('\\', '/');
     else
+        f.folder.clear();
+    if (f.library < 0 && scope != ScopeAll && ! recentMode)
+        f.library = -2;      // a source with no library (Recientes): search them all
+    if (f.library == -2)
+        f.library = -1;
+    constexpr int limit = 5000;
+    // The search and the sorting go on a thread of their own (EXP-04 and NAV-01, 27-12-2026: with a large library each letter
+    // typed, and each step of the analysis, held the host's windows); a newer one makes it give up.
+    const int request = ++searchRequest;
+    searchNow->store (request);
+    const auto find = [library = catalogue.operator->(), f, order = orderNow(), asked = searchNow, request]
     {
-        auto f = filter;
-        // the errors are those of the library shown, as their button says (22-12-2026: with "todas", those of all)
-        f.library = scope == ScopeAll && ! (showingErrors && library >= 0) ? -1 : library;
-        if (scope == ScopeFolder && library >= 0 && folder != root)
-            f.folder = folder.getRelativePathFrom (root).replaceCharacter ('\\', '/');
-        else
-            f.folder.clear();
-        if (f.library < 0 && scope != ScopeAll && ! recentMode)
-            f.library = -2;      // a source with no library (Recientes): search them all
-        if (f.library == -2)
-            f.library = -1;
-        constexpr int limit = 5000;
-        for (auto& e : catalogue->query (f, limit))
+        std::vector<Row> found;
+        for (auto& e : library->query (f, limit, [&] { return asked->load() != request; }))
         {
             Row r;
             r.file = juce::File (e.path);
             r.known = true;
             r.entry = std::move (e);
-            rows.push_back (std::move (r));
+            found.push_back (std::move (r));
         }
-        sortRows();
-        countTags();
-        pathLabel.setText (showingErrors ? u8 ("Archivos que no se pudieron analizar")
-                                         : (scope == ScopeAll ? u8 ("Todas las bibliotecas")
-                                                              : scope == ScopeLibrary || folder == root ? (currentSource >= 0 ? sources[(size_t) currentSource].name : juce::String())
-                                                                                                         : folder.getRelativePathFrom (root.getParentDirectory())),
-                           juce::dontSendNotification);
-        status.setText (juce::String ((int) rows.size()) + ((int) rows.size() >= limit ? u8 (" (los primeros)") : juce::String()) + u8 (" encontrados"),
-                        juce::dontSendNotification);
+        sortRows (found, order, *library);
+        return found;
+    };
+    if (now)
+    {
+        showSearch (find(), limit);
+        return;
     }
+    if (! rowsAreResults)           // (what was there is not what is asked for; the results of the search before stay meanwhile)
+        status.setText (u8 ("Buscando..."), juce::dontSendNotification);
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    searchRunning = true;
+    pool.addJob ([self, find, asked = searchNow, request, limit]
+    {
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto found = std::make_shared<std::vector<Row>> (asked->load() == request ? find() : std::vector<Row>());
+        const auto took = juce::Time::getMillisecondCounterHiRes() - t0;
+        juce::MessageManager::callAsync ([self, found, asked, request, took, limit]
+        {
+            if (self == nullptr)
+                return;
+            if (request == self->searchRequest)
+                self->searchRunning = false;
+            if (asked->load() != request)
+                return;
+            self->searchMs = took;
+            self->showSearch (std::move (*found), limit);
+        });
+    });
+}
+
+void SampleBrowser::showSearch (std::vector<Row> found, int limit)
+{
+    rows = std::move (found);
+    folderListed = juce::File();
+    rowsAreResults = true;
+    countTags();
+    pathLabel.setText (showingErrors ? u8 ("Archivos que no se pudieron analizar")
+                                     : (scope == ScopeAll ? u8 ("Todas las bibliotecas")
+                                                          : scope == ScopeLibrary || folder == root ? (currentSource >= 0 ? sources[(size_t) currentSource].name : juce::String())
+                                                                                                     : folder.getRelativePathFrom (root.getParentDirectory())),
+                       juce::dontSendNotification);
+    status.setText (juce::String ((int) rows.size()) + ((int) rows.size() >= limit ? u8 (" (los primeros)") : juce::String()) + u8 (" encontrados"),
+                    juce::dontSendNotification);
     upButton.setEnabled (! recentMode && folder != root);
+    showRows();
+}
+
+// What is in the folder open, from its disk.
+void SampleBrowser::listFolder()
+{
+    struct Listing { juce::Array<juce::File> folders, files; };
+    auto listing = std::make_shared<Listing>();
+    const int request = ++folderRequest;
+    askDisk (folder, [listing, where = folder]
+    {
+        listing->folders = where.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles, false);
+        for (const auto& f : where.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false))
+            if (! f.getFileName().startsWith ("._") && SampleAnalysis::isAudioFile (f))
+                listing->files.add (f);
+    },
+    [this, listing, request]
+    {
+        if (request == folderRequest && ! searching() && ! recentMode)
+            showFolder (listing->folders, listing->files);
+    });
+    if (folderShown != request && folderListed != folder)       // it has not answered yet (read again, what it had stays meanwhile)
+    {
+        rows.clear();
+        rowsAreResults = false;
+        pathLabel.setText (folder.getRelativePathFrom (root.getParentDirectory()), juce::dontSendNotification);
+        status.setText (u8 ("Leyendo la carpeta..."), juce::dontSendNotification);
+        upButton.setEnabled (folder != root);
+        showRows();
+    }
+}
+
+void SampleBrowser::showFolder (const juce::Array<juce::File>& folders, const juce::Array<juce::File>& files)
+{
+    folderShown = folderRequest;
+    folderListed = folder;
+    rows.clear();
+    rowsAreResults = false;
+    for (const auto& d : folders)
+        rows.push_back ({ d, true });
+    std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.file.getFileName().compareNatural (b.file.getFileName()) < 0; });
+    for (const auto& f : files)
+        rows.push_back ({ f, false });
+    sortRows (rows, orderNow(), *catalogue);
+    pathLabel.setText (folder.getRelativePathFrom (root.getParentDirectory()), juce::dontSendNotification);
+    status.setText (juce::String (files.size()) + u8 (" archivos de audio"), juce::dontSendNotification);
+    upButton.setEnabled (folder != root);
+    fillKnown();
+    showRows();
+}
+
+// The selection stays on its file, wherever it falls now, or on none; nothing is heard for it (EXP-07, 27-12-2026: a file that moved
+// in the list, with the analysis going on, played by itself, also with the browser closed).
+void SampleBrowser::showRows()
+{
+    const juce::ScopedValueSetter<bool> set (refreshing, true);
     fileList.updateContent();
-    // the selection follows the file it was on
     int again = -1;
     for (int i = 0; i < (int) rows.size() && again < 0; ++i)
         if (! rows[(size_t) i].folder && rows[(size_t) i].file.getFullPathName() == selectedPath)
             again = i;
     if (again >= 0)
-        fileList.selectRow (again, false, true);
+        fileList.selectRow (again, true, true);
     else
         fileList.deselectAllRows();
+    fileList.repaint();
     repaint();
 }
 
-// What the catalogue knows of the rows of a folder (or of the recent files).
-void SampleBrowser::fillKnown()
+// What the catalogue knows of the rows of a folder (or of the recent files), looked up on the search's thread; it comes in a moment.
+void SampleBrowser::fillKnown (bool now)
 {
-    // a folder of a library: its entries at once (one pass, by path); the recent files: each looked up
-    const int library = libraryOfSource (currentSource);
-    if (! recentMode && library >= 0 && folder.isDirectory())
+    if (knownRunning && ! now)
     {
-        const auto rel = folder == root ? juce::String() : folder.getRelativePathFrom (root).replaceCharacter ('\\', '/');
-        const auto known = catalogue->inFolder (library, rel);
+        knownAgain = true;
+        return;
+    }
+    const int library = libraryOfSource (currentSource);
+    const bool ofFolder = ! recentMode && library >= 0;
+    const auto rel = ofFolder && folder != root ? folder.getRelativePathFrom (root).replaceCharacter ('\\', '/') : juce::String();
+    juce::StringArray paths;
+    if (! ofFolder)
+        for (const auto& r : rows)
+            if (! r.folder)
+                paths.add (r.file.getFullPathName());
+    const auto look = [c = catalogue.operator->(), ofFolder, library, rel, paths]
+    {
+        return ofFolder ? c->inFolder (library, rel) : c->findAll (paths);
+    };
+    const auto put = [this] (const std::map<juce::String, Catalog::Entry>& known)
+    {
+        if (rowsAreResults)
+            return;
+        bool any = false;
         for (auto& r : rows)
             if (! r.folder)
             {
                 const auto it = known.find (r.file.getFullPathName());
+                any = any || r.known != (it != known.end());
                 r.known = it != known.end();
                 if (r.known)
                     r.entry = it->second;
             }
+        if (any && ! recentMode)            // (the recent ones stay in the order of their dates)
+            sortRows (rows, orderNow(), *catalogue);
+        countTags();
+        showRows();
+    };
+    if (now)
+    {
+        put (look());
         return;
     }
-    for (auto& r : rows)
-        if (! r.folder)
-            r.known = catalogue->find (r.file.getFullPathName(), r.entry);
+    const int request = ++knownRequest;
+    knownRunning = true;
+    juce::Component::SafePointer<SampleBrowser> self (this);
+    const auto key = std::make_pair (folder.getFullPathName(), recentMode);
+    pool.addJob ([self, look, put, request, key]
+    {
+        auto known = std::make_shared<std::map<juce::String, Catalog::Entry>> (look());
+        juce::MessageManager::callAsync ([self, known, put, request, key]
+        {
+            if (self == nullptr || request != self->knownRequest)
+                return;
+            self->knownRunning = false;
+            if (key == std::make_pair (self->folder.getFullPathName(), self->recentMode))
+                put (*known);
+            else
+                self->knownAgain = true;
+            if (std::exchange (self->knownAgain, false))
+                self->fillKnown();
+        });
+    });
 }
 
-void SampleBrowser::sortRows()
+void SampleBrowser::sortRows (std::vector<Row>& r, Order order, const Catalog::Catalogue& c)
 {
-    const auto key = [this] (const Row& r) -> juce::String { return cellText (r, sortColumn); };
-    const bool relevance = byRelevance && filter.text.isNotEmpty();
-    std::stable_sort (rows.begin(), rows.end(), [&] (const Row& a, const Row& b)
+    // (the text of each cell once, not at each comparison)
+    const bool byNumber = order.column == ColBpm || order.column == ColLength;
+    std::vector<juce::String> keys (r.size());
+    if (! byNumber)
+        for (size_t i = 0; i < r.size(); ++i)
+            keys[i] = cellText (r[i], order.column, c);
+    std::vector<size_t> at (r.size());
+    for (size_t i = 0; i < at.size(); ++i)
+        at[i] = i;
+    std::stable_sort (at.begin(), at.end(), [&] (size_t i, size_t j)
     {
+        const auto &a = r[i], &b = r[j];
         if (a.folder != b.folder)
             return a.folder;            // folders first
-        if (relevance && a.entry.relevance != b.entry.relevance)
+        if (order.relevance && a.entry.relevance != b.entry.relevance)
             return a.entry.relevance > b.entry.relevance;      // a word in the name before one only in the folders
-        if (sortColumn == ColBpm || sortColumn == ColLength)
+        if (byNumber)
         {
-            const double x = sortColumn == ColBpm ? a.entry.bpm : a.entry.seconds, y = sortColumn == ColBpm ? b.entry.bpm : b.entry.seconds;
+            const double x = order.column == ColBpm ? a.entry.bpm : a.entry.seconds, y = order.column == ColBpm ? b.entry.bpm : b.entry.seconds;
             if (x <= 0.0 || y <= 0.0)
                 return x > 0.0 && y <= 0.0;         // the unknown last
-            return sortForwards ? x < y : x > y;
+            return order.forwards ? x < y : x > y;
         }
-        const auto ka = key (a), kb = key (b);
-        if (ka.isEmpty() != kb.isEmpty())
-            return kb.isEmpty();
-        const int c = ka.compareNatural (kb);
-        return sortForwards ? c < 0 : c > 0;
+        if (keys[i].isEmpty() != keys[j].isEmpty())
+            return keys[j].isEmpty();
+        const int c = keys[i].compareNatural (keys[j]);
+        return order.forwards ? c < 0 : c > 0;
     });
+    std::vector<Row> out;
+    out.reserve (r.size());
+    for (const auto i : at)
+        out.push_back (std::move (r[i]));
+    r = std::move (out);
 }
 
 void SampleBrowser::sortOrderChanged (int column, bool forwards)
@@ -663,9 +895,10 @@ void SampleBrowser::sortOrderChanged (int column, bool forwards)
     sortColumn = column;
     sortForwards = forwards;
     byRelevance = false;
-    sortRows();
-    fileList.updateContent();
-    fileList.repaint();
+    if (searchRunning)              // (it would come in the order before)
+        refreshRows();
+    sortRows (rows, orderNow(), *catalogue);
+    showRows();                     // the selection stays on its file (EXP-18: it stayed on the row, that is, on another one)
 }
 
 // The newest audio files of every Splice folder (Live's downloads, the Splice app's): the last 100 brought in.
@@ -675,18 +908,21 @@ void SampleBrowser::startRecent()
     auto stop = cancel = std::make_shared<std::atomic<bool>> (false);
     std::vector<juce::File> roots = spliceRoots();
     recentMode = true;
+    folderListed = juce::File();
     rowsAreResults = false;
     rows.clear();
-    fileList.updateContent();
+    showRows();
     pathLabel.setText (u8 ("Recientes de Splice"), juce::dontSendNotification);
     status.setText (u8 ("Buscando los más recientes..."), juce::dontSendNotification);
     upButton.setEnabled (false);
     juce::Component::SafePointer<SampleBrowser> self (this);
-    pool.addJob ([self, stop, roots]
+    if (roots.empty())
+        roots.push_back ({});
+    disks->ask (roots.front(), [self, stop, roots]      // on its disk's thread: neither a search nor closing the window waits for it
     {
         std::vector<std::pair<juce::Time, juce::File>> all;
         for (const auto& r : roots)
-            for (const auto& entry : juce::RangedDirectoryIterator (r, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+            for (const auto& entry : juce::RangedDirectoryIterator (r, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles, juce::File::FollowSymlinks::noCycles))
             {
                 if (stop->load())
                     return;
@@ -703,10 +939,9 @@ void SampleBrowser::startRecent()
             self->rows.clear();
             for (const auto& [when, f] : all)
                 self->rows.push_back ({ f, false });
-            self->fillKnown();
             self->status.setText (juce::String ((int) all.size()) + u8 (" más recientes"), juce::dontSendNotification);
-            self->fileList.updateContent();
-            self->repaint();
+            self->showRows();
+            self->fillKnown();
         });
     });
 }
@@ -905,7 +1140,7 @@ void SampleBrowser::SourceModel::listBoxItemClicked (int row, const juce::MouseE
 }
 
 //==============================================================================
-juce::String SampleBrowser::cellText (const Row& r, int column) const
+juce::String SampleBrowser::cellText (const Row& r, int column, const Catalog::Catalogue& known)
 {
     if (column == ColName)
         return r.folder ? r.file.getFileName() : r.file.getFileNameWithoutExtension();
@@ -941,7 +1176,7 @@ juce::String SampleBrowser::cellText (const Row& r, int column) const
             if (e.error.isNotEmpty())
                 return e.error;
             juce::String lib;
-            const auto libs = catalogue->libraries();
+            const auto libs = known.libraries();
             if (e.library >= 0 && e.library < (int) libs.size())
                 lib = libs[(size_t) e.library].name;
             return lib + (e.folder.isNotEmpty() ? " / " + e.folder : juce::String());
@@ -1071,6 +1306,8 @@ void SampleBrowser::cellDoubleClicked (int row, int, const juce::MouseEvent&) { 
 void SampleBrowser::returnKeyPressed (int row) { activate (row); }
 void SampleBrowser::selectedRowsChanged (int row)     // the arrow keys hear each one
 {
+    if (refreshing)
+        return;
     selectedPath = row >= 0 && row < (int) rows.size() && ! rows[(size_t) row].folder ? rows[(size_t) row].file.getFullPathName() : juce::String();
     preview (row);
     repaint (cardArea);
@@ -1107,6 +1344,8 @@ bool SampleBrowser::keyPressed (const juce::KeyPress& key)
 
 void SampleBrowser::timerCallback()
 {
+    if (! isVisible())
+        return;
     if (searchCountdown > 0 && --searchCountdown == 0)
         refreshCountdown = 1;
     if (refreshCountdown > 0 && --refreshCountdown == 0)
@@ -1121,18 +1360,18 @@ void SampleBrowser::timerCallback()
 // The catalogue moved on (a library read, files analysed): the states, and what the rows know, a few times a second.
 void SampleBrowser::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    if (! isVisible())
+        return;
     sourceList.repaint();
     updateFilterButtons();
     if (searching())
     {
-        if (refreshCountdown == 0)
-            refreshCountdown = 15;          // half a second: the results again (a search fills in as the analysis goes)
+        // half a second, or three times what the last one took: the results again (a search fills in as the analysis goes)
+        if (refreshCountdown == 0 && ! searchRunning)
+            refreshCountdown = std::max (15, (int) (searchMs * 0.09));
     }
     else
-    {
         fillKnown();
-        fileList.repaint();
-    }
     repaint (cardArea);
 }
 

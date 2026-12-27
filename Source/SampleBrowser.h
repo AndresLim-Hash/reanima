@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "SampleLibrary.h"
+#include "DiskThreads.h"
 
 // A sample browser inside Reanima. Ableton cannot drop a sample from its Splice tab onto a third-party plug-in
 // (Splice and Ableton document it: only onto tracks, Simpler and Sampler), so the Splice samples are reached
@@ -30,6 +31,7 @@ public:
     // Where the folders come from (public for the tests).
     struct Source { juce::String name; juce::File folder; bool favourite = false, recent = false; };
     static std::vector<Source> liveSources (const juce::File& libraryCfg);
+    static std::vector<Source> liveFolders (const juce::File& libraryCfg);      // the same, without asking whether they are there
     static juce::File newestLiveLibraryCfg();
     // Every folder the browser knows (Live's, Splice's, the ones added): where a preset's missing sample is looked for.
     static std::vector<juce::File> libraryFolders();
@@ -40,7 +42,8 @@ public:
 
     // For the tests: the filters as they are set, and the rows shown.
     Catalog::Filter& filterForTests() noexcept { return filter; }
-    void applyFiltersForTests() { refreshRows(); }
+    void applyFiltersForTests() { refreshRows (true); }
+    void searchForTests() { refreshRows(); }            // as the window does: the rows come later
     Catalog::Catalogue& catalogueForTests() noexcept { return *catalogue; }
 
 private:
@@ -70,12 +73,23 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     void rebuildSources();
+    void buildSources();            // with the folders that have answered
     void showSourceMenu (int index);
     void addFavourite();
     void startRecent();
-    void refreshRows();             // the rows again: the folder (with what the catalogue knows) or the filters' results
-    void sortRows();
-    void fillKnown();
+    // now: the search is waited for (the tests); else its rows come when they are ready, and the old ones stay until then
+    void refreshRows (bool now = false);             // the rows again: the folder (with what the catalogue knows) or the filters' results
+    struct Order { int column = ColName; bool forwards = true, relevance = false; };
+    static void sortRows (std::vector<Row>& r, Order order, const Catalog::Catalogue& c);
+    Order orderNow() const { return { sortColumn, sortForwards, byRelevance && filter.text.isNotEmpty() }; }
+    void showRows();                // the list again after `rows` changed: the selection follows its file, and nothing is heard
+    void showSearch (std::vector<Row> found, int limit);
+    void showFolder (const juce::Array<juce::File>& folders, const juce::Array<juce::File>& files);
+    void listFolder();
+    void fillKnown (bool now = false);
+    // A question for a disk: `question` off this thread (it must not touch the window), then `answer` on it. Waited for up to
+    // `ms` here, so that with a disk that answers all is as if it had been asked here.
+    void askDisk (const juce::File& where, std::function<void()> question, std::function<void()> answer, int ms = 150);
     void activate (int row);
     void preview (int row);
     void loadRow (int row);
@@ -85,12 +99,22 @@ private:
     void updateFilterButtons();
     void clearFilters();
     int libraryOfSource (int index) const;
-    juce::String cellText (const Row& r, int column) const;
+    static juce::String cellText (const Row& r, int column, const Catalog::Catalogue& c);
+    juce::String cellText (const Row& r, int column) const { return cellText (r, column, *catalogue); }
     void paintCard (juce::Graphics& g, juce::Rectangle<int> area);
     bool searching() const;
 
     ReanimaProcessor& proc;
     juce::SharedResourcePointer<Catalog::Catalogue> catalogue;
+    juce::SharedResourcePointer<DiskThreads> disks;
+    std::map<juce::String, bool> thereNow;      // the folders asked for that have answered, and what
+    juce::StringArray notAnswered;              // and those that have not
+    juce::File folderListed;                    // the one the rows are of
+    int folderRequest = 0, folderShown = 0, searchRequest = 0, knownRequest = 0;
+    std::shared_ptr<std::atomic<int>> searchNow = std::make_shared<std::atomic<int>> (0);      // the last one asked for: the others give up
+    bool searchRunning = false, knownRunning = false, knownAgain = false;
+    double searchMs = 0.0;                      // what the last search took: they are repeated the less the longer they are
+    bool refreshing = false;                    // the rows are being changed: a selection that moves with them is not the user's
     juce::ListBox sourceList { "fuentes" };
     juce::TableListBox fileList { "archivos" };
     struct SourceModel : juce::ListBoxModel

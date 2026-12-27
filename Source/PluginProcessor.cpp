@@ -2820,8 +2820,7 @@ void ReanimaProcessor::fixKey (const KeyDetect::Estimate& e)
 bool ReanimaProcessor::previewFile (const juce::File& file)
 {
     delete previewTrash.exchange (nullptr, std::memory_order_acq_rel);     // the clip the audio thread let go of
-    if (! file.existsAsFile())
-        return false;
+    // (whether it is there is asked by the one that reads it, not here: a network drive may take long to say, EXP-06)
     const int id = ++previewRequest;
     previewStop.store (true, std::memory_order_release);        // what plays fades out at once; the new one follows
     ++previewDecoding;
@@ -2863,7 +2862,11 @@ void ReanimaProcessor::mixPreview (juce::AudioBuffer<float>& buffer) noexcept
     // each new clip): with the trash still full, putting the old one there lost the clip already in it (never freed).
     // Until then the new one waits in its mail for a block.
     PreviewClip* fresh = nullptr;
-    if (previewMail.load (std::memory_order_acquire) != nullptr
+    // One that sounds goes out first, in its 5 ms, and the new one follows in the next block (EXP-14, 27-12-2026: read before the
+    // next block, it cut the other at once).
+    const bool waiting = previewMail.load (std::memory_order_acquire) != nullptr;
+    const bool sounding = previewPlaying != nullptr && previewGain > 0.0f && (int) previewPos + 1 < previewPlaying->audio.getNumSamples();
+    if (waiting && ! sounding
         && (previewPlaying == nullptr || previewTrash.load (std::memory_order_acquire) == nullptr))
         fresh = previewMail.exchange (nullptr, std::memory_order_acq_rel);
     if (fresh != nullptr)
@@ -2884,7 +2887,7 @@ void ReanimaProcessor::mixPreview (juce::AudioBuffer<float>& buffer) noexcept
     const int length = a.getNumSamples();
     const double step = previewPlaying->rate / std::max (1.0, getSampleRate());
     const float fade = 1.0f / (float) std::max (1.0, 0.005 * getSampleRate());
-    const bool stopping = previewStop.load (std::memory_order_acquire);
+    const bool stopping = waiting || previewStop.load (std::memory_order_acquire);
     const float volume = previewVolume.load (std::memory_order_relaxed);
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getWritePointer (1);

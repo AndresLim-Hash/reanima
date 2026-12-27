@@ -273,6 +273,7 @@ public:
     // The file is read on a thread of its own (30-11-2026: up to 15 s were decoded on the message thread at each row
     // chosen); a request made after it, or stopPreview, makes it come to nothing. True if the file exists.
     bool previewFile (const juce::File& file);
+    std::shared_ptr<void> browserKeeps;     // the catalogue and the disks' threads, from the first time the browser opens (see it)
     void stopPreview() noexcept { ++previewRequest; previewStop.store (true, std::memory_order_release); }
     bool isPreviewDecoding() const noexcept { return previewDecoding.load() > 0; }
     bool isPreviewing() const noexcept { return previewOn.load (std::memory_order_acquire); }

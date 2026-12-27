@@ -782,8 +782,7 @@ void PresetBar::sampleMissing (const juce::File& preset, const ReanimaProcessor:
 void PresetBar::searchSample (const juce::File& preset, const ReanimaProcessor::PresetLoad& found)
 {
     auto roots = SampleBrowser::libraryFolders();
-    if (found.samplePath.getParentDirectory().isDirectory())
-        roots.insert (roots.begin(), found.samplePath.getParentDirectory());
+    roots.insert (roots.begin(), found.samplePath.getParentDirectory());        // (not there: nothing is found in it)
     const auto wanted = found.samplePath.getFileName();
     if (searchStop != nullptr)
         searchStop->store (true);           // a search before this one
@@ -795,8 +794,10 @@ void PresetBar::searchSample (const juce::File& preset, const ReanimaProcessor::
         juce::File hit;
         for (const auto& root : roots)
         {
+            if (! root.isDirectory())
+                continue;
             // (every file, not only those of that name: so that a closing window stops it at once)
-            for (const auto& entry : juce::RangedDirectoryIterator (root, true, "*", juce::File::findFiles))
+            for (const auto& entry : juce::RangedDirectoryIterator (root, true, "*", juce::File::findFiles, juce::File::FollowSymlinks::noCycles))
             {
                 if (stop->load())
                     return;

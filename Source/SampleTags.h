@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
 #include <bitset>
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -69,6 +70,9 @@ public:
 private:
     struct Change { Set add, remove; };
     juce::String keyOf (const Catalog::Entry& e) const;
+    // The file is every Reanima's on this computer: a change is made on what it says now, with nobody else writing (EXP-08,
+    // 27-12-2026: each program wrote the whole file from what it had read when it started, and the others' corrections were lost)
+    void change (const std::function<void()>& make);
     void load();
     void save() const;
     juce::File file;

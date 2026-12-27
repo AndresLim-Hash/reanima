@@ -2087,7 +2087,39 @@ const std::vector<Case>& cases()
               search[k] = q[4]; look[k] = l[4];
               if (c.totalFiles() < sizes[k]) { check (false, "EXP-04: (no ha leido la biblioteca entera)", juce::String (c.totalFiles())); return; }
           }
-          check (search[1] < 50.0, "EXP-04: buscar no detiene las ventanas mas de 50 ms", "una busqueda: " + juce::String (search[0], 1) + " ms con 2000 archivos, " + juce::String (search[1], 1) + " ms con 16000");
+          // the browser itself, with the whole library being analysed: what each letter typed holds the thread of the windows
+          PresetBar::settingsFile().setValue ("browserFavourites", folder.getChildFile ("grande_16000").getFullPathName());
+          double held = 0.0;
+          int rowsShown = 0;
+          {
+              Rig r;
+              SampleBrowser browser (r.proc);
+              browser.setBounds (0, 0, 1100, 640);
+              browser.setVisible (false);
+              browser.setVisible (true);
+              const auto t0 = juce::Time::getMillisecondCounter();
+              while (browser.catalogueForTests().totalFiles() < 16000 && juce::Time::getMillisecondCounter() - t0 < 120000u) messages (50);
+              messages (1000);
+              std::vector<double> worst;
+              for (const char* text : { "s", "si", "sin", "sint", "sinte", "sintet", "sinteti", "sintetic", "sintetico" })
+              {
+                  browser.filterForTests().text = text;
+                  const double a = juce::Time::getMillisecondCounterHiRes();
+                  browser.searchForTests();
+                  double longest = juce::Time::getMillisecondCounterHiRes() - a;
+                  for (int i = 0; i < 60; ++i)
+                  {
+                      const double b = juce::Time::getMillisecondCounterHiRes();
+                      messages (5);
+                      longest = std::max (longest, juce::Time::getMillisecondCounterHiRes() - b - 5.0);
+                  }
+                  worst.push_back (longest);
+              }
+              std::sort (worst.begin(), worst.end());
+              held = worst[worst.size() / 2];
+              rowsShown = browser.entryCount();
+          }
+          check (held < 50.0 && rowsShown == 5000, "EXP-04: buscar no detiene las ventanas mas de 50 ms", "en la ventana del Explorador, " + juce::String (held, 1) + " ms y " + juce::String (rowsShown) + " filas; una busqueda: " + juce::String (search[0], 1) + " ms con 2000 archivos, " + juce::String (search[1], 1) + " ms con 16000");
           check (look[1] < 50.0, "EXP-05: consultar los 100 archivos a la vista no detiene las ventanas mas de 50 ms", juce::String (look[0], 1) + " ms con 2000 archivos, " + juce::String (look[1], 1) + " ms con 16000");
       } },
     { "EXP-10", []
