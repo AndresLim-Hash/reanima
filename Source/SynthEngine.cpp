@@ -2778,6 +2778,7 @@ private:
     struct Lane
     {
         double pos = 0, transPos = 0, step = 1;
+        double wentBack = 0.0;                  // how far Bucle has taken pos back so far (Fundido de entrada goes on, MOT1-03)
         int seg = SegAttack;
         bool done = false;
         float offset = 0, gainL = 1, gainR = 1;
@@ -3262,19 +3263,24 @@ private:
     {
         bool on = false, looping = false, cut = false;
         double from = 0.0, end = 0.0, fadeIn = 0.0, fadeOut = 0.0, loopA = 0.0, loopB = 0.0;
-        float gain (double pos) const noexcept
+        // wentBack: how far the loop has taken pos back: the fade-in is the note's, once (27-12-2026: it came back at every turn)
+        float gain (double pos, double wentBack) const noexcept
         {
             double g = 1.0;
-            if (fadeIn > 0.0 && pos < from + fadeIn)
-                g *= std::max (0.0, (pos - from) / fadeIn);
+            if (fadeIn > 0.0 && pos + wentBack < from + fadeIn)
+                g *= std::max (0.0, (pos + wentBack - from) / fadeIn);
             if (cut)
                 g *= juce::jlimit (0.0, 1.0, (end - pos) / fadeOut);
             return (float) g;
         }
-        void wrap (double& pos) const noexcept
+        void wrap (double& pos, double& wentBack) const noexcept
         {
             if (looping && pos >= loopB)
+            {
+                const double before = pos;
                 pos = loopA + std::fmod (pos - loopA, loopB - loopA);
+                wentBack += before - pos;
+            }
         }
     };
     EditPlan editPlan (const SampleData& s, const ParamSnapshot& p) const noexcept
@@ -3811,7 +3817,6 @@ private:
                     }
                 }
             };
-            const double from = s.startPosition (p[P::StartPos]);
 
             for (int i = 0; i < num; ++i)
             {
@@ -3848,8 +3853,8 @@ private:
                     }
 
                     float fade = 1.0f;
-                    if (fadeIn > 0.0 && ln.pos < from + fadeIn)
-                        fade *= (float) std::max (0.0, (ln.pos - from) / fadeIn);
+                    if (fadeIn > 0.0 && ln.pos + ln.wentBack < mechStart + fadeIn)
+                        fade *= (float) std::max (0.0, (ln.pos + ln.wentBack - mechStart) / fadeIn);
                     if (fadeOut > 0.0 && ! sampleLooping && ln.pos > end - fadeOut)
                         fade *= (float) std::max (0.0, (end - ln.pos) / fadeOut);
                     // X07's candidate (off): with Warp the grains still sound at the end; 60 ms of fade, not a cut
@@ -3931,7 +3936,10 @@ private:
 
                 ln.pos += warping ? timeStep : ln.step;
                 if (sampleLooping && ln.pos >= sampleLoopEnd)
+                {
                     ln.pos -= loopLength;
+                    ln.wentBack += loopLength;
+                }
                 ln.bedPos += warping ? timeStep : bedStep;
                 if (ln.bedPos >= (double) bedLen)
                     ln.bedPos = turnedBack (ln.bedPos, (double) bedLen);
@@ -4165,7 +4173,7 @@ private:
                 // Position and entry into the sustain source.
                 advanceWarped (ln, s, kA, kD, wp);
                 if (edit.looping)
-                    edit.wrap (ln.pos);
+                    edit.wrap (ln.pos, ln.wentBack);
                 if (ln.seg != SegSustain && ln.seg != SegAttack && hasSource && ln.pos >= entry)
                 {
                     ln.seg = SegSustain;
@@ -4194,8 +4202,8 @@ private:
                 {
                     // Held on the sustain source (Sostenido), the note no longer reads the file: Fin is behind it.
                     const bool onSource = hold && ln.seg == SegSustain;
-                    const float target = onSource ? (edit.fadeIn > 0.0 ? EditPlan { true, false, false, edit.from, 0.0, edit.fadeIn }.gain (ln.pos) : 1.0f)
-                                                  : edit.gain (ln.pos);
+                    const float target = onSource ? (edit.fadeIn > 0.0 ? EditPlan { true, false, false, edit.from, 0.0, edit.fadeIn }.gain (ln.pos, ln.wentBack) : 1.0f)
+                                                  : edit.gain (ln.pos, ln.wentBack);
                     // a step (a line moved while the note plays) is spread over 3 ms; the fades themselves are slower
                     if (ln.editGain < 0.0f)
                         ln.editGain = target;
@@ -4480,7 +4488,7 @@ private:
                 if (edit.looping)
                 {
                     const double there = ln.pos;
-                    edit.wrap (ln.pos);
+                    edit.wrap (ln.pos, ln.wentBack);
                     jumped = ln.pos != there;
                 }
                 if (ln.seg != SegSustain && ln.seg != SegAttack && hasSource && ln.pos >= entry)
@@ -4512,8 +4520,8 @@ private:
                 if (edit.on)
                 {
                     const bool onSource = hold && ln.seg == SegSustain;
-                    const float target = onSource ? (edit.fadeIn > 0.0 ? EditPlan { true, false, false, edit.from, 0.0, edit.fadeIn }.gain (ln.pos) : 1.0f)
-                                                  : edit.gain (ln.pos);
+                    const float target = onSource ? (edit.fadeIn > 0.0 ? EditPlan { true, false, false, edit.from, 0.0, edit.fadeIn }.gain (ln.pos, ln.wentBack) : 1.0f)
+                                                  : edit.gain (ln.pos, ln.wentBack);
                     if (ln.editGain < 0.0f)
                         ln.editGain = target;
                     ln.editGain += juce::jlimit (-editSlew, editSlew, target - ln.editGain);
@@ -4675,7 +4683,7 @@ private:
             std::fill (laneR.begin(), laneR.begin() + num, 0.0f);
 
             // Advance the position over the block (holds at the sustain point in Sostenido).
-            const double posBefore = ln.pos;
+            const double posBefore = ln.pos, backBefore = ln.wentBack;
             const bool atHold = hold && ! edit.looping && ln.pos >= holdAt && ln.seg != SegAttack;
             if (atHold)
             {
@@ -4688,7 +4696,7 @@ private:
                 {
                     advanceWarped (ln, s, kA, kD, wp);
                     if (edit.looping)
-                        edit.wrap (ln.pos);
+                        edit.wrap (ln.pos, ln.wentBack);
                 }
             }
 
@@ -4905,7 +4913,7 @@ private:
             }
 
             // EDICIÓN's gain over the block (see EditPlan): from where the lane was to where it is.
-            const float g0 = edit.on ? edit.gain (posBefore) : 1.0f, g1 = edit.on ? edit.gain (ln.pos) : 1.0f;
+            const float g0 = edit.on ? edit.gain (posBefore, backBefore) : 1.0f, g1 = edit.on ? edit.gain (ln.pos, ln.wentBack) : 1.0f;
             if (ln.editGain < 0.0f || ! edit.on)
                 ln.editGain = edit.on ? g0 : 1.0f;      // a line moved later fades from where the note is (1)
 
