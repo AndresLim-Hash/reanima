@@ -907,10 +907,21 @@ void Catalogue::notice (bool now)
 void Catalogue::decorate (Entry& e) const
 {
     const auto key = e.path + "|" + juce::String ((int) e.stage) + "|" + juce::String ((int) e.metaOneShot);
-    auto it = autoTagCache.find (key);
-    if (it == autoTagCache.end())
-        it = autoTagCache.emplace (key, Tags::automatic (e)).first;
-    e.autoTags = it->second;
+    bool known = false;
+    {
+        const juce::ScopedLock sl (tagCacheLock);
+        if (const auto it = autoTagCache.find (key); it != autoTagCache.end())
+        {
+            e.autoTags = it->second;
+            known = true;
+        }
+    }
+    if (! known)
+    {
+        e.autoTags = Tags::automatic (e);
+        const juce::ScopedLock sl (tagCacheLock);
+        autoTagCache.emplace (key, e.autoTags);
+    }
     e.tags = user->apply (e, e.autoTags);
     e.tagsEdited = user->edited (e);
     // The family: what the tags say (whole words, category folders); the old reading of the name (a word inside
@@ -956,16 +967,22 @@ std::vector<Entry> Catalogue::query (const Filter& f, int limit, const std::func
         {
         if (stop && stop())
             return out;
-        const juce::ScopedLock sl (lock);
-        const auto& list = entries[(size_t) l];
-        if (at >= list.size())
-            break;
-        for (const auto to = std::min (list.size(), at + 256); at < to; ++at)
+        // Under the lock the piece is copied and no more: looked through there too, the lock was taken again as soon as it was
+        // let go, and the thread of the windows waited for the whole search (EXP-04, 27-12-2026).
+        std::vector<Entry> piece;
         {
-            const auto& stored = list[at];
-            if (f.library >= 0 && f.folder.isNotEmpty() && stored.folder != f.folder && ! stored.folder.startsWith (f.folder + "/"))
+            const juce::ScopedLock sl (lock);
+            const auto& list = entries[(size_t) l];
+            if (at >= list.size())
+                break;
+            const auto to = std::min (list.size(), at + 256);
+            piece.assign (list.begin() + (std::ptrdiff_t) at, list.begin() + (std::ptrdiff_t) to);
+            at = to;
+        }
+        for (auto& e : piece)
+        {
+            if (f.library >= 0 && f.folder.isNotEmpty() && e.folder != f.folder && ! e.folder.startsWith (f.folder + "/"))
                 continue;
-            Entry e = stored;
             decorate (e);
             if ((e.tags & f.tags) != f.tags)
                 continue;
@@ -1030,17 +1047,22 @@ std::map<juce::String, Entry> Catalogue::inFolder (int library, const juce::Stri
     std::map<juce::String, Entry> out;
     for (size_t at = 0;;)               // (a piece at a time, as query)
     {
-        const juce::ScopedLock sl (lock);
-        if (library < 0 || library >= (int) entries.size() || at >= entries[(size_t) library].size())
-            return out;
-        const auto& list = entries[(size_t) library];
-        for (const auto to = std::min (list.size(), at + 512); at < to; ++at)
-            if (list[at].folder == folder)
-            {
-                auto copy = list[at];
-                decorate (copy);
-                out.emplace (copy.path, std::move (copy));
-            }
+        std::vector<Entry> piece;
+        {
+            const juce::ScopedLock sl (lock);
+            if (library < 0 || library >= (int) entries.size() || at >= entries[(size_t) library].size())
+                return out;
+            const auto& list = entries[(size_t) library];
+            for (const auto to = std::min (list.size(), at + 512); at < to; ++at)
+                if (list[at].folder == folder)
+                    piece.push_back (list[at]);
+        }
+        for (auto& e : piece)
+        {
+            decorate (e);
+            const auto path = e.path;
+            out.emplace (path, std::move (e));
+        }
     }
 }
 
@@ -1053,20 +1075,27 @@ std::map<juce::String, Entry> Catalogue::findAll (const juce::StringArray& paths
     for (size_t l = 0; ! wanted.empty(); ++l)
         for (size_t at = 0;;)
         {
-            const juce::ScopedLock sl (lock);
-            if (l >= entries.size())
-                return out;
-            const auto& list = entries[l];
-            if (at >= list.size() || wanted.empty())
-                break;
-            for (const auto to = std::min (list.size(), at + 512); at < to; ++at)
-                if (const auto it = wanted.find (list[at].path); it != wanted.end())
-                {
-                    auto copy = list[at];
-                    decorate (copy);
-                    out.emplace (copy.path, std::move (copy));
-                    wanted.erase (it);
-                }
+            std::vector<Entry> piece;
+            {
+                const juce::ScopedLock sl (lock);
+                if (l >= entries.size())
+                    return out;
+                const auto& list = entries[l];
+                if (at >= list.size() || wanted.empty())
+                    break;
+                for (const auto to = std::min (list.size(), at + 512); at < to; ++at)
+                    if (const auto it = wanted.find (list[at].path); it != wanted.end())
+                    {
+                        piece.push_back (list[at]);
+                        wanted.erase (it);
+                    }
+            }
+            for (auto& e : piece)
+            {
+                decorate (e);
+                const auto path = e.path;
+                out.emplace (path, std::move (e));
+            }
         }
     return out;
 }

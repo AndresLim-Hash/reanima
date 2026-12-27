@@ -217,6 +217,7 @@ private:
     juce::AudioBuffer<float> scratch;               // the 30 s read for the analysis (the worker's own)
     std::atomic<juce::uint32> lastNotice { 0 };
     juce::SharedResourcePointer<Tags::UserTags> user;
-    mutable std::map<juce::String, Tags::Set> autoTagCache;    // by path and stage (under the lock)
+    mutable std::map<juce::String, Tags::Set> autoTagCache;    // by path and stage, under its own lock
+    juce::CriticalSection tagCacheLock;
 };
 }
