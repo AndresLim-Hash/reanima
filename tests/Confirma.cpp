@@ -527,6 +527,32 @@ const std::vector<Case>& cases()
           const auto s = r.proc.getSample();
           check (std::abs (s->sampleRate - rateA) < 1.0, "EST-05: Deshacer y cargar deprisa: el sample vuelve con su frecuencia", "era " + juce::String (rateA, 0) + " (el otro " + juce::String (rateB, 0) + "), vuelve \"" + s->name + "\" a " + juce::String (s->sampleRate, 0));
       } },
+    { "CAO-03P", []
+      {
+          // A project whose patterns (the step sequencer's, STEP FX's) bring numbers that are not numbers, played with every engine
+          for (int engine = 0; engine < 6; ++engine)
+              for (const char* bad : { "nan", "inf", "-inf" })
+              {
+                  Rig other; other.proc.loadSampleNow (sound ("saw")); other.wait(); other.set (P::Engine, (float) engine);
+                  other.set (P::ArpOn, 1.0f); other.set (P::ArpMode, 1.0f); other.set (P::StepFxOn, 1.0f); other.wait();
+                  juce::MemoryBlock state; other.proc.getStateInformation (state);
+                  auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+                  juce::String seq ("v1"), step;
+                  for (int l = 0; l < StepSeq::numLanes; ++l) { seq << ";16:"; for (int k = 0; k < StepSeq::maxSteps; ++k) seq << (k > 0 ? "," : "") << (l == (int) StepSeq::On && k % 4 != 3 ? "1" : bad); }
+                  const auto many = [&] { juce::StringArray a; for (int k = 0; k < StepFx::maxSteps; ++k) a.add (bad); return a.joinIntoString (" "); };
+                  for (int l = 0; l < StepFx::numLanes; ++l)
+                      step << (l > 0 ? "|" : "") << (1 + l * 2) % StepFx::numTargets << ",16,4," << bad << "," << bad << "," << bad << "," << bad << "," << bad << "," << bad << ":" << many() << ";" << many() << ";" << many();
+                  xml->setAttribute ("seqPattern", seq); xml->setAttribute ("stepFxPattern", step); xml->setAttribute ("droneCurve", many().replaceCharacter (' ', ','));
+                  state.reset(); juce::AudioProcessor::copyXmlToBinary (*xml, state);
+                  std::printf ("  motor %d con %s...\n", engine, bad); std::fflush (stdout);
+                  Rig r; r.proc.setPlayHead (&r.tempo); r.proc.setStateInformation (state.getData(), (int) state.getSize()); r.wait();
+                  const auto a = r.run (3.0, { { 0.05, on (1, 60) }, { 1.0, on (1, 72) }, { 2.0, off (1, 60) } });
+                  bool finite = true; for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < a.getNumSamples(); ++i) finite = finite && std::isfinite (a.getSample (ch, i));
+                  r.proc.setPlayHead (nullptr);
+                  check (finite && r.proc.nonFiniteBlocks.load() == 0, "CAO-03: patrones con «" + juce::String (bad) + "», motor " + juce::String (engine),
+                         "suena a " + juce::String (db (a, 0.1, 2.0, 48000.0), 1) + " dB, bloques callados por no ser numeros: " + juce::String (r.proc.nonFiniteBlocks.load()));
+              }
+      } },
     { "EST-06", []
       {
           // A project whose sample is not inside nor on disk, opened over an instance that has another sample; then saved.
@@ -1083,8 +1109,22 @@ const std::vector<Case>& cases()
           browser.applyFiltersForTests();
           messages (500);
           auto* label = dynamic_cast<juce::Label*> (find (browser, [&] (juce::Component& c) { auto* l = dynamic_cast<juce::Label*> (&c); return l != nullptr && l->getText() == "biblioteca_b"; }));
-          check (index < (int) browser.sources.size() && label == nullptr, "EXP-01: al volver a abrir el Explorador no usa una biblioteca que ya no esta",
-                 "usa la numero " + juce::String (index) + " de " + juce::String ((int) browser.sources.size()) + (label != nullptr ? "; muestra el nombre ya destruido" : ""));
+          // (27-12-2026: the row its own list shows as open; it was compared with the number noted before, which no version could pass)
+          auto* list = dynamic_cast<juce::ListBox*> (find (browser, [&] (juce::Component& c) { auto* l = dynamic_cast<juce::ListBox*> (&c); return l != nullptr && l->getListBoxModel() != nullptr && l->getListBoxModel()->getNumRows() == (int) browser.sources.size() + 1; }));
+          const int now = list != nullptr ? list->getSelectedRow() : -2;
+          check (now >= 0 && now < (int) browser.sources.size() && label == nullptr, "EXP-01: al volver a abrir el Explorador no usa una biblioteca que ya no esta",
+                 "usa la numero " + juce::String (now) + " (desde 0) de " + juce::String ((int) browser.sources.size()) + (label != nullptr ? "; muestra el nombre ya destruido" : ""));
+          // and one that is still there stays open wherever it falls in the list
+          const auto c = folder.getChildFile ("biblioteca_c"); c.createDirectory(); sound ("kick").copyFileTo (c.getChildFile ("golpe_c.wav"));
+          PresetBar::settingsFile().setValue ("browserFavourites", a.getFullPathName() + "|" + c.getFullPathName());
+          browser.setVisible (false); browser.setVisible (true);
+          int second = -1; for (int i = 0; i < (int) browser.sources.size(); ++i) if (browser.sources[(size_t) i].folder == c) second = i;
+          browser.openSource (second); browser.setVisible (false);
+          PresetBar::settingsFile().setValue ("browserFavourites", c.getFullPathName() + "|" + a.getFullPathName());
+          browser.setVisible (true); messages (300);
+          const int after = list != nullptr ? list->getSelectedRow() : -2;
+          check (second >= 0 && after >= 0 && after < (int) browser.sources.size() && browser.sources[(size_t) after].folder == c, "EXP-01: la carpeta abierta sigue siendo la misma si cambia de sitio en la lista",
+                 "estaba en la " + juce::String (second) + ", ahora en la " + juce::String (after));
       } },
     { "UI-05", []
       {
@@ -5429,6 +5469,13 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               const bool loaded = ! proc->isLoading();
               check (loaded, "EST-21: un proyecto con el sample danado (" + juce::String (text) + ") acaba de abrirse",
                      loaded ? "aviso: " + proc->takeLoadError() : juce::String ("sigue \"analizando\" a los 15 s"));
+              if (loaded)
+              {
+                  // saved again, it does not lose what the project brought
+                  juce::MemoryBlock once; proc->getStateInformation (once); auto kept = juce::AudioProcessor::getXmlFromBinary (once.getData(), (int) once.getSize());
+                  const auto inside = kept->getStringAttribute ("sampleAudio"), path = kept->getStringAttribute ("samplePath");
+                  check (inside == text && path == "Z:\\no\\existe.wav", "EST-21: guardado otra vez, conserva lo que traia (" + juce::String (text) + ")", "ruta " + path + ", audio dentro: " + juce::String (inside.length()) + " letras");
+              }
               std::atomic<bool> closed { false };
               std::thread watchdog ([&]
               {

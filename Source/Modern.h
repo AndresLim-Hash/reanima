@@ -433,7 +433,7 @@ bool trackPartials (SampleData& d, const std::vector<float>& mono, int windowSca
         for (const int id : active)
         {
             auto& t = tracks[(size_t) id];
-            const auto& was = t.points.back();
+            const auto was = t.points.back();                  // a copy (27-12-2026): the points added below move the list, and it was read after
             const float expected = was.bin + t.slope * (float) (t.missing + 1);
             const float room = std::max (3.0f, 0.012f * was.bin) * (1.0f + 0.25f * (float) t.missing);
             int best = -1;

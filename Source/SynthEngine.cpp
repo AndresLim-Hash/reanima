@@ -5926,6 +5926,11 @@ SynthEngine::SynthEngine()
 
 SynthEngine::~SynthEngine()
 {
+    stopWorker();
+}
+
+void SynthEngine::stopWorker()
+{
     if (droneWorker != nullptr)
         droneWorker->stopThread();        // waited for: a thread killed on its way out takes the host with it
 }

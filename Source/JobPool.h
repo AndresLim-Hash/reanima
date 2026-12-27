@@ -72,7 +72,11 @@ private:
                 wait (-1);
                 continue;
             }
-            job();
+            // 27-12-2026: a job that fails (no memory left, a damaged file) is over like any other. Nothing caught it: the thread
+            // was gone with `running` still set, finish() waited for ever, and so did the host taking the plugin out. What a job
+            // has to put back when it fails it puts back itself (juce::ScopeGuard); a load says so (runLoad).
+            try { job(); }
+            catch (...) {}
             job = nullptr;      // (what it holds goes before it counts as done)
             const juce::ScopedLock lock (guard);
             running = false;

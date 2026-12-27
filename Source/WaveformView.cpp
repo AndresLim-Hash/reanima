@@ -401,6 +401,19 @@ float WaveformView::param (int index) const
 void WaveformView::showSample (std::shared_ptr<const SampleData> data)
 {
     sample = std::move (data);
+    if (sample == nullptr && dragging >= 0)     // nothing left to drag (27-12-2026: going on closed the host)
+    {
+        if (dragging == HWindow)
+        {
+            if (auto* p = proc.apvts.getParameter (P::defs()[(size_t) P::LoopWinPos].id))
+                p->endChangeGesture();
+        }
+        else
+            setGesture (dragging, false);
+        dragging = dragSlice = -1;
+        sliceMoved = false;
+        frozenView = -1.0;
+    }
     overview.clear();
     zoom = 1.0f;
     viewFirst = 0.0;

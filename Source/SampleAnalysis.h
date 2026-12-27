@@ -392,6 +392,9 @@ void setSustainNoAntiphase (bool on) noexcept;
 // Reads an audio file (max 2 channels, max 2 minutes). Returns false on failure.
 // Samples that are not numbers (NaN, infinite), as silence.
 void onlyNumbers (juce::AudioBuffer<float>& audio) noexcept;
+// A sample rate the plug-in can work with. A damaged file can say anything (27-12-2026: at 100 Hz the analysis closed the host,
+// at 1 Hz it hung): out of here it is not opened.
+inline bool isUsableRate (double rate) noexcept { return rate >= 1000.0 && rate <= 1.0e6; }
 bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate);
 // A reader for a file, by its name and, if that fails, by its content: a FLAC saved as .wav (14-12-2026, Kick_04.wav
 // of the library) did not load, because the format was chosen only by the extension.

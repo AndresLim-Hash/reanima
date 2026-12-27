@@ -441,6 +441,7 @@ private:
     bool wantsModern() const { return paramPtrs[P::NewEngines]->load() > 0.5f; }
     void startLoad (Load load);
     static void runLoad (Load& load, const std::function<bool()>& giveUp = nullptr);
+    static void readAndAnalyse (Load& load, const std::function<bool()>& giveUp);
     void finishLoad (Load& load);
     void install (std::shared_ptr<SampleData> data, bool applyDetected, bool sameSound = false);
     void keepLingering();
@@ -553,6 +554,10 @@ private:
     void applySectionBypass (ParamSnapshot& p, int numSamples) noexcept;
 
     juce::SpinLock swapLock;
+    // What the engine builds on demand (LOOP's stretchers, the rack's effects, engine F) is built by prepareToPlay and by the timer
+    // of the message thread, and a host may prepare the plug-in on a thread of its own (an AU, on macOS): one at a time
+    // (27-12-2026). The audio thread never takes it.
+    juce::CriticalSection engineBuildLock;
     std::shared_ptr<const SampleData> pending;
     bool hasPending = false;
     bool pendingSameSound = false;                  // the same audio analysed further: notes are not cut

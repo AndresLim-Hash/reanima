@@ -369,6 +369,12 @@ std::vector<juce::File> SampleBrowser::libraryFolders()
 
 void SampleBrowser::rebuildSources()
 {
+    // The one open is the same folder afterwards, wherever it falls in the list, or none (27-12-2026: with one gone, its old
+    // place was read past the end of the list).
+    const bool wasOpen = currentSource >= 0 && currentSource < (int) sources.size();
+    const bool openRecent = wasOpen && sources[(size_t) currentSource].recent;
+    const auto openFolderWas = wasOpen ? sources[(size_t) currentSource].folder : juce::File();
+    currentSource = -1;
     sources.clear();
     for (const auto& s : liveSources (newestLiveLibraryCfg()))
         sources.push_back (s);
@@ -384,7 +390,12 @@ void SampleBrowser::rebuildSources()
     for (const auto& s : sources)
         if (! s.recent)
             catalogue->addLibrary (s.folder, s.name, ! s.favourite);
+    for (int i = 0; i < (int) sources.size() && wasOpen && currentSource < 0; ++i)
+        if (sources[(size_t) i].recent == openRecent && (openRecent || sources[(size_t) i].folder == openFolderWas))
+            currentSource = i;
     sourceList.updateContent();
+    if (currentSource >= 0)
+        sourceList.selectRow (currentSource, true, true);
     sourceList.repaint();
     latestButton.setEnabled (! spliceRoots().empty());
     // it opens on the newest of Splice when there is a Splice folder (what it is mostly for), else on the first source

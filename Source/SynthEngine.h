@@ -45,6 +45,8 @@ public:
     // Engine F's frames prepared on a worker thread (on by default since 30-11-2026); off: all on the audio thread, as
     // before (for A/B and null tests). Takes effect for engines prepared after it is set.
     static void setDroneThread (bool on) noexcept;
+    // Message thread, the audio stopped for good: engine F's worker ends (before what it reads is freed).
+    void stopWorker();
     static void setEvenDroneStages (bool on) noexcept;
     // true: engine A's Warp Tonos with the improvements of 29-11-2026 (B to F have them). For its A/B only, until approved.
     static void setTonesEngineA (bool on) noexcept;      // false: engine F's stages as before 29-11-2026 (A/B)

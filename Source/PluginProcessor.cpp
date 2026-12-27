@@ -127,6 +127,7 @@ ReanimaProcessor::~ReanimaProcessor()
     }
     masterReference.clear();        // a key estimate still on its way finds no processor
     stopTimer();
+    engine.stopWorker();            // engine F's thread reads the sample, and the slices of Trozo ONE SHOT, freed before the engine is (27-12-2026)
     // A Rubber Band render still running (seconds on a long loop) is told to give up and waited for here, while the
     // members it writes to still exist: left to the pool's own destructor it was cut after 5 s, or wrote into a
     // processor already half gone (removing the plugin while it rendered).
@@ -279,7 +280,10 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         row.fill (-1);
     for (auto& row : snapCount)
         row.fill (0);
-    engine.prepare (sampleRate);
+    {
+        const juce::ScopedLock lock (engineBuildLock);
+        engine.prepare (sampleRate);
+    }
     masterStage.prepare (sampleRate, std::max (64, samplesPerBlock));
     outputMeasure.prepare (sampleRate);
     tunerCapture.prepare (sampleRate);
@@ -298,8 +302,9 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     snapshot (p);
     secFilterGain = p[(size_t) P::SecFilterMod] > 0.5f ? 1.0f : 0.0f;
     secMatrixGain = p[(size_t) P::SecMatrix] > 0.5f ? 1.0f : 0.0f;
-    engine.settleFxSection (p);
     arpWasOn = p[(size_t) P::ArpOn] > 0.5f;
+    const juce::ScopedLock lock (engineBuildLock);
+    engine.settleFxSection (p);
     engine.prepareFx (p);
 }
 
@@ -367,7 +372,10 @@ void ReanimaProcessor::timerCallback()
     // Creates effect modules for newly chosen rack types (never on the audio thread).
     ParamSnapshot p;
     snapshot (p);
-    engine.prepareFx (p);
+    {
+        const juce::ScopedLock lock (engineBuildLock);
+        engine.prepareFx (p);
+    }
 
     finishDice();
     commitHistory();
@@ -498,8 +506,8 @@ void ReanimaProcessor::serviceRubber()
     rubberBusy = true;
     rubberPool.addJob ([this, data, tempo, pitch, start, length]
     {
+        const juce::ScopeGuard done { [this] { rubberBusy = false; } };
         delete rubberDone.exchange (makeRubberRender (data, start, length, tempo, pitch, &rubberCancel).release());
-        rubberBusy = false;
     });
 }
 
@@ -920,6 +928,7 @@ void ReanimaProcessor::serviceShots()
                     ++shotRunning;
                     shotPool.addJob ([this, job, data, slice, from, to, fadeMs, hold, allEngines, modern]
                     {
+                        const juce::ScopeGuard done { [this] { --shotRunning; triggerAsyncUpdate(); } };
                         if (shotJob.load() == job)
                         {
                             auto audio = sliceShotAudio (*data, from, to, fadeMs);
@@ -931,8 +940,6 @@ void ReanimaProcessor::serviceShots()
                                 shotInbox.push_back ({ job, slice, std::move (shot) });
                             }
                         }
-                        --shotRunning;
-                        triggerAsyncUpdate();
                     });
                     break;
                 }
@@ -2543,16 +2550,22 @@ juce::File ReanimaProcessor::writeSeqMidi (int bars) const
             const double tick = std::min (beats * ppqTicks, std::round ((at + meta.samplePosition) / samplesPerBeat * ppqTicks));
             if (msg.isNoteOn() && tick >= beats * ppqTicks)
                 continue;
-            track.addEvent (msg, tick);
+            // 27-12-2026: its time is the tick alone. The message brings its place in the block as its own time, and addEvent adds
+            // the two: the notes fell late, by up to half a step.
+            track.addEvent (msg.withTimeStamp (tick));
         }
     }
-    track.addEvent (juce::MidiMessage::endOfTrack(), beats * ppqTicks);
     track.sort();
     track.updateMatchedPairs();
-    // a note left without its end (cut by the clip's end) ends there
+    // A note left without its end (cut by the clip's end) ends there. Which ones they are is known before anything is added
+    // (27-12-2026: adding while looking, a note that began after the end added for it was found again and again: the host hung).
+    std::vector<int> open;
     for (int i = 0; i < track.getNumEvents(); ++i)
-        if (auto* e = track.getEventPointer (i); e->message.isNoteOn() && e->noteOffObject == nullptr)
-            track.addEvent (juce::MidiMessage::noteOff (1, e->message.getNoteNumber()), beats * ppqTicks - 1);
+        if (const auto* e = track.getEventPointer (i); e->message.isNoteOn() && e->noteOffObject == nullptr)
+            open.push_back (e->message.getNoteNumber());
+    for (const int note : open)
+        track.addEvent (juce::MidiMessage::noteOff (1, note), beats * ppqTicks);
+    track.addEvent (juce::MidiMessage::endOfTrack(), beats * ppqTicks);
     track.sort();
     track.updateMatchedPairs();
     juce::MidiFile file;
@@ -2587,6 +2600,7 @@ bool ReanimaProcessor::previewFile (const juce::File& file)
     ++previewDecoding;
     previewPool.addJob ([this, file, id]
     {
+        const juce::ScopeGuard done { [this] { --previewDecoding; } };
         const auto stale = [this, id] { return id != previewRequest.load(); };
         if (! stale())
         {
@@ -2612,7 +2626,6 @@ bool ReanimaProcessor::previewFile (const juce::File& file)
                 }
             }
         }
-        --previewDecoding;
     });
     return true;
 }
@@ -2938,11 +2951,28 @@ void ReanimaProcessor::startLoad (Load load)
 
 void ReanimaProcessor::runLoad (Load& load, const std::function<bool()>& giveUp)
 {
+    // 27-12-2026: whatever fails on the way (memory, above all) ends the load without a sample, and finishLoad says it. Before,
+    // the plugin stayed «analizando» for good.
+    try { readAndAnalyse (load, giveUp); }
+    catch (const std::exception&)
+    {
+        load.data = nullptr;
+        load.advice = {};
+    }
+}
+
+void ReanimaProcessor::readAndAnalyse (Load& load, const std::function<bool()>& giveUp)
+{
     if (load.audio == nullptr)
     {
         // A project brings its own copy; the file is only read when there is none (or it is damaged).
         auto audio = std::make_shared<juce::AudioBuffer<float>>();
-        const bool ok = (load.encoded.isNotEmpty() && decodeAudio (load.encoded, *audio, load.rate))
+        const auto ownCopy = [&]
+        {
+            try { return decodeAudio (load.encoded, *audio, load.rate); }
+            catch (const std::exception&) { return false; }
+        };
+        const bool ok = (load.encoded.isNotEmpty() && ownCopy())
                      || SampleAnalysis::loadFile (load.file, *audio, load.rate);
         load.encoded = {};
         if (! ok)
@@ -2966,9 +2996,10 @@ void ReanimaProcessor::finishLoad (Load& load)
         return;
 
     loading = false;
+    Arriving was;
     {
         const juce::ScopedLock lock (savedLock);
-        arriving = {};
+        was = std::exchange (arriving, {});
     }
 
     const Diagnostics::Operation operation ("Poner un sample");
@@ -3002,6 +3033,23 @@ void ReanimaProcessor::finishLoad (Load& load)
             {
                 wantedReverse = uiSample->reversed;
                 setParam (P::Reverse, uiSample->reversed ? 1.0f : 0.0f);
+            }
+        }
+        // A project (27-12-2026): it is left with no sample, and with what says which one it was: its path, and its own copy if it
+        // brought one that could not be read. The sample of the project open before stayed in its place, and saving this one kept
+        // that audio inside it, under the name of the one missing.
+        else if (! load.sameSound)
+        {
+            const auto file = sampleFile;
+            const bool wasEdited = edited, nameRoot = nameRootHint.load();
+            unloadSample();
+            sampleFile = file;
+            edited = wasEdited;
+            nameRootHint = nameRoot;
+            if (was.encoded.isNotEmpty() || was.audio != nullptr)
+            {
+                const juce::ScopedLock lock (savedLock);
+                arriving = std::move (was);
             }
         }
         sendChangeMessage();
@@ -3130,9 +3178,11 @@ void ReanimaProcessor::upgradeInBackground (const std::shared_ptr<SampleData>& a
         const SampleAnalysis::Turn turn (false, [&stop] { return stop->load(); });
         if (! turn.granted())
             return;
-        SampleAnalysis::cancelFlag = stop.get();
-        auto full = SampleAnalysis::analyse (*audio, rate, name, reverse, true, true, modern);
-        SampleAnalysis::cancelFlag = nullptr;
+        std::shared_ptr<SampleData> full;
+        {
+            const juce::ScopedValueSetter<const std::atomic<bool>*> flag (SampleAnalysis::cancelFlag, stop.get());
+            full = SampleAnalysis::analyse (*audio, rate, name, reverse, true, true, modern);
+        }
         const juce::ScopedLock lock (box->lock);
         if (box->owner != nullptr && box->forSample == forSample && full != nullptr)
         {
@@ -4118,13 +4168,17 @@ void ReanimaProcessor::writeSample (juce::ValueTree& state)
 bool ReanimaProcessor::decodeAudio (const juce::String& text, juce::AudioBuffer<float>& audio, double& rate)
 {
     const float scale = text.upToFirstOccurrenceOf (":", false, false).getFloatValue();
+    const auto packed = text.fromFirstOccurrenceOf (":", false, false);
+    // It begins with its size in bytes. One the text could not hold is damage, and that memory is not even asked for (27-12-2026).
+    const juce::int64 bytes = packed.upToFirstOccurrenceOf (".", false, false).getLargeIntValue();
     juce::MemoryBlock block;
-    if (scale <= 0.0f || ! block.fromBase64Encoding (text.fromFirstOccurrenceOf (":", false, false)))
+    if (! std::isfinite (scale) || scale <= 0.0f || bytes <= 0 || bytes > packed.length() || ! block.fromBase64Encoding (packed))
         return false;
 
     juce::FlacAudioFormat flac;
     std::unique_ptr<juce::AudioFormatReader> reader (flac.createReaderFor (new juce::MemoryInputStream (block, true), true));
-    if (reader == nullptr || reader->lengthInSamples <= 0)
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->lengthInSamples > std::numeric_limits<int>::max()
+        || ! SampleAnalysis::isUsableRate (reader->sampleRate))
         return false;
 
     const int channels = (int) std::min<unsigned> (2u, reader->numChannels);
@@ -5080,9 +5134,8 @@ void ReanimaProcessor::startNextDice()
     diceDone = false;
     dicePool.addJob ([this, job = diceRunning]
     {
+        const juce::ScopeGuard done { [this] { diceDone.store (true, std::memory_order_release); triggerAsyncUpdate(); } };
         workOutDice (*job);
-        diceDone.store (true, std::memory_order_release);
-        triggerAsyncUpdate();
     });
 }
 
@@ -5172,6 +5225,12 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     dropDice();
     auto state = juce::ValueTree::fromXml (*xml);
+    // A value that is not a number («nan», «inf»: a damaged file) goes back to where its control starts (27-12-2026). It reached
+    // the engines, as a place in the sample to read from, and closed the host.
+    for (auto child : state)
+        if (child.hasProperty ("value") && ! std::isfinite ((float) (double) child.getProperty ("value")))
+            if (const auto* param = apvts.getParameter (child.getProperty ("id").toString()))
+                child.setProperty ("value", param->convertFrom0to1 (param->getDefaultValue()), nullptr);
     const int version = state.getProperty ("stateVersion", 1);
 
     // The sample comes with the state; the parameters do not need to carry it.
@@ -5230,7 +5289,10 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     const auto curve = juce::StringArray::fromTokens (state.getProperty ("droneCurve").toString(), ",", "");
     for (int i = 0; i < Drone::curvePoints; ++i)
-        setDroneCurve (i, i < curve.size() ? curve[i].getFloatValue() : 0.0f);
+    {
+        const float db = i < curve.size() ? curve[i].getFloatValue() : 0.0f;
+        setDroneCurve (i, std::isfinite (db) ? db : 0.0f);
+    }
 
     // A project opened is where Deshacer starts, with or without a sample: before, one without kept the history of what
     // was there, and a knob moved just before (its step still open) took the whole project into that step (08-12-2026).

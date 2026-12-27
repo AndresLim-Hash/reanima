@@ -592,8 +592,10 @@ void Mechanism::playSample (bool down, float amount, const SampleData& s, const 
     p = Player {};
     p.active = true;
     p.fromSample = true;
-    p.pos = note.startPos;
-    p.end = std::min ((double) s.length - 1.0, note.startPos + 0.08 * s.sampleRate);
+    // Never before the file (27-12-2026): the first slice of a loop is read from 1 ms before its hit (Beats), and with Por golpe
+    // that place came here below 0: read out of the sample, it closed the host.
+    p.pos = std::max (0.0, note.startPos);
+    p.end = std::min ((double) s.length - 1.0, p.pos + 0.08 * s.sampleRate);
     const float shift = note.sounding - (s.pitched ? s.rootMidi : 60.0f);
     p.step = s.sampleRate / rate * std::exp2 (juce::jlimit (-48.0f, 48.0f, shift) / 12.0f);
     p.filter.set (down ? Dsp::Biquad::HighPass : Dsp::Biquad::LowPass, rate, down ? 1000.0f : 1200.0f, 0.7f);

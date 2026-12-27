@@ -1855,6 +1855,8 @@ std::unique_ptr<juce::AudioFormatReader> openReader (juce::AudioFormatManager& f
     if (reader == nullptr && file.existsAsFile())
         if (auto stream = file.createInputStream())
             reader.reset (formats.createReaderFor (std::move (stream)));
+    if (reader != nullptr && ! isUsableRate (reader->sampleRate))
+        return nullptr;
     return reader;
 }
 

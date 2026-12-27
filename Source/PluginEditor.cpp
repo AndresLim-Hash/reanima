@@ -1618,6 +1618,8 @@ struct SliceOrderStrip : juce::Component, juce::SettableTooltipClient, juce::Tim
         const int firstNow = P::sliceFirstKey (proc.paramValue (P::SliceStart), (int) o.size());
         if (o != order || on != active || firstNow != first)
         {
+            if (o != order || ! on)
+                from = to = -1;         // the tile being dragged is another one now, or none (27-12-2026: letting it go closed the host)
             order = o;
             active = on;
             first = firstNow;
@@ -1683,7 +1685,7 @@ struct SliceOrderStrip : juce::Component, juce::SettableTooltipClient, juce::Tim
     }
     void mouseUp (const juce::MouseEvent&) override
     {
-        if (from >= 0 && to >= 0 && to != from)
+        if (from >= 0 && to >= 0 && to != from && std::max (from, to) < (int) order.size())
         {
             auto o = order;
             const int moved = o[(size_t) from];

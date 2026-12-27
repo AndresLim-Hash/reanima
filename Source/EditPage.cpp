@@ -36,6 +36,11 @@ void EditView::sampleChanged()
     peak = sample != nullptr ? sample->peakLevel : 1.0f;
     if (sample == nullptr || previous == nullptr || previous->length != sample->length)
     {
+        // the line being dragged was on the sample that is gone (27-12-2026: dragging on with no sample closed the host)
+        gesture (dragging, false);
+        dragging = None;
+        dragOtherEdge = -1.0;
+        tied.clear();
         first = 0.0;
         shown = 1.0;
         selectionStart = selectionEnd = 0.0;

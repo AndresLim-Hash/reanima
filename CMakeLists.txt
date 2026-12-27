@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.22)
 
 project(REANIMA VERSION 1.0.0)
 
+# Windows: the C++ library travels inside the plug-in (27-12-2026). It used the one of the system, and with an old one there
+# (Visual C++ 14.28) Reanima closed the host as soon as it was put in a project; with none it could not be loaded.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

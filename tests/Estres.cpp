@@ -41,6 +41,7 @@ void neutral (int engine, const juce::File& dir);
 void materials (int engine, const juce::Array<juce::File>& files, const juce::File& dir);
 void factory (int first, int last, const juce::File& dir);
 void presetFiles (const juce::File& from, const juce::File& dir);
+void prints (const juce::String& what, int first, int last, const juce::Array<juce::File>& files, const juce::File& to, const juce::File& dir);
 void modules (const juce::String& which, const juce::File& dir);
 
 namespace { int checks = 0, failures = 0; }
@@ -1342,6 +1343,15 @@ int main (int argc, char* argv[])
         else if (mode == "materiales") materials (n (2, 0), files, folder.dir);
         else if (mode == "presets") presetFiles (juce::File (juce::String::fromUTF8 (argc > 2 ? argv[2] : "")), folder.dir);
         else factory (n (2, 0), n (3, 9999), folder.dir);
+    }
+    else if (mode == "huella")      // huella <folder to write> <motores|loop|fabrica> <first> <last> [more sounds]
+    {
+        Folder folder (1);
+        juce::Array<juce::File> files;
+        for (const auto& f : folder.files) files.add (f);
+        const auto here = juce::File::getCurrentWorkingDirectory();
+        for (int k = 6; k < argc; ++k) files.add (here.getChildFile (juce::String::fromUTF8 (argv[k])));
+        prints (argv[3], juce::String (argv[4]).getIntValue(), juce::String (argv[5]).getIntValue(), files, here.getChildFile (juce::String (argv[2])), folder.dir);
     }
     else if (mode == "modulo")
     {

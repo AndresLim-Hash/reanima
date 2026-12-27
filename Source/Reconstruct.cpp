@@ -2140,15 +2140,28 @@ void buildBeds (SampleData& s)
     // The two analyses do not depend on each other, and they are most of the time a load takes.
     // The dark bed is then the bright one with the late colour (see recolour).
     // The second one runs on a thread of its own, at low priority like the loader that calls this.
-    juce::AudioBuffer<float> lateColour;
-    juce::WaitableEvent lateDone;
-    if (! juce::Thread::launch (juce::Thread::Priority::low, [&] { lateColour = make (late, 23, late, true); lateDone.signal(); }))
+    // It is always waited for, and if it fails (no memory left) this one fails with it (27-12-2026: it was let go on its own, and
+    // then the load never ended; or, if it was this one that failed, it went on writing where there was nothing any more).
+    struct Second final : juce::Thread
     {
-        lateColour = make (late, 23, late, true);
-        lateDone.signal();
-    }
+        explicit Second (std::function<void()> f) : juce::Thread ("Reanima bed"), work (std::move (f)) {}
+        ~Second() override { stopThread (-1); }
+        void run() override
+        {
+            try { work(); }
+            catch (...) { failure = std::current_exception(); }
+        }
+        std::function<void()> work;
+        std::exception_ptr failure;
+    };
+    juce::AudioBuffer<float> lateColour;
+    Second second ([&] { lateColour = make (late, 23, late, true); });
+    if (! second.startThread (juce::Thread::Priority::low))
+        second.run();
     auto brightRaw = make (early, 11, noise, false);
-    lateDone.wait();
+    second.waitForThreadToExit (-1);
+    if (second.failure != nullptr)
+        std::rethrow_exception (second.failure);
     // (no longer wanted: what is half made is thrown away by analyse)
     const auto cancelled = [] { return SampleAnalysis::cancelFlag != nullptr && SampleAnalysis::cancelFlag->load (std::memory_order_relaxed); };
     if (cancelled())
