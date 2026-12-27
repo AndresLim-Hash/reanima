@@ -122,6 +122,12 @@ public:
 
     // Blocks to spare before the frame being prepared is late; a large number when it is ready.
     int slack (int blockSize) const noexcept;
+    // With the worker (MOT2-02, 27-12-2026): the stages the audio thread has to run in this block. None while the worker has
+    // the first half of a frame's time to itself; then those that leave the frame on an even way to being ready. Measured
+    // in time: in blocks, one stage each, a buffer of 512 made every frame late as it was asked for, and the audio thread
+    // did the whole of it at once.
+    int behind (int blockSize) const noexcept;
+    int sizeOrder() const noexcept { return order; }
     // When the frame being prepared is due (samples), and how far along it is; none prepared: no deadline.
     int deadline() const noexcept { return stage == 0 ? std::numeric_limits<int>::max() : untilFrame; }
     int progress() const noexcept { return stage; }
@@ -140,6 +146,27 @@ public:
     double position() const noexcept { return pos; }
 
     std::atomic<bool> inUse { false };
+    // Let go by its note while the worker was in one of its stages (AUD-05, 27-12-2026): whoever finds it free first (the
+    // worker, or the audio thread looking for a stream) ends it. Before, the audio thread waited for that stage, up to a
+    // whole block of 64. Until then the worker may still be reading the sample: SynthEngine::dronesLeaving.
+    std::atomic<bool> leaving { false };
+    void leave() noexcept
+    {
+        leaving.store (true);
+        endIfLeaving();
+    }
+    void endIfLeaving() noexcept
+    {
+        if (! leaving.load() || ! tryLock())
+            return;
+        if (leaving.load())
+        {
+            unpublish();
+            inUse.store (false);
+            leaving.store (false);
+        }
+        unlock();
+    }
 
     // Background preparation (30-11-2026): a worker thread runs the stages of the frame being prepared while the audio
     // thread only plays what is ready, so a chord of notes starting together no longer piles their frames into a few

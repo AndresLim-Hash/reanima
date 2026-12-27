@@ -395,9 +395,14 @@ void ReanimaProcessor::timerCallback()
     if (lock.isLocked() && ! hasPending)
     {
         keepLingering();
-        pending.reset();
-        if (! engine.previousInUse.load (std::memory_order_acquire))
-            lingering.reset();
+        // (while engine F's worker is still in a stage of a note that has just ended, it reads the sample: next time)
+        const bool inUse = engine.previousInUse.load (std::memory_order_acquire);
+        if (! engine.dronesLeaving())
+        {
+            pending.reset();
+            if (! inUse)
+                lingering.reset();
+        }
     }
 }
 
@@ -986,7 +991,7 @@ void ReanimaProcessor::serviceShots()
     const unsigned seen = engine.shotSeen.load (std::memory_order_acquire);
     shotsRetired.erase (std::remove_if (shotsRetired.begin(), shotsRetired.end(), [&] (const auto& r)
     {
-        if ((int) (seen - r.second) < 0)
+        if ((int) (seen - r.second) < 0 || engine.dronesLeaving())
             return false;
         for (const auto& used : engine.shotInUse)
             if (used.load (std::memory_order_acquire) == r.first.get())
@@ -1144,7 +1149,14 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
         juce::MidiBuffer m;
         m.addEvent (juce::MidiMessage::noteOn (1, events.front().key, 1.0f), 0);
         probe.setTransport (false, 0.0);
-        probe.process (b, m, p, tempo);
+        // It asks once its pitch and tempo have held still for some sub-blocks: one block was one short, and the file came out
+        // with Complex instead (MOT2-07, 27-12-2026).
+        for (int k = 0; k < 8 && ! probe.rubberWanted.load(); ++k)
+        {
+            b.clear();
+            probe.process (b, m, p, tempo);
+            m.clear();
+        }
         if (probe.rubberWanted.load())
         {
             const int wantLength = probe.rubberWantLength.load() > 0 ? std::min (probe.rubberWantLength.load(), length) : length;
@@ -1935,6 +1947,15 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         {
             sideCopy.copyFrom (0, 0, side, 0, 0, n);
             sideCopy.copyFrom (1, 0, side, std::min (1, ch - 1), 0, n);
+            // (a sample that is no number, or a wild one, from the plugin before: the source that follows it never came back.
+            // MOT2-12, 27-12-2026)
+            for (int c = 0; c < 2; ++c)
+            {
+                float* x = sideCopy.getWritePointer (c);
+                for (int i = 0; i < n; ++i)
+                    if (! (std::abs (x[i]) < 1.0e6f))
+                        x[i] = 0.0f;
+            }
             engine.setSidechain (sideCopy.getReadPointer (0), sideCopy.getReadPointer (1), n);
             sideGiven = true;
         }
@@ -3525,7 +3546,11 @@ void ReanimaProcessor::install (std::shared_ptr<SampleData> data, bool applyDete
     {
         const juce::SpinLock::ScopedLockType lock (swapLock);
         if (! hasPending)
+        {
             keepLingering();
+            for (int i = 0; pending != nullptr && engine.dronesLeaving() && i < 200; ++i)       // (a stage of the worker: a millisecond or so)
+                juce::Thread::sleep (1);
+        }
         pending = data;
         // (with the audio stopped, a new sample and then its analysis for all engines come before a block takes either: together
         // they are a new sample, and the note of the old one ends. AUD-18, 27-12-2026)
@@ -5124,6 +5149,7 @@ std::pair<float, float> ReanimaProcessor::measureOf (const std::shared_ptr<const
     constexpr int block = 512;
     const auto engineCopy = std::make_unique<SynthEngine>();    // not on the stack: it is large, and a host's is small
     auto& e = *engineCopy;
+    e.withoutWorker();
     e.prepare (rate);
     e.setSample (s);
     e.prepareFx (p);

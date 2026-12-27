@@ -234,7 +234,8 @@ void Stream::publish (const SampleData* sample, const Settings& d) noexcept
 
 bool Stream::workStage (Shared& shared) noexcept
 {
-    if (! inUse.load (std::memory_order_relaxed) || publishedSample == nullptr || ! frameReady || stage.load (std::memory_order_relaxed) == 0)
+    if (! inUse.load (std::memory_order_relaxed) || leaving.load (std::memory_order_relaxed) || publishedSample == nullptr || ! frameReady
+        || stage.load (std::memory_order_relaxed) == 0)
         return false;
     step (*publishedSample, frameSettings, shared);
     return true;
@@ -245,6 +246,15 @@ int Stream::slack (int blockSize) const noexcept
     if (stage == 0)
         return std::numeric_limits<int>::max();
     return untilFrame / std::max (1, blockSize) - (numStages() - stage + 1);
+}
+
+int Stream::behind (int blockSize) const noexcept
+{
+    const int now = stage.load (std::memory_order_relaxed);
+    if (now == 0)
+        return 0;
+    const double next = std::max (0, untilFrame - blockSize) / (0.5 * hop);     // when this thread is back, in halves of a frame's time
+    return std::max (0, numStages() - now + 1 - (int) (next * numStages()));
 }
 
 void Stream::render (const SampleData& s, const Settings& d, Shared& shared, const float* gain, float* outL, float* outR, int num) noexcept

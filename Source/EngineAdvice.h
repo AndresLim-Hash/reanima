@@ -259,6 +259,7 @@ inline Result of (const std::shared_ptr<const SampleData>& s, const std::functio
             if (giveUp != nullptr && giveUp())
                 return out;
             auto e = std::make_unique<SynthEngine>();
+            e->withoutWorker();
             const auto p = heldNote (*s, engine);
             e->prepare (sr);
             e->setSample (s);

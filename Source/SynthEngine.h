@@ -201,6 +201,11 @@ public:
     // The cuts in time order, and which slice each key plays (slot k from Primera nota: slice order[k]).
     void setSlices (const std::vector<int>& cuts, const std::vector<int>& order, const std::vector<float>& gains = {}) noexcept;      // gains: Auto Gain's of each cut, in dB
     int sliceCount() const noexcept { return slicesUsed.load (std::memory_order_acquire); }
+    // Whether engine F's worker may still be in a stage of a note that has ended (its sample is not to be freed yet).
+    bool dronesLeaving() const noexcept;
+    // Engines made to try sounds out in the background (the engine suggested, the dice) go without F's worker, whose
+    // priority is high (ANA-20, 27-12-2026): the same sound to the bit. Before prepareFx.
+    void withoutWorker() noexcept { workerWanted = false; }
     // LOOP Beats: its cuts as the user left them (hits turned off or added, HitEdits), for the sample they were
     // worked out on; empty: the analysis's own (SampleData::LoopInfo::slices). Message thread.
     static constexpr int maxBeatCuts = 1024;
@@ -300,10 +305,23 @@ private:
     std::vector<std::unique_ptr<Drone::Stream>> droneStreams;
     std::atomic<bool> dronesReady { false };
     std::array<float, 16> droneCurve {};
+    bool workerWanted = true;
     std::array<std::atomic<int>, maxSlices> sliceStarts {};
     std::array<std::atomic<float>, maxSlices> sliceAutoGain {};
     std::array<std::atomic<int>, maxSlices> sliceEnds {}, sliceOriginal {}, cutPoints {};      // end -1: the sample's end
     std::atomic<int> slicesUsed { 0 };
+    // Under a sequence number too, as Beats's cuts (MOT2-16, 27-12-2026): a note struck while they were being written found
+    // no slices and was lost. What the voices read is the audio thread's copy, taken at the start of a block.
+    std::atomic<unsigned> slicesSeq { 0 };
+    struct Slices
+    {
+        int count = 0;
+        std::array<int, maxSlices> starts {}, ends {}, original {}, cuts {};
+        std::array<float, maxSlices> gains {};
+    };
+    Slices slicesLive, slicesRead;
+    unsigned slicesLiveSeq = 0;
+    void takeSlices() noexcept;
     // Beats's cuts: written on the message thread under a sequence number (odd while writing), copied by the
     // audio thread at the start of a block when it has moved on and is even (never torn, nothing allocated).
     std::array<std::atomic<int>, maxBeatCuts> beatCutsShared {};
@@ -369,6 +387,8 @@ private:
     float limiterGain = 1.0f;
     Dsp::Biquad bassHigh1, bassHigh2, bassAll;     // Graves mono: the side above the cut, the centre in the same phase
     float bassMonoHz = -1.0f;
+    float bassMix = 0.0f;               // how far Graves mono is in (its switch takes 10 ms)
+    bool bassFresh = true;              // nothing has sounded since the reset: it is where it is set
     float masterGainL = 1.0f, masterGainR = 1.0f, monoMix = 0.0f;
     juce::LinearSmoothedValue<float> widthNow { 1.0f };      // STEREO WIDTH, gliding (16-12-2026)
     bool masterGainsReady = false;

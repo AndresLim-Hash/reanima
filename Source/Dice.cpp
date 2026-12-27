@@ -1533,11 +1533,17 @@ juce::PropertiesFile::Options storeOptions()
     return o;
 }
 
-juce::InterProcessLock& storeLock()
+// One at a time with the file of the dice: among the Reanimas of this program (the lock between programs lets in any thread of
+// the one that has it) and then among programs (SEQ-07, 27-12-2026). Another program is waited for two seconds at most.
+struct StoreTurn
 {
-    static juce::InterProcessLock lock ("ReanimaDados");
-    return lock;
-}
+    StoreTurn() : inside (mutex()), mine (between().enter (2000)) {}
+    ~StoreTurn() { if (mine) between().exit(); }
+    static std::mutex& mutex() { static std::mutex m; return m; }
+    static juce::InterProcessLock& between() { static juce::InterProcessLock lock ("ReanimaDados"); return lock; }
+    const std::lock_guard<std::mutex> inside;
+    const bool mine;
+};
 
 std::vector<int> shuffled (juce::int64 seed, int n)
 {
@@ -1552,10 +1558,10 @@ std::vector<int> shuffled (juce::int64 seed, int n)
 // The catalogue's print: a different list of rolls (a new version of the recipes) starts a new cycle.
 juce::int64 printOf (const std::vector<int>& list, int kind)
 {
-    juce::int64 h = 1469598103934665603LL ^ (juce::int64) kind;
+    juce::uint64 h = 1469598103934665603ULL ^ (juce::uint64) (juce::int64) kind;     // (without sign: it goes over, UB-01)
     for (int i : list)
-        h = (h ^ (juce::int64) i) * 1099511628211LL;
-    return h & 0x7fffffffffffffffLL;
+        h = (h ^ (juce::uint64) (juce::int64) i) * 1099511628211ULL;
+    return (juce::int64) (h & 0x7fffffffffffffffULL);
 }
 } // namespace
 
@@ -1820,7 +1826,15 @@ static const std::vector<int>& makeCatalogue (int kind, const std::atomic<bool>*
 {
     static std::mutex mutex;
     static std::array<std::vector<int>, numDecks> lists;
-    const std::lock_guard<std::mutex> guard (mutex);
+    // Another Reanima may be making its deck (a quarter of a second): waited for only while this one still wants it (SEQ-13)
+    std::unique_lock<std::mutex> guard (mutex, std::defer_lock);
+    while (! guard.try_lock())
+    {
+        static const std::vector<int> none;
+        if (cancel != nullptr && cancel->load())
+            return none;
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
     auto& list = lists[(size_t) juce::jlimit (0, numDecks - 1, kind)];
     if (! list.empty())
         return list;
@@ -1931,7 +1945,7 @@ Draw draw (int kind)
     const int n = (int) list.size();
     if (n == 0)
         return {};
-    const juce::InterProcessLock::ScopedLockType guard (storeLock());
+    const StoreTurn turn;
     const auto file = storeFile();
     file.getParentDirectory().createDirectory();
     juce::PropertiesFile store (file, storeOptions());
@@ -1961,14 +1975,15 @@ Draw draw (int kind)
     store.setValue (key + ".ciclo", cycle);
     store.setValue (key + ".ultima", index);
     store.setValue (key + ".catalogo", juce::String (print));
-    store.save();
+    if (turn.mine)
+        store.save();           // (another program has had it for two seconds: the roll is drawn and the cycle stays where it was)
     return { seedOf (kind, list[(size_t) index]), position, n, cycle };
 }
 
 std::pair<int, int> progress (int kind)
 {
     const int n = cycleLength (kind);
-    const juce::InterProcessLock::ScopedLockType guard (storeLock());
+    const StoreTurn turn;
     juce::PropertiesFile store (storeFile(), storeOptions());
     const int position = store.getIntValue (juce::String (kindName (kind)) + ".tirada", 0);
     return { juce::jlimit (0, n, position), n };

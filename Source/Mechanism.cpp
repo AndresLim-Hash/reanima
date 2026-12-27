@@ -274,15 +274,41 @@ bool Mechanism::busy() const noexcept
 
 Mechanism::Player& Mechanism::freePlayer() noexcept
 {
+    const auto left = [] (const Player& p) { return p.wait + (p.end - p.pos) / std::max (1.0e-9, p.step); };      // samples to its end
+    const double way = 0.002 * rate;
+    int sounding = 0;
+    Player* nearest = nullptr;
+    for (auto& p : players)
+        if (p.active && left (p) > way)
+        {
+            ++sounding;
+            if (nearest == nullptr || left (p) < left (*nearest))
+                nearest = &p;
+        }
+    if (sounding >= mostStrikes)
+    {
+        auto& p = *nearest;
+        if (p.wait > 0)
+            p.active = false;
+        else
+        {
+            const double before = p.fadeOut > 0.0 ? p.fadeOut : p.fromSample ? 0.01 * p.sourceRate : 0.0;
+            if (before > 0.0)
+                p.gain *= (float) std::min (1.0, (p.end - p.pos) / before);     // from where its own fade was
+            p.fadeOut = way * p.step;
+            p.end = p.pos + p.fadeOut;
+        }
+    }
     for (auto& p : players)
         if (! p.active)
             return p;
-    return players[0];
+    return *std::min_element (players.begin(), players.end(), [&] (const Player& a, const Player& b) { return left (a) < left (b); });
 }
 
 void Mechanism::keyDown (int type, float amount, const SampleData& s, const Note& note) noexcept
 {
     heldFor = 0.0;
+    keyIsUp = false;
     if (amount <= 0.0f)
         return;
     if (type == FromSample)
@@ -316,6 +342,7 @@ void Mechanism::keyDown (int type, float amount, const SampleData& s, const Note
 
 void Mechanism::keyUp (int type, float amount, const SampleData& s, const Note& note) noexcept
 {
+    keyIsUp = true;
     if (amount <= 0.0f)
         return;
     if (type == FromSample)
@@ -380,6 +407,12 @@ const MechanismLibrary::Clip* Mechanism::choose (int type, int event, float velo
     for (const auto& c : set)
         if (cost (c) <= nearest + slack && c.layer == layer && count < 64)
             candidates[count++] = &c;
+    // No recording of that strength (ANA-16, 27-12-2026: one key of the piano has soft and strong, not medium, and had no
+    // hammer): the nearest there is.
+    for (int apart = 1; count == 0 && apart <= highest - lowest; ++apart)
+        for (const auto& c : set)
+            if (cost (c) <= nearest + slack && std::abs (c.layer - layer) == apart && count < 64)
+                candidates[count++] = &c;
     if (count == 0)
         return nullptr;
     int pick = rng.nextInt (count);
@@ -592,6 +625,7 @@ void Mechanism::playSample (bool down, float amount, const SampleData& s, const 
     p = Player {};
     p.active = true;
     p.fromSample = true;
+    p.sourceRate = s.sampleRate;
     // Never before the file (27-12-2026): the first slice of a loop is read from 1 ms before its hit (Beats), and with Por golpe
     // that place came here below 0: read out of the sample, it closed the host.
     p.pos = std::max (0.0, note.startPos);
@@ -670,7 +704,7 @@ void Mechanism::process (float* l, float* r, int num, const SampleData& s, float
             const float* a = source.getReadPointer (0);
             const float* b = source.getReadPointer (1);
             const int lastSample = source.getNumSamples() - 1;
-            const double fadeLength = p.fromSample ? 0.01 * s.sampleRate : 1.0;
+            const double fadeLength = p.fromSample ? (p.fadeOut > 0.0 ? p.fadeOut : 0.01 * s.sampleRate) : 1.0;
 
             for (int i = 0; i < count; ++i)
             {
@@ -777,8 +811,9 @@ void Mechanism::process (float* l, float* r, int num, const SampleData& s, float
         done += count;
     }
 
-    // The air and the bow stop with the note.
-    if (texture && heldFor > 0.05 * rate && toneLevel < 1.0e-5f * peakRms)
+    // The air and the bow stop with the note, once its key is up (ANA-08, 27-12-2026: in a very slow attack the note is as quiet
+    // as that at its start, and it was left without them; while it is that quiet they follow it and are not heard).
+    if (texture && keyIsUp && heldFor > 0.05 * rate && toneLevel < 1.0e-5f * peakRms)
         texture = false;
 }
 

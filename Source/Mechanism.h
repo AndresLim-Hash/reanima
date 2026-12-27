@@ -151,7 +151,7 @@ private:
     {
         bool active = false, fromSample = false, zeroPhase = false;
         const Clip* clip = nullptr;
-        double pos = 0.0, step = 1.0, end = 0.0;
+        double pos = 0.0, step = 1.0, end = 0.0, sourceRate = 48000.0;
         double fadeOut = 0.0;           // samples of the recording over which it fades before its end (0: none)
         int wait = 0;                   // samples before it starts, to land on the sample's attack
         float gain = 0.0f, ramp = 1.0f, rampStep = 1.0f;
@@ -177,7 +177,10 @@ private:
 
     double rate = 48000.0;
     double heldFor = 0.0;                   // samples since the key went down
-    std::array<Player, 4> players;
+    // Four strikes at once were not enough for fast hits (ANA-17, 27-12-2026): the fifth stopped one in the middle, in one
+    // sample. Eight sound; the one with least left goes out in 2 ms when there are more (the other places are for those).
+    static constexpr int mostStrikes = 8;
+    std::array<Player, mostStrikes + 4> players;
     const Clip* last[NumTypes][MechanismLibrary::NumEvents] {};
     juce::Random rng { 0x3c4a };
 
@@ -186,6 +189,7 @@ private:
     int textureType = 0;
     Note textureNote;
     float textureLevel = 0.0f, toneLevel = 0.0f;
+    bool keyIsUp = false;
     std::array<Grain, 4> grains;
     int grainLength = 1, sinceGrain = 0, nextGrain = 0;
     std::vector<float> grainWindow;
