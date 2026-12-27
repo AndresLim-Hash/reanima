@@ -21,6 +21,23 @@ namespace
 thread_local bool inAudio = false;
 std::atomic<long long> allocs { 0 }, frees { 0 }, bytes { 0 };
 
+#if defined (_MSC_VER)
+} // namespace
+void* plainMalloc (std::size_t n) noexcept;             // CuentaMalloc.cpp: malloc, calloc and realloc, JUCE's buffers' (EXP-19)
+void memoryAsked (std::size_t n) noexcept
+{
+    if (inAudio)
+    {
+        ++allocs;
+        bytes += (long long) n;
+    }
+}
+namespace
+{
+#else
+void* plainMalloc (std::size_t n) noexcept { return std::malloc (n); }
+#endif
+
 void* allocate (std::size_t n)
 {
     if (inAudio)
@@ -28,7 +45,7 @@ void* allocate (std::size_t n)
         ++allocs;
         bytes += (long long) n;
     }
-    if (void* p = std::malloc (n != 0 ? n : 1))
+    if (void* p = plainMalloc (n != 0 ? n : 1))
         return p;
     throw std::bad_alloc();
 }
@@ -195,6 +212,23 @@ int main (int argc, char* argv[])
     }
     juce::ScopedJuceInitialiser_GUI juce;
     startsToo = std::getenv ("REANIMA_ARRANQUE") != nullptr;
+   #if defined (_MSC_VER)
+    {
+        // the count itself first: a buffer of JUCE's asked for in the audio must be seen, or the zeros below say nothing (EXP-19)
+        allocs = frees = bytes = 0;
+        inAudio = true;
+        {
+            juce::AudioBuffer<float> b (2, 64);
+            b.clear();
+        }
+        inAudio = false;
+        const auto seen = allocs.load();
+        std::printf ("[%s] la cuenta ve la memoria que piden los buferes de JUCE: %lld\n", seen > 0 ? "PASS" : "FAIL", seen);
+        allocs = frees = bytes = 0;
+        if (seen == 0)
+            return 1;
+    }
+   #endif
 
     for (int a = 1; a < argc; ++a)
         for (const double rate : { 44100.0, 96000.0 })

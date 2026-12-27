@@ -84,6 +84,9 @@ double memoryMb()
 // sizes and rates changed, the state saved and reopened, the window opened and closed. It reports
 // what a long night in a studio would show: memory that grows, a block that takes too long,
 // a number that is not a number.
+std::unique_ptr<juce::XmlElement> pluginXml (const juce::MemoryBlock& hostState);
+juce::MemoryBlock hostStateWith (const juce::MemoryBlock& hostState, const juce::XmlElement& plugin);
+
 int soak (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, double minutes, const juce::File& list)
 {
     juce::StringArray samples;
@@ -140,17 +143,25 @@ int soak (juce::VST3PluginFormat& format, const juce::PluginDescription& desc, d
         {
             juce::MemoryBlock state;
             p->getStateInformation (state);
-            if (auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()))
+            if (auto xml = pluginXml (state))
             {
                 // The list in order, again and again: what the first pass holds, later passes
                 // must not add to. Growth from one pass to the next is a leak.
                 xml->setAttribute ("samplePath", samples[(int) (loads % samples.size())].trim());
                 for (const auto* id : { "sampleAudio", "sampleName", "sampleEdited" })
                     xml->removeAttribute (id);
-                juce::MemoryBlock next;
-                juce::AudioProcessor::copyXmlToBinary (*xml, next);
+                // (into the plugin's own part of the state: put on the host's wrapper the plugin never saw it, and the session went on
+                // with no sample or with one. EXP-22, 27-12-2026)
+                const auto asked = xml->getStringAttribute ("samplePath");
+                const auto next = hostStateWith (state, *xml);
                 p->setStateInformation (next.getData(), (int) next.getSize());
                 wait (600);
+                juce::MemoryBlock after;
+                p->getStateInformation (after);
+                const auto now = pluginXml (after);
+                const bool in = juce::File (asked).existsAsFile() && now != nullptr && now->getStringAttribute ("samplePath") == asked;
+                if (! in)
+                    check (false, "el sample de la lista entra", asked);
                 ++loads;
             }
         }
@@ -1001,6 +1012,9 @@ int compatOpen (juce::VST3PluginFormat& format, const juce::PluginDescription& d
                  opened, kept, changed, missing, silentBoth);
     for (const auto& [what, n] : changedBy)
         std::printf ("  cambia %4d x  %s\n", n, what.toRawUTF8());
+    // (EXP-23, 27-12-2026: it only printed them, and an empty folder was a pass)
+    check (opened > 0, "hay proyectos que abrir", folder.getFullPathName());
+    check (changed == 0, "ningun ajuste de un proyecto antiguo se abre cambiado", juce::String (changed) + " de " + juce::String (kept + changed));
     return failures == 0 ? 0 : 1;
 }
 
@@ -1009,8 +1023,10 @@ bool sameSetting (const juce::AudioProcessorParameter& param, const juce::String
 {
     if (param.isDiscrete() || param.isBoolean())
         return a == b;
+    // (the text has four figures or so from 27-12-2026 on: within half of its last one)
     const double x = a.getDoubleValue(), y = b.getDoubleValue();
-    return std::abs (x - y) <= 1.0e-5 * std::max (1.0, std::abs (x));
+    const auto places = [] (const juce::String& t) { const auto d = t.fromFirstOccurrenceOf (".", false, false); int n = 0; while (n < d.length() && juce::CharacterFunctions::isDigit (d[n])) ++n; return n; };
+    return std::abs (x - y) <= 1.0e-5 * std::max (1.0, std::abs (x)) + 0.501 * std::pow (10.0, -std::min (places (a), places (b)));
 }
 }
 

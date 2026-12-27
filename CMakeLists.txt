@@ -281,6 +281,10 @@ target_sources(ReanimaRtCheck
 
 target_include_directories(ReanimaRtCheck PRIVATE Source)
 target_compile_options(ReanimaRtCheck PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+if (MSVC)       # the memory JUCE's buffers ask for is counted too (tests/CuentaMalloc.cpp)
+    target_sources(ReanimaRtCheck PRIVATE tests/CuentaMalloc.cpp)
+    target_compile_definitions(ReanimaRtCheck PRIVATE malloc=cuentaMalloc calloc=cuentaCalloc realloc=cuentaRealloc)
+endif()
 target_compile_definitions(ReanimaRtCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
 
 target_link_libraries(ReanimaRtCheck
@@ -741,6 +745,10 @@ target_sources(ReanimaAudit
 
 target_include_directories(ReanimaAudit PRIVATE Source)
 target_compile_options(ReanimaAudit PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+if (MSVC)       # the memory JUCE's buffers ask for is counted too (tests/CuentaMalloc.cpp)
+    target_sources(ReanimaAudit PRIVATE tests/CuentaMalloc.cpp)
+    target_compile_definitions(ReanimaAudit PRIVATE malloc=cuentaMalloc calloc=cuentaCalloc realloc=cuentaRealloc)
+endif()
 # main() holds every mode of the audit: its frame alone is most of the default 1 MB of stack (06-12-2026: EDICIÓN imán
 # overflowed when building a processor). The plugin needs far less (a processor builds in 256 KB).
 target_link_options(ReanimaAudit PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:16777216>)

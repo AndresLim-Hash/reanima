@@ -1,0 +1,457 @@
+engine|1|0.0000|5.0000|1.00000|2.500|A · Reconstrucción,B · Reenvolvente,C · Resíntesis,D · Híbrido,E · Granular,F · Drone Maker|1
+sustainMode|1|0.0000|2.0000|1.00000|1.000|Loop,Granular,Freeze|1
+sustainType|1|0.0000|1.0000|1.00000|0.500|Natural (pedal),Sostenido|1
+stretch|2|0.0000|1.0000|1.00000|0.500||1
+flatten|0|0.0000|1.0000|0.00000|0.500||1
+grainMs|0|10.0000|1000.0000|0.00000|100.000||1
+spray|0|0.0000|1.0000|0.00000|0.500||1
+granSpeed|0|-1.0000|1.0000|0.00000|0.000||1
+breath|0|0.0000|1.0000|0.00000|0.500||1
+transientMs|0|2.0000|200.0000|0.00000|30.000||1
+transientGain|0|-24.0000|12.0000|0.00000|0.000||1
+startPos|0|0.0000|1.0000|0.00000|0.500||1
+reverse|2|0.0000|1.0000|1.00000|0.500||1
+transpose|0|-48.0000|48.0000|1.00000|0.000||1
+fine|0|-100.0000|100.0000|0.00000|0.000||1
+snapC|2|0.0000|1.0000|1.00000|0.500||1
+bits|0|1.0000|24.0000|1.00000|12.500||1
+downsample|0|1.0000|32.0000|0.00000|4.000||1
+variation|0|0.0000|1.0000|0.00000|0.500||1
+bow|0|0.0000|1.0000|0.00000|0.500||1
+relDark|0|0.0000|1.0000|0.00000|0.500||1
+velBright|0|0.0000|1.0000|0.00000|0.500||1
+relNoise|0|0.0000|1.0000|0.00000|0.500||1
+partials|0|4.0000|128.0000|1.00000|66.000||1
+noiseLevel|0|0.0000|2.0000|0.00000|1.000||1
+ampA|0|0.1000|20000.0000|0.00000|300.000||1
+ampCurve|0|0.2000|5.0000|0.00000|1.000||1
+ampD|0|1.0000|30000.0000|0.00000|1000.000||1
+ampS|0|0.0000|1.0000|0.00000|0.500||1
+ampFade|0|0.0000|120.0000|0.00000|15.000||1
+ampR|0|1.0000|30000.0000|0.00000|1000.000||1
+velAmp|0|0.0000|1.0000|0.00000|0.500||1
+polyMode|1|0.0000|2.0000|1.00000|1.000|Poly,Mono,Legato|1
+glide|0|0.0000|5000.0000|0.00000|300.000||1
+unison|0|1.0000|16.0000|1.00000|8.500||1
+uniDetune|0|0.0000|100.0000|0.00000|50.000||1
+uniBlend|0|0.0000|1.0000|0.00000|0.500||1
+uniWidth|0|0.0000|1.0000|0.00000|0.500||1
+volume|0|-60.0000|12.0000|0.00000|-6.000||1
+stereoWidth|0|0.0000|150.0000|1.00000|75.000||1
+monoOut|2|0.0000|1.0000|1.00000|0.500||1
+envLock|2|0.0000|1.0000|1.00000|0.500||1
+envMode|1|0.0000|1.0000|1.00000|0.500|Remodelar el sample,Sintetizador|1
+punch|0|0.0000|1.0000|0.00000|0.500||1
+atAmount|0|0.0000|1.0000|0.00000|0.500||1
+vibDepth|0|0.0000|1.0000|0.00000|0.500||1
+vibRate|0|3.0000|9.0000|0.00000|6.000||1
+bendRange|0|0.0000|24.0000|1.00000|12.000||1
+grainPos|0|0.0000|1.0000|0.00000|0.500||1
+grainDensity|0|2.0000|200.0000|0.00000|30.000||1
+grainPitch|0|0.0000|12.0000|0.00000|2.000||1
+grainReverse|0|0.0000|1.0000|0.00000|0.500||1
+grainWidth|0|0.0000|1.0000|0.00000|0.500||1
+grainMix|0|0.0000|1.0000|0.00000|0.500||1
+endPos|0|0.0000|1.0000|0.00000|0.500||1
+fadeIn|0|0.0000|1000.0000|0.00000|100.000||1
+fadeOut|0|0.0000|2000.0000|0.00000|200.000||1
+loopOn|2|0.0000|1.0000|1.00000|0.500||1
+loopStart|0|0.0000|1.0000|0.00000|0.500||1
+loopEnd|0|0.0000|1.0000|0.00000|0.500||1
+loopXfade|0|0.0000|500.0000|0.00000|60.000||1
+sampleGain|0|-24.0000|24.0000|0.00000|0.000||1
+normalize|2|0.0000|1.0000|1.00000|0.500||1
+pitchEnvAmt|0|-48.0000|48.0000|0.00000|0.000||1
+pitchEnvTime|0|1.0000|5000.0000|0.00000|200.000||1
+mechType|1|0.0000|10.0000|1.00000|5.000|Piano,Púa,Arco,Tecla,Soplo,Del sample,Piano real,Pulsado real,Arco real,Soplo real,Púa guitarra|1
+mechAdapt|0|0.0000|1.0000|0.00000|0.500||2
+mechDown|0|-60.0000|12.0000|0.00000|-12.000||2
+mechUp|0|-60.0000|12.0000|0.00000|-12.000||2
+mechOn|2|0.0000|1.0000|1.00000|0.500||2
+warpMode|1|0.0000|2.0000|1.00000|1.000|Re-Pitch,Tonos,Textura|2
+droneStretch|0|1.0000|1000.0000|0.00000|30.000||1
+droneFreeze|2|0.0000|1.0000|1.00000|0.500||1
+droneSize|1|0.0000|5.0000|1.00000|2.500|0,04 s,0,09 s,0,17 s,0,34 s,0,7 s,1,4 s|1
+droneHarm|0|0.0000|1.0000|0.00000|0.500||1
+droneHarmWidth|0|1.0000|200.0000|0.00000|30.000||1
+droneTonal|0|-1.0000|1.0000|0.00000|0.000||1
+droneSpread|0|0.0000|1.0000|0.00000|0.500||1
+droneSub2|0|0.0000|1.0000|0.00000|0.500||1
+droneSub1|0|0.0000|1.0000|0.00000|0.500||1
+droneFifth|0|0.0000|1.0000|0.00000|0.500||1
+droneUp1|0|0.0000|1.0000|0.00000|0.500||1
+droneUp2|0|0.0000|1.0000|0.00000|0.500||1
+droneShift|0|-1000.0000|1000.0000|0.00000|0.000||1
+droneWidth|0|0.0000|1.0000|0.00000|0.500||1
+droneCurveOn|2|0.0000|1.0000|1.00000|0.500||1
+fltOn|2|0.0000|1.0000|1.00000|0.500||1
+fltType|1|0.0000|8.0000|1.00000|4.000|Lowpass,Highpass,Bandpass,Notch,Morph,DJ,Comb,Vowel,Armónico|1
+fltSlope|1|0.0000|1.0000|1.00000|0.500|12 dB,24 dB|1
+fltCircuit|1|0.0000|4.0000|1.00000|2.000|Clean,OSR,MS2,SMP,PRD|1
+fltFreq|0|20.0000|20000.0000|0.00000|1000.000||1
+fltRes|0|0.0000|1.0000|0.00000|0.500||1
+fltDrive|0|0.0000|24.0000|0.00000|12.000||1
+fltMorph|0|0.0000|1.0000|0.00000|0.500||1
+fltKey|0|0.0000|1.0000|0.00000|0.500||1
+fltEnvAmt|0|-1.0000|1.0000|0.00000|0.000||1
+fltFollow|0|-1.0000|1.0000|0.00000|0.000||1
+fltFolAtk|0|0.1000|100.0000|0.00000|10.000||1
+fltFolRel|0|5.0000|1000.0000|0.00000|150.000||1
+fltMix|0|0.0000|1.0000|0.00000|0.500||1
+e2A|0|0.1000|20000.0000|0.00000|300.000||1
+e2D|0|1.0000|30000.0000|0.00000|1000.000||1
+e2S|0|0.0000|1.0000|0.00000|0.500||1
+e2R|0|1.0000|30000.0000|0.00000|1000.000||1
+lfo1Rate|0|0.0100|30.0000|0.00000|2.000||1
+lfo1Sync|2|0.0000|1.0000|1.00000|0.500||1
+lfo1Div|1|0.0000|10.0000|1.00000|5.000|1/32,1/16T,1/16,1/8T,1/8,1/4T,1/4,1/2,1 comp,2 comp,4 comp|1
+lfo1Shape|1|0.0000|6.0000|1.00000|3.000|Seno,Triángulo,Sierra ↑,Sierra ↓,Cuadrada,S&H,Deriva|1
+lfo1Retrig|2|0.0000|1.0000|1.00000|0.500||1
+lfo1Smooth|0|0.0000|1.0000|0.00000|0.500||1
+lfo2Rate|0|0.0100|30.0000|0.00000|2.000||1
+lfo2Sync|2|0.0000|1.0000|1.00000|0.500||1
+lfo2Div|1|0.0000|10.0000|1.00000|5.000|1/32,1/16T,1/16,1/8T,1/8,1/4T,1/4,1/2,1 comp,2 comp,4 comp|1
+lfo2Shape|1|0.0000|6.0000|1.00000|3.000|Seno,Triángulo,Sierra ↑,Sierra ↓,Cuadrada,S&H,Deriva|1
+lfo2Retrig|2|0.0000|1.0000|1.00000|0.500||1
+lfo2Smooth|0|0.0000|1.0000|0.00000|0.500||1
+lfo3Rate|0|0.0100|30.0000|0.00000|2.000||1
+lfo3Sync|2|0.0000|1.0000|1.00000|0.500||1
+lfo3Div|1|0.0000|10.0000|1.00000|5.000|1/32,1/16T,1/16,1/8T,1/8,1/4T,1/4,1/2,1 comp,2 comp,4 comp|1
+lfo3Shape|1|0.0000|6.0000|1.00000|3.000|Seno,Triángulo,Sierra ↑,Sierra ↓,Cuadrada,S&H,Deriva|1
+lfo3Retrig|2|0.0000|1.0000|1.00000|0.500||1
+lfo3Smooth|0|0.0000|1.0000|0.00000|0.500||1
+macro1|0|0.0000|1.0000|0.00000|0.500||1
+macro2|0|0.0000|1.0000|0.00000|0.500||1
+macro3|0|0.0000|1.0000|0.00000|0.500||1
+macro4|0|0.0000|1.0000|0.00000|0.500||1
+m1Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m1Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m1Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m2Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m2Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m2Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m3Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m3Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m3Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m4Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m4Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m4Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m5Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m5Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m5Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m6Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m6Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m6Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m7Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m7Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m7Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m8Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m8Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m8Amt|0|-1.0000|1.0000|0.00000|0.000||1
+fxMainLevel|0|0.0000|1.0000|0.00000|0.500||1
+fxBus1Send|0|0.0000|1.0000|0.00000|0.500||1
+fxBus2Send|0|0.0000|1.0000|0.00000|0.500||1
+fxBus1Level|0|0.0000|1.0000|0.00000|0.500||1
+fxBus2Level|0|0.0000|1.0000|0.00000|0.500||1
+fxBus1ToMain|2|0.0000|1.0000|1.00000|0.500||1
+fxBus2ToMain|2|0.0000|1.0000|1.00000|0.500||1
+monoBass|0|0.0000|300.0000|0.00000|100.000||1
+grainFade|0|10.0000|3000.0000|0.00000|300.000||1
+grainBlend|0|0.0000|1.0000|0.00000|0.500||1
+playMode|1|0.0000|1.0000|1.00000|0.500|One shot,Loop|1
+loopWarp|2|0.0000|1.0000|1.00000|0.500||1
+loopSync|2|0.0000|1.0000|1.00000|0.500||1
+loopBeats|1|0.0000|12.0000|1.00000|6.000|Auto,1 tiempo,2 tiempos,3 tiempos,1 compás,6 tiempos,2 compases,3 compases,4 compases,6 compases,8 compases,12 compases,16 compases|1
+loopAlgo|1|0.0000|4.0000|1.00000|2.000|Auto,Beats,Complex,Complex Pro,Rubber Band|1
+loopKind|1|0.0000|1.0000|1.00000|0.500|Normal,Slice|1
+loopBpm|0|0.0000|250.0000|0.01000|125.000||1
+sliceBy|1|0.0000|2.0000|1.00000|1.000|Transitorios,Rejilla,MANUAL|1
+sliceDivision|1|0.0000|5.0000|1.00000|2.500|1 compás,1/2,1/4,1/8,1/16,1/32|1
+sliceSensitivity|0|0.0000|1.0000|0.00000|0.500||1
+sliceStart|0|24.0000|96.0000|1.00000|60.000||1
+loopPlay|2|0.0000|1.0000|1.00000|0.500||1
+sliceThru|2|0.0000|1.0000|1.00000|0.500||1
+sliceFade|0|0.0000|100.0000|0.00000|10.000||1
+loopHitEnv|2|0.0000|1.0000|1.00000|0.500||1
+mechPerHit|2|0.0000|1.0000|1.00000|0.500||1
+loopWinLen|1|0.0000|13.0000|1.00000|6.500|Completo,4 comp.,2 comp.,1 comp.,1/2,1/4.,1/4,1/4T,1/8.,1/8,1/8T,1/16,1/16T,1/32|1
+loopWinPos|0|0.0000|64.0000|0.00000|32.000||1
+keySource|1|0.0000|3.0000|1.00000|1.500|MANUAL,Sample,MIDI,Audio externo|1
+keyRoot|1|0.0000|11.0000|1.00000|5.500|Do,Do#,Re,Re#,Mi,Fa,Fa#,Sol,Sol#,La,La#,Si|1
+keyScale|1|0.0000|42.0000|1.00000|21.000|Mayor,Menor,Dórica,Frigia,Lidia,Mixolidia,Locria,Menor armónica,Menor melódica,Pentatónica mayor,Pentatónica menor,Blues menor,Blues mayor,Mayor armónica,Frigia dominante,Lidia dominante,Alterada,Lidia aumentada,Dórica #4,Locria natural 2,Mixolidia b6,Doble armónica,Húngara menor,Húngara mayor,Napolitana menor,Napolitana mayor,Enigmática,Persa,Árabe,Tonos enteros,Disminuida (tono-semitono),Disminuida (semitono-tono),Aumentada,Bebop dominante,Bebop mayor,Hirajoshi,In-sen,Iwato,Kumoi,Pelog,Egipcia,Prometeo,Cromática|1
+arpOn|2|0.0000|1.0000|1.00000|0.500||1
+arpMode|1|0.0000|1.0000|1.00000|0.500|Arp,Seq|1
+arpStyle|1|0.0000|6.0000|1.00000|3.000|Arriba,Abajo,Arriba y abajo,Abajo y arriba,Como tocas,Aleatorio,Acorde|1
+seqDir|1|0.0000|3.0000|1.00000|1.500|Adelante,Atrás,Péndulo,Aleatoria|1
+arpRate|1|0.0000|11.0000|1.00000|5.500|1/1,1/2,1/4.,1/4,1/4T,1/8.,1/8,1/8T,1/16.,1/16,1/16T,1/32|1
+arpOctaves|0|1.0000|4.0000|1.00000|2.500||1
+arpSwing|0|0.0000|100.0000|0.00000|50.000||1
+arpGate|0|10.0000|200.0000|0.00000|105.000||1
+arpLatch|2|0.0000|1.0000|1.00000|0.500||1
+arpSync|1|0.0000|1.0000|1.00000|0.500|DAW,Propio|1
+arpBpm|0|40.0000|240.0000|1.00000|140.000||1
+arpDensity|0|-100.0000|100.0000|0.00000|0.000||1
+grainCoherent|2|0.0000|1.0000|1.00000|0.500||1
+fltHarmGain|0|-24.0000|24.0000|0.00000|0.000||1
+fltHarmRegion|0|0.5000|10.0000|0.00000|3.000||1
+sustainMotion|0|0.0000|1.0000|0.00000|0.500||1
+scSens|0|-24.0000|24.0000|0.00000|0.000||1
+scAttack|0|0.1000|200.0000|0.00000|20.000||1
+scRelease|0|5.0000|2000.0000|0.00000|200.000||1
+scResponse|1|0.0000|4.0000|1.00000|2.000|Nivel,Graves,Medios,Agudos,Brillo|1
+droneFollow|0|0.0000|1.0000|0.00000|0.500||1
+velAttack|0|0.0000|1.0000|0.00000|0.500||1
+grainSync|1|0.0000|6.0000|1.00000|3.000|Libre,1/4,1/8,1/8T,1/16,1/16T,1/32|1
+mstValveOn|2|0.0000|1.0000|1.00000|0.500||1
+mstAmount|0|0.0000|100.0000|0.00000|50.000||1
+mstCharacter|0|0.0000|100.0000|0.00000|50.000||1
+mstOutput|0|-24.0000|12.0000|0.00000|0.000||1
+mstLimiter|1|0.0000|2.0000|1.00000|1.000|Apagado,LIMITER,DIRECT|1
+mstCeiling|0|-12.0000|-0.1000|0.00000|-6.050||1
+keySnap|2|0.0000|1.0000|1.00000|0.500||1
+exprCC|1|0.0000|4.0000|1.00000|2.000|CC11,CC4,CC7,CC1,CC2|1
+mstCircuit|1|0.0000|2.0000|1.00000|1.000|Suave,Intenso,Denso|1
+mstColour|1|0.0000|2.0000|1.00000|1.000|Graves,Plano,Agudos|1
+stepFxOn|2|0.0000|1.0000|1.00000|0.500||1
+stepFxStart|1|0.0000|2.0000|1.00000|1.000|Transporte,Cada nota,Libre|1
+secFilterMod|2|0.0000|1.0000|1.00000|0.500||1
+secMatrix|2|0.0000|1.0000|1.00000|0.500||1
+secFx|2|0.0000|1.0000|1.00000|0.500||1
+stepFxX|0|0.0000|1.0000|0.00000|0.500||1
+stepFxY|0|0.0000|1.0000|0.00000|0.500||1
+chdOn|2|0.0000|1.0000|1.00000|0.500||1
+chdMode|1|0.0000|1.0000|1.00000|0.500|Tonalidad,Fijo|1
+chdType|1|0.0000|5.0000|1.00000|2.500|Auto,Mayor,Menor,Sus2,Sus4,Dis|1
+chd6|2|0.0000|1.0000|1.00000|0.500||1
+chd7|2|0.0000|1.0000|1.00000|0.500||1
+chdMaj7|2|0.0000|1.0000|1.00000|0.500||1
+chd9|2|0.0000|1.0000|1.00000|0.500||1
+chd11|2|0.0000|1.0000|1.00000|0.500||1
+chd13|2|0.0000|1.0000|1.00000|0.500||1
+chdVoicing|0|-12.0000|12.0000|1.00000|0.000||1
+chdLead|2|0.0000|1.0000|1.00000|0.500||1
+chdBass|1|0.0000|3.0000|1.00000|1.500|Sin bajo,Fundamental,Quinta,Inversión|1
+chdBassOct|1|0.0000|1.0000|1.00000|0.500|-1 oct,-2 oct|1
+chdStrum|0|0.0000|200.0000|0.00000|40.000||1
+chdStrumDir|1|0.0000|1.0000|1.00000|0.500|Arriba,Abajo|1
+chdHumanize|0|0.0000|100.0000|0.00000|50.000||1
+chdPerStep|2|0.0000|1.0000|1.00000|0.500||1
+chdButtons|1|0.0000|1.0000|1.00000|0.500|Hold,Latch|1
+chdOctave|0|-3.0000|3.0000|1.00000|0.000||1
+secChdSeq|2|0.0000|1.0000|1.00000|0.500||1
+m9Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m9Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m9Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m10Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m10Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m10Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m11Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m11Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m11Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m12Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m12Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m12Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m13Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m13Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m13Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m14Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m14Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m14Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m15Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m15Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m15Amt|0|-1.0000|1.0000|0.00000|0.000||1
+m16Src|1|0.0000|16.0000|1.00000|8.000|—,LFO 1,LFO 2,LFO 3,Env 2,Env Amp,Velocidad,Nota,Mod Wheel,Aftertouch,Macro 1,Macro 2,Macro 3,Macro 4,Aleatorio,Sidechain,Expresión|1
+m16Dst|1|0.0000|44.0000|1.00000|22.000|—,Tono,Volumen,Frecuencia filtro,Resonancia,Drive filtro,Morph filtro,Inicio,Spray,Grano,Detune unison,Vel. LFO 1,Vel. LFO 2,Transitorio,Arco/aliento,Respiración,Tono fino,XY: X,XY: Y,Dry/Wet filtro,Env 2 → filtro,Vel. LFO 3,Densidad granos,Pitch aleat.,Ancho granos,Movimiento,Mezcla gran.,Ruido (C),Armónicos (F),Tono/ruido (F),Estéreo (F),FX Main nivel,Envío Bus 1,Envío Bus 2,Nivel Bus 1,Nivel Bus 2,ARP Gate,ARP Swing,ARP Densidad,MASTER Amount,MASTER Character,Vida (A),Forma grano (E),Tono (D),Ruido (D, F)|1
+m16Amt|0|-1.0000|1.0000|0.00000|0.000||1
+sliceShot|2|0.0000|1.0000|1.00000|0.500||1
+sliceShotPick|0|1.0000|128.0000|1.00000|64.500||1
+sliceShotHold|2|0.0000|1.0000|1.00000|0.500||1
+sampleAuto|1|0.0000|2.0000|1.00000|1.000|Apagado,Sample,Por trozo|1
+bedLife|0|-100.0000|100.0000|0.00000|0.000||1
+grainShape|0|-100.0000|100.0000|0.00000|0.000||1
+newEngines|2|0.0000|1.0000|1.00000|0.500||1
+toneGain|0|-24.0000|12.0000|0.00000|0.000||1
+airGain|0|-24.0000|12.0000|0.00000|0.000||1
+hitPitch|1|0.0000|1.0000|1.00000|0.500|Sigue la nota,Tono original|1
+fx0Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx0On|2|0.0000|1.0000|1.00000|0.500||1
+fx0Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx0P1|0|0.0000|1.0000|0.00000|0.500||1
+fx0P2|0|0.0000|1.0000|0.00000|0.500||1
+fx0P3|0|0.0000|1.0000|0.00000|0.500||1
+fx0P4|0|0.0000|1.0000|0.00000|0.500||1
+fx0P5|0|0.0000|1.0000|0.00000|0.500||1
+fx0P6|0|0.0000|1.0000|0.00000|0.500||1
+fx0P7|0|0.0000|1.0000|0.00000|0.500||1
+fx0P8|0|0.0000|1.0000|0.00000|0.500||1
+fx0P9|0|0.0000|1.0000|0.00000|0.500||1
+fx0P10|0|0.0000|1.0000|0.00000|0.500||1
+fx1Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx1On|2|0.0000|1.0000|1.00000|0.500||1
+fx1Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx1P1|0|0.0000|1.0000|0.00000|0.500||1
+fx1P2|0|0.0000|1.0000|0.00000|0.500||1
+fx1P3|0|0.0000|1.0000|0.00000|0.500||1
+fx1P4|0|0.0000|1.0000|0.00000|0.500||1
+fx1P5|0|0.0000|1.0000|0.00000|0.500||1
+fx1P6|0|0.0000|1.0000|0.00000|0.500||1
+fx1P7|0|0.0000|1.0000|0.00000|0.500||1
+fx1P8|0|0.0000|1.0000|0.00000|0.500||1
+fx1P9|0|0.0000|1.0000|0.00000|0.500||1
+fx1P10|0|0.0000|1.0000|0.00000|0.500||1
+fx2Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx2On|2|0.0000|1.0000|1.00000|0.500||1
+fx2Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx2P1|0|0.0000|1.0000|0.00000|0.500||1
+fx2P2|0|0.0000|1.0000|0.00000|0.500||1
+fx2P3|0|0.0000|1.0000|0.00000|0.500||1
+fx2P4|0|0.0000|1.0000|0.00000|0.500||1
+fx2P5|0|0.0000|1.0000|0.00000|0.500||1
+fx2P6|0|0.0000|1.0000|0.00000|0.500||1
+fx2P7|0|0.0000|1.0000|0.00000|0.500||1
+fx2P8|0|0.0000|1.0000|0.00000|0.500||1
+fx2P9|0|0.0000|1.0000|0.00000|0.500||1
+fx2P10|0|0.0000|1.0000|0.00000|0.500||1
+fx3Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx3On|2|0.0000|1.0000|1.00000|0.500||1
+fx3Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx3P1|0|0.0000|1.0000|0.00000|0.500||1
+fx3P2|0|0.0000|1.0000|0.00000|0.500||1
+fx3P3|0|0.0000|1.0000|0.00000|0.500||1
+fx3P4|0|0.0000|1.0000|0.00000|0.500||1
+fx3P5|0|0.0000|1.0000|0.00000|0.500||1
+fx3P6|0|0.0000|1.0000|0.00000|0.500||1
+fx3P7|0|0.0000|1.0000|0.00000|0.500||1
+fx3P8|0|0.0000|1.0000|0.00000|0.500||1
+fx3P9|0|0.0000|1.0000|0.00000|0.500||1
+fx3P10|0|0.0000|1.0000|0.00000|0.500||1
+fx4Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx4On|2|0.0000|1.0000|1.00000|0.500||1
+fx4Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx4P1|0|0.0000|1.0000|0.00000|0.500||1
+fx4P2|0|0.0000|1.0000|0.00000|0.500||1
+fx4P3|0|0.0000|1.0000|0.00000|0.500||1
+fx4P4|0|0.0000|1.0000|0.00000|0.500||1
+fx4P5|0|0.0000|1.0000|0.00000|0.500||1
+fx4P6|0|0.0000|1.0000|0.00000|0.500||1
+fx4P7|0|0.0000|1.0000|0.00000|0.500||1
+fx4P8|0|0.0000|1.0000|0.00000|0.500||1
+fx4P9|0|0.0000|1.0000|0.00000|0.500||1
+fx4P10|0|0.0000|1.0000|0.00000|0.500||1
+fx5Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx5On|2|0.0000|1.0000|1.00000|0.500||1
+fx5Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx5P1|0|0.0000|1.0000|0.00000|0.500||1
+fx5P2|0|0.0000|1.0000|0.00000|0.500||1
+fx5P3|0|0.0000|1.0000|0.00000|0.500||1
+fx5P4|0|0.0000|1.0000|0.00000|0.500||1
+fx5P5|0|0.0000|1.0000|0.00000|0.500||1
+fx5P6|0|0.0000|1.0000|0.00000|0.500||1
+fx5P7|0|0.0000|1.0000|0.00000|0.500||1
+fx5P8|0|0.0000|1.0000|0.00000|0.500||1
+fx5P9|0|0.0000|1.0000|0.00000|0.500||1
+fx5P10|0|0.0000|1.0000|0.00000|0.500||1
+fx6Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx6On|2|0.0000|1.0000|1.00000|0.500||1
+fx6Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx6P1|0|0.0000|1.0000|0.00000|0.500||1
+fx6P2|0|0.0000|1.0000|0.00000|0.500||1
+fx6P3|0|0.0000|1.0000|0.00000|0.500||1
+fx6P4|0|0.0000|1.0000|0.00000|0.500||1
+fx6P5|0|0.0000|1.0000|0.00000|0.500||1
+fx6P6|0|0.0000|1.0000|0.00000|0.500||1
+fx6P7|0|0.0000|1.0000|0.00000|0.500||1
+fx6P8|0|0.0000|1.0000|0.00000|0.500||1
+fx6P9|0|0.0000|1.0000|0.00000|0.500||1
+fx6P10|0|0.0000|1.0000|0.00000|0.500||1
+fx7Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx7On|2|0.0000|1.0000|1.00000|0.500||1
+fx7Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx7P1|0|0.0000|1.0000|0.00000|0.500||1
+fx7P2|0|0.0000|1.0000|0.00000|0.500||1
+fx7P3|0|0.0000|1.0000|0.00000|0.500||1
+fx7P4|0|0.0000|1.0000|0.00000|0.500||1
+fx7P5|0|0.0000|1.0000|0.00000|0.500||1
+fx7P6|0|0.0000|1.0000|0.00000|0.500||1
+fx7P7|0|0.0000|1.0000|0.00000|0.500||1
+fx7P8|0|0.0000|1.0000|0.00000|0.500||1
+fx7P9|0|0.0000|1.0000|0.00000|0.500||1
+fx7P10|0|0.0000|1.0000|0.00000|0.500||1
+fx8Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx8On|2|0.0000|1.0000|1.00000|0.500||1
+fx8Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx8P1|0|0.0000|1.0000|0.00000|0.500||1
+fx8P2|0|0.0000|1.0000|0.00000|0.500||1
+fx8P3|0|0.0000|1.0000|0.00000|0.500||1
+fx8P4|0|0.0000|1.0000|0.00000|0.500||1
+fx8P5|0|0.0000|1.0000|0.00000|0.500||1
+fx8P6|0|0.0000|1.0000|0.00000|0.500||1
+fx8P7|0|0.0000|1.0000|0.00000|0.500||1
+fx8P8|0|0.0000|1.0000|0.00000|0.500||1
+fx8P9|0|0.0000|1.0000|0.00000|0.500||1
+fx8P10|0|0.0000|1.0000|0.00000|0.500||1
+fx9Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx9On|2|0.0000|1.0000|1.00000|0.500||1
+fx9Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx9P1|0|0.0000|1.0000|0.00000|0.500||1
+fx9P2|0|0.0000|1.0000|0.00000|0.500||1
+fx9P3|0|0.0000|1.0000|0.00000|0.500||1
+fx9P4|0|0.0000|1.0000|0.00000|0.500||1
+fx9P5|0|0.0000|1.0000|0.00000|0.500||1
+fx9P6|0|0.0000|1.0000|0.00000|0.500||1
+fx9P7|0|0.0000|1.0000|0.00000|0.500||1
+fx9P8|0|0.0000|1.0000|0.00000|0.500||1
+fx9P9|0|0.0000|1.0000|0.00000|0.500||1
+fx9P10|0|0.0000|1.0000|0.00000|0.500||1
+fx10Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx10On|2|0.0000|1.0000|1.00000|0.500||1
+fx10Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx10P1|0|0.0000|1.0000|0.00000|0.500||1
+fx10P2|0|0.0000|1.0000|0.00000|0.500||1
+fx10P3|0|0.0000|1.0000|0.00000|0.500||1
+fx10P4|0|0.0000|1.0000|0.00000|0.500||1
+fx10P5|0|0.0000|1.0000|0.00000|0.500||1
+fx10P6|0|0.0000|1.0000|0.00000|0.500||1
+fx10P7|0|0.0000|1.0000|0.00000|0.500||1
+fx10P8|0|0.0000|1.0000|0.00000|0.500||1
+fx10P9|0|0.0000|1.0000|0.00000|0.500||1
+fx10P10|0|0.0000|1.0000|0.00000|0.500||1
+fx11Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx11On|2|0.0000|1.0000|1.00000|0.500||1
+fx11Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx11P1|0|0.0000|1.0000|0.00000|0.500||1
+fx11P2|0|0.0000|1.0000|0.00000|0.500||1
+fx11P3|0|0.0000|1.0000|0.00000|0.500||1
+fx11P4|0|0.0000|1.0000|0.00000|0.500||1
+fx11P5|0|0.0000|1.0000|0.00000|0.500||1
+fx11P6|0|0.0000|1.0000|0.00000|0.500||1
+fx11P7|0|0.0000|1.0000|0.00000|0.500||1
+fx11P8|0|0.0000|1.0000|0.00000|0.500||1
+fx11P9|0|0.0000|1.0000|0.00000|0.500||1
+fx11P10|0|0.0000|1.0000|0.00000|0.500||1
+fx12Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx12On|2|0.0000|1.0000|1.00000|0.500||1
+fx12Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx12P1|0|0.0000|1.0000|0.00000|0.500||1
+fx12P2|0|0.0000|1.0000|0.00000|0.500||1
+fx12P3|0|0.0000|1.0000|0.00000|0.500||1
+fx12P4|0|0.0000|1.0000|0.00000|0.500||1
+fx12P5|0|0.0000|1.0000|0.00000|0.500||1
+fx12P6|0|0.0000|1.0000|0.00000|0.500||1
+fx12P7|0|0.0000|1.0000|0.00000|0.500||1
+fx12P8|0|0.0000|1.0000|0.00000|0.500||1
+fx12P9|0|0.0000|1.0000|0.00000|0.500||1
+fx12P10|0|0.0000|1.0000|0.00000|0.500||1
+fx13Type|1|0.0000|17.0000|1.00000|8.500|—,Hyper/Dimension,Distorsión,Flanger,Phaser,Chorus,Delay,Compresor,Reverb,EQ,Filtro,Bode,Utility,Splitter L/H,Splitter L/M/H,Splitter M/S,Impronta,Phase Distortion|1
+fx13On|2|0.0000|1.0000|1.00000|0.500||1
+fx13Mix|0|0.0000|1.0000|0.00000|0.500||1
+fx13P1|0|0.0000|1.0000|0.00000|0.500||1
+fx13P2|0|0.0000|1.0000|0.00000|0.500||1
+fx13P3|0|0.0000|1.0000|0.00000|0.500||1
+fx13P4|0|0.0000|1.0000|0.00000|0.500||1
+fx13P5|0|0.0000|1.0000|0.00000|0.500||1
+fx13P6|0|0.0000|1.0000|0.00000|0.500||1
+fx13P7|0|0.0000|1.0000|0.00000|0.500||1
+fx13P8|0|0.0000|1.0000|0.00000|0.500||1
+fx13P9|0|0.0000|1.0000|0.00000|0.500||1
+fx13P10|0|0.0000|1.0000|0.00000|0.500||1

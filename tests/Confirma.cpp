@@ -14,6 +14,11 @@
 #include "FactoryPresets.h"
 #include "FxRack.h"
 #include "PresetUsage.h"
+#if __has_include ("SharedSettings.h")          // (not in the published version, which this is also built with)
+ #include "SharedSettings.h"
+ #define HAS_SHARED_SETTINGS 1
+#endif
+#include "HelpText.h"
 #include "FxPage.h"
 #include "Look.h"
 #include "KeyDetect.h"
@@ -386,6 +391,7 @@ using Case = std::pair<const char*, std::function<void()>>;
 const std::vector<Case>& cases()
 {
     static const std::vector<Case> list {
+#include "Escucha.inc"
     { "AUD-01", []
       {
           hangs ("AUD-01", "la misma nota en dos canales MPE termina", [] (Rig&) {},
@@ -1514,7 +1520,7 @@ const std::vector<Case>& cases()
               Audio b (4, 128);
               for (int i = 0; i < 1500; ++i)
               {
-                  if (k == 0 && i == 900) head.ppq -= 1.37;
+                  if (k == 0 && i == 800) head.ppq -= 1.37;         // (away from the turns of the sample itself, whose end does not meet its start)
                   Audio v (b.getArrayOfWritePointers(), std::max (2, r.proc.getTotalNumInputChannels()), 128);
                   v.clear();
                   juce::MidiBuffer m;
@@ -1524,8 +1530,14 @@ const std::vector<Case>& cases()
                   if (i % 32 == 0) r.proc.serviceMessageThread();
                   head.ppq += 128.0 / 24000.0;
               }
-              const double at = 900 * 128 / 48000.0;
+              const double at = 800 * 128 / 48000.0;
               worst[k] = corner (out, at - 0.02, at + 0.02, 48000.0) / std::max (1.0e-9, corner (out, at - 0.2, at - 0.05, 48000.0));
+              if (std::getenv ("VOLCAR") != nullptr)
+              {
+                  const auto d = r.proc.getSample();
+                  std::printf ("sample %d a %.0f, tempo %.4f, curva normal %.3g, en el salto %.3g\n", d->audio.getNumSamples(), d->sampleRate, d->loopInfo.bpm, corner (out, at - 0.2, at - 0.05, 48000.0), corner (out, at - 0.02, at + 0.02, 48000.0));
+                  if (auto w = writerFor (*std::make_unique<juce::WavAudioFormat>(), juce::File (juce::String (std::getenv ("VOLCAR"))).getChildFile (k == 0 ? "salto_si.wav" : "salto_no.wav"), 48000.0, 2, 32)) w->writeFromAudioSampleBuffer (out, 0, out.getNumSamples());
+              }
               if (k == 0 && db (out, at - 0.2, at, 48000.0) < -60.0) { check (false, "MOT2-09: (la prueba no suena)", ""); return; }
               r.proc.setPlayHead (nullptr);
           }
@@ -1581,6 +1593,54 @@ const std::vector<Case>& cases()
               double low = 0.0;
               for (double t = 0.0; t < 0.1; t += 0.001) low = std::min (low, db (a, t, t + 0.002, 48000.0) - std::min (db (before, 0.05, 0.25, 48000.0), db (after, 0.05, 0.25, 48000.0)));
               check (corner (a, 0.0, 0.1, 48000.0) < 4.0 * usual, juce::String ("FX-06: ") + c.what + " con una nota sonando no da un chasquido", times (corner (a, 0.0, 0.1, 48000.0) / usual) + " la curva normal; el nivel cae " + juce::String (low, 0) + " dB");
+          }
+      } },
+    { "FX-06B", []
+      {
+          // Every effect put while a note sounds: no edge then, nor in what it repeats of it later (the first echo). Against the note before and the effect well after
+          for (int type = 1; type < Fx::NumTypes; ++type)
+          {
+              if (Fx::isSplitter (type) || type == Fx::Impronta) continue;
+              Rig r; r.proc.loadSampleNow (sound ("sine")); r.wait(); r.sustained(); fx (r, 1, Fx::EQ, {}, 1.0f);
+              r.run (0.5, { { 0.0, on (1, 60) } }); const auto before = r.run (0.3, {});
+              r.proc.setFxSlotType (0, type); const auto a = r.run (1.5, {}); const auto after = r.run (0.5, {});
+              const double usual = std::max (corner (before, 0.05, 0.29, 48000.0), corner (after, 0.05, 0.49, 48000.0)), most = corner (a, 0.0, 1.49, 48000.0);
+              double at = 0.0, worst = 0.0; for (double s = 0.0; s < 1.48; s += 0.005) if (const double c = corner (a, s, s + 0.005, 48000.0); c > worst) { worst = c; at = s; }
+              check (most < 4.0 * usual && usual > 1.0e-6, juce::String ("FX-06: poner ") + u8 (Fx::spec (type).name) + " con una nota sonando, sin chasquido ni entonces ni en su primer eco", times (most / usual) + " la curva normal, a los " + juce::String (at * 1000.0, 0) + " ms");
+          }
+      } },
+    { "LOOP-04", []
+      {
+          // Play con el host with the loop at a tempo of its own (Warp or Tempo del host off, or both): it sounds as the file does, and a jump of the host moves it without a click
+          struct Head : juce::AudioPlayHead
+          {
+              double ppq = 0.0;
+              juce::Optional<PositionInfo> getPosition() const override
+              { PositionInfo p; p.setBpm (120.0); p.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 }); p.setPpqPosition (ppq); p.setTimeInSamples ((juce::int64) (ppq * 24000.0)); p.setIsPlaying (true); return p; }
+          };
+          const auto file = folder.getChildFile ("sin_costura.wav");       // 500 whole cycles in two seconds: the loop has no seam
+          { Audio t (1, 96000); for (int i = 0; i < 96000; ++i) t.setSample (0, i, 0.4f * (float) std::sin (juce::MathConstants<double>::twoPi * 250.0 * i / 48000.0));
+            juce::WavAudioFormat wav; if (auto w = writerFor (wav, file, 48000.0, 1, 24)) w->writeFromAudioSampleBuffer (t, 0, 96000); }
+          for (const int way : { 0, 1, 2, 3 })                 // Warp off; Tempo del host off; both; and as it is by default, for the measure itself
+          {
+              Head head; auto r = std::make_unique<Rig>(); r->proc.loadSampleNow (file); r->wait(); r->sustained();
+              r->set (P::PlayMode, (float) P::PlayLoop); r->set (P::LoopWarp, way == 0 || way == 2 ? 0.0f : 1.0f); r->set (P::LoopSync, way == 1 || way == 2 ? 0.0f : 1.0f); r->set (P::LoopBpm, way == 3 ? 120.0f : 90.0f); r->set (P::LoopPlay, 1.0f); r->proc.setPlayHead (&head);
+              Audio b (4, 128), out (2, 128 * 2400);
+              for (int i = 0; i < 2400; ++i)
+              {
+                  if (i == 1800) head.ppq += 3.377;
+                  Audio v (b.getArrayOfWritePointers(), std::max (2, r->proc.getTotalNumInputChannels()), 128); v.clear(); juce::MidiBuffer m; if (i == 4) m.addEvent (on (1, 60), 0);
+                  r->proc.processBlock (v, m); for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, i * 128, v, ch, 0, 128); if (i % 32 == 0) r->proc.serviceMessageThread(); head.ppq += 128.0 / 24000.0;
+              }
+              r->proc.setPlayHead (nullptr);
+              // what is left of a second of it without its 250 Hz
+              const int from = 128 * 900, count = 48000; double sn = 0.0, cs = 0.0, total = 0.0, rest = 0.0;
+              for (int i = 0; i < count; ++i) { const double w = juce::MathConstants<double>::twoPi * 250.0 * i / 48000.0, x = out.getSample (0, from + i); sn += x * std::sin (w); cs += x * std::cos (w); total += x * x; }
+              sn *= 2.0 / count; cs *= 2.0 / count;
+              for (int i = 0; i < count; ++i) { const double w = juce::MathConstants<double>::twoPi * 250.0 * i / 48000.0; rest += juce::square (out.getSample (0, from + i) - sn * std::sin (w) - cs * std::cos (w)); }
+              const double left = 10.0 * std::log10 ((rest + 1.0e-20) / (total + 1.0e-20)), at = 1800 * 128 / 48000.0, jump = corner (out, at - 0.01, at + 0.03, 48000.0) / std::max (1.0e-9, corner (out, at - 0.5, at - 0.05, 48000.0));
+              check (left < -50.0 && jump < 4.0 && total > 1.0, juce::String ("LOOP-04: Play con el host, ") + (way == 0 ? "Warp apagado" : way == 1 ? "Tempo del host apagado" : way == 2 ? "los dos apagados" : "al tempo del host") + ": sin zumbido, y un salto sin chasquido",
+                     "lo que no es la nota, " + juce::String (left, 1) + " dB; el salto, " + times (jump) + " la curva normal");
           }
       } },
     { "FX-09", []
@@ -2105,7 +2165,7 @@ const std::vector<Case>& cases()
           }
           // the browser itself, with the whole library being analysed: what each letter typed holds the thread of the windows
           PresetBar::settingsFile().setValue ("browserFavourites", folder.getChildFile ("grande_16000").getFullPathName());
-          double held = 0.0;
+          double held = 0.0, longestOfAll = 0.0, late = 0.0;
           int rowsShown = 0;
           {
               Rig r;
@@ -2117,9 +2177,11 @@ const std::vector<Case>& cases()
               while (browser.catalogueForTests().totalFiles() < 16000 && juce::Time::getMillisecondCounter() - t0 < 120000u) messages (50);
               messages (1000);
               std::vector<double> worst;
+              auto* box = dynamic_cast<juce::TextEditor*> (find (browser, [] (juce::Component& c) { return dynamic_cast<juce::TextEditor*> (&c) != nullptr; }));
+              if (box == nullptr) { check (false, "EXP-04: (la prueba no encuentra el buscador)", {}); return; }
               for (const char* text : { "s", "si", "sin", "sint", "sinte", "sintet", "sinteti", "sintetic", "sintetico" })
               {
-                  browser.filterForTests().text = text;
+                  box->setText (text, juce::dontSendNotification);
                   const double a = juce::Time::getMillisecondCounterHiRes();
                   browser.searchForTests();
                   double longest = juce::Time::getMillisecondCounterHiRes() - a;
@@ -2133,9 +2195,13 @@ const std::vector<Case>& cases()
               }
               std::sort (worst.begin(), worst.end());
               held = worst[worst.size() / 2];
+              longestOfAll = worst.back();
+              const auto t1 = juce::Time::getMillisecondCounterHiRes();
+              while (browser.entryCount() != 5000 && juce::Time::getMillisecondCounterHiRes() - t1 < 10000.0) messages (5);
+              late = juce::Time::getMillisecondCounterHiRes() - t1;
               rowsShown = browser.entryCount();
           }
-          check (held < 50.0 && rowsShown == 5000, "EXP-04: buscar no detiene las ventanas mas de 50 ms", "en la ventana del Explorador, " + juce::String (held, 1) + " ms y " + juce::String (rowsShown) + " filas; una busqueda: " + juce::String (search[0], 1) + " ms con 2000 archivos, " + juce::String (search[1], 1) + " ms con 16000");
+          check (held < 50.0 && rowsShown == 5000, "EXP-04: buscar no detiene las ventanas mas de 50 ms", "en la ventana del Explorador, por cada letra " + juce::String (held, 1) + " ms (la peor, " + juce::String (longestOfAll, 1) + ") y " + juce::String (rowsShown) + " filas, " + juce::String (300.0 + late, 0) + " ms despues de la ultima letra; una busqueda: " + juce::String (search[0], 1) + " ms con 2000 archivos, " + juce::String (search[1], 1) + " ms con 16000");
           check (look[1] < 50.0, "EXP-05: consultar los 100 archivos a la vista no detiene las ventanas mas de 50 ms", juce::String (look[0], 1) + " ms con 2000 archivos, " + juce::String (look[1], 1) + " ms con 16000");
       } },
     { "EXP-10", []
@@ -2177,8 +2243,10 @@ const std::vector<Case>& cases()
               c.addLibrary (a, "a", false);
               c.addLibrary (b, "b", false);
               c.setActive (true);
-              const bool done = c.waitUntilDone (20000);
-              detail << (k == 0 ? "sano: " : "; danado: ") << (done ? "termina" : "no termina en 20 s");
+              // (the analysis runs at low priority on purpose: with the computer at 100 % its turn may take long. What failed never ended)
+              const auto t0 = juce::Time::getMillisecondCounter();
+              const bool done = c.waitUntilDone (180000);
+              detail << (k == 0 ? "sano: " : "; danado: ") << (done ? "termina en " : "no termina en ") << juce::String ((juce::Time::getMillisecondCounter() - t0) / 1000.0, 1) << " s";
               for (const auto& l : c.libraries()) detail << ", " << l.name << " " << l.files << " archivos, " << l.analysed << " analizados, estado " << (int) l.state;
               good[k] = done && c.totalFiles() == 6;
           }
@@ -2508,6 +2576,23 @@ const std::vector<Case>& cases()
               }
           check (wrong == 0, "TONO: Reanima encuentra la nota de sonidos sencillos", juce::String (wrong) + " de " + juce::String (total) + " mal");
       } },
+    { "TONO-V", []
+      {
+          // A sound that grows to its end: a new one gets its note (TONO-01); the one of a project saved before, or by this version with that mark, stays as it was
+          const int n = 57600; Audio t (1, n);
+          for (int i = 0; i < n; ++i) t.setSample (0, i, (float) (0.3 * std::exp2 (i / (double) n / 6.0) * std::sin (2.0 * juce::MathConstants<double>::pi * 311.13 * i / 48000.0)));
+          const auto file = folder.getChildFile ("crece.wav"); juce::WavAudioFormat wav;
+          if (auto w = writerFor (wav, file, 48000.0, 1, 24)) w->writeFromAudioSampleBuffer (t, 0, n);
+          const auto heard = [] (Rig& r) { const auto s = r.proc.getSample(); return s == nullptr ? juce::String ("sin sample") : s->pitched ? juce::String (s->rootMidi, 1) : juce::String ("sin nota"); };
+          const auto opened = [&] (const juce::MemoryBlock& state, juce::MemoryBlock* again) { auto r = std::make_unique<Rig>(); r->proc.setStateInformation (state.getData(), (int) state.getSize()); r->wait(); if (again != nullptr) r->proc.getStateInformation (*again); return heard (*r); };
+          Rig r; r.proc.loadSampleNow (file); r.wait(); const auto fresh = heard (r);
+          juce::MemoryBlock now; r.proc.getStateInformation (now);
+          auto xml = juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize()); const auto mark = xml->getStringAttribute ("nameRootHint");
+          xml->setAttribute ("nameRootHint", "1"); juce::MemoryBlock before, twice; juce::AudioProcessor::copyXmlToBinary (*xml, before);
+          const auto same = opened (now, nullptr), old = opened (before, &twice), oldAgain = opened (twice, nullptr);
+          check (fresh == "63.0" && same == "63.0" && old == "sin nota" && oldAgain == "sin nota", "TONO-01: un sample que crece tiene su nota, y el de un proyecto de antes se queda como estaba",
+                 "nuevo " + fresh + ", guardado y abierto " + same + " (marca " + mark + "); de un proyecto de antes: " + old + ", y guardado otra vez " + oldAgain);
+      } },
     { "TONO-C", []
       {
           // The same sounds growing by 1 dB to their end, and falling by 1 dB: is it where the loudest moment falls that decides?
@@ -2727,7 +2812,7 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
     { "EXP-14", []
       {
           // A preview changed for another with the new one ready before the next block, and with a block in between
-          double click[2];
+          double click[2], heard = 1.0;
           const auto quietFile = folder.getChildFile ("casi_silencio.wav");
           {
               Audio t (1, 48000);
@@ -2742,6 +2827,7 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               messages (400);
               Audio a = r.run (0.5, {});
               const double steady = corner (a, 0.2, 0.45, 48000.0);
+              heard = std::min (heard, (double) a.getMagnitude (0, a.getNumSamples()));       // (27-12-2026: it passed with a preview that did not sound)
               r.proc.previewFile (quietFile);
               Audio first (2, 1);
               if (k == 1) first = r.run (0.04, {});
@@ -2757,13 +2843,14 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               }
               click[k] = std::max (corner (join, 0.0, 1.0, 48000.0), k == 1 ? corner (first, 0.0, 1.0, 48000.0) : 0.0) / std::max (1.0e-9, steady);
           }
-          check (click[0] < 3.0, "EXP-14: pasar de un archivo a otro en el Explorador no chasquea", "esquina " + times (click[0]) + " la del propio sonido si el nuevo ya esta leido; " + times (click[1]) + " con un bloque entre medias");
+          check (click[0] < 3.0 && click[1] < 3.0 && heard > 0.05, "EXP-14: pasar de un archivo a otro en el Explorador no chasquea", "esquina " + times (click[0]) + " la del propio sonido si el nuevo ya esta leido; " + times (click[1]) + " con un bloque entre medias");
       } },
     { "EST-09", []
       {
-          // What Exportar takes, on the thread of the windows
+          // What Exportar holds the thread of the windows for: the render goes on a thread of its own, and nothing else waits for it
           juce::String detail;
           double worst = 0.0;
+          bool all = true;
           for (const int e : { (int) P::EngineRebuild, (int) P::EngineResynth, (int) P::EngineDrone })
           {
               Rig r;
@@ -2772,15 +2859,24 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               r.set (P::AmpR, 10000.0f);
               r.wait();
               r.run (0.1, {});
-              Audio out;
-              juce::String error;
+              const auto file = folder.getChildFile ("exporta_" + juce::String (e) + ".wav");
+              file.deleteFile();
+              int done = 0;
+              juce::String said;
               const auto t0 = juce::Time::getMillisecondCounterHiRes();
-              const bool ok = r.proc.renderSound (48000.0, out, error);
-              const double s = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
-              worst = std::max (worst, s);
-              detail << "ABCDEF"[e] << ": " << juce::String (s, 2) << " s para " << juce::String (out.getNumSamples() / 48000.0, 1) << " s de audio" << (ok ? "" : " (falla)") << "; ";
+              r.proc.exportInBackground (file, 0, 48000.0, 24, [&] (bool ok, const juce::String& error) { done = ok ? 1 : -1; said = error; });
+              double held = juce::Time::getMillisecondCounterHiRes() - t0;
+              while (done == 0 && juce::Time::getMillisecondCounterHiRes() - t0 < 120000.0)
+              {
+                  const auto b = juce::Time::getMillisecondCounterHiRes();
+                  messages (5);
+                  held = std::max (held, juce::Time::getMillisecondCounterHiRes() - b - 5.0);
+              }
+              worst = std::max (worst, held);
+              all = all && done == 1 && file.getSize() > 10000;
+              detail << "ABCDEF"[e] << ": " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s en hacerse, la ventana parada " << juce::String (held, 1) << " ms" << (done == 1 ? "" : " (falla: " + said + ")") << "; ";
           }
-          check (worst < 0.25, "EST-09: exportar no detiene las ventanas mas de un cuarto de segundo", detail);
+          check (all && worst < 250.0, "EST-09: exportar no detiene las ventanas mas de un cuarto de segundo", detail);
       } },
     { "SEQ-21", []
       {
@@ -3185,6 +3281,7 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               had = effect;
               if (effect != editor->isVisible())
               {
+                  std::printf ("  ranura %d de tipo %d; ahora elegida la %d, de tipo %d\n", slot, juce::roundToInt (r.get (P::fxType (slot))), page.getSelected(), juce::roundToInt (r.get (P::fxType (page.getSelected()))));
                   ++wrong;
                   hidden += effect ? 1 : 0;
                   empty += effect ? 0 : 1;
@@ -3197,20 +3294,33 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           check (wrong == 0, "UI-06: tras el dado de FX, el editor del efecto elegido se ve cuando hay efecto y solo entonces",
                  "de " + juce::String (rolls) + " tiradas (en " + juce::String (appears) + " aparece un efecto en la ranura vacia y en " + juce::String (goes) + " desaparece): " + juce::String (hidden) + " con efecto y sin editor, " + juce::String (empty) + " con el hueco abierto y sin efecto; elegir otra ranura y volver lo arregla " + juce::String (fixedBySelecting) + " de " + juce::String (wrong));
       } },
+   #if HAS_SHARED_SETTINGS
     { "UI-03", []
       {
           // Two programs with Reanima open: two readers of the same settings file, each with what it read when it started, as in two processes
-          const auto file = [] { juce::PropertiesFile::Options o; o.applicationName = "ReanimaPrueba"; o.folderName = "Blackpanda/ReanimaPrueba"; o.filenameSuffix = ".settings"; return std::make_unique<juce::PropertiesFile> (o); };
+          const auto file = [] { juce::PropertiesFile::Options o; o.applicationName = "ReanimaPrueba"; o.folderName = "Blackpanda/ReanimaPrueba"; o.filenameSuffix = ".settings"; return std::make_unique<SharedSettings> (o); };
           { auto f = file(); f->clear(); f->save(); }
           auto one = file(), two = file();
           one->getValue ("x"); two->getValue ("x");
-          PresetUsage a (*one), b (*two);
-          a.setFavourite ("Favorito del Live", true); a.save(); one->saveIfNeeded();
-          b.setFavourite ("Favorito del Standalone", true); b.save(); two->saveIfNeeded();
+          // as PresetBar does: settings() takes in what is on disk, and the list is read, changed and written
+          one->refresh(); PresetUsage (*one).setFavourite ("Favorito del Live", true);
+          two->refresh(); PresetUsage (*two).setFavourite ("Favorito del Standalone", true);
           auto later = file();
           const auto kept = PresetUsage (*later).favourites();
+          // and by turns, from two threads: nobody's is lost, and something taken off stays off
+          {
+              auto x = file(), y = file();
+              std::thread other ([&] { for (int i = 0; i < 40; ++i) y->setValue ("y" + juce::String (i), i); });
+              for (int i = 0; i < 40; ++i) x->setValue ("x" + juce::String (i), i);
+              other.join();
+              x->refresh(); x->removeValue ("y3"); y->refresh(); y->setValue ("ultimo", 1);
+              auto z = file(); int lost = 0;
+              for (int i = 0; i < 40; ++i) lost += (z->containsKey ("x" + juce::String (i)) ? 0 : 1) + (i != 3 && ! z->containsKey ("y" + juce::String (i)) ? 1 : 0);
+              check (lost == 0 && ! z->containsKey ("y3"), "UI-03: dos programas guardando a la vez", juce::String (lost) + " perdidos de 79; lo quitado " + (z->containsKey ("y3") ? "vuelve" : "sigue quitado"));
+          }
           check (kept.size() == 2, "UI-03: lo guardado por un programa sigue ahi cuando guarda el otro", "quedan " + juce::String (kept.size()) + " de 2: " + kept.joinIntoString (", "));
       } },
+   #endif
     { "UI-01", []
       {
           // A source of the matrix dropped on a knob of the Nueva: is the message seen?
@@ -3738,7 +3848,7 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
                       if ((now / 128) % 32 == 0) r->proc.serviceMessageThread();
                   }
                   juce::String heard;
-                  for (double t = 0.05; t + 0.1 < 8.0; t += 0.2)
+                  for (double t = 0.05; t + 0.1 < 8.0; t += 0.17)           // (not in step with the loop: at 0.2 s, x1.5 was always heard at the same four places)
                   {
                       int best = 0; double most = -1.0;
                       for (int part = 0; part < 6; ++part)
@@ -3753,7 +3863,8 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
                   for (int t = 0; t < 8; ++t) levels << " " << juce::String (db (out, t, t + 1.0, 48000.0), 1);
                   std::printf ("  %s, %s, %.1f BPM a %.1f, %d cortes: %s | nivel por segundo:%s\n", hits ? "con golpes" : "sin golpes", q == 1 ? "Beats" : "Complex", r->proc.getSample()->loopInfo.bpm, host, (int) r->proc.getSample()->loopInfo.slices.size(), heard.toRawUTF8(), levels.toRawUTF8());
                   std::fflush (stdout);
-                  check (heard.substring (20).containsChar ('1') && heard.substring (20).containsChar ('6'), juce::String ("LOOPVUELTAS: el loop vuelve a su principio (") + (hits ? "con golpes, " : "sin golpes, ") + (q == 1 ? "Beats, x" : "Complex, x") + juce::String (ratio, 1) + ")", heard);
+                  // (Beats plays each slice at its own speed: faster, the next one cuts the end of it, here the parts 3 and 6)
+                  check (heard.substring (20).containsChar ('1') && heard.substring (20).containsAnyOf (q == 1 && ratio > 1.0 ? "56" : "6"), juce::String ("LOOPVUELTAS: el loop vuelve a su principio (") + (hits ? "con golpes, " : "sin golpes, ") + (q == 1 ? "Beats, x" : "Complex, x") + juce::String (ratio, 1) + ")", heard);
               }
           }
       } },
@@ -3943,6 +4054,67 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
                       if (bad) { ++silent; detail << (q == 0 ? "Auto" : "Complex") << " x" << juce::String (ratio, 1) << " " << windows[window] << " en " << juce::String (at, 2) << "; "; }
                   }
           check (silent == 0, "LOOPVENTANA2: el principio de la ventana suena en cada vuelta", detail);
+      } },
+    { "EST-23M", []
+      {
+          // The host saves from a thread of its own in the very middle of a load: at each control the load moves. Name and audio must be of the same file.
+          const auto tone = [&] (const char* name, double seconds, double hz)
+          {
+              const int n = (int) (seconds * 48000.0);
+              Audio a (2, n);
+              for (int i = 0; i < n; ++i) for (int ch = 0; ch < 2; ++ch) a.setSample (ch, i, (float) (0.4 * std::sin (juce::MathConstants<double>::twoPi * hz * i / 48000.0)));
+              const auto f = folder.getChildFile (name);
+              juce::WavAudioFormat wavFormat;
+              if (auto w = writerFor (wavFormat, f, 48000.0, 2, 16)) w->writeFromAudioSampleBuffer (a, 0, n);
+              return f;
+          };
+          const auto shortOne = tone ("corto_medio.wav", 0.25, 220.0), longOne = tone ("largo_medio.wav", 0.5, 330.0);
+          struct Host : juce::AudioProcessorListener
+          {
+              ReanimaProcessor& p; std::atomic<int> saved { 0 }, mixed { 0 }, without { 0 }; int left = 0, late = 0; juce::String first;
+              std::vector<std::thread> threads; juce::CriticalSection guard;
+              explicit Host (ReanimaProcessor& q) : p (q) {}
+              void save()
+              {
+                  if (left <= 0) return;
+                  --left;
+                  // (up to 60 ms for it: one that waits for a lock this thread holds goes on when it lets it go, as with a host)
+                  auto done = std::make_shared<juce::WaitableEvent>();
+                  threads.emplace_back ([this, done]
+                  {
+                      const juce::ScopeGuard over { [&] { done->signal(); } };
+                      juce::MemoryBlock state; p.getStateInformation (state); ++saved;
+                      const auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+                      const auto text = xml != nullptr ? xml->getStringAttribute ("sampleAudio") : juce::String();
+                      juce::MemoryBlock data;
+                      if (text.isEmpty() || ! data.fromBase64Encoding (text.fromFirstOccurrenceOf (":", false, false))) { ++without; return; }
+                      juce::FlacAudioFormat flac;
+                      std::unique_ptr<juce::AudioFormatReader> reader (flac.createReaderFor (new juce::MemoryInputStream (data, true), true));
+                      const auto name = xml->getStringAttribute ("sampleName"), path = xml->getStringAttribute ("samplePath");
+                      const bool longAudio = reader != nullptr && reader->lengthInSamples > 18000;
+                      if (reader == nullptr || name.startsWith ("largo") != longAudio || path.contains ("largo_medio") != longAudio)
+                      { ++mixed; const juce::ScopedLock sl (guard); if (first.isEmpty()) first = name + " / " + juce::File (path).getFileName() + " con " + juce::String (reader != nullptr ? (int) reader->lengthInSamples : 0) + " muestras"; }
+                  });
+                  late += done->wait (60) ? 0 : 1;
+              }
+              void end() { for (auto& one : threads) one.join(); threads.clear(); }
+              void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { save(); }
+              void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override { save(); }
+          };
+          const auto r = std::make_unique<Rig>();
+          r->proc.loadSampleNow (shortOne); r->wait();
+          Host host (r->proc);
+          r->proc.addListener (&host);
+          for (int k = 0; k < 12; ++k)
+          {
+              host.left = 12; std::printf ("  carga %d: %d guardados, %d esperaron\n", k, host.saved.load(), host.late); std::fflush (stdout);
+              r->set (P::AmpA, 5.0f + (float) k); r->set (P::Reverse, 1.0f);       // (so that the load has controls to move)
+              if (k % 4 == 3) r->proc.undo(); else r->proc.loadSample (k % 2 == 0 ? longOne : shortOne);
+              r->wait(); host.save(); if (k % 4 == 2) { r->proc.undo(); r->proc.serviceMessageThread(); r->wait(); }
+          }
+          r->proc.removeListener (&host); host.end();
+          check (host.saved > 50 && host.mixed == 0 && host.without == 0, "EST-23: guardar desde otro hilo en mitad de una carga no mezcla nombre y audio",
+                 juce::String (host.saved.load()) + " guardados a mitad (" + juce::String (host.late) + " esperaron), " + juce::String (host.mixed.load()) + " mezclados, " + juce::String (host.without.load()) + " sin sample" + (host.first.isNotEmpty() ? "; el primero: " + host.first : juce::String()));
       } },
     { "EST-23G", []
       {
@@ -4558,9 +4730,10 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
                       const auto& spec = Fx::spec (e.type);
                       if (which < 0 || which >= (int) spec.params.size()) { out << juce::String::fromUTF8 (one.name) << ": efecto " << e.type << " sin mando " << which << "; "; ++n; continue; }
                       const auto& c = spec.params[(size_t) which];
-                      if (value < c.min - 1.0e-4f || value > c.max + 1.0e-4f)
+                      const float top = c.kind == Fx::ParamSpec::Choice ? (float) c.numChoices - 1.0f : c.max;      // (a list: the number of the option)
+                      if (value < c.min - 1.0e-4f || value > top + 1.0e-4f)
                       {
-                          out << juce::String::fromUTF8 (one.name) << ": efecto " << e.type << " mando " << which << " = " << juce::String (value, 2) << " (de " << juce::String (c.min, 2) << " a " << juce::String (c.max, 2) << "); ";
+                          out << juce::String::fromUTF8 (one.name) << ": efecto " << e.type << " mando " << which << " = " << juce::String (value, 2) << " (de " << juce::String (c.min, 2) << " a " << juce::String (top, 2) << "); ";
                           ++n;
                       }
                   }
@@ -5213,9 +5386,10 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               {
                   const float v = (float) k / 100.0f; const auto one = p->getText (v, 128); const float back = p->getValueForText (one); const auto two = p->getText (back, 128);
                   const float again = p->getValueForText (two); longest = std::max (longest, one.length());
-                  if (one != two || back != again) { if (++bad <= 6) text << p->getName (40) << ": " << one << " -> " << two << "; "; }
+                  const auto three = p->getText (p->getValueForText (juce::String (one.toRawUTF8())), 128);      // (as CLAP's wrapper passes it: byte by byte)
+                  if (one != two || back != again || one != three) { if (++bad <= 6) text << p->getName (40) << ": " << one << " -> " << two << "; "; }
               }
-          for (const int i : { (int) P::E2D, (int) P::FltFreq, (int) P::MstOutput, (int) P::GrainDensity }) sample << P::hostName (i) << " " << r.proc.apvts.getParameter (P::defs()[(size_t) i].id)->getText (0.5f, 128) << "; ";
+          for (const int i : { (int) P::E2D, (int) P::FltFreq, (int) P::MstOutput, (int) P::GrainDensity }) { auto* p = r.proc.apvts.getParameter (P::defs()[(size_t) i].id); sample << p->getName (40) << " " << p->getText (0.5f, 128) << "; "; }
           check (bad == 0 && longest < 40, "VAL-01: el texto de cada mando, leido de vuelta, es el mismo", juce::String (bad) + " distintos; el mas largo " + juce::String (longest) + " letras; por ejemplo " + sample + text);
       } },
     { "MOT1-09", []
@@ -5450,7 +5624,9 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           const auto start = curve();
           const juce::Point<float> from (20.0f, 120.0f); c->mouseDown (mouse (*c, from, from));
           for (int i = 1; i <= 24; ++i) { messages (50); r.proc.serviceMessageThread(); const juce::Point<float> at (20.0f + 15.0f * i, i % 2 ? 40.0f : 120.0f); c->mouseDrag (mouse (*c, at, from)); }
-          c->mouseUp (mouse (*c, { 380.0f, 120.0f }, from));
+          for (int i = 0; i < 25; ++i) { messages (20); r.proc.serviceMessageThread(); }          // (still for half a second with the button down, and on)
+          c->mouseDrag (mouse (*c, { 200.0f, 60.0f }, from)); messages (20); r.proc.serviceMessageThread();
+          c->mouseUp (mouse (*c, { 200.0f, 60.0f }, from));
           for (int i = 0; i < 40; ++i) { messages (25); r.proc.serviceMessageThread(); }
           const auto drawn = curve(); r.proc.undo(); messages (100); const auto undone = curve(); r.proc.redo(); messages (100); const auto again = curve();
           check (apart (drawn, start) > 0 && apart (undone, start) == 0 && apart (again, drawn) == 0, "UI-10: Deshacer y Rehacer un trazo largo de la curva lo devuelven entero",
@@ -5713,8 +5889,16 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           {
               ed->nuevaUi()->setPage (page); messages (1500); std::vector<std::pair<juce::Component*, Count*>> all;
               const std::function<void (juce::Component&)> each = [&] (juce::Component& c) { if (c.isVisible() && c.getCachedComponentImage() == nullptr) { auto* k = new Count(); c.setCachedComponentImage (k); all.emplace_back (&c, k); } for (auto* x : c.getChildren()) if (x->isVisible()) each (*x); };
-              each (*e); messages (3000);
+              each (*e); messages (200);
+              for (auto& [c, k] : all) k->n = 0;          // (putting the counters asks each one to be drawn once)
+              messages (3000);
               for (auto& [c, k] : all) if (k->n > 30) { ++busy; text << "pagina " << page << ": " << typeid (*c).name() << " " << c->getWidth() << "x" << c->getHeight() << ", " << juce::String (k->n / 3.0, 0) << " por segundo; "; }
+              // whose they are: what a component asks for by itself, without what comes up from those inside it
+              for (auto& [c, k] : all)
+              {
+                  int inside = 0; for (auto& [d, q] : all) if (d->getParentComponent() == c) inside += q->n;
+                  if (k->n - inside > 5) std::printf ("  pagina %d: %s «%s» [%s] %dx%d en %d,%d: %d veces en 3 s\n", page, typeid (*c).name(), c->getName().toRawUTF8(), c->getComponentID().toRawUTF8(), c->getWidth(), c->getHeight(), ed->getLocalPoint (c, juce::Point<int>()).x, ed->getLocalPoint (c, juce::Point<int>()).y, k->n - inside);
+              }
               for (auto& [c, k] : all) c->setCachedComponentImage (nullptr);
           }
           e.reset(); check (busy == 0, "UI-18: con todo quieto la ventana no se repinta sin parar", text);
@@ -5975,8 +6159,11 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
       } },
     { "UI-19", []
       {
-          const auto got = StepSeq::Pattern::fromString ("esto no es un patron"); auto mine = StepSeq::Pattern(); mine.value[StepSeq::Note][3] = 5.0f;
-          check (! (got == StepSeq::Pattern()), "UI-19: un archivo que no es un patron se distingue del patron de fabrica", "devuelve el de fabrica, y la ventana lo pone encima del que habia sin decir nada");
+          auto mine = StepSeq::Pattern(); mine.value[StepSeq::Note][3] = 5.0f; const auto good = mine.toString();
+          int wrong = 0; juce::String text;
+          for (const auto& [what, is] : { std::pair<juce::String, bool> { "esto no es un patron", false }, { "", false }, { good, true }, { StepSeq::Pattern().toString(), true }, { good.dropLastCharacters (40), false }, { "v1" + good, false } })
+              if (StepSeq::Pattern::isPattern (what) != is) { ++wrong; text << "«" << what.substring (0, 30) << "» "; }
+          check (wrong == 0 && StepSeq::Pattern::fromString (good) == mine, "UI-19: un archivo que no es un patron se distingue del patron de fabrica", juce::String (wrong) + " mal de 6 " + text);
       } },
     { "SEQ-19", []
       {
@@ -5989,7 +6176,9 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           r.run (0.2, down); const auto all = heard (6.0); r.run (0.1, up); const auto left = heard (6.0);
           const bool late = left.count (64) > 0; std::vector<Event> end; for (int i = 10; i < 17; ++i) end.push_back ({ 0.01, off (1, white[i]) }); r.run (0.5, end);
           r.set (P::ArpOctaves, 4.0f); r.run (0.1, {}); r.run (0.1, { { 0.05, on (1, 100) } }); const auto high = heard (6.0); juce::String text; for (const int n : high) text << n << " ";
-          check (late && high.size() == 4, "SEQ-19: el arpegio no deja fuera teclas ni pasos en silencio", "con 17 teclas suenan " + juce::String ((int) all.size()) + "; soltadas 10, la 17.a " + (late ? "entra" : "no entra") + " (quedan " + juce::String ((int) left.size()) + " de 7). Mi 7 (100) con 4 octavas: " + text);
+          // the limits stay (the user approved: say so); what must not be is that nothing says it
+          const auto help = Help::forParam (P::ArpOctaves); const bool said = help.contains ("16 teclas") && help.contains ("127");
+          check ((late && high.size() == 4) || said, "SEQ-19: el arpegio no deja fuera teclas ni pasos en silencio, o la ayuda lo dice", juce::String (said ? "la ayuda lo dice; " : "la ayuda NO lo dice; ") + "con 17 teclas suenan " + juce::String ((int) all.size()) + "; soltadas 10, la 17.a " + (late ? "entra" : "no entra") + " (quedan " + juce::String ((int) left.size()) + " de 7). Mi 7 (100) con 4 octavas: " + text);
       } },
     { "SEQ-12", []
       {
@@ -6008,20 +6197,20 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
       } },
     { "EXP-18", []
       {
-          // 1. A folder with 5200 files whose best match is the last. 2. A file whose path passes 260 characters
-          const auto lib = folder.getChildFile ("muchos"); lib.deleteRecursively(); lib.createDirectory(); Audio a (1, 400); a.clear(); a.setSample (0, 10, 0.5f);
+          // 1. A folder with 5200 files found by their folder, and the one with the word in its own name, the last (27-12-2026: it was a tie before). 2. A file whose path passes 260 characters
+          const auto lib = folder.getChildFile ("muchos/zafiro"); lib.deleteRecursively(); lib.createDirectory(); Audio a (1, 400); a.clear(); a.setSample (0, 10, 0.5f);
           const auto one = folder.getChildFile ("corto.wav");
           { one.deleteFile(); std::unique_ptr<juce::OutputStream> o (one.createOutputStream()); juce::WavAudioFormat w; if (auto x = w.createWriterFor (o, juce::AudioFormatWriterOptions {}.withSampleRate (48000).withNumChannels (1).withBitsPerSample (16))) x->writeFromAudioSampleBuffer (a, 0, a.getNumSamples()); }
-          for (int i = 0; i < 5200; ++i) one.copyFileTo (lib.getChildFile ("loop con kick de fondo " + juce::String (i).paddedLeft ('0', 5) + ".wav"));
-          one.copyFileTo (lib.getChildFile ("zz kick.wav")); bool longOne = false;
+          for (int i = 0; i < 5200; ++i) one.copyFileTo (lib.getChildFile ("fondo " + juce::String (i).paddedLeft ('0', 5) + ".wav"));
+          one.copyFileTo (lib.getChildFile ("zz zafiro.wav")); bool longOne = false;
          #if JUCE_WINDOWS
           {
               auto path = "\\\\?\\" + lib.getFullPathName(); for (int i = 0; i < 4; ++i) { path << "\\" << juce::String::repeatedString ("larga", 14); CreateDirectoryW (path.toWideCharPointer(), nullptr); }
               longOne = CopyFileW (one.getFullPathName().toWideCharPointer(), (path + "\\kick lejano.wav").toWideCharPointer(), 0) != 0;
           }
          #endif
-          Catalog::Catalogue cat; cat.setCacheFolder (folder.getChildFile ("catalogo18")); cat.addLibrary (lib, "muchos", false); cat.setActive (true); messages (500); cat.waitUntilDone (400000);
-          Catalog::Filter f; f.text = "kick"; const auto got = cat.query (f); bool best = false, far = false; for (const auto& e : got) { best = best || juce::String (e.name).contains ("zz kick"); far = far || juce::String (e.name).contains ("kick lejano"); }
+          Catalog::Catalogue cat; cat.setCacheFolder (folder.getChildFile ("catalogo18")); cat.addLibrary (lib.getParentDirectory(), "muchos", false); cat.setActive (true); messages (500); cat.waitUntilDone (400000);
+          Catalog::Filter f; f.text = "zafiro"; const auto got = cat.query (f); bool best = false, far = false; for (const auto& e : got) { best = best || juce::String (e.name).contains ("zz zafiro"); far = far || juce::String (e.name).contains ("kick lejano"); }
           Catalog::Filter g; g.text = "lejano"; for (const auto& e : cat.query (g)) far = far || juce::String (e.name).contains ("lejano");
           cat.setActive (false); lib.deleteRecursively();
           check (best && (far || ! longOne), "EXP-18: el buscador no deja fuera el mejor resultado ni un archivo de ruta larga", juce::String ((int) got.size()) + " resultados de 5201; el que mejor casa " + (best ? "esta" : "no esta") + "; el de ruta larga (" + (longOne ? "creado" : "no se pudo crear") + ") " + (far ? "esta" : "no esta"));
@@ -6157,18 +6346,118 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
       } },
     { "UI-22", []
       {
-          // What dragging the sound out holds the window for: the render runs on the thread of the window
-          juce::String text; double worst = 0.0;
+          // Dragging the sound out and Remuestrear: what they hold the window for; whether what comes out is the same as made at once; and the
+          // plugin removed half way
+          juce::String text; double worst = 0.0; bool same = true;
           for (int k = 0; k < 4; ++k)
           {
               Rig r; r.proc.loadSampleNow (sound ("sine")); r.wait();
               if (k == 1) { r.set (P::AmpR, 8000.0f); r.set (P::EnvLock, 1.0f); }
               if (k == 2) { r.proc.setFxSlotType (0, 8); r.set (P::fxOn (0), 1.0f); r.set (P::fxMix (0), 0.7f); }
               if (k == 3) { r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, 4.0f); r.set (P::LoopBpm, 97.0f); r.wait(); }
-              juce::String error; const auto t0 = juce::Time::getMillisecondCounterHiRes(); const auto f = r.proc.renderDragFile (error); const double s = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
-              const char* names[] { "tal cual", "Release de 8 s", "con reverb", "LOOP con Rubber Band" }; text << names[k] << " " << juce::String (s, 2) << " s" << (f.existsAsFile() ? "" : " (sin archivo: " + error + ")") << "; "; worst = std::max (worst, s); f.deleteFile();
+              const auto wait = [&] (const std::function<bool()>& ready)
+              {
+                  double held = 0.0; const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                  while (! ready() && juce::Time::getMillisecondCounterHiRes() - t0 < 60000.0) { const auto b = juce::Time::getMillisecondCounterHiRes(); messages (5); held = std::max (held, juce::Time::getMillisecondCounterHiRes() - b - 5.0); }
+                  return held;
+              };
+              juce::File made; bool done = false; auto t0 = juce::Time::getMillisecondCounterHiRes();
+              r.proc.dragFileInBackground ([&] (const juce::File& f, const juce::String&) { made = f; done = true; });
+              double held = juce::Time::getMillisecondCounterHiRes() - t0; held = std::max (held, wait ([&] { return done; }));
+              juce::String error; const auto now = r.proc.renderDragFile (error);
+              const bool equal = made.existsAsFile() && now.existsAsFile() && made.hasIdenticalContentTo (now); same = same && equal;
+              int taken = 0; t0 = juce::Time::getMillisecondCounterHiRes();
+              r.proc.resampleInBackground ([&] (bool ok, const juce::String&) { taken = ok ? 1 : -1; });
+              double held2 = juce::Time::getMillisecondCounterHiRes() - t0; held2 = std::max (held2, wait ([&] { return taken != 0; }));
+              r.wait(); const bool in = taken == 1 && r.proc.getSample() != nullptr && r.proc.getSample()->name.contains ("remuestreado"); same = same && in;
+              const char* names[] { "tal cual", "Release de 8 s", "con reverb", "LOOP con Rubber Band" };
+              text << names[k] << ": " << juce::String (held, 1) << " ms al arrastrar (" << (equal ? "el mismo archivo" : "DISTINTO") << "), " << juce::String (held2, 1) << " ms al remuestrear" << (in ? "" : " (NO entra)") << "; ";
+              worst = std::max ({ worst, held, held2 }); made.deleteFile(); now.deleteFile();
           }
-          check (worst < 0.5, "UI-22: arrastrar el sonido fuera no detiene la ventana", text + "(equipo ocupado: el tiempo a solas esta por medir)");
+          check (same && worst < 100.0, "UI-22: arrastrar el sonido fuera y Remuestrear no detienen la ventana", text);
+          bool called = false; double gone = 0.0;
+          {
+              auto r = std::make_unique<Rig>(); r->proc.loadSampleNow (sound ("sine")); r->wait(); r->set (P::AmpR, 8000.0f);
+              r->proc.resampleInBackground ([&] (bool, const juce::String&) { called = true; });
+              messages (20); const auto t0 = juce::Time::getMillisecondCounterHiRes(); r.reset(); gone = juce::Time::getMillisecondCounterHiRes() - t0; messages (300);
+          }
+          check (! called && gone < 2000.0, "UI-22: quitar Reanima mientras exporta", juce::String (gone, 0) + " ms en irse" + (called ? "; responde despues de irse" : ""));
+      } },
+    { "UI-25", []
+      {
+          // WARP's menu with Tonos chosen, as its text changes (a sample Tonos cannot lay out in A, B and D; in C it can): something is still chosen
+          Rig r; r.proc.setWelcomeShown(); juce::String which;
+          for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.wav"))
+          {
+              if (f.getSize() > 4000000) continue;
+              r.proc.loadSampleNow (f); r.wait();
+              if (const auto s = r.proc.getSample(); s != nullptr && SynthEngine::tonesFallBack (*s, P::EngineRebuild)) { which = f.getFileName(); break; }
+          }
+          if (which.isEmpty()) { check (false, "UI-25: (ningun sonido de la prueba lo provoca)", {}); return; }
+          r.set (P::Engine, (float) P::EngineResynth); r.set (P::WarpMode, (float) P::WarpTones);
+          std::unique_ptr<juce::AudioProcessorEditor> e (r.proc.createEditorAndMakeActive()); messages (1200);
+          std::vector<juce::ComboBox*> boxes;
+          const std::function<void (juce::Component&)> each = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::ComboBox*> (&c); b != nullptr) for (int i = 0; i < b->getNumItems(); ++i) if (b->getItemText (i).startsWith ("Tonos")) { boxes.push_back (b); break; } for (auto* k : c.getChildren()) each (*k); };
+          each (*e); juce::String text; int blank = 0, changed = 0;
+          for (const int engine : { (int) P::EngineResynth, (int) P::EngineRebuild, (int) P::EngineResynth, (int) P::EngineHybrid })
+          {
+              r.set (P::Engine, (float) engine); messages (500);
+              for (auto* b : boxes) { blank += b->getSelectedId() == 0 || b->getText().isEmpty() ? 1 : 0; changed += b->getText().contains ("Textura") ? 1 : 0; text << "ABCDEF"[engine] << ": «" << b->getText() << "» "; }
+          }
+          e.reset(); check (! boxes.empty() && blank == 0 && changed > 0, "UI-25: el menu de WARP no se queda en blanco al cambiar su texto", which + ", " + juce::String ((int) boxes.size()) + " menus: " + text);
+      } },
+    { "COSTE-RESET", []
+      {
+          // The host's reset (AUD-04), which some ask for in the audio itself: what it takes with notes, LOOP and effects on, in parts of a block of 64
+          juce::String text; double most = 0.0;
+          struct Case { const char* what; int engine; bool loop, effects; };
+          for (const Case& c : { Case { "A", 0, false, false }, Case { "A con Delay, Reverb y STEP FX", 0, false, true }, Case { "LOOP Complex", 0, true, false }, Case { "F", 5, false, false } })
+          {
+              const auto own = std::make_unique<Rig> (48000.0, 64); Rig& r = *own; r.proc.loadSampleNow (sound (c.loop ? "loop" : "saw")); r.wait(); r.sustained(); r.set (P::Engine, (float) c.engine);
+              if (c.loop) { r.proc.setPlayHead (&r.tempo); r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopWarp, 1.0f); r.set (P::LoopSync, 1.0f); r.set (P::LoopAlgo, (float) P::LoopComplex); }
+              if (c.effects) { fx (r, 0, Fx::Delay, { { 6, 0.8f } }, 0.5f); fx (r, 1, Fx::Reverb, { { 2, 10.0f } }, 0.5f); r.set (P::StepFxOn, 1.0f); }
+              for (int i = 0; i < 40; ++i) { juce::Thread::sleep (10); r.proc.serviceMessageThread(); }
+              r.wait(); std::vector<double> took;
+              for (int k = 0; k < 60; ++k)
+              {
+                  std::vector<Event> keys; for (int i = 0; i < 8; ++i) keys.push_back ({ 0.002, on (1, 48 + 3 * i) }); r.run (0.15, keys);
+                  r.proc.reset(); juce::MidiBuffer none; Audio one (std::max (2, r.proc.getTotalNumInputChannels()), 64); one.clear();     // (done by the next block)
+                  const auto t0 = juce::Time::getHighResolutionTicks(); r.proc.processBlock (one, none); took.push_back (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0);
+              }
+              std::sort (took.begin(), took.end()); text << c.what << ": " << juce::String (took[30], 2) << " ms (la peor de 60, " << juce::String (took.back(), 2) << "); "; most = std::max (most, took[30]); r.proc.setPlayHead (nullptr);
+          }
+          check (most < 64.0 / 48.0, "COSTE-RESET: la orden «calla todo» cabe en un bloque de 64", text);
+      } },
+    { "COST-01", []
+      {
+          // A chord of 30 over another of 30 still sounding, unison of 4, blocks of 64: what its block costs with all the notes in it, and with
+          // them shared out by the test over two and three blocks. In parts of the block's time, the median and the slowest of twenty
+          juce::String text; double at1 = 0.0;
+          for (const int engine : { 0, 1, 3 })
+          {
+              for (const int share : { 1, 2, 3 })
+              {
+                  Rig r (48000.0, 64); r.proc.loadSampleNow (sound ("saw")); r.wait(); r.sustained(); r.set (P::Engine, (float) engine); r.set (P::Unison, 4.0f); r.set (P::AmpR, 400.0f); r.wait();
+                  Audio b (std::max (2, r.proc.getTotalNumInputChannels()), 64); std::vector<double> peaks, plain;
+                  for (int chord = 0; chord < 220; ++chord)
+                  {
+                      double worst = 0.0;
+                      for (int k = 0; k < 24; ++k)
+                      {
+                          juce::MidiBuffer m;
+                          if (k < share)
+                              for (int i = 0; i < 30; ++i) if (i % share == k) { m.addEvent (Midi::noteOff (1, 30 + i * 2 + (chord + 1) % 2), 0); m.addEvent (Midi::noteOn (1, 30 + i * 2 + chord % 2, (juce::uint8) 100), 0); }
+                          b.clear(); const auto t0 = juce::Time::getHighResolutionTicks(); r.proc.processBlock (b, m); const double s = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+                          if (k < 5) worst = std::max (worst, s); else if (k > 12) plain.push_back (s);
+                      }
+                      if (chord >= 20) peaks.push_back (worst);
+                  }
+                  std::sort (peaks.begin(), peaks.end()); std::sort (plain.begin(), plain.end()); const double room = 64.0 / 48000.0;
+                  text << "ABCDEF"[engine] << " en " << share << ": " << juce::String (100.0 * peaks[peaks.size() / 2] / room, 0) << " % / " << juce::String (100.0 * peaks[peaks.size() * 19 / 20] / room, 0) << " % (sosteniendo " << juce::String (100.0 * plain[plain.size() / 2] / room, 0) << " %); ";
+                  if (share == 1) at1 = std::max (at1, peaks[peaks.size() / 2] / room);
+              }
+          }
+          check (at1 < 0.8, "COST-01: un acorde de 30 notas cabe en su bloque de 64", text);
       } },
     { "UI-23", []
       {

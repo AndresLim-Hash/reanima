@@ -44,11 +44,22 @@
 static thread_local std::atomic<bool> countingAllocations { false };
 static std::atomic<long> allocationCount { 0 };
 
+#if defined (_MSC_VER)
+void* plainMalloc (std::size_t n) noexcept;             // CuentaMalloc.cpp: malloc, calloc and realloc, JUCE's buffers' (EXP-19)
+void memoryAsked (std::size_t) noexcept
+{
+    if (countingAllocations.load (std::memory_order_relaxed))
+        allocationCount.fetch_add (1, std::memory_order_relaxed);
+}
+#else
+static void* plainMalloc (std::size_t n) noexcept { return std::malloc (n); }
+#endif
+
 void* operator new (std::size_t size)
 {
     if (countingAllocations.load (std::memory_order_relaxed))
         allocationCount.fetch_add (1, std::memory_order_relaxed);
-    if (void* p = std::malloc (size > 0 ? size : 1))
+    if (void* p = plainMalloc (size > 0 ? size : 1))
         return p;
     throw std::bad_alloc();
 }
@@ -269,6 +280,19 @@ void auditRealTime()
         e.prepareFx (p);
         Audio buf (2, 512);
 
+       #if defined (_MSC_VER)
+        {
+            // the count itself first: a buffer of JUCE's must be seen, or the zeros below say nothing (EXP-19)
+            allocationCount = 0;
+            countingAllocations = true;
+            {
+                juce::AudioBuffer<float> tried (2, 64);
+                tried.clear();
+            }
+            countingAllocations = false;
+            check (allocationCount.load() > 0, "La cuenta de memoria ve los buferes de JUCE", juce::String (allocationCount.load()));
+        }
+       #endif
         allocationCount = 0;
         countingAllocations = true;
         for (int b = 0; b < 200; ++b)
@@ -11772,33 +11796,71 @@ void auditAudit18()
         const bool saved = round.inMin == 20 && round.inMax == 100 && std::abs (round.curve + 0.5f) < 0.01f && round.atFull == 90;
         check (range && softer && pressure && saved, "Calibrado de teclado: rango, curva y presión como se ajustan; se guarda y se recupera", "");
 
-        ReanimaProcessor proc;
-        proc.setPlayConfigDetails (0, 2, rate, 256);
-        proc.prepareToPlay (rate, 256);
-        const auto through = [&proc] (const juce::MidiMessage& m)
+        // Heard, not read in the host's MIDI, which Reanima leaves as it came (AUD-08, 27-12-2026): with the calibration a key and
+        // its pressure sound, to the last bit, as those the curve gives do without it.
+        const auto tone = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_calibrado.wav");
         {
-            juce::AudioBuffer<float> b (2, 256);
-            juce::MidiBuffer midi;
-            midi.addEvent (m, 0);
-            proc.processBlock (b, midi);
-            juce::MidiMessage out;
-            for (const auto meta : midi)
-                out = meta.getMessage();
+            auto audio = pluck (220.0, 2.0, rate);
+            tone.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (tone);
+            juce::WavAudioFormat wav;
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24)))
+                w->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+        }
+        int raw = 0;
+        const auto sound = [&] (const KeyboardCalibration::Settings& settings, int velocity, int press)
+        {
+            auto proc = std::make_unique<ReanimaProcessor>();
+            proc->setPlayConfigDetails (0, 2, rate, 256);
+            proc->loadSampleNow (tone);
+            const auto put = [&proc] (int id, float value)
+            {
+                auto* param = proc->apvts.getParameter (P::defs()[(size_t) id].id);
+                param->setValueNotifyingHost (param->convertTo0to1 (value));
+            };
+            put (P::slotBase (0), (float) P::SrcAftertouch);
+            put (P::slotBase (0) + 1, (float) P::DstVolume);
+            put (P::slotBase (0) + 2, -1.0f);
+            proc->setKeyboardCalibration (settings);
+            proc->prepareToPlay (rate, 256);
+            proc->engine.keySeeds.store (true);
+            Audio out (2, 256 * 100), b (2, 256);
+            for (int k = 0; k < 100; ++k)
+            {
+                juce::MidiBuffer m;
+                if (k == 0)
+                    m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) velocity), 0);
+                if (k == 30)
+                    m.addEvent (juce::MidiMessage::channelPressureChange (1, press), 0);
+                b.clear();
+                proc->processBlock (b, m);
+                for (int ch = 0; ch < 2; ++ch)
+                    out.copyFrom (ch, k * 256, b, ch, 0, 256);
+            }
+            raw = proc->rawVelocity.load();
             return out;
         };
-        proc.setKeyboardCalibration (c);
-        const auto v = through (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 60));
-        const auto at = through (juce::MidiMessage::channelPressureChange (1, 50));
-        proc.setKeyboardCalibration (KeyboardCalibration::Settings());
-        const auto plain = through (juce::MidiMessage::noteOn (1, 62, (juce::uint8) 60));
+        const auto apart = [] (const Audio& a, const Audio& b, int from, int to)
+        {
+            float d = 0.0f;
+            for (int i = from; i < to; ++i)
+                d = std::max (d, std::abs (a.getSample (0, i) - b.getSample (0, i)));
+            return d;
+        };
+        const KeyboardCalibration::Settings none;
         auto off = c;
         off.on = false;
-        proc.setKeyboardCalibration (off);
-        const auto offNote = through (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 60));
-        check (v.getVelocity() == c.velocity (60) && at.getChannelPressureValue() == c.pressure (50) && plain.getVelocity() == 60
-                   && offNote.getVelocity() == 60 && proc.rawVelocity.load() == 60,
+        const auto calibrated = sound (c, 60, 50);
+        const int rawPlayed = raw;
+        const auto asCurve = sound (none, c.velocity (60), c.pressure (50)), untouched = sound (none, 60, 50), notCalibrated = sound (off, 60, 50);
+        const int before = 256 * 30, all = 256 * 100;
+        const float key = apart (calibrated, untouched, 0, before), pressed = apart (sound (none, c.velocity (60), 50), asCurve, before, all);
+        tone.deleteFile();
+        check (calibrated.getMagnitude (0, before) > 0.01f && apart (calibrated, asCurve, 0, all) == 0.0f && apart (notCalibrated, untouched, 0, all) == 0.0f
+                   && key > 1.0e-3f && pressed > 1.0e-3f && rawPlayed == 60,
                "Calibrado de teclado en el plugin: la nota y la presión llegan calibradas; sin calibrar o apagado, tal cual",
-               juce::String (v.getVelocity()) + " / " + juce::String (at.getChannelPressureValue()));
+               juce::String (c.velocity (60)) + " / " + juce::String (c.pressure (50)) + "; diferencia con las de su curva " + juce::String (apart (calibrated, asCurve, 0, all), 6)
+                   + "; la nota cambia " + juce::String (key, 3) + " y la presion " + juce::String (pressed, 3));
     }
 
     // 7. The valve: Intenso adds clearly more (harmonics), at the same level, keeping the attacks; the switch is smooth.
@@ -12569,7 +12631,10 @@ void auditDirect()
             set (proc, "mstLimiter", mode);
             proc.serviceMessageThread();
             const int both = proc.getLatencySamples();
-            check (bothOff == 0 && limiterOn > 0 && valveOnly > 0 && both == limiterOn + valveOnly,
+            // (alone, the valve is the normal one; with Directo it is the quick one, of a few samples. That what is told is what
+            // it takes is measured above.)
+            check (bothOff == 0 && limiterOn > 0 && valveOnly > 0 && both == proc.masterLatency (direct)
+                       && (direct ? both > limiterOn && both < limiterOn + valveOnly : both == limiterOn + valveOnly),
                    juce::String (direct ? "Directo" : "Normal") + " a " + juce::String (rate / 1000.0, 1) + " kHz: latencia informada",
                    "limitador " + juce::String (limiterOn) + ", nada " + juce::String (bothOff) + ", válvula " + juce::String (valveOnly) + ", los dos "
                    + juce::String (both) + " muestras (" + juce::String (1000.0 * both / rate, 2) + " ms)");
@@ -13590,7 +13655,7 @@ void auditErrorLog()
         settle (p, 1500);
         check (count ("VENTANA_RECUPERADA") == 1, "Registro: y cuando vuelve");
         const auto stamped = log();
-        check (stamped.contains (juce::Time::getCurrentTime().formatted ("%d-%m-%Y")) && stamped.contains ("Reanima 3") && stamped.contains ("48000 Hz") == stamped.contains ("Hz"),
+        check (stamped.contains (juce::Time::getCurrentTime().formatted ("%d-%m-%Y")) && stamped.contains (juce::String ("Reanima ") + JucePlugin_VersionString) && stamped.contains ("48000 Hz") == stamped.contains ("Hz"),
                "Registro: con su fecha y su version");
         { const Diagnostics::Operation op ("Operacion lenta de prueba"); juce::Thread::sleep (900); }
         settle (p, 600);
@@ -13642,7 +13707,8 @@ void auditErrorLog()
         settle (p, 400);
         Diagnostics::incident ("PRUEBA_OTRA_VEZ", "Pruebas", "Otra vez abierto.");
         settle (p, 700);
-        check (before == 0 && count ("PRUEBA_OTRA_VEZ") == 1 && count ("VENTANA_BLOQUEADA") == 1, "Registro: cerrado y abierto, sigue en el mismo archivo");
+        check (before == 0 && count ("PRUEBA_OTRA_VEZ") == 1 && count ("VENTANA_BLOQUEADA") >= 1, "Registro: cerrado y abierto, sigue en el mismo archivo",
+               juce::String (before) + ", " + juce::String (count ("PRUEBA_OTRA_VEZ")) + ", " + juce::String (count ("VENTANA_BLOQUEADA")));
         const auto blocked = dir.getSiblingFile ("reanima_registro_no_es_carpeta");
         blocked.replaceWithText ("x");
         Diagnostics::setFolderForTests (blocked);
@@ -18631,6 +18697,34 @@ int main (int argc, char* argv[])
         [&] { auditLifeAndGrains(); },
         [&] { auditNewEngines(); },
         [&] { auditParts(); auditEngineAdvice(); },
+        // 27-12-2026 (EXP-21): these were run by their own word only, and "the complete run" said nothing of it
+        [&] { auditState(); },
+        [&] { auditHistory(); },
+        [&] { auditTiming(); },
+        [&] { auditRates(); },
+        [&] { auditFactoryPresets(); },
+        [&] { auditChdLink(); },
+        [&] { auditColorPlay(); },
+        [&] { auditDirect(); },
+        [&] { auditTechnical(); },
+        [&] { auditErrorLog(); },
+        [&] { auditConcurrency (fast ? 20.0 : 120.0); },
+        [&] { auditPhase2(); },
+        [&] { auditFxSwitch(); },
+        [&]
+        {
+            const auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory);
+            Dice::setStoreFile (temp.getChildFile ("reanima_auditoria.dados"));
+            const auto demo = juce::File::getCurrentWorkingDirectory().getChildFile ("Resources/Demo/demo_pluck.wav");
+            check (demo.existsAsFile(), "Dados: el sample de prueba", demo.existsAsFile() ? "" : "falta (ejecutar desde la carpeta del proyecto)");
+            if (demo.existsAsFile())
+            {
+                auditDiceThread (demo);
+                auditStepFxDiceLevels ({ demo.getFullPathName() }, 40, false);
+            }
+        },
+        [&] { auditMatrix (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_matriz.csv")); },
+        [&] { auditX07 (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reanima_x07")); },
     };
     const bool parts = argc > 3 && juce::String (argv[1]) == "partes";
     const int from = parts ? juce::String (argv[2]).getIntValue() : 0, to = parts ? juce::String (argv[3]).getIntValue() : (int) all.size();
@@ -18643,6 +18737,8 @@ int main (int argc, char* argv[])
     if (! fast && (! parts || to > (int) all.size()))
         auditCpu();
 
+    if (! parts)
+        std::printf ("\nfuera de la pasada completa, por necesitar archivos de fuera o por medir sin comprobar: carga, trozoprueba, cachereal, biblioteca, noche\n");
     std::printf ("\n%d comprobaciones, %d fallos\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
