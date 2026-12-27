@@ -346,7 +346,8 @@ void duplicate (Pattern& p, int k) noexcept
 //==============================================================================
 void SharedPattern::write (const Pattern& p) noexcept
 {
-    version.fetch_add (1, std::memory_order_acq_rel);
+    version.fetch_add (1, std::memory_order_acq_rel);       // odd: being written
+    std::atomic_thread_fence (std::memory_order_release);   // (as StepSeq's: FX-26)
     data = p;
     version.fetch_add (1, std::memory_order_release);
 }
@@ -428,48 +429,52 @@ void Processor::prepare (double sampleRate)
     reset();
 }
 
+// A lane as new, on the audio thread: the long memories are not cleared (tens of megabytes at a high rate: the block in which
+// STEP FX was switched off did not fit in its time, FX-03, 27-12-2026), but nothing written before this is read again.
+void Processor::clearLane (LaneState& s) noexcept
+{
+    s.smooth = -1.0f;
+    s.depthNow = -1.0f;
+    s.svf.reset();
+    s.lastCut = s.lastQ = -1.0f;
+    for (auto* lines : { &s.comb, &s.mod, &s.pitch })
+        for (auto& d : *lines)
+            std::fill (d.begin(), d.end(), 0.0f);
+    s.combWrite = s.modWrite = 0;
+    s.ringPhase = s.modPhase = 0.0;
+    s.holdPhase = 1.0;
+    s.held[0] = s.held[1] = s.exLp[0] = s.exLp[1] = 0.0f;
+    s.lastStep = -1;
+    s.lastBeat = -1.0e9;
+    s.tiedIn = false;
+    s.written = s.origin = 0;
+    s.readPos = s.oldPos = s.segment = 0.0;
+    s.speed = s.oldSpeed = 1.0;
+    s.fadeLeft = s.slices = 0;
+    s.wetNow = 0.0f;
+    for (auto& c : s.apZ)
+        std::fill (std::begin (c), std::end (c), 0.0f);
+    s.apFb[0] = s.apFb[1] = 0.0f;
+    for (auto& f : s.formant)
+        f.reset();
+    s.lastVowel = -1.0f;
+    s.echoDelay = s.echoOld = -1.0;
+    s.echoFade = 0;
+    s.delayWrite = s.delayFilled = s.pitchWrite = 0;
+    s.delayLp[0] = s.delayLp[1] = 0.0f;
+    if (std::exchange (s.reverbRan, false))
+        s.reverb.reset();
+    s.pitchPhase = 0.0;
+    s.pitchSemis = 0.0f;
+}
+
 void Processor::reset() noexcept
 {
     for (auto& s : lanes)
     {
-        s.smooth = -1.0f;
-        s.depthNow = -1.0f;
-        s.svf.reset();
-        s.lastCut = s.lastQ = -1.0f;
-        for (auto& d : s.delay)
-            std::fill (d.begin(), d.end(), 0.0f);
-        for (auto& d : s.comb)
-            std::fill (d.begin(), d.end(), 0.0f);
-        for (auto& d : s.mod)
-            std::fill (d.begin(), d.end(), 0.0f);
-        s.combWrite = s.modWrite = 0;
-        s.ringPhase = s.modPhase = 0.0;
-        s.holdPhase = 1.0;
-        s.held[0] = s.held[1] = s.exLp[0] = s.exLp[1] = 0.0f;
-        s.lastStep = -1;
-        s.lastBeat = -1.0e9;
-        s.tiedIn = false;
-        for (auto& d : s.tape)
-            std::fill (d.begin(), d.end(), 0.0f);
-        s.written = s.origin = 0;
-        s.readPos = s.oldPos = s.segment = 0.0;
-        s.speed = s.oldSpeed = 1.0;
-        s.fadeLeft = s.slices = 0;
-        for (auto& c : s.apZ)
-            std::fill (std::begin (c), std::end (c), 0.0f);
-        s.apFb[0] = s.apFb[1] = 0.0f;
-        for (auto& f : s.formant)
-            f.reset();
-        s.lastVowel = -1.0f;
-        s.echoDelay = s.echoOld = -1.0;
-        s.echoFade = 0;
-        for (auto& d : s.pitch)
-            std::fill (d.begin(), d.end(), 0.0f);
-        s.delayWrite = s.pitchWrite = 0;
-        s.delayLp[0] = s.delayLp[1] = 0.0f;
-        s.reverb.reset();
-        s.pitchPhase = 0.0;
-        s.pitchSemis = 0.0f;
+        clearLane (s);
+        s.running = -1;
+        s.in = 1.0f;
         s.shown = -1;
     }
     for (auto& s : shownStep)
@@ -572,7 +577,15 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
         {
             const auto& lane = pattern.lane[(size_t) k];
             auto& s = lanes[(size_t) k];
-            if (lane.target == Off)
+            if (lane.target != s.running && (s.running <= Off || s.in <= 0.0f))
+            {
+                // (at once if nothing has gone through since the reset; if not, over some milliseconds)
+                s.in = s.running < 0 ? 1.0f : 0.0f;
+                s.running = lane.target;
+                clearLane (s);
+            }
+            const bool leaving = lane.target != s.running;
+            if (s.running == Off)
             {
                 if (s.shown != -1)
                     shownStep[(size_t) k].store (s.shown = -1, std::memory_order_relaxed);
@@ -584,7 +597,8 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
             // matrix: no steps at the blocks' edges); unchanged, as it always was
             const float depthTo = depthOf[(size_t) k];
             const float depthFrom = s.depthNow < 0.0f ? depthTo : s.depthNow;
-            s.depthNow = depthTo;
+            if (! leaving)
+                s.depthNow = depthTo;
             const float glideCoef = glide <= 0.0f ? 1.0f - std::exp (-1.0f / (0.002f * (float) rate))
                                                    : 1.0f - std::exp (-1.0f / std::max (0.002f, (float) (glide * stepBeats * 60.0 / bpm)) / (float) rate);
             const double samplesPerStep = stepBeats / beatsPerSample;
@@ -592,7 +606,15 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
             int shown = -1;
             double nb = noteBeat;
             int r = 0;
-            for (int i = 0; i < m; ++i)
+            if (leaving)            // as it was: the steps are another effect's already
+            {
+                std::fill_n (chunkValues.begin(), m, effective (s.running, std::max (0.0f, s.smooth), std::max (0.0f, s.depthNow)));
+                std::fill_n (chunkStarts.begin(), m, (unsigned char) 0);
+                std::fill_n (chunkFrac.begin(), m, s.lastFrac);
+                std::fill_n (chunkSteps.begin(), m, s.lastLength);
+                shown = s.shown;
+            }
+            for (int i = 0; i < m && ! leaving; ++i)
             {
                 const int at = from + i;
                 double beat;
@@ -655,7 +677,26 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
             }
             if (shown != s.shown)
                 shownStep[(size_t) k].store (s.shown = shown, std::memory_order_relaxed);
-            processLane (k, lane, L + from, R + from, m, chunkValues.data());
+            s.lastFrac = chunkFrac[(size_t) m - 1];
+            s.lastLength = chunkSteps[(size_t) m - 1];
+            const bool whole = ! leaving && s.in >= 1.0f;
+            if (! whole)
+            {
+                std::copy (L + from, L + from + m, rawL.begin());
+                std::copy (R + from, R + from + m, rawR.begin());
+            }
+            processLane (s, s.running, L + from, R + from, m, chunkValues.data());
+            if (! whole)
+            {
+                const float step = (float) (1.0 / (inSeconds * rate)) * (leaving ? -1.0f : 1.0f);
+                for (int i = 0; i < m; ++i)
+                {
+                    s.in = juce::jlimit (0.0f, 1.0f, s.in + step);
+                    const float w = s.in * s.in * (3.0f - 2.0f * s.in);
+                    L[from + i] = rawL[(size_t) i] + (L[from + i] - rawL[(size_t) i]) * w;
+                    R[from + i] = rawR[(size_t) i] + (R[from + i] - rawR[(size_t) i]) * w;
+                }
+            }
         }
         if (fading)
             for (int i = 0; i < m; ++i)
@@ -691,10 +732,9 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
     restartCount = 0;
 }
 
-void Processor::processLane (int index, const Lane& lane, float* L, float* R, int n, const float* v) noexcept
+void Processor::processLane (LaneState& s, int target, float* L, float* R, int n, const float* v) noexcept
 {
-    auto& s = lanes[(size_t) index];
-    switch (lane.target)
+    switch (target)
     {
         case LowPass:
         case HighPass:
@@ -702,10 +742,10 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
         case Notch:
         case Peak:
         {
-            const bool high = lane.target == HighPass;
-            const int mode = lane.target == LowPass ? Svf::Low : lane.target == HighPass ? Svf::High
-                           : lane.target == BandPass ? Svf::Band : lane.target == Notch ? Svf::Notch : Svf::Peak;
-            const float q = lane.target == BandPass ? 2.0f : lane.target == Notch ? 1.5f : lane.target == Peak ? 4.0f : 0.8f;
+            const bool high = target == HighPass;
+            const int mode = target == LowPass ? Svf::Low : target == HighPass ? Svf::High
+                           : target == BandPass ? Svf::Band : target == Notch ? Svf::Notch : Svf::Peak;
+            const float q = target == BandPass ? 2.0f : target == Notch ? 1.5f : target == Peak ? 4.0f : 0.8f;
             for (int i = 0; i < n; ++i)
             {
                 if ((i & 15) == 0)
@@ -766,12 +806,28 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
         {
             // a dotted eighth at the song's tempo (at most 2 s), ping-pong
             const int size = (int) s.delay[0].size();
-            const int d = juce::jlimit (1, size - 1, (int) (0.75 * 60.0 / currentBpm * rate));
+            const int wanted = juce::jlimit (1, size - 1, (int) (0.75 * 60.0 / currentBpm * rate));
+            const int fadeN = std::max (8, (int) (0.01 * rate));
             const float lpCoef = 1.0f - std::exp (-2.0f * pi * 5000.0f / (float) rate);
+            const auto tap = [&s, size] (int c, int d) { return d <= s.delayFilled ? s.delay[c][(size_t) ((s.delayWrite - d + size) % size)] : 0.0f; };
             for (int i = 0; i < n; ++i)
             {
-                const int readAt = (s.delayWrite - d + size) % size;
-                float wl = s.delay[0][(size_t) readAt], wr = s.delay[1][(size_t) readAt];
+                // (another tempo, another length: from one to the other in 10 ms, as Eco tiempo: FX-22, 27-12-2026)
+                if (s.echoDelay < 0.0)
+                    s.echoDelay = wanted;
+                if (wanted != (int) s.echoDelay && s.echoFade == 0)
+                {
+                    s.echoOld = s.echoDelay;
+                    s.echoDelay = wanted;
+                    s.echoFade = fadeN;
+                }
+                float wl = tap (0, (int) s.echoDelay), wr = tap (1, (int) s.echoDelay);
+                if (s.echoFade > 0)
+                {
+                    const float g = (float) s.echoFade-- / (float) fadeN;
+                    wl += g * (tap (0, (int) s.echoOld) - wl);
+                    wr += g * (tap (1, (int) s.echoOld) - wr);
+                }
                 s.delayLp[0] += (wl - s.delayLp[0]) * lpCoef;
                 s.delayLp[1] += (wr - s.delayLp[1]) * lpCoef;
                 wl = s.delayLp[0];
@@ -780,6 +836,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 s.delay[0][(size_t) s.delayWrite] = L[i] * v[i] + 0.45f * wr;
                 s.delay[1][(size_t) s.delayWrite] = R[i] * v[i] + 0.45f * wl;
                 s.delayWrite = (s.delayWrite + 1) % size;
+                s.delayFilled = std::min (size, s.delayFilled + 1);
                 L[i] += 0.7f * wl;
                 R[i] += 0.7f * wr;
             }
@@ -791,6 +848,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 sendL[(size_t) i] = L[i] * v[i];
                 sendR[(size_t) i] = R[i] * v[i];
             }
+            s.reverbRan = true;
             s.reverb.processStereo (sendL.data(), sendR.data(), n);
             for (int i = 0; i < n; ++i)
             {
@@ -916,7 +974,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
             // a short delay swept by a slow sine, the two sides a quarter turn apart. Chorus: 7-17 ms at 0.6 Hz, no
             // feedback. Flanger: 0.5-4.5 ms at 0.2 Hz, feedback 0.6. The step is how much of it is mixed in (at
             // most half and half); 0 leaves the signal as it is
-            const bool flanger = lane.target == Flanger;
+            const bool flanger = target == Flanger;
             const int size = (int) s.mod[0].size();
             const double lfoHz = flanger ? 0.2 : 0.6, centre = (flanger ? 0.0025 : 0.012) * rate, sweep = (flanger ? 0.002 : 0.005) * rate;
             const float fb = flanger ? 0.6f : 0.0f;
@@ -987,14 +1045,24 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 // curve, and what is heard of it glides in 4 ms; while it is not heard it follows the live signal, so a
                 // step that starts never brings back an old repeat (before: 3 ms straight crossfades from wherever the
                 // last repeat was, and the step's end a jump from the repeat to the live signal: loud clicks)
-                const bool repeat = lane.target == Repeat;
+                const bool repeat = target == Repeat;
                 const double repSlice = repeat ? std::max (32.0, sliceBeats[sliceIndex (a)] * sliceSamples) : 0.0;
                 const int repFade = repeat ? std::max (16, (int) std::min (0.006 * rate, repSlice * 0.25)) : fadeN;
+                // What it reads is about to be written over: only then does it start again inside a step (FX-13, 27-12-2026: all of
+                // them did after two seconds, in the middle of a long step)
+                const auto fallsOut = [&]
+                {
+                    const double age = (double) (now - s.origin);
+                    if (target == Reverse)
+                        return age > span * 0.45;
+                    const double lag = target == Repeat ? age : target == Freeze ? age + freezeN : target == HalfSpeed ? 0.5 * age : (double) now - s.readPos;
+                    return lag > span - 2.0 * repFade;
+                };
                 if (repeat)
                 {
-                    const float target = a > 0.0f ? 1.0f : 0.0f;
+                    const float heard = a > 0.0f ? 1.0f : 0.0f;
                     const float glide = 1.0f / (float) (0.004 * rate);
-                    s.wetNow = target > s.wetNow ? std::min (target, s.wetNow + glide) : std::max (target, s.wetNow - glide);
+                    s.wetNow = heard > s.wetNow ? std::min (heard, s.wetNow + glide) : std::max (heard, s.wetNow - glide);
                 }
                 if (repeat && a <= 0.0f && s.wetNow <= 0.0f)
                 {
@@ -1005,7 +1073,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                     s.slices = 0;
                     s.fadeLeft = 0;
                 }
-                else if (chunkStarts[(size_t) i] != 0 || (double) (now - s.origin) > span * 0.45)
+                else if (chunkStarts[(size_t) i] != 0 || fallsOut())
                 {
                     // Repetidor: a jump while another crossfade is under way carries on from what is mostly heard
                     // (a repeat that loops at the very sample a step starts: two jumps, one sample apart)
@@ -1022,7 +1090,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 }
                 const double t = (double) (now - s.origin);
                 float out[2];
-                if (lane.target == Freeze)
+                if (target == Freeze)
                 {
                     out[0] = out[1] = 0.0f;
                     for (int tap = 0; tap < 2; ++tap)
@@ -1062,7 +1130,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                         pos = (double) s.origin + (t - k * slice);
                         s.speed = 1.0;
                     }
-                    else if (lane.target == Reverse)
+                    else if (target == Reverse)
                     {
                         const double most = std::min (span * 0.45, std::max (64.0, (double) chunkSteps[(size_t) i]));
                         const int k = (int) std::floor (t / most);
@@ -1076,7 +1144,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                         pos = (double) s.origin - 1.0 - (t - k * most);
                         s.speed = -1.0;
                     }
-                    else if (lane.target == TapeStop)
+                    else if (target == TapeStop)
                     {
                         s.speed = std::max (0.0, 1.0 - (double) a * chunkFrac[(size_t) i]);
                         pos = std::min ((double) now, s.readPos + (t > 0.0 ? s.speed : 0.0));
@@ -1101,7 +1169,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                     s.oldPos += s.oldSpeed;
                     --s.fadeLeft;
                 }
-                const float wet = repeat ? s.wetNow : lane.target == TapeStop ? juce::jlimit (0.0f, 1.0f, a * 10.0f) : a;
+                const float wet = repeat ? s.wetNow : target == TapeStop ? juce::jlimit (0.0f, 1.0f, a * 10.0f) : a;
                 if (wet > 0.0f)
                 {
                     L[i] += wet * (out[0] - L[i]);
@@ -1197,7 +1265,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
             // Eco tiempo: an echo whose time is the step's (1/32 to 1/2 at the song's tempo, 0 sends nothing, the tail
             // rings on; a new time crossfades in 10 ms). Eco realim.: a dotted eighth whose feedback is the step's
             // (more: longer tails, up to 95 %), dark in the loop
-            const bool timed = lane.target == EchoTime;
+            const bool timed = target == EchoTime;
             const int size = (int) s.delay[0].size();
             const double beatSamples = 60.0 / currentBpm * rate;
             const int fadeN = std::max (8, (int) (0.01 * rate));
@@ -1222,7 +1290,11 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                     const double pos = s.delayWrite - d + size;
                     const int i0 = (int) pos % size, i1 = (i0 + 1) % size;
                     const float fr = (float) (pos - std::floor (pos));
-                    return s.delay[c][(size_t) i0] + fr * (s.delay[c][(size_t) i1] - s.delay[c][(size_t) i0]);
+                    // (how long ago each was written: nothing from before the lane was cleared)
+                    const int age = (s.delayWrite - i0 + size - 1) % size + 1;
+                    const float x0 = age <= s.delayFilled ? s.delay[c][(size_t) i0] : 0.0f;
+                    const float x1 = age - 1 <= s.delayFilled ? s.delay[c][(size_t) i1] : 0.0f;
+                    return x0 + fr * (x1 - x0);
                 };
                 float wv[2];
                 for (int c = 0; c < 2; ++c)
@@ -1239,6 +1311,7 @@ void Processor::processLane (int index, const Lane& lane, float* L, float* R, in
                 s.delay[0][(size_t) s.delayWrite] = L[i] * send + fb * s.delayLp[0];
                 s.delay[1][(size_t) s.delayWrite] = R[i] * send + fb * s.delayLp[1];
                 s.delayWrite = (s.delayWrite + 1) % size;
+                s.delayFilled = std::min (size, s.delayFilled + 1);
                 L[i] += 0.6f * wv[0];
                 R[i] += 0.6f * wv[1];
             }
@@ -1256,6 +1329,8 @@ float Processor::tapeAt (int c, const LaneState& s, double pos) const noexcept
     const float fr = (float) (pos - (double) ip);
     const int i0 = (int) (((ip % size) + size) % size), i1 = (i0 + 1) % size;
     const auto& d = s.tape[(size_t) c];
-    return d[(size_t) i0] + fr * (d[(size_t) i1] - d[(size_t) i0]);
+    // (before 0 there is nothing: it was not written since the lane was cleared)
+    const float x0 = ip >= 0 ? d[(size_t) i0] : 0.0f, x1 = ip >= -1 ? d[(size_t) i1] : 0.0f;
+    return x0 + fr * (x1 - x0);
 }
 }

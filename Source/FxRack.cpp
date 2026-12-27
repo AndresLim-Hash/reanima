@@ -357,7 +357,8 @@ public:
         reset();
     }
 
-    void reset() override { for (auto& d : lines) d.reset(); for (auto& d : dim) d.reset(); }
+    void reset() override { for (auto& d : lines) d.reset(); for (auto& d : dim) d.reset(); jump(); }
+    void jump() override { depthNow.fresh = aNow.fresh = bNow.fresh = hyperNow.fresh = dimNow.fresh = true; }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
@@ -367,11 +368,15 @@ public:
         const auto& sn = sine();
         const float sr = (float) sampleRate;
         const float baseDelay = 0.012f * sr, depth = (0.0005f + detune * 0.004f) * sr;
-        const float dA = (0.006f + size * 0.018f) * sr, dB = (0.009f + size * 0.025f) * sr;
+        depthNow.to (depth, n);
+        aNow.to ((0.006f + size * 0.018f) * sr, n);
+        bNow.to ((0.009f + size * 0.025f) * sr, n);
+        hyperNow.to (hyperMix, n);
+        dimNow.to (dimMix, n);
 
         for (int i = 0; i < n; ++i)
         {
-            const float l = L[i], r = R[i];
+            const float l = L[i], r = R[i], deep = depthNow.next(), hyper = hyperNow.next();
             lines[0].push (l);
             lines[1].push (r);
 
@@ -380,20 +385,20 @@ public:
             {
                 phases[(size_t) v] += rate * (1.0 + 0.13 * v) / sampleRate;
                 const float mod = sn (phases[(size_t) v]);
-                const float d = baseDelay + (float) v * 0.0011f * sr + mod * depth;
+                const float d = baseDelay + (float) v * 0.0011f * sr + mod * deep;
                 const float pan = voices > 1 ? (float) v / (float) (voices - 1) : 0.5f;
                 hl += lines[0].read (d) * (1.0f - pan) * 2.0f;
                 hr += lines[1].read (d) * pan * 2.0f;
             }
             const float norm1 = 1.0f / (float) voices;
-            float outL = l + (hl * norm1 - l) * hyperMix;
-            float outR = r + (hr * norm1 - r) * hyperMix;
+            float outL = l + (hl * norm1 - l) * hyper;
+            float outR = r + (hr * norm1 - r) * hyper;
 
             // Dimension: adds decorrelated side content; mono sum unchanged.
             const float mid = 0.5f * (outL + outR);
             dim[0].push (mid);
             dim[1].push (mid);
-            const float side = (dim[0].read (dA) - dim[1].read (dB)) * 0.7f * dimMix;
+            const float side = (dim[0].read (aNow.next()) - dim[1].read (bNow.next())) * 0.7f * dimNow.next();
             outL += side;
             outR -= side;
 
@@ -406,6 +411,7 @@ private:
     double sampleRate = 48000.0;
     std::array<DelayLine, 2> lines, dim;
     std::array<double, 7> phases {};
+    Glide depthNow, aNow, bNow, hyperNow, dimNow;
 };
 
 //------------------------------------------------------------------------------
@@ -420,7 +426,7 @@ public:
         // The harmonics of a clipper go far above the audio band: 8x at 44.1 and 48 kHz, 4x above.
         using OS = juce::dsp::Oversampling<float>;
         const size_t stages = sr < 60000.0 ? 3 : 2;
-        for (auto* os : { &oversampling, &dryPath })
+        for (auto* os : { &oversampling, &dryPath[0], &dryPath[1], &dryPath[2] })
         {
             *os = std::make_unique<OS> (2, stages, OS::filterHalfBandPolyphaseIIR, true);
             (*os)->initProcessing ((size_t) std::max (1, maxBlock));
@@ -431,12 +437,16 @@ public:
     void reset() override
     {
         if (oversampling) oversampling->reset();
-        if (dryPath) dryPath->reset();
+        for (auto& path : dryPath)
+            if (path) path->reset();
         filter.reset();
         dc.reset();
         holdCount = 0.0f;
         held[0] = held[1] = 0.0f;
+        jump();
     }
+
+    void jump() override { gainNow.fresh = biasNow.fresh = compNow.fresh = restNow.fresh = true; }
 
     static float shape (int mode, float x) noexcept
     {
@@ -496,11 +506,20 @@ public:
             float* channels[] = { L, R };
             juce::dsp::AudioBlock<float> block (channels, 2, (size_t) n);
             auto up = oversampling->processSamplesUp (block);
-            for (size_t ch = 0; ch < 2; ++ch)
+            const int m = (int) up.getNumSamples();
+            // What the shape makes of silence (Bias DC) is taken away before the filters, not only by the DC filter after them,
+            // which started from zero: the effect began with a thump (COMB-02, 27-12-2026).
+            gainNow.to (gain, m);
+            biasNow.to (bias, m);
+            compNow.to (comp, m);
+            restNow.to (bias != 0.0f ? shape (mode, bias) : 0.0f, m);
+            float* dl = up.getChannelPointer (0);
+            float* dr = up.getChannelPointer (1);
+            for (int i = 0; i < m; ++i)
             {
-                float* d = up.getChannelPointer (ch);
-                for (size_t i = 0; i < up.getNumSamples(); ++i)
-                    d[i] = shape (mode, d[i] * gain + bias) * comp;
+                const float g = gainNow.next(), b = biasNow.next(), c = compNow.next(), rest = restNow.next();
+                dl[i] = (shape (mode, dl[i] * g + b) - rest) * c;
+                dr[i] = (shape (mode, dr[i] * g + b) - rest) * c;
             }
             oversampling->processSamplesDown (block);
             for (int i = 0; i < n; ++i) { L[i] = dc.process (0, L[i]); R[i] = dc.process (1, R[i]); }
@@ -511,17 +530,21 @@ public:
     }
 
     // The oversampling filters shift the phase, so the dry signal goes through the same ones.
-    void alignDry (float* L, float* R, int n) override
+    bool shifts (const float*) const override { return true; }
+    double settleSeconds() const override { return 0.002; }
+    void align (int path, float* L, float* R, int n) override
     {
         float* channels[] = { L, R };
         juce::dsp::AudioBlock<float> block (channels, 2, (size_t) n);
-        dryPath->processSamplesUp (block);
-        dryPath->processSamplesDown (block);
+        dryPath[(size_t) path]->processSamplesUp (block);
+        dryPath[(size_t) path]->processSamplesDown (block);
     }
 
 private:
     double sampleRate = 48000.0;
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling, dryPath;
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> dryPath;
+    Glide gainNow, biasNow, compNow, restNow;
     Biquad filter;
     DcBlocker dc;
     float holdCount = 0.0f, held[2] {};
@@ -564,11 +587,13 @@ public:
     {
         if (oversampling) oversampling->reset();
         if (dryPath) dryPath->reset();
-        for (auto& l : line)
-            std::fill (l.begin(), l.end(), 0.0f);
-        for (auto& l : dryLine)
-            std::fill (l.begin(), l.end(), 0.0f);
+        // (only what can be read before it is written again: 12 ms behind the start, not the whole 30 ms)
+        const int reach = std::min (size, (int) (osRate * 0.012) + 16);
+        for (auto* lines : { &line, &dryLine })
+            for (auto& l : *lines)
+                std::fill (l.end() - reach, l.end(), 0.0f);
         write = dryWrite[0] = dryWrite[1] = 0;
+        delayNow.fresh = nominalNow.fresh = true;
         for (int c = 0; c < 2; ++c)
         {
             tone[c] = env[c] = 0.0f;
@@ -596,9 +621,9 @@ public:
         // Auto-PM: 1 at full scale and full Drive moves up to 1.2 ms (about 1.7 radians at 220 Hz); Drive squared, for a
         // fine start. The line reads behind a centre so the moves go both ways.
         const float pmSamples = 0.0012f * fs, centre = 4.0f + 4.0f * pmSamples;       // room for the largest move
-        const float delaySamples = depthMs * 0.001f * fs;
         if (drive < 0.0f)
             drive = target;
+        const float delaySamples = depthMs * 0.001f * fs;
         nominal = mode == 0 ? centre : 2.0f + delaySamples * 0.5f;
 
         float* channels[] = { L, R };
@@ -607,8 +632,10 @@ public:
         float* x[] = { up.getChannelPointer (0), up.getChannelPointer (1) };
         const int m = (int) up.getNumSamples();
         const float step = (target - drive) / (float) std::max (1, m);
+        delayNow.to (delaySamples, m);
         for (int i = 0; i < m; ++i)
         {
+            const float delaySpan = delayNow.next();
             drive += step;
             float mod[2];
             for (int c = 0; c < 2; ++c)
@@ -639,7 +666,7 @@ public:
             {
                 const float mc = (1.0f - cross) * mod[c] + cross * mod[1 - c];
                 const float d = mode == 0 ? centre + drive * drive * pmSamples * mc
-                                          : 2.0f + delaySamples * 0.5f * (1.0f + juce::jlimit (-1.0f, 1.0f, drive * 2.0f * mc));
+                                          : 2.0f + delaySpan * 0.5f * (1.0f + juce::jlimit (-1.0f, 1.0f, drive * 2.0f * mc));
                 x[c][i] = read (line[c], d) ;
             }
             write = (write + 1) & (size - 1);
@@ -650,18 +677,26 @@ public:
 
     // The dry signal goes through the same filters and the same fixed delay as the wet one (Auto-PM's centre; the
     // modulated delay starts at 2 samples), so Mix blends them in phase.
-    void alignDry (float* L, float* R, int n) override
+    // (Not for the sounds in parallel with its bus: 5 ms on all of them is not wanted, FX-02.)
+    bool shifts (const float*) const override { return true; }
+    bool shiftsBus (const float*) const override { return false; }
+    double settleSeconds() const override { return 0.012; }
+    void jump() override { delayNow.fresh = nominalNow.fresh = true; }
+    void align (int, float* L, float* R, int n) override
     {
         float* channels[] = { L, R };
         juce::dsp::AudioBlock<float> block (channels, 2, (size_t) n);
         auto up = dryPath->processSamplesUp (block);
-        for (int c = 0; c < 2; ++c)
+        const int m = (int) up.getNumSamples();
+        nominalNow.to (nominal, m);
+        float* d[] = { up.getChannelPointer (0), up.getChannelPointer (1) };
+        for (int i = 0; i < m; ++i)
         {
-            float* d = up.getChannelPointer ((size_t) c);
-            for (size_t i = 0; i < up.getNumSamples(); ++i)
+            const float delay = nominalNow.next();
+            for (int c = 0; c < 2; ++c)
             {
-                dryLine[c][(size_t) dryWrite[c]] = d[i];
-                d[i] = readLine (dryLine[c], dryWrite[c], nominal);
+                dryLine[c][(size_t) dryWrite[c]] = d[c][i];
+                d[c][i] = readLine (dryLine[c], dryWrite[c], delay);
                 dryWrite[c] = (dryWrite[c] + 1) & (size - 1);
             }
         }
@@ -690,6 +725,7 @@ private:
     std::array<std::vector<float>, 2> line, dryLine;
     int dryWrite[2] {};
     float nominal = 4.0f;
+    Glide delayNow, nominalNow;
     float tone[2] {}, env[2] {}, svfLow[2] {}, svfBand[2] {};
     float drive = -1.0f;
 };
@@ -699,11 +735,13 @@ class FlangerModule final : public Module
 {
 public:
     void prepare (double sr, int) override { sampleRate = sr; for (auto& d : lines) d.prepare ((int) (sr * 0.02)); reset(); }
-    void reset() override { for (auto& d : lines) d.reset(); fb[0] = fb[1] = 0.0f; }
+    void reset() override { for (auto& d : lines) d.reset(); fb[0] = fb[1] = 0.0f; jump(); }
+    void jump() override { depthNow.fresh = true; }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
-        const float rate = value (Flanger, 0, norm), depth = value (Flanger, 1, norm);
+        const float rate = value (Flanger, 0, norm);
+        depthNow.to (value (Flanger, 1, norm), n);
         const float feedback = value (Flanger, 2, norm), phaseOffset = value (Flanger, 3, norm) / 360.0f;
         const float sr = (float) sampleRate;
         const auto& sn = sine();
@@ -712,6 +750,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             phase += rate / sampleRate;
+            const float depth = depthNow.next();
             for (int ch = 0; ch < 2; ++ch)
             {
                 const float lfo = 0.5f + 0.5f * sn (phase + (ch == 1 ? phaseOffset : 0.0f));
@@ -729,6 +768,7 @@ private:
     double sampleRate = 48000.0, phase = 0.0;
     std::array<DelayLine, 2> lines;
     float fb[2] {};
+    Glide depthNow;
 };
 
 //------------------------------------------------------------------------------
@@ -782,14 +822,15 @@ class ChorusModule final : public Module
 {
 public:
     void prepare (double sr, int) override { sampleRate = sr; for (auto& d : lines) d.prepare ((int) (sr * 0.05)); reset(); }
-    void reset() override { for (auto& d : lines) d.reset(); lp.reset(); fb[0] = fb[1] = 0.0f; }
+    void reset() override { for (auto& d : lines) d.reset(); lp.reset(); fb[0] = fb[1] = 0.0f; jump(); }
+    void jump() override { aNow.fresh = bNow.fresh = depthNow.fresh = true; }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
         const float rate = value (Chorus, 0, norm);
-        const float d1 = value (Chorus, 1, norm) * 0.001f * (float) sampleRate;
-        const float d2 = value (Chorus, 2, norm) * 0.001f * (float) sampleRate;
-        const float depth = value (Chorus, 3, norm) * 0.003f * (float) sampleRate;
+        aNow.to (value (Chorus, 1, norm) * 0.001f * (float) sampleRate, n);
+        bNow.to (value (Chorus, 2, norm) * 0.001f * (float) sampleRate, n);
+        depthNow.to (value (Chorus, 3, norm) * 0.003f * (float) sampleRate, n);
         const float feedback = value (Chorus, 4, norm);
         lp.set (Biquad::LowPass, sampleRate, value (Chorus, 5, norm), 0.707f);
         const auto& sn = sine();
@@ -798,6 +839,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             phase += rate / sampleRate;
+            const float d1 = aNow.next(), d2 = bNow.next(), depth = depthNow.next();
             for (int ch = 0; ch < 2; ++ch)
             {
                 const float x = io[ch][i];
@@ -817,6 +859,7 @@ private:
     std::array<DelayLine, 2> lines;
     Biquad lp;
     float fb[2] {};
+    Glide aNow, bNow, depthNow;
 };
 
 //------------------------------------------------------------------------------
@@ -837,9 +880,10 @@ public:
         tap.reset();
         hp.reset();
         lp.reset();
-        timeL = timeR = -1.0f;
-        fb[0] = fb[1] = 0.0f;
+        jump();
     }
+
+    void jump() override { timeL = timeR = -1.0; }
 
     void process (float* L, float* R, int n, const float* norm, double bpm) override
     {
@@ -852,29 +896,36 @@ public:
         const double maxT = sampleRate * 5.9;
         const float targetL = (float) juce::jlimit (1.0, maxT, seconds (1, 3) * sampleRate);
         const float targetR = link ? targetL : (float) juce::jlimit (1.0, maxT, seconds (2, 4) * sampleRate);
-        if (timeL < 0.0f) { timeL = targetL; timeR = targetR; }
+        if (timeL < 0.0) { timeL = targetL; timeR = targetR; }
 
         const float feedback = value (Delay, 6, norm);
         const int mode = (int) value (Delay, 7, norm);
         const float centre = value (Delay, 8, norm), width = value (Delay, 9, norm);
         hp.set (Biquad::HighPass, sampleRate, centre / std::exp2 (width * 0.5f), 0.707f);
         lp.set (Biquad::LowPass, sampleRate, centre * std::exp2 (width * 0.5f), 0.707f);
-        const float smooth = 1.0f - std::exp (-1.0f / (0.05f * (float) sampleRate));
+        const double smooth = 1.0 - std::exp (-1.0 / (0.05 * sampleRate));
+        // (in double, and to the very target: in float it stopped short of it, up to 3 ms at 192 kHz. FX-18, 27-12-2026)
+        const auto towards = [smooth] (double& time, float target)
+        {
+            time += (target - time) * smooth;
+            if (std::abs (target - time) < 0.01)
+                time = target;
+        };
 
         for (int i = 0; i < n; ++i)
         {
-            timeL += (targetL - timeL) * smooth;
-            timeR += (targetR - timeR) * smooth;
+            towards (timeL, targetL);
+            towards (timeR, targetR);
             float inL = L[i], inR = R[i];
 
             if (mode == 2)   // Tap→Delay: the input first passes a single tap of the L time
             {
                 tap.push (0.5f * (inL + inR));
-                inL = inR = tap.read (timeL);
+                inL = inR = tap.read ((float) timeL);
             }
 
-            const float dl = lines[0].read (mode == 2 ? timeR : timeL);
-            const float dr = lines[1].read (timeR);
+            const float dl = lines[0].read ((float) (mode == 2 ? timeR : timeL));
+            const float dr = lines[1].read ((float) timeR);
             const float fl = lp.process (0, hp.process (0, dl));
             const float fr = lp.process (1, hp.process (1, dr));
 
@@ -899,7 +950,7 @@ private:
     std::array<DelayLine, 2> lines;
     DelayLine tap;
     Biquad hp, lp;
-    float timeL = -1.0f, timeR = -1.0f, fb[2] {};
+    double timeL = -1.0, timeR = -1.0;
 };
 
 //------------------------------------------------------------------------------
@@ -924,7 +975,10 @@ public:
         for (auto& x : xover) x.reset();
         allpass.reset();
         env.fill (-120.0f);
+        jump();
     }
+
+    void jump() override { makeupNow.fresh = true; }
 
     float compute (int band, float level, float threshold, float ratio, float upward, float atk, float rel) noexcept
     {
@@ -938,8 +992,8 @@ public:
         else if (upward > 0.0f && e > -70.0f)
         {
             const float upThreshold = threshold - 12.0f;
-            if (e < upThreshold)
-                target = std::min (24.0f, (upThreshold - e) * upward * 0.6f);
+            if (e < upThreshold)        // it comes in over the 10 dB above -70 (FX-16, 27-12-2026: up to 24 dB in one sample)
+                target = std::min (24.0f, (upThreshold - e) * upward * 0.6f) * std::min (1.0f, (e + 70.0f) * 0.1f);
         }
         return dbToGain (target);
     }
@@ -949,12 +1003,13 @@ public:
         const float threshold = value (Compressor, 0, norm), ratio = value (Compressor, 1, norm);
         const float atk = std::exp (-1.0f / (value (Compressor, 2, norm) * 0.001f * (float) sampleRate));
         const float rel = std::exp (-1.0f / (value (Compressor, 3, norm) * 0.001f * (float) sampleRate));
-        const float makeup = dbToGain (value (Compressor, 4, norm));
+        makeupNow.to (dbToGain (value (Compressor, 4, norm)), n);
         const bool multiband = value (Compressor, 5, norm) > 0.5f;
         const float upward = multiband ? value (Compressor, 6, norm) : 0.0f;
 
         for (int i = 0; i < n; ++i)
         {
+            const float makeup = makeupNow.next();
             if (! multiband)
             {
                 const float g = compute (0, std::max (std::abs (L[i]), std::abs (R[i])), threshold, ratio, 0.0f, atk, rel) * makeup;
@@ -990,6 +1045,7 @@ private:
     std::array<juce::dsp::LinkwitzRileyFilter<float>, 2> xover;
     juce::dsp::LinkwitzRileyFilter<float> allpass;
     std::array<float, 3> env {};
+    Glide makeupNow;
 };
 
 //------------------------------------------------------------------------------
@@ -1018,6 +1074,14 @@ public:
         highCut.reset();
         holdCount = 0.0f;
         held[0] = held[1] = 0.0f;
+        jump();
+    }
+
+    void jump() override
+    {
+        for (auto& g : lengthNow) g.fresh = true;
+        for (auto& g : diffNow) g.fresh = true;
+        preNow.fresh = widthNow.fresh = true;
     }
 
     void process (float* L, float* R, int n, const float* norm, double) override
@@ -1049,17 +1113,24 @@ public:
         const float diff = diffusion[type];
         static const float diffMs[4] = { 4.7f, 3.6f, 12.7f, 9.3f };
         const auto& sn = sine();
+        // Tamaño, Pre-delay and Ancho go to where they are set sample by sample (FX-05, SON-03): a length that jumps is a cut
+        for (int k = 0; k < 8; ++k)
+            lengthNow[(size_t) k].to (lengths[k], n);
+        for (int a = 0; a < 4; ++a)
+            diffNow[(size_t) a].to (std::max (1.0f, diffMs[a] * (0.5f + size) * 0.001f * sr * (type == 4 ? 2.0f : 1.0f)), n);
+        preNow.to (pre, n);
+        widthNow.to (width, n);
 
         for (int i = 0; i < n; ++i)
         {
             float in = 0.5f * (L[i] + R[i]);
             predelay.push (in);
-            in = pre > 1.0f ? predelay.read (pre) : in;
+            const float before = preNow.next();
+            in = before > 1.0f ? predelay.read (before) : in;
 
             for (int a = 0; a < 4; ++a)
             {
-                const float d = diffMs[a] * (0.5f + size) * 0.001f * sr * (type == 4 ? 2.0f : 1.0f);
-                const float delayed = diffusers[(size_t) a].read (std::max (1.0f, d));
+                const float delayed = diffusers[(size_t) a].read (diffNow[(size_t) a].next());
                 const float v = in + diff * delayed;
                 diffusers[(size_t) a].push (v);
                 in = delayed - diff * v;
@@ -1070,7 +1141,7 @@ public:
             for (int k = 0; k < 8; ++k)
             {
                 const float mod = (k & 1) ? modDepth[type] * sn (modPhase + k * 0.125) : 0.0f;
-                outs[k] = lines[(size_t) k].read (std::max (1.0f, lengths[k] + mod));
+                outs[k] = lines[(size_t) k].read (std::max (1.0f, lengthNow[(size_t) k].next() + mod));
             }
 
             // Hadamard 8x8 (fast Walsh-Hadamard), normalised.
@@ -1109,7 +1180,7 @@ public:
             wetL = highCut.process (0, lowCut.process (0, wetL));
             wetR = highCut.process (1, lowCut.process (1, wetR));
 
-            const float mid = 0.5f * (wetL + wetR), side = 0.5f * (wetL - wetR) * width;
+            const float mid = 0.5f * (wetL + wetR), side = 0.5f * (wetL - wetR) * widthNow.next();
             L[i] = mid + side;
             R[i] = mid - side;
         }
@@ -1123,6 +1194,9 @@ private:
     std::array<float, 8> damp {};
     Biquad lowCut, highCut;
     float holdCount = 0.0f, held[2] {};
+    std::array<Glide, 8> lengthNow;
+    std::array<Glide, 4> diffNow;
+    Glide preNow, widthNow;
 };
 
 //------------------------------------------------------------------------------
@@ -1251,10 +1325,12 @@ public:
     {
         const juce::dsp::ProcessSpec spec { sr, 1, 2 };
         xover.prepare (spec);
+        monoStep = (float) (1.0 / (0.01 * sr));
         reset();
     }
 
-    void reset() override { xover.reset(); }
+    void reset() override { xover.reset(); jump(); }
+    void jump() override { leftNow.fresh = rightNow.fresh = widthNow.fresh = true; monoMix = -1.0f; }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
@@ -1267,29 +1343,53 @@ public:
         panGains (pan, gL, gR);
         gL *= gain * invL;
         gR *= gain * invR;
-        if (monoBelow > 1.0f)
+        // Graves mono comes in and goes out over 10 ms (SON-03, 27-12-2026): its crossover turns the phase, and going through 0
+        // was a step.
+        const bool mono = monoBelow > 1.0f;
+        if (monoMix < 0.0f)
+            monoMix = mono ? 1.0f : 0.0f;
+        if (mono)
+        {
+            if (monoMix <= 0.0f)
+                xover.reset();
             xover.setCutoffFrequency (monoBelow);
+        }
+        leftNow.to (gL, n);
+        rightNow.to (gR, n);
+        widthNow.to (width, n);
 
         for (int i = 0; i < n; ++i)
         {
             float l = L[i], r = R[i];
-            if (monoBelow > 1.0f)
+            if (mono || monoMix > 0.0f)
             {
                 float lowL, highL, lowR, highR;
                 xover.processSample (0, l, lowL, highL);
                 xover.processSample (1, r, lowR, highR);
-                const float mono = 0.5f * (lowL + lowR);
-                l = mono + highL;
-                r = mono + highR;
+                const float both = 0.5f * (lowL + lowR);
+                if (mono && monoMix >= 1.0f)
+                {
+                    l = both + highL;
+                    r = both + highR;
+                }
+                else
+                {
+                    monoMix = juce::jlimit (0.0f, 1.0f, monoMix + (mono ? monoStep : -monoStep));
+                    const float w = monoMix * monoMix * (3.0f - 2.0f * monoMix);
+                    l += (both + highL - l) * w;
+                    r += (both + highR - r) * w;
+                }
             }
-            const float mid = 0.5f * (l + r), side = 0.5f * (l - r) * width;
-            L[i] = (mid + side) * gL;
-            R[i] = (mid - side) * gR;
+            const float mid = 0.5f * (l + r), side = 0.5f * (l - r) * widthNow.next();
+            L[i] = (mid + side) * leftNow.next();
+            R[i] = (mid - side) * rightNow.next();
         }
     }
 
 private:
     juce::dsp::LinkwitzRileyFilter<float> xover;
+    Glide leftNow, rightNow, widthNow;
+    float monoMix = -1.0f, monoStep = 0.002f;       // -1: where it is set, at the next block
 };
 
 //==============================================================================
@@ -1550,16 +1650,52 @@ std::unique_ptr<Module> create (int type)
 } // namespace Fx
 
 //==============================================================================
-FxRack::FxRack() = default;
+FxRack::FxRack()
+{
+    // (never moved while the message thread adds one: FX-25)
+    for (auto& slot : slots)
+        slot.owned.reserve ((size_t) Fx::NumTypes);
+}
+
 FxRack::~FxRack() = default;
 
 namespace
 {
-// Effects run on short blocks whatever the host uses, so that their parameters never step
-// audibly. Their tails are given this long of silence before the rack goes to sleep.
+// Effects run on short blocks whatever the host uses. Their tails are given this long of silence before the rack goes to sleep.
 constexpr int rackBlock = 128;
-constexpr double sleepAfterSeconds = 7.0;      // longer than the longest delay
+constexpr double sleepAfterSeconds = 7.0;      // longer than the longest delay (one: for each Delay in the rack, sleepSeconds)
 constexpr float silence = 1.0e-6f;
+// While a knob is on its way (FX-05: a parameter the host moves jumps once per block) the effect runs in pieces this short.
+constexpr int movingPiece = 16;
+constexpr double knobSeconds = 0.02;            // a knob is 63 % there in this time
+constexpr double inSeconds = 0.005;             // an effect coming in or going out
+constexpr double duckSeconds = 0.003;
+
+// No corner at either end; 0 and 1 stay exactly 0 and 1.
+float smooth (float x) noexcept { return x * x * (3.0f - 2.0f * x); }
+
+// Choices that change the effect from one sample to the next: it goes down, changes and comes back up. The others (a delay's
+// division, a splitter's switches) already glide.
+bool changesAtOnce (int type, int k) noexcept
+{
+    switch (type)
+    {
+        case Fx::HyperDim:   return k == 2;
+        case Fx::Distortion: return k == 0 || k == 3 || k == 4;
+        case Fx::Phaser:     return k == 5;
+        case Fx::Delay:      return k == 7;
+        case Fx::Compressor: return k == 5;
+        case Fx::Reverb:     return k == 0;
+        case Fx::EQ:         return k == 0 || k == 4;
+        case Fx::Filter:     return k <= 2;
+        case Fx::Impronta:   return k == 0 || k == 5;
+        case Fx::PhaseDist:  return k == 0;
+        default:             return false;
+    }
+}
+
+// ... and with it the delay of the dry it is blended with: both go down.
+bool ducksAll (int type) noexcept { return type == Fx::Distortion || type == Fx::PhaseDist || type == Fx::Filter || type == Fx::Compressor; }
 
 void ramp (float* x, int n, float from, float to) noexcept
 {
@@ -1577,7 +1713,7 @@ void FxRack::prepare (double sr)
     sampleRate = sr;
     for (auto* b : { &dry, &bus1, &bus2, &bypass, &sectionDry })
         b->setSize (2, rackBlock);
-    scratch.setSize (4, rackBlock);         // 2 and 3: the dry as it came, for Phase Distortion at Mix 0
+    scratch.setSize (4, rackBlock);         // 2 and 3: the signal as it came, for an effect coming in or going out
 
     const juce::dsp::ProcessSpec spec { sr, (juce::uint32) rackBlock, 2 };
     for (auto& slot : slots)
@@ -1594,18 +1730,29 @@ void FxRack::prepare (double sr)
 void FxRack::reset()
 {
     for (auto& slot : slots)
-    {
-        for (auto& x : slot.xover)
-            x.reset();
-        for (auto& m : slot.owned)
-        {
-            m->reset();
-            m->ran = false;
-        }
-        slot.running = neverRan;
-    }
+        for (auto& m : slot.live)           // (not owned: the message thread may be adding to it, FX-25)
+            if (auto* module = m.load())
+            {
+                module->reset();
+                module->ran = false;
+            }
+    for (int chain = 0; chain < 3; ++chain)
+        forgetChain (chain, neverRan);
     silentSamples = 0;
     busRest[0] = busRest[1] = busAsleep;
+}
+
+// A chain that starts afresh: its effects come in at once (neverRan), or over some milliseconds as the signal was going
+// through it without them (Empty).
+void FxRack::forgetChain (int chain, int as) noexcept
+{
+    for (int s = chainStart (chain); s < chainStart (chain) + chainSize (chain); ++s)
+        slots[(size_t) s].running = as;
+    if (chain > 0)
+    {
+        busIn[chain - 1] = 0.0f;
+        busRoute[chain - 1] = -1.0f;
+    }
 }
 
 void FxRack::ensureModules (const ParamSnapshot& p)
@@ -1626,195 +1773,369 @@ void FxRack::ensureModules (const ParamSnapshot& p)
     }
 }
 
+int FxRack::askedOf (int s, const ParamSnapshot& p) const noexcept
+{
+    const int type = juce::jlimit (0, Fx::NumTypes - 1, (int) p[(size_t) P::fxType (s)]);
+    if (type == Fx::Empty || p[(size_t) P::fxOn (s)] <= 0.5f)
+        return Fx::Empty;
+    // (not made yet: the message thread makes it in a moment, and until then the slot is as it was)
+    return Fx::isSplitter (type) || slots[(size_t) s].live[(size_t) type].load() != nullptr ? type : Fx::Empty;
+}
+
 bool FxRack::chainActive (int chain, const ParamSnapshot& p) const
 {
     for (int s = chainStart (chain); s < chainStart (chain) + chainSize (chain); ++s)
-        if (((int) p[(size_t) P::fxType (s)] != Fx::Empty && p[(size_t) P::fxOn (s)] > 0.5f) || slots[(size_t) s].running > Fx::Empty)
+        if (askedOf (s, p) != Fx::Empty || slots[(size_t) s].running > Fx::Empty)
             return true;
     return false;
 }
 
-void FxRack::split (Slot& slot, int type, const float* norm, float* L, float* R, int n)
+// Two Delays in a row can hold an echo for twice as long as one (FX-17, 27-12-2026: the rack slept before it came).
+double FxRack::sleepSeconds (const ParamSnapshot& p) const noexcept
 {
-    float* byL = bypass.getWritePointer (0);
-    float* byR = bypass.getWritePointer (1);
+    int delays = 0;
+    for (int s = 0; s < P::numFxSlots; ++s)
+        delays += askedOf (s, p) == Fx::Delay ? 1 : 0;
+    return sleepAfterSeconds * std::max (1, delays);
+}
 
-    if (type == Fx::SplitMS)
+// The effect of a slot, from clean: it does not bring back the echoes it had when it was last in use.
+void FxRack::enter (Slot& slot, int s, int type, const ParamSnapshot& p, bool atOnce) noexcept
+{
+    const auto& spec = Fx::spec (type);
+    double settle = 0.0;
+    for (int k = 0; k < P::fxParamsPerSlot; ++k)
+        slot.knobs[(size_t) k] = p[(size_t) P::fxParam (s, k)];
+    if (Fx::isSplitter (type))
     {
-        const float gm = dbToGain (Fx::value (type, 0, norm)), gs = dbToGain (Fx::value (type, 1, norm));
-        const bool pm = Fx::value (type, 2, norm) > 0.5f, ps = Fx::value (type, 3, norm) > 0.5f;
-        for (int i = 0; i < n; ++i)
+        for (auto& x : slot.xover)
+            x.reset();
+        for (size_t k = 0; k < spec.params.size(); ++k)
+            if (spec.params[k].kind == Fx::ParamSpec::Toggle)
+                slot.knobs[k] = Fx::toValue (spec.params[k], slot.knobs[k]);
+        slot.bands.fill (-1.0f);
+        settle = type == Fx::SplitMS ? 0.0 : 0.01;
+    }
+    else if (auto* module = slot.live[(size_t) type].load())
+    {
+        module->resetIfRan();
+        module->jump();
+        if (module->shifts (slot.knobs.data()))
+            settle = module->settleSeconds();
+    }
+    slot.running = type;
+    slot.mix = p[(size_t) P::fxMix (s)];
+    slot.in = ! atOnce || (type == Fx::PhaseDist && slot.mix <= 0.0f) ? 0.0f : 1.0f;
+    slot.settling = atOnce ? 0 : (int) (settle * sampleRate);
+    slot.dryFed = atOnce ? 1 << 24 : 0;
+    slot.duck = 1.0f;
+}
+
+// The knobs on their way to where the parameters are (FX-05, 27-12-2026), and at rest exactly there. A choice that changes the
+// effect at once waits until the effect is down.
+bool FxRack::moveKnobs (Slot& slot, int s, const ParamSnapshot& p, int n) noexcept
+{
+    const auto& spec = Fx::spec (slot.running);
+    const int count = std::min ((int) spec.params.size(), P::fxParamsPerSlot);
+    const float coef = (float) (1.0 - std::exp (-(double) n / (knobSeconds * sampleRate)));
+    const bool splitter = Fx::isSplitter (slot.running);
+    bool moving = false, choosing = false;
+    for (int k = 0; k < count; ++k)
+    {
+        const auto& ps = spec.params[(size_t) k];
+        float& now = slot.knobs[(size_t) k];
+        float to = p[(size_t) P::fxParam (s, k)];
+        if (splitter && ps.kind == Fx::ParamSpec::Toggle)
+            to = Fx::toValue (ps, to);
+        if (now == to)
+            continue;
+        if (changesAtOnce (slot.running, k) && Fx::toValue (ps, now) != Fx::toValue (ps, to))
+            choosing = true;
+        else if (ps.kind != Fx::ParamSpec::Knob && ! splitter)
+            now = to;
+        else
         {
-            const float m = 0.5f * (L[i] + R[i]) * gm, s = 0.5f * (L[i] - R[i]) * gs;
-            const float keepM = pm ? m : 0.0f, keepS = ps ? s : 0.0f;
-            byL[i] += (m - keepM) + (s - keepS);
-            byR[i] += (m - keepM) - (s - keepS);
-            L[i] = keepM + keepS;
-            R[i] = keepM - keepS;
+            now += (to - now) * coef;
+            if (std::abs (to - now) < 1.0e-4f)
+                now = to;
+            moving = true;
         }
+    }
+    if (choosing && slot.duck > 0.0f)
+        slot.duck = -slot.duck;         // going down (runModule moves it, and changes it at the bottom)
+    return moving || choosing;
+}
+
+// One module over one piece: what it makes blended with its dry (Mix), and that with the signal as it came (in).
+// frozen: with the knobs it had (the parameters are another effect's already, or it is on its way out).
+void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const ParamSnapshot& p, double bpm, bool leaving, bool frozen)
+{
+    const int type = slot.running;
+    auto* module = slot.live[(size_t) type].load();
+    if (module == nullptr)
+    {
+        slot.running = Fx::Empty;
         return;
     }
 
-    const bool three = type == Fx::SplitLMH;
-    const float x1 = Fx::value (type, 0, norm);
-    const float x2 = three ? std::max (x1 * 1.2f, Fx::value (type, 1, norm)) : 0.0f;
-    const int levelBase = three ? 2 : 1, procBase = three ? 5 : 3, numBands = three ? 3 : 2;
+    const bool moving = ! frozen && moveKnobs (slot, s, p, std::min (n, movingPiece));
+    const float asked = frozen ? slot.mix : p[(size_t) P::fxMix (s)];
+    const float* norm = slot.knobs.data();
+    const bool shifts = module->shifts (norm), own = module->mixesItself (norm);
+    const int settle = (int) (module->settleSeconds() * sampleRate);
 
-    float gains[3], process[3];
-    for (int b = 0; b < numBands; ++b)
+    // Phase Distortion's dry is delayed to meet its wet in phase (its centre, ~5 ms); at Mix 0 the signal goes on as it came,
+    // without that delay.
+    const float inTo = leaving || (type == Fx::PhaseDist && asked <= 0.0f) ? 0.0f : 1.0f;
+    const bool whole = slot.in >= 1.0f && inTo >= 1.0f;
+
+    // The dry of Mix stands still while Mix is at 100 %: its filters fill before it is heard again (FX-08).
+    float mixTo = asked;
+    const bool blend = ! own && (asked < 0.999f || slot.mix < 0.999f);
+    if (blend && shifts)
     {
-        gains[b] = dbToGain (Fx::value (type, levelBase + b, norm));
-        process[b] = Fx::value (type, procBase + b, norm) > 0.5f ? 1.0f : 0.0f;
+        if (slot.dryFed < settle && slot.mix >= 0.999f)
+            mixTo = slot.mix;
+        slot.dryFed = std::min (1 << 24, slot.dryFed + n);
+    }
+    else
+        slot.dryFed = 0;
+
+    if (blend)
+    {
+        scratch.copyFrom (0, 0, L, n);
+        scratch.copyFrom (1, 0, R, n);
+    }
+    if (! whole)
+    {
+        scratch.copyFrom (2, 0, L, n);
+        scratch.copyFrom (3, 0, R, n);
     }
 
-    slot.xover[0].setCutoffFrequency (x1);
-    if (three)
+    module->ran = true;
+    const bool side = type == Fx::Impronta && sideL != nullptr && sideStart + n <= sideLen;
+    const bool all = ducksAll (type);
+    float* dl = scratch.getWritePointer (0);
+    float* dr = scratch.getWritePointer (1);
+    const float mixStep = (mixTo - slot.mix) / (float) n;
+    const float duckStep = (float) (1.0 / (duckSeconds * sampleRate));
+    float m = slot.mix;
+    bool glides = moving;
+    for (int at = 0; at < n;)
     {
-        slot.xover[1].setCutoffFrequency (x2);
-        slot.xover[2].setCutoffFrequency (x2);
-    }
+        // (at rest, the whole piece at once)
+        const int num = glides || slot.duck != 1.0f ? std::min (movingPiece, n - at) : n - at;
+        if (at > 0 && ! frozen)
+            glides = moveKnobs (slot, s, p, num);
+        float* l = L + at;
+        float* r = R + at;
+        if (type == Fx::Impronta)
+            module->setSidechain (side ? sideL + sideStart + at : nullptr, side && sideR != nullptr ? sideR + sideStart + at : nullptr);
+        if (own)
+            module->setMix (slot.mix + mixStep * (float) at, at + num >= n ? mixTo : slot.mix + mixStep * (float) (at + num));
+        module->process (l, r, num, norm, bpm);
 
-    float* io[] = { L, R };
-    float* by[] = { byL, byR };
-    for (int ch = 0; ch < 2; ++ch)
+        // below 0: on its way down (its size is how much is left); at 0 the choices change, and it comes back
+        const bool ducks = slot.duck != 1.0f;
+        const auto duck = [&]
+        {
+            float d = slot.duck;
+            for (int i = 0; i < num; ++i)
+            {
+                if (d < 0.0f)
+                    d = std::min (0.0f, d + duckStep);
+                else if (d > 0.0f)
+                    d = std::min (1.0f, d + duckStep);
+                const float g = smooth (std::abs (d));
+                l[i] *= g;
+                r[i] *= g;
+            }
+            slot.duck = d;
+        };
+        if (ducks && ! all)
+            duck();
+        if (blend)
+        {
+            if (shifts)
+                module->align (0, dl + at, dr + at, num);
+            for (int i = 0; i < num; ++i)
+            {
+                m += mixStep;
+                l[i] = dl[at + i] + (l[i] - dl[at + i]) * m;
+                r[i] = dr[at + i] + (r[i] - dr[at + i]) * m;
+            }
+        }
+        if (ducks && all)
+            duck();
+        if (slot.duck == 0.0f && ! frozen)
+        {
+            // down: what was chosen, and every knob with it
+            for (int k = 0; k < P::fxParamsPerSlot; ++k)
+                slot.knobs[(size_t) k] = p[(size_t) P::fxParam (s, k)];
+            module->jump();
+            slot.duck = duckStep;
+        }
+        at += num;
+    }
+    slot.mix = mixTo;
+
+    if (! whole)
     {
+        const float* rl = scratch.getReadPointer (2);
+        const float* rr = scratch.getReadPointer (3);
+        const float step = (float) (1.0 / (inSeconds * sampleRate)) * (inTo > 0.5f ? 1.0f : -1.0f);
         for (int i = 0; i < n; ++i)
         {
-            float b[3];
-            float low, rest;
-            slot.xover[0].processSample (ch, io[ch][i], low, rest);
-            if (three)
-            {
-                b[0] = slot.xover[2].processSample (ch, low);
-                slot.xover[1].processSample (ch, rest, b[1], b[2]);
-            }
+            if (slot.settling > 0 && inTo > 0.5f)
+                --slot.settling;
             else
-            {
-                b[0] = low;
-                b[1] = rest;
-            }
-
-            float keep = 0.0f, pass = 0.0f;
-            for (int k = 0; k < numBands; ++k)
-            {
-                const float v = b[k] * gains[k];
-                keep += v * process[k];
-                pass += v * (1.0f - process[k]);
-            }
-            io[ch][i] = keep;
-            by[ch][i] += pass;
+                slot.in = juce::jlimit (0.0f, 1.0f, slot.in + step);
+            const float w = smooth (slot.in);
+            L[i] = w <= 0.0f ? rl[i] : w >= 1.0f ? L[i] : rl[i] + (L[i] - rl[i]) * w;
+            R[i] = w <= 0.0f ? rr[i] : w >= 1.0f ? R[i] : rr[i] + (R[i] - rr[i]) * w;
         }
+        if (leaving && slot.in <= 0.0f)
+            slot.running = Fx::Empty;
     }
 }
 
-void FxRack::processChain (int chain, float* L, float* R, int n, const ParamSnapshot& p, double bpm)
+// A splitter's crossover k, under Nyquist at any rate (FX-27).
+float FxRack::cutOf (const Slot& slot, int k) const noexcept
+{
+    const float most = 0.45f * (float) sampleRate, first = std::min (Fx::value (slot.running, 0, slot.knobs.data()), most);
+    return k == 0 ? first : std::min (std::max (first * 1.2f, Fx::value (slot.running, 1, slot.knobs.data())), most);
+}
+
+// A splitter: what it leaves to be processed goes on in L and R; the rest joins the end of the chain (bypass).
+void FxRack::runSplitter (Slot& slot, int s, float* L, float* R, int n, const ParamSnapshot& p, bool leaving, bool frozen)
+{
+    const int type = slot.running;
+    const float* norm = slot.knobs.data();
+    if (! frozen)
+        moveKnobs (slot, s, p, n);
+
+    const bool three = type == Fx::SplitLMH, midSide = type == Fx::SplitMS;
+    const int numBands = three ? 3 : 2, levelBase = midSide ? 0 : three ? 2 : 1, procBase = levelBase + numBands;
+    // Each band's level and the part of it that is processed, in a straight line from where the last piece left them
+    std::array<Dsp::Glide, 6> now;
+    for (int b = 0; b < numBands; ++b)
+    {
+        const float to[2] = { dbToGain (Fx::value (type, levelBase + b, norm)), norm[procBase + b] };
+        for (int j = 0; j < 2; ++j)
+        {
+            auto& g = now[(size_t) (b + 3 * j)];
+            float& last = slot.bands[(size_t) (b + 3 * j)];
+            if (last >= 0.0f)
+                g.to (last, 1);
+            g.to (to[j], n);
+            last = to[j];
+        }
+    }
+
+    if (! midSide)
+        slot.xover[0].setCutoffFrequency (cutOf (slot, 0));
+    if (three)
+    {
+        slot.xover[1].setCutoffFrequency (cutOf (slot, 1));
+        slot.xover[2].setCutoffFrequency (cutOf (slot, 1));
+    }
+
+    float* by[2] = { bypass.getWritePointer (0), bypass.getWritePointer (1) };
+    const float step = (float) (1.0 / (inSeconds * sampleRate)) * (leaving ? -1.0f : 1.0f);
+    const bool whole = slot.in >= 1.0f && ! leaving;
+    for (int i = 0; i < n; ++i)
+    {
+        float gain[3] {}, proc[3] {};
+        for (int b = 0; b < numBands; ++b)
+        {
+            gain[b] = now[(size_t) b].next();
+            proc[b] = now[(size_t) b + 3].next();
+        }
+        float* io[2] = { L + i, R + i };
+        float keep[2], pass[2];
+        if (midSide)
+        {
+            const float m = 0.5f * (L[i] + R[i]) * gain[0], sd = 0.5f * (L[i] - R[i]) * gain[1];
+            const float keepM = proc[0] >= 1.0f ? m : m * proc[0], keepS = proc[1] >= 1.0f ? sd : sd * proc[1];
+            pass[0] = (m - keepM) + (sd - keepS);
+            pass[1] = (m - keepM) - (sd - keepS);
+            keep[0] = keepM + keepS;
+            keep[1] = keepM - keepS;
+        }
+        else
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                float b[3], low, rest;
+                slot.xover[0].processSample (ch, *io[ch], low, rest);
+                if (three)
+                {
+                    b[0] = slot.xover[2].processSample (ch, low);
+                    slot.xover[1].processSample (ch, rest, b[1], b[2]);
+                }
+                else
+                {
+                    b[0] = low;
+                    b[1] = rest;
+                }
+                keep[ch] = pass[ch] = 0.0f;
+                for (int k = 0; k < numBands; ++k)
+                {
+                    const float v = b[k] * gain[k];
+                    keep[ch] += v * proc[k];
+                    pass[ch] += v * (1.0f - proc[k]);
+                }
+            }
+        if (whole)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                *io[ch] = keep[ch];
+                by[ch][i] += pass[ch];
+            }
+            continue;
+        }
+        if (slot.settling > 0 && ! leaving)
+            --slot.settling;
+        else
+            slot.in = juce::jlimit (0.0f, 1.0f, slot.in + step);
+        const float w = smooth (slot.in);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            *io[ch] += (keep[ch] - *io[ch]) * w;
+            by[ch][i] += pass[ch] * w;
+        }
+    }
+    if (leaving && slot.in <= 0.0f)
+        slot.running = Fx::Empty;
+}
+
+// hold: what sounds stays as it is, whatever the slots are set to (a bus on its way out).
+void FxRack::processChain (int chain, float* L, float* R, int n, const ParamSnapshot& p, double bpm, bool hold)
 {
     bypass.clear (0, n);
     bool anyBypass = false;
 
     for (int s = chainStart (chain); s < chainStart (chain) + chainSize (chain); ++s)
     {
-        const int type = juce::jlimit (0, Fx::NumTypes - 1, (int) p[(size_t) P::fxType (s)]);
-        const bool on = p[(size_t) P::fxOn (s)] > 0.5f;
         auto& slot = slots[(size_t) s];
-
-        if (type == Fx::Empty || (! on && slot.running != type))
+        const int asked = hold ? std::max (0, slot.running) : askedOf (s, p);
+        const bool first = slot.running == neverRan;
+        if (slot.running <= Fx::Empty)
         {
             slot.running = Fx::Empty;
-            continue;
+            if (asked == Fx::Empty)
+                continue;
+            enter (slot, s, asked, p, first);
         }
 
-        const float* norm = &p[(size_t) P::fxParam (s, 0)];
-
-        if (Fx::isSplitter (type))
+        const bool leaving = asked != slot.running;
+        if (Fx::isSplitter (slot.running))
         {
-            slot.running = on ? type : Fx::Empty;
-            if (on)
-            {
-                split (slot, type, norm, L, R, n);
-                anyBypass = true;
-            }
-            continue;
+            runSplitter (slot, s, L, R, n, p, leaving, leaving || hold);
+            anyBypass = true;
         }
-
-        auto* module = slot.live[(size_t) type].load();
-        if (module == nullptr)
-            continue;
-
-        // An effect comes in and goes out through its mix, and it does not bring back
-        // the echoes it had when it was last in use.
-        const float mix = on ? p[(size_t) P::fxMix (s)] : 0.0f;
-        if (slot.running == neverRan)
-        {
-            slot.mix = mix;
-        }
-        else if (slot.running != type)
-        {
-            module->resetIfRan();
-            slot.mix = 0.0f;
-        }
-        slot.running = on ? type : Fx::Empty;
-
-        const bool blend = mix < 0.999f || slot.mix < 0.999f;
-        // 06-12-2026: Phase Distortion's dry is delayed to meet its wet in phase (its centre, ~5 ms); at Mix 0 the signal
-        // goes on as it came, without that delay, and the change to or from it is crossfaded over one block.
-        const bool rawNow = type == Fx::PhaseDist && mix <= 0.0f;
-        const bool rawThen = slot.rawDry && type == Fx::PhaseDist;
-        if (blend)
-        {
-            scratch.copyFrom (0, 0, L, n);
-            scratch.copyFrom (1, 0, R, n);
-            if (rawNow || rawThen)
-            {
-                scratch.copyFrom (2, 0, L, n);
-                scratch.copyFrom (3, 0, R, n);
-            }
-        }
-
-        if (type == Fx::Impronta)
-        {
-            const bool side = sideL != nullptr && sideStart + n <= sideLen;
-            module->setSidechain (side ? sideL + sideStart : nullptr, side && sideR != nullptr ? sideR + sideStart : nullptr);
-        }
-        module->ran = true;
-        module->process (L, R, n, norm, bpm);
-
-        if (blend)
-        {
-            float* dl = scratch.getWritePointer (0);
-            float* dr = scratch.getWritePointer (1);
-            module->alignDry (dl, dr, n);
-            const float step = (mix - slot.mix) / (float) n;
-            float m = slot.mix;
-            for (int i = 0; i < n; ++i)
-            {
-                m += step;
-                L[i] = dl[i] + (L[i] - dl[i]) * m;
-                R[i] = dr[i] + (R[i] - dr[i]) * m;
-            }
-            if (rawNow || rawThen)
-            {
-                const float* rl = scratch.getReadPointer (2);
-                const float* rr = scratch.getReadPointer (3);
-                const float from = rawThen ? 1.0f : 0.0f, to = rawNow ? 1.0f : 0.0f;
-                for (int i = 0; i < n; ++i)
-                {
-                    const float w = from + (to - from) * (float) (i + 1) / (float) n;
-                    if (w >= 1.0f)
-                    {
-                        L[i] = rl[i];
-                        R[i] = rr[i];
-                    }
-                    else
-                    {
-                        L[i] += (rl[i] - L[i]) * w;
-                        R[i] += (rr[i] - R[i]) * w;
-                    }
-                }
-            }
-        }
-        slot.rawDry = rawNow && blend;
-        slot.mix = mix;
+        else
+            runModule (slot, s, L, R, n, p, bpm, leaving, leaving || hold);
     }
 
     if (anyBypass)
@@ -1856,7 +2177,9 @@ void FxRack::process (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, 
         sectionDry.copyFrom (0, 0, ch[0], n);
         sectionDry.copyFrom (1, 0, ch[1], n);
         juce::AudioBuffer<float> chunk (ch, 2, n);
+        sideBase = start;       // (FX-19, 27-12-2026: Impronta heard the first 128 samples of the sidechain again and again)
         processRack (chunk, p, bpm);
+        sideBase = 0;
         const float* dL = sectionDry.getReadPointer (0);
         const float* dR = sectionDry.getReadPointer (1);
         for (int i = 0; i < n; ++i)
@@ -1872,12 +2195,8 @@ void FxRack::process (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, 
 
 void FxRack::silenceModules() noexcept
 {
-    for (auto& slot : slots)
-    {
-        for (auto& x : slot.xover)
-            x.reset();
-        slot.running = neverRan;
-    }
+    for (int chain = 0; chain < 3; ++chain)
+        forgetChain (chain, neverRan);
     silentSamples = 0;
     busRest[0] = busRest[1] = busAsleep;
     // The effects themselves: one per block from the next one on (08-12-2026). Clearing them all in this block (several
@@ -1899,28 +2218,62 @@ void FxRack::clearModules (bool all) noexcept
     clearPending = false;
 }
 
+// The knobs of what is in a chain, moved while nothing was sounding, at once where they are.
+void FxRack::wakeChain (int chain, const ParamSnapshot& p) noexcept
+{
+    for (int s = chainStart (chain); s < chainStart (chain) + chainSize (chain); ++s)
+    {
+        auto& slot = slots[(size_t) s];
+        if (slot.running <= Fx::Empty || askedOf (s, p) != slot.running)
+            continue;
+        const auto& spec = Fx::spec (slot.running);
+        const bool splitter = Fx::isSplitter (slot.running);
+        for (int k = 0; k < P::fxParamsPerSlot; ++k)
+        {
+            const float v = p[(size_t) P::fxParam (s, k)];
+            const bool toggle = splitter && k < (int) spec.params.size() && spec.params[(size_t) k].kind == Fx::ParamSpec::Toggle;
+            slot.knobs[(size_t) k] = toggle ? Fx::toValue (spec.params[(size_t) k], v) : v;
+        }
+        slot.bands.fill (-1.0f);
+        slot.mix = p[(size_t) P::fxMix (s)];
+        slot.duck = 1.0f;
+        if (! splitter)
+            if (auto* module = slot.live[(size_t) slot.running].load())
+                module->jump();
+    }
+}
+
 void FxRack::processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm)
 {
-
     const bool mainOn = chainActive (0, p);
-    const int tail = (int) (sleepAfterSeconds * sampleRate);
+    const int tail = (int) (sleepSeconds (p) * sampleRate);
     const bool busOn[2] = { (p[P::FxBus1Send] > 0.0f || busRest[0] < tail) && chainActive (1, p),
                             (p[P::FxBus2Send] > 0.0f || busRest[1] < tail) && chainActive (2, p) };
     const int total = buffer.getNumSamples();
 
     if (! mainOn && ! busOn[0] && ! busOn[1] && std::abs (p[P::FxMainLevel] - 1.0f) < 1.0e-6f && std::abs (mainLevel - 1.0f) < 1.0e-6f)
+    {
+        // The signal has gone through without effects: one put now comes in over some milliseconds (FX-06)
+        forgetChain (0, Fx::Empty);
         return;
+    }
 
     // Nothing coming in and the tails gone: the rack sleeps until the next sound.
     if (buffer.getMagnitude (0, total) >= silence)
         silentSamples = 0;
-    else if (silentSamples >= (int) (sleepAfterSeconds * sampleRate))
+    else if (silentSamples >= tail)
+    {
+        slept = true;
         return;
+    }
+    if (std::exchange (slept, false))
+        for (int chain = 0; chain < 3; ++chain)
+            wakeChain (chain, p);
 
     for (int start = 0; start < total; start += rackBlock)
     {
         const int n = std::min (rackBlock, total - start);
-        sideStart = start;
+        sideStart = sideBase + start;
         processBlock (buffer.getWritePointer (0, start), buffer.getWritePointer (1, start), n, p, bpm, busOn, mainOn);
     }
 
@@ -1938,15 +2291,37 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
     juce::AudioBuffer<float>* busBuffers[2] = { &bus1, &bus2 };
     const float sends[2] = { p[P::FxBus1Send], p[P::FxBus2Send] };
     const float levels[2] = { p[P::FxBus1Level], p[P::FxBus2Level] };
+    const float inStep = (float) (1.0 / (inSeconds * sampleRate));
+    bool sounds[2] { false, false };
 
     for (int b = 0; b < 2; ++b)
     {
-        if (! busOn[b])
+        // Without an effect a bus is nothing (not one more copy of the dry sound). When it is left with none, or its only one is
+        // changed, it goes out in some milliseconds with what it had, and comes back with the new one (FX-07, 27-12-2026).
+        const int chain = b + 1;
+        bool any = false, stays = false, running = false;
+        for (int s = chainStart (chain); s < chainStart (chain) + chainSize (chain); ++s)
+        {
+            const int asked = askedOf (s, p), now = slots[(size_t) s].running;
+            any = any || asked != Fx::Empty;
+            stays = stays || (asked != Fx::Empty && asked == now);
+            running = running || now > Fx::Empty;
+        }
+        if (! running)
+            forgetChain (chain, neverRan);
+        if (! busOn[b] || (! running && ! any))
         {
             sendLevel[b] = 0.0f;
             busLevel[b] = levels[b];
+            busSlept[b] = true;
             continue;
         }
+        if (std::exchange (busSlept[b], false))
+            wakeChain (chain, p);
+        if (! running)
+            busIn[b] = 1.0f;                // (its send comes in from 0)
+        const bool closing = running && ! stays;
+        sounds[b] = true;
 
         auto& bb = *busBuffers[b];
         for (int ch = 0; ch < 2; ++ch)
@@ -1954,7 +2329,7 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
             bb.copyFrom (ch, 0, dry, ch, 0, n);
             ramp (bb.getWritePointer (ch), n, sendLevel[b], sends[b]);
         }
-        processChain (b + 1, bb.getWritePointer (0), bb.getWritePointer (1), n, p, bpm);
+        processChain (chain, bb.getWritePointer (0), bb.getWritePointer (1), n, p, bpm, closing);
         if (sends[b] > 0.0f || sendLevel[b] > 0.0f)
             busRest[b] = 0;
         else
@@ -1963,6 +2338,24 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
         ramp (bb.getWritePointer (1), n, busLevel[b], levels[b]);
         sendLevel[b] = sends[b];
         busLevel[b] = levels[b];
+        if (closing || busIn[b] < 1.0f)
+        {
+            float* l = bb.getWritePointer (0);
+            float* r = bb.getWritePointer (1);
+            for (int i = 0; i < n; ++i)
+            {
+                busIn[b] = juce::jlimit (0.0f, 1.0f, busIn[b] + (closing ? -inStep : inStep));
+                const float g = smooth (busIn[b]);
+                l[i] *= g;
+                r[i] *= g;
+            }
+            if (closing && busIn[b] <= 0.0f)
+            {
+                forgetChain (chain, neverRan);
+                sendLevel[b] = 0.0f;
+                busRest[b] = busAsleep;
+            }
+        }
     }
 
     // Main input: dry signal plus the buses routed into it.
@@ -1970,21 +2363,47 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
     ramp (R, n, mainLevel, p[P::FxMainLevel]);
     mainLevel = p[P::FxMainLevel];
 
-    const bool toMain[2] = { p[P::FxBus1ToMain] > 0.5f, p[P::FxBus2ToMain] > 0.5f };
-    auto addBus = [&] (int b)
+    // "→ Main" switched while it sounds: from one place to the other in some milliseconds
+    const float toMain[2] = { p[P::FxBus1ToMain] > 0.5f ? 1.0f : 0.0f, p[P::FxBus2ToMain] > 0.5f ? 1.0f : 0.0f };
+    const auto addBus = [&] (int b, bool before)
     {
-        juce::FloatVectorOperations::add (L, busBuffers[b]->getReadPointer (0), n);
-        juce::FloatVectorOperations::add (R, busBuffers[b]->getReadPointer (1), n);
+        const float* l = busBuffers[b]->getReadPointer (0);
+        const float* r = busBuffers[b]->getReadPointer (1);
+        float route = busRoute[b];
+        if (route == toMain[b])
+        {
+            if ((route > 0.5f) == before)
+            {
+                juce::FloatVectorOperations::add (L, l, n);
+                juce::FloatVectorOperations::add (R, r, n);
+            }
+            return;
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            route = juce::jlimit (0.0f, 1.0f, route + (toMain[b] > 0.5f ? inStep : -inStep));
+            const float w = before ? smooth (route) : 1.0f - smooth (route);
+            L[i] += l[i] * w;
+            R[i] += r[i] * w;
+        }
+        if (! before)
+            busRoute[b] = route;
     };
 
     for (int b = 0; b < 2; ++b)
-        if (busOn[b] && toMain[b])
-            addBus (b);
+    {
+        if (busRoute[b] < 0.0f || ! sounds[b])
+            busRoute[b] = toMain[b];
+        if (sounds[b])
+            addBus (b, true);
+    }
 
     if (mainOn)
-        processChain (0, L, R, n, p, bpm);
+        processChain (0, L, R, n, p, bpm, false);
+    else
+        forgetChain (0, Fx::Empty);
 
     for (int b = 0; b < 2; ++b)
-        if (busOn[b] && ! toMain[b])
-            addBus (b);
+        if (sounds[b])
+            addBus (b, false);
 }

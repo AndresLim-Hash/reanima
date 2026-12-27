@@ -604,6 +604,8 @@ private:
     juce::File presetFolder;
     juce::String loadError;
     std::atomic<double> lastBpm { 0.0 };
+    std::atomic<double> sliceRings { 0.0 }, echoesRing { 0.0 };     // for the tail told to the host
+    void updateTail();
     std::array<std::atomic<float>, Drone::curvePoints> droneCurve {};
 
     std::vector<Step> history;

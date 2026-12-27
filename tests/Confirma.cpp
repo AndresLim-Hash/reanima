@@ -1087,14 +1087,16 @@ const std::vector<Case>& cases()
           r.sustained();
           fx (r, P::fxMainSlots, Fx::Reverb, {}, 1.0f);
           r.set (P::FxBus1Send, 1.0f); r.set (P::FxBus1Level, 1.0f);
-          r.run (1.0, { { 0.05, on (1, 60) } });
+          const auto was = r.run (1.0, { { 0.05, on (1, 60) } });
           r.set (P::fxOn (P::fxMainSlots), 0.0f);
           const auto a = r.run (1.0, {});
-          const double steady = db (a, 0.5, 1.0, 48000.0);
+          const double dry = db (a, 0.5, 1.0, 48000.0);
+          double steady = dry;            // the loudest of what sounds before it (the note and its reverb) and what is left after
+          for (double t = 0.8; t < 0.985; t += 0.004) steady = std::max (steady, db (was, t, t + 0.01, 48000.0));
           double most = -200.0, at = 0.0;
           for (double t = 0.0; t < 0.2; t += 0.004)
               if (const double l = db (a, t, t + 0.01, 48000.0) - steady; l > most) { most = l; at = t; }
-          check (most < 3.0, "FX-07: apagar el unico efecto de un bus no da un golpe de volumen", "sube " + juce::String (most, 1) + " dB a los " + juce::String (at * 1000.0, 0) + " ms");
+          check (most < 1.0, "FX-07: apagar el unico efecto de un bus no da un golpe de volumen", "sube " + juce::String (most, 1) + " dB a los " + juce::String (at * 1000.0, 0) + " ms; con el efecto, como mucho " + juce::String (steady, 1) + " dB; sin el, " + juce::String (dry, 1));
       } },
     { "FX-10", []
       {

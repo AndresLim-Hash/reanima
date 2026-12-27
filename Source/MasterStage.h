@@ -113,12 +113,10 @@ public:
         std::fill (peaks.begin(), peaks.end(), 0.0f);
         std::fill (holdValues.begin(), holdValues.end(), 1.0f);
         std::fill (boxValues.begin(), boxValues.end(), 1.0f);
-        holdHead = 0;
         boxHead = 0;
         boxSum = (double) boxValues.size();
         boxUnder = 0;
         deque.clear();
-        dequeStart = 0;
         envelope = 1.0f;
         holdLeft = 0;
         sustained = 0.0f;
@@ -345,10 +343,9 @@ private:
     std::array<float, maxRun + 4> runPeaks {};
     std::array<std::vector<float>, 2> signal;
     std::vector<float> peaks, holdValues, boxValues;
-    int write = 0, holdHead = 0, boxHead = 0, boxUnder = 0;
+    int write = 0, boxHead = 0, boxUnder = 0;
     double boxSum = 0.0;
     Ring deque;
-    int dequeStart = 0;
     long long counter = 0;
     float envelope = 1.0f, sustained = 0.0f, lastPeak = 0.0f;
     int holdSamples = 0, holdLeft = 0;
@@ -407,6 +404,7 @@ public:
         oversampling->initProcessing ((size_t) chunk);
         oversampling->reset();
         osRate = sampleRate * (double) (1 << order);
+        colourFade = std::max (1, (int) (0.03 * osRate));
         limiter.prepare (sampleRate, direct && (directParts & 2) != 0);
         (void) maxBlock;
         reset();
@@ -826,6 +824,7 @@ private:
         double dcInD = 0, dcOutD = 0, lpD = 0, low1 = 0, low2 = 0, high1 = 0, highIn = 0, pDcIn = 0, pDcOut = 0;
         double powInD = 0.0, powOutD = 0.0, pLp = 0.0;
         float levelGainD = 1.0f;
+        int colour = -1, colourOld = 1, colourLeft = 0;     // the band of the parallel path, and the one it comes from (FX-20)
     };
 
     double denseSample (ValveState& v, float s) noexcept
@@ -838,19 +837,22 @@ private:
         v.lpD += (hp - v.lpD) * lpCoefD;
         const double series = s + v.lpD;
         // parallel: the colour, the hard drive, its DC out
-        double band = s;
-        if (colourD == 0)
+        // (its two filters always run, and another colour comes in over 30 ms: chosen at once it was a step, FX-20, 27-12-2026)
+        v.low1 += (s - v.low1) * lowCoef;
+        v.low2 += (v.low1 - v.low2) * lowCoef;
+        v.high1 = highCoef * (v.high1 + s - v.highIn);          // a one-pole high-pass
+        v.highIn = s;
+        const auto bandOf = [&v, s] (int c) { return c == 0 ? v.low2 : c == 2 ? v.high1 : (double) s; };
+        if (v.colour < 0)
+            v.colour = colourD;
+        if (v.colour != colourD && v.colourLeft == 0)
         {
-            v.low1 += (s - v.low1) * lowCoef;
-            v.low2 += (v.low1 - v.low2) * lowCoef;
-            band = v.low2;
+            v.colourOld = std::exchange (v.colour, colourD);
+            v.colourLeft = colourFade;
         }
-        else if (colourD == 2)
-        {
-            v.high1 = highCoef * (v.high1 + s - v.highIn);      // a one-pole high-pass
-            v.highIn = s;
-            band = v.high1;
-        }
+        double band = bandOf (v.colour);
+        if (v.colourLeft > 0)
+            band += (bandOf (v.colourOld) - band) * (double) v.colourLeft-- / colourFade;
         const double sat = std::tanh (driveP * band) / driveP;
         const double pHp = sat - v.pDcIn + dcCoef * v.pDcOut;
         v.pDcIn = sat;
@@ -958,7 +960,7 @@ private:
     float mix = 0.0f, outGain = 1.0f, shownAmount = -1.0f, shownCharacter = -1.0f;
     float drive = 0.1f, bias = 0.0f, makeup = 1.0f;
     float denseMix = 0.0f, driveD1 = 0.1f, driveD2 = 0.1f, biasD = 0.25f, parallelD = 0.0f, driveP = 2.0f;
-    int colourD = 1;
+    int colourD = 1, colourFade = 1;
     double lpCoefD = 1.0, lowCoef = 0.01, highCoef = 0.9, pLpCoef = 0.3;
     float intenseMix = 0.0f, driveI = 0.1f, biasI = 0.3f, sagI = 0.0f, sagUp = 1.0f, sagDown = 1.0f, fastUp = 1.0f, fastDown = 1.0f;
     Shelf preShelf, postShelf;

@@ -129,6 +129,11 @@ private:
     };
     struct LaneState
     {
+        // The effect that sounds: when the lane is given another one, it goes out first and the new one comes in from clean
+        // (FX-14, 27-12-2026: what it had in its memory came back with it, whenever that was). -1: nothing since the reset.
+        int running = -1;
+        float in = 1.0f;
+        float lastFrac = 0.0f, lastLength = 1.0f;
         float smooth = -1.0f;        // the value glided to
         float depthNow = -1.0f;      // the depth the last chunk ended at
         Svf svf;
@@ -155,9 +160,10 @@ private:
         double echoDelay = -1.0, echoOld = -1.0;
         int echoFade = 0;
         std::vector<float> delay[2];
-        int delayWrite = 0;
+        int delayWrite = 0, delayFilled = 0;    // delayFilled: what has been written since it was cleared (nothing before that is read: FX-03)
         float delayLp[2] {};
         juce::Reverb reverb;
+        bool reverbRan = false;
         std::vector<float> pitch[2];
         int pitchWrite = 0;
         double pitchPhase = 0.0;
@@ -165,7 +171,8 @@ private:
         int shown = -1;
     };
 
-    void processLane (int index, const Lane& lane, float* L, float* R, int n, const float* values) noexcept;
+    static void clearLane (LaneState& s) noexcept;
+    void processLane (LaneState& s, int target, float* L, float* R, int n, const float* values) noexcept;
     float tapeAt (int c, const LaneState& s, double pos) const noexcept;
 
     double rate = 48000.0, currentBpm = 120.0;
@@ -181,8 +188,8 @@ private:
     std::array<float, 64> chunkFrac {}, chunkSteps {};  // how far into the step, and the step's length in samples
     float xyMix = 1.0f;     // the mix of the XY pad, smoothed
     std::array<float, 64> sendL {}, sendR {};
-    std::array<float, 64> dryL {}, dryR {};
+    std::array<float, 64> dryL {}, dryR {}, rawL {}, rawR {};
     float mix = 1.0f;       // 1: STEP FX as it sounds, 0: the dry signal (the switch's crossfade)
-    static constexpr double fadeSeconds = 0.03;
+    static constexpr double fadeSeconds = 0.03, inSeconds = 0.005;      // inSeconds: a lane's effect going out or coming in
 };
 }

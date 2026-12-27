@@ -174,18 +174,68 @@ ReanimaProcessor::~ReanimaProcessor()
 double ReanimaProcessor::getTailLengthSeconds() const
 {
     // The release reaches -100 dB at 1.67 times its value; delays and reverbs ring on after it.
-    double tail = std::max (paramValue (P::AmpR) * 0.001f, SynthEngine::minReshapedRelease) * 1.67 + 0.03;
+    // A slice goes on to its end once its key is up (AUD-12, 27-12-2026).
+    const double tail = std::max (std::max (paramValue (P::AmpR) * 0.001f, SynthEngine::minReshapedRelease) * 1.67, sliceRings.load()) + 0.03;
+    const double ringing = std::max (20.0, echoesRing.load());
     // STEP FX has its own echoes (feedback up to 95 %) and reverb: a host trusting a release-only tail cut them
     // (an offline render, a track suspended after its last note).
     if (paramValue (P::StepFxOn) > 0.5f)
-        return tail + 20.0;
+        return tail + ringing;
     for (int slot = 0; slot < P::numFxSlots; ++slot)
     {
         const int type = juce::roundToInt (paramValue (P::fxType (slot)));
         if (type == Fx::Delay || type == Fx::Reverb)
-            return tail + 20.0;
+            return tail + ringing;
     }
     return tail;
+}
+
+// What getTailLengthSeconds tells the host, worked out here (message thread) from the slices and the delays as they are.
+void ReanimaProcessor::updateTail()
+{
+    const double bpm = lastBpm.load() > 0.0 ? lastBpm.load() : 120.0;
+    double slice = 0.0;
+    if (const auto shot = shotModeOn() ? shotSounding() : nullptr)
+        slice = shot->length / std::max (1.0, shot->sampleRate);
+    else if (uiSample != nullptr && (int) paramValue (P::PlayMode) == P::PlayLoop && (int) paramValue (P::LoopKind) == P::LoopSlice)
+    {
+        for (size_t i = 0; i < slicePoints.size(); ++i)
+            slice = std::max (slice, (double) ((i + 1 < slicePoints.size() ? slicePoints[i + 1] : uiSample->length) - slicePoints[i]));
+        slice /= std::max (1.0, uiSample->sampleRate);
+        if (paramValue (P::LoopWarp) > 0.5f)
+        {
+            ParamSnapshot p;
+            snapshot (p);
+            slice *= std::max (1.0, SynthEngine::loopBpmOf (*uiSample, p) / bpm);
+        }
+    }
+    const double lower = std::max (0.0f, -(paramValue (P::Transpose) + paramValue (P::Fine) * 0.01f));
+    sliceRings.store (std::min (120.0, slice * std::exp2 (lower / 12.0)));
+
+    // How long an echo takes to be 60 dB down, up to two minutes (FX-23, 27-12-2026: with much Feedback, over the 20 s told)
+    const auto echoes = [] (double seconds, double feedback)
+    { return seconds * (1.0 + (feedback > 0.001 ? 60.0 / (-20.0 * std::log10 (std::min (0.999, feedback))) : 0.0)); };
+    double rings = 0.0;
+    for (int slot = 0; slot < P::numFxSlots; ++slot)
+        if (juce::roundToInt (paramValue (P::fxType (slot))) == Fx::Delay && paramValue (P::fxOn (slot)) > 0.5f)
+        {
+            const auto& spec = Fx::spec (Fx::Delay);
+            const auto value = [this, &spec, slot] (int k) { return (double) Fx::toValue (spec.params[(size_t) k], paramValue (P::fxParam (slot, k))); };
+            const auto time = [&] (int ms, int division) { return value (0) > 0.5 ? Dsp::beatsForDivision ((int) value (division)) * 60.0 / bpm : value (ms) * 0.001; };
+            rings += echoes (std::min (6.0, value (5) > 0.5 ? time (1, 3) : std::max (time (1, 3), time (2, 4))), value (6));
+        }
+    if (StepFx::Pattern pattern; paramValue (P::StepFxOn) > 0.5f && stepFxShared.read (pattern))
+        for (const auto& lane : pattern.lane)
+        {
+            float most = 0.0f;
+            for (int i = 0; i < lane.length; ++i)
+                most = std::max (most, lane.value[(size_t) i] * lane.depth);
+            if (lane.target == StepFx::EchoFeedback)
+                rings += echoes (0.75 * 60.0 / bpm, 0.35 + 0.6 * most);
+            else if (lane.target == StepFx::EchoTime || lane.target == StepFx::DelaySend)
+                rings += echoes (2.0 * 60.0 / bpm, 0.45);
+        }
+    echoesRing.store (std::min (120.0, rings));
 }
 
 // The switches on the FILTRO · MOD and MATRIZ tabs bypass their section in about 40 ms, as if the matrix amounts
@@ -384,6 +434,7 @@ void ReanimaProcessor::timerCallback()
     finishDice();
     commitHistory();
     updateSlices();
+    updateTail();
     serviceShots();
     serviceShotEnvelope();
     serviceRubber();
@@ -1417,12 +1468,15 @@ namespace
 template <class Set>
 void fxTypeWith (Set&& set, int slot, int type)
 {
+    // Off while it changes, and the effect itself once its values are there: a block that falls in between never plays the
+    // new one with the old one's (FX-24, 27-12-2026).
     const auto& spec = Fx::spec (type);
-    set (P::fxType (slot), (float) type);
-    set (P::fxOn (slot), 1.0f);
+    set (P::fxOn (slot), 0.0f);
     set (P::fxMix (slot), spec.defaultMix);
     for (int k = 0; k < P::fxParamsPerSlot; ++k)
         set (P::fxParam (slot, k), k < (int) spec.params.size() ? Fx::toNorm (spec.params[(size_t) k], spec.params[(size_t) k].def) : 0.5f);
+    set (P::fxType (slot), (float) type);
+    set (P::fxOn (slot), 1.0f);
 }
 
 // The envelope and transient the sample's analysis found.
@@ -1500,15 +1554,36 @@ void ReanimaProcessor::moveFxSlot (int fromSlot, int toChain, int toIndex)
         dst.resize ((size_t) FxRack::chainSize (toChain));
     }
 
+    // The slots that change go off first and come on last (as fxTypeWith: FX-24), so that no block plays an effect with
+    // another's values or the same one in two places.
+    const auto changes = [this, &chains] (int c, int i)
+    {
+        const int slot = FxRack::chainStart (c) + i;
+        for (int j = 0; j < P::fxSlotStride; ++j)
+            if (std::abs (paramValue (P::fxType (slot) + j) - chains[(size_t) c][(size_t) i][(size_t) j]) > 1.0e-6f)
+                return true;
+        return false;
+    };
+    std::vector<std::pair<int, State>> changed;
     for (int c = 0; c < 3; ++c)
         for (int i = 0; i < FxRack::chainSize (c); ++i)
-        {
-            const int slot = FxRack::chainStart (c) + i;
-            const auto& s = chains[(size_t) c][(size_t) i];
-            for (int j = 0; j < P::fxSlotStride; ++j)
-                if (std::abs (paramValue (P::fxType (slot) + j) - s[(size_t) j]) > 1.0e-6f)
-                    setParam (P::fxType (slot) + j, s[(size_t) j]);
-        }
+            if (changes (c, i))
+                changed.push_back ({ FxRack::chainStart (c) + i, chains[(size_t) c][(size_t) i] });
+    const auto write = [this] (int slot, const State& s, int j)
+    {
+        if (std::abs (paramValue (P::fxType (slot) + j) - s[(size_t) j]) > 1.0e-6f)
+            setParam (P::fxType (slot) + j, s[(size_t) j]);
+    };
+    for (const auto& [slot, s] : changed)
+        if (paramValue (P::fxOn (slot)) > 0.5f)
+            setParam (P::fxOn (slot), 0.0f);
+    for (const auto& [slot, s] : changed)
+    {
+        for (int j = 2; j < P::fxSlotStride; ++j)
+            write (slot, s, j);
+        write (slot, s, 0);
+        write (slot, s, 1);
+    }
     timerCallback();
 }
 

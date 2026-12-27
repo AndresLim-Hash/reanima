@@ -67,8 +67,18 @@ struct Module
     virtual void reset() = 0;
     virtual void process (float* L, float* R, int n, const float* norm, double bpm) = 0;
 
-    // Gives the dry signal the same delay and phase the wet one picked up inside the module.
-    virtual void alignDry (float*, float*, int) {}
+    // Gives a dry signal the same delay and phase the wet one picked up inside the module. path 0: the one the slot's Mix
+    // blends; 1 and 2: what sounds in parallel with the bus the module is in (each has filters of its own).
+    virtual void align (int /*path*/, float*, float*, int) {}
+    void alignDry (float* l, float* r, int n) { align (0, l, r, n); }
+    virtual bool shifts (const float* /*norm*/) const { return false; }         // align does something, with these knobs
+    virtual bool shiftsBus (const float* norm) const { return shifts (norm); }  // ... for the sounds in parallel with its bus too
+    virtual double settleSeconds() const { return 0.0; }                        // what its own filters and align's take to fill
+    // What glides inside the module goes at once to where it is set (nothing is being heard).
+    virtual void jump() {}
+    // It blends the slot's Mix itself (the dry it has inside is in phase with what it does): from and to, over the next process().
+    virtual bool mixesItself (const float* /*norm*/) const { return false; }
+    virtual void setMix (float /*from*/, float /*to*/) {}
 
     // The sidechain's audio for the samples the next process() call gets (null: none). Impronta listens to it.
     virtual void setSidechain (const float*, const float*) {}
@@ -115,24 +125,39 @@ public:
 private:
     static constexpr int neverRan = -1;
 
+    // A slot from one piece of audio to the next (27-12-2026: FX-05 to FX-08). The effect that sounds may not be the one asked
+    // for: one that is changed, taken away or switched off goes out first, as it was, and then the new one comes in.
     struct Slot
     {
         std::array<std::atomic<Fx::Module*>, Fx::NumTypes> live {};
         std::vector<std::unique_ptr<Fx::Module>> owned;
         std::array<juce::dsp::LinkwitzRileyFilter<float>, 3> xover;   // splitters
-        float mix = 1.0f;       // value at the end of the last block, to ramp from
-        bool rawDry = false;    // Phase Distortion at Mix 0: the signal as it came (not its aligned, delayed dry)
-        int running = neverRan;     // the effect that was sounding in the last block
+        std::array<float, P::fxParamsPerSlot> knobs {};     // what the effect is given: its knobs, on their way to the parameters
+        std::array<float, 6> bands {};      // splitters: each band's gain and its part that is processed, at the end of the last piece
+        float mix = 1.0f;           // value at the end of the last piece, to ramp from
+        float in = 0.0f;            // 0: the signal as it came; 1: the effect in the chain
+        float duck = 1.0f;          // a choice of the effect (its type, mode...) changes while it is at 0
+        int settling = 0;           // samples left before it comes in: its filters fill first
+        int dryFed = 0;             // samples the dry of Mix has been through its filters without a stop
+        int running = neverRan;     // the effect that is sounding
     };
+    void enter (Slot& slot, int slotIndex, int type, const ParamSnapshot& p, bool atOnce) noexcept;
+    int askedOf (int slotIndex, const ParamSnapshot& p) const noexcept;     // the effect the slot is set to, switched on and made
+    bool moveKnobs (Slot& slot, int slotIndex, const ParamSnapshot& p, int n) noexcept;    // true: a knob is on its way
+    void runModule (Slot& slot, int slotIndex, float* L, float* R, int n, const ParamSnapshot& p, double bpm, bool leaving, bool frozen);
+    void runSplitter (Slot& slot, int slotIndex, float* L, float* R, int n, const ParamSnapshot& p, bool leaving, bool frozen);
+    float cutOf (const Slot& slot, int k) const noexcept;
+    void wakeChain (int chain, const ParamSnapshot& p) noexcept;
+    void forgetChain (int chain, int as) noexcept;
 
     void processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm);
     void silenceModules() noexcept;
     void clearModules (bool all) noexcept;
     bool clearPending = false;      // switched off: the effects that ran are cleared one per block (all at once if switched on before)
     void processBlock (float* L, float* R, int n, const ParamSnapshot& p, double bpm, const bool* busOn, bool mainOn);
-    void processChain (int chain, float* L, float* R, int n, const ParamSnapshot& p, double bpm);
-    void split (Slot& slot, int type, const float* norm, float* L, float* R, int n);
+    void processChain (int chain, float* L, float* R, int n, const ParamSnapshot& p, double bpm, bool hold);
     bool chainActive (int chain, const ParamSnapshot& p) const;
+    double sleepSeconds (const ParamSnapshot& p) const noexcept;
 
     std::array<Slot, P::numFxSlots> slots;
     juce::AudioBuffer<float> dry, bus1, bus2, scratch, bypass;
@@ -148,8 +173,13 @@ private:
     // How long its output has been silent since its send was 0; asleep at the start, so a send never opened costs nothing.
     static constexpr int busAsleep = 1 << 30;
     int busRest[2] { busAsleep, busAsleep };
+    float busIn[2] { 0.0f, 0.0f };          // a bus that is left without effects fades out with the last one still in (FX-07)
+    float busRoute[2] { -1.0f, -1.0f };     // 0: added after the main chain; 1: into it (-1: as set, at the next piece)
+    bool busSlept[2] { false, false };
+    bool slept = false;                     // nothing sounded: the knobs moved meanwhile are taken at once
     bool prepared = false;
     const float* sideL = nullptr;
     const float* sideR = nullptr;
     int sideLen = 0, sideStart = 0;     // sideStart: where the rack block being processed starts in the host's block
+    int sideBase = 0;                   // ... where the piece given to processRack starts in it
 };

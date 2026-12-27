@@ -158,21 +158,26 @@ struct DelayLine
 {
     std::vector<float> buf;
     int mask = 0, index = 0;
+    int filled = 0;         // how many have been pushed since the reset: what is older reads as silence
 
     void prepare (int maxSamples)
     {
         const int size = juce::nextPowerOfTwo (std::max (4, maxSamples + 4));
         buf.assign ((size_t) size, 0.0f);
         mask = size - 1;
-        index = 0;
+        index = filled = 0;
     }
 
-    void reset() noexcept { std::fill (buf.begin(), buf.end(), 0.0f); index = 0; }
+    // Nothing is cleared (FX-11, 27-12-2026: a Delay switched on again filled 6 to 25 MB with zeros inside one block of audio):
+    // what was there before is not read.
+    void reset() noexcept { index = filled = 0; }
 
     void push (float x) noexcept
     {
         buf[(size_t) index] = x;
         index = (index + 1) & mask;
+        if (filled <= mask)
+            ++filled;
     }
 
     // Delay in samples, >= 1 after push. Whole and fractional parts stay apart, so that the
@@ -181,8 +186,41 @@ struct DelayLine
     {
         const int whole = (int) delay;
         const float f = delay - (float) whole;
-        const float a = buf[(size_t) ((index - whole) & mask)], b = buf[(size_t) ((index - whole - 1) & mask)];
+        const float a = whole <= filled ? buf[(size_t) ((index - whole) & mask)] : 0.0f;
+        const float b = whole < filled ? buf[(size_t) ((index - whole - 1) & mask)] : 0.0f;
         return a + f * (b - a);
+    }
+};
+
+// A value that goes in a straight line, sample by sample, to where it is asked to be at the end of each piece; at rest it is
+// exactly that value.
+struct Glide
+{
+    float now = 0.0f, target = 0.0f, step = 0.0f;
+    int left = 0;
+    bool fresh = true;          // the next value is taken at once
+
+    void to (float v, int samples) noexcept
+    {
+        if (fresh || samples <= 0)
+        {
+            now = target = v;
+            left = 0;
+            fresh = false;
+        }
+        else if (v != target || left > 0)
+        {
+            target = v;
+            left = samples;
+            step = (v - now) / (float) samples;
+        }
+    }
+
+    float next() noexcept
+    {
+        if (left > 0)
+            now = --left == 0 ? target : now + step;
+        return now;
     }
 };
 } // namespace Dsp
