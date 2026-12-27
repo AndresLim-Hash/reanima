@@ -53,7 +53,7 @@ public:
     // 0.75 ms: at 0.15 ms the bass's attacks got 6 dB more highs when limited (the user heard it, 13-12-2026); from
     // 0.75 ms they are within 0.5 dB of the approved limiter's (ReanimaAudit directobarrido)
     static inline float directLookaheadMs = 0.75f;        // inline: the tests sweep it
-    static constexpr float directMargin = 0.9885531f;    // 0.1 dB under the ceiling
+    static constexpr float directMargin = 0.9660509f;    // 0.3 dB under the ceiling (0.1 until 27-12-2026: with very high sounds the true peak passed it, FX-21)
 
     void prepare (double sampleRate, bool direct = false)
     {
