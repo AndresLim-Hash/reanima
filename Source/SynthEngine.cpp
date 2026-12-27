@@ -1936,6 +1936,7 @@ public:
     {
         hostRate = sr;
         filter.prepare (sr);
+        filterBefore.prepare (sr);
         mech.prepare (sr);
         motion.prepare (sr);
         rider.prepare (sr);
@@ -2149,7 +2150,11 @@ public:
 
         mod.fill (0.0f);
         filter.reset();
-        filterSection = p[P::SecFilterMod] > 0.5f ? 1.0f : 0.0f;
+        filterSection = p[P::SecFilterMod] > 0.5f && p[P::FltOn] > 0.5f ? 1.0f : 0.0f;
+        filterTurn = 1.0f;
+        filterAs = { (int) p[P::FltType], (int) p[P::FltSlope], (int) p[P::FltCircuit] };
+        selectorsFresh = true;
+        selectorGain = 1.0f;
         motion.reset();
         tilt.reset();
         noise.reset();
@@ -2468,8 +2473,45 @@ public:
         fadeStep = 1.0f / (seconds * (float) hostRate);
     }
 
-    void render (float* outL, float* outR, int num, const SampleData& s, const ParamSnapshot& p)
+    // The choices that change what a note reads from one sample to the next: Warp in engines A to D, and how B and D hold a note
+    // (Sostenido, Fuente). Changed while it sounds, the note goes out in 4 ms as it was and comes back as chosen (SON-01,
+    // 27-12-2026: at once it was a click, up to 8 dB under the note).
+    using Selectors = std::array<float, 3>;
+    Selectors selectorsOf (const ParamSnapshot& p) const noexcept
     {
+        const bool sampled = ! slicing && ! looping && ! transport && soundingEngine <= P::EngineHybrid;
+        const bool holds = sampled && (soundingEngine == P::EngineReenvelope || soundingEngine == P::EngineHybrid);
+        return { sampled ? p[P::WarpMode] : -1.0f, holds ? p[P::SustainMode] : -1.0f, holds ? p[P::SustainType] : -1.0f };
+    }
+    const ParamSnapshot& withSelectors (const ParamSnapshot& asked) noexcept
+    {
+        const auto now = selectorsOf (asked);
+        selectorsGo = false;
+        if (std::exchange (selectorsFresh, false))
+            selectors = now;
+        if (now == selectors)
+            return asked;
+        const bool samePlace = (now[0] < 0.0f) == (selectors[0] < 0.0f) && (now[1] < 0.0f) == (selectors[1] < 0.0f);
+        if (selectorGain <= 0.0f || ! samePlace)        // out: it goes on as chosen (or the engine has changed: that has its own fade)
+        {
+            selectors = now;
+            return asked;
+        }
+        selectorsGo = true;
+        asBefore = asked;
+        if (selectors[0] >= 0.0f)
+            asBefore[P::WarpMode] = selectors[0];
+        if (selectors[1] >= 0.0f)
+        {
+            asBefore[P::SustainMode] = selectors[1];
+            asBefore[P::SustainType] = selectors[2];
+        }
+        return asBefore;
+    }
+
+    void render (float* outL, float* outR, int num, const SampleData& s, const ParamSnapshot& asked)
+    {
+        const ParamSnapshot& p = withSelectors (asked);
         const double dt = 1.0 / hostRate;
         updateModulation (p, num * dt);
 
@@ -5760,11 +5802,25 @@ private:
         else
             tilt.active = false;
 
-        // FILTRO · MOD's switch on its tab: the filter blends out (and in, from clean) in 40 ms, sample by sample
-        const float sectionTarget = p[P::SecFilterMod] > 0.5f ? 1.0f : 0.0f;
-        if (sectionTarget > 0.0f && filterSection <= 0.0f && p[P::FltOn] > 0.5f)
+        // FILTRO · MOD's switch on its tab, and FILTER's own (SON-01): the filter blends out (and in, from clean) in 40 ms, sample by sample
+        const float sectionTarget = p[P::SecFilterMod] > 0.5f && p[P::FltOn] > 0.5f ? 1.0f : 0.0f;
+        const std::array<int, 3> filterAsked { (int) p[P::FltType], (int) p[P::FltSlope], (int) p[P::FltCircuit] };
+        if (sectionTarget > 0.0f && filterSection <= 0.0f)
+        {
             filter.reset();
-        const bool filterOn = p[P::FltOn] > 0.5f && (sectionTarget > 0.0f || filterSection > 0.0f);
+            filterTurn = 1.0f;
+            filterAs = filterAsked;
+        }
+        const bool filterOn = sectionTarget > 0.0f || filterSection > 0.0f;
+        // Another Tipo, Pendiente or Circuito: the one before goes on as it was while the new one fills (3 ms), and they cross in 10
+        if (filterOn && filterTurn >= 1.0f && filterAsked != filterAs)
+        {
+            std::swap (filter, filterBefore);
+            filter.reset();
+            filterAs = filterAsked;
+            filterTurn = -0.3f;
+        }
+        const float filterTurnStep = 1.0f / (0.01f * (float) hostRate);
         if (! filterOn)
             filterSection = sectionTarget;
         const bool filterBlending = filterSection != sectionTarget;
@@ -5775,13 +5831,13 @@ private:
                               + SynthEngine::modulated (P::FltEnvAmt, p[P::FltEnvAmt], mod[P::DstFltEnv]) * 60.0f * e2Level
                               + p[P::FltFollow] * 48.0f * std::min (1.0f, follower * 2.0f)
                               + mod[P::DstCutoff] * 60.0f + 8.0f * timbreOct();
-            filter.set ((int) p[P::FltType], (int) p[P::FltSlope], (int) p[P::FltCircuit],
+            filter.set (filterAs[0], filterAs[1], filterAs[2],
                         p[P::FltFreq] * std::exp2 (semis / 12.0f),
                         p[P::FltRes] + mod[P::DstRes], p[P::FltDrive] + 24.0f * mod[P::DstDrive],
                         p[P::FltMorph] + mod[P::DstMorph], SynthEngine::modulated (P::FltMix, p[P::FltMix], mod[P::DstFltMix]));
             // Armónico: on the harmonics of the note that sounds now (bend, vibrato, glide and pitch modulation
             // included), so that they stay on the sound's own as it moves.
-            if ((int) p[P::FltType] == P::Harmonic)
+            if (filterAs[0] == P::Harmonic)
             {
                 const float midi = soundingNote (s, p) + engine.pitchBend * p[P::BendRange] + mpeBend() + vibrato + pitchEnv
                                  + mod[P::DstPitch] * 24.0f + mod[P::DstFine];
@@ -5825,6 +5881,7 @@ private:
         // made at once, or over one 32-sample block, clicks.
         const float gainCoef = 1.0f - std::exp (-1.0f / (0.003f * (float) hostRate));
         const float tiltCoef = 1.0f - std::exp (-1.0f / (0.005f * (float) hostRate));
+        const float selectorStep = 1.0f / (0.004f * (float) hostRate);
 
         // The mechanism of the instrument: at the key going down (in start) and coming back up.
         if (keyUpPending)
@@ -5902,16 +5959,25 @@ private:
 
             if (filterOn)
             {
+                const float dl = l, dr = r;
+                if (filterTurn < 1.0f)
+                {
+                    float bl = l, br = r;
+                    filterBefore.process (bl, br);
+                    filter.process (l, r);
+                    filterTurn += filterTurnStep;
+                    const float x = juce::jlimit (0.0f, 1.0f, filterTurn), w = x * x * (3.0f - 2.0f * x);
+                    l = bl + (l - bl) * w;
+                    r = br + (r - br) * w;
+                }
+                else
+                    filter.process (l, r);
                 if (filterBlending)
                 {
-                    const float dl = l, dr = r;
-                    filter.process (l, r);
                     filterSection = juce::jlimit (0.0f, 1.0f, filterSection + filterSectionStep);
                     l = dl + (l - dl) * filterSection;
                     r = dr + (r - dr) * filterSection;
                 }
-                else
-                    filter.process (l, r);
             }
 
             if (fading)
@@ -5922,6 +5988,11 @@ private:
             {
                 startFade = std::min (1.0f, startFade + startFadeStep);
                 g *= startFade * startFade * (3.0f - 2.0f * startFade);
+            }
+            if (selectorsGo || selectorGain < 1.0f)
+            {
+                selectorGain = juce::jlimit (0.0f, 1.0f, selectorGain + (selectorsGo ? -selectorStep : selectorStep));
+                g *= selectorGain * selectorGain * (3.0f - 2.0f * selectorGain);
             }
 
             gainL += (targetL - gainL) * gainCoef;
@@ -6112,7 +6183,13 @@ private:
     WarpReader loopWarp;
     alignas (16) float loopCoefs[SincTable::maxTaps] {};
 
-    VoiceFilter filter;
+    VoiceFilter filter, filterBefore;
+    float filterTurn = 1.0f;            // under 1: from filterBefore to filter, a Tipo, Pendiente or Circuito just chosen
+    std::array<int, 3> filterAs {};
+    Selectors selectors { -1.0f, -1.0f, -1.0f };        // Warp, Sostenido and Fuente as this note plays them now
+    ParamSnapshot asBefore {};
+    bool selectorsGo = false, selectorsFresh = true;
+    float selectorGain = 1.0f;
     TiltFilter tilt;
     float tiltMix = 0.0f;
     float filterSection = 1.0f;     // FILTRO · MOD's switch: 1 the filter as set, 0 bypassed (blends between)
