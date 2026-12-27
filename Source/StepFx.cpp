@@ -954,7 +954,8 @@ void Processor::processLane (LaneState& s, int target, float* L, float* R, int n
             // a sample held for longer (the rate divided by up to 60): 0 leaves the signal as it is
             for (int i = 0; i < n; ++i)
             {
-                s.holdPhase += 1.0 / downOf (v[i]);
+                // (from 44.1 kHz at any rate, as the text says: FX-22, 27-12-2026)
+                s.holdPhase += std::min (1.0, 44100.0 / rate / downOf (v[i]));
                 if (s.holdPhase >= 1.0 || v[i] <= 0.0f)
                 {
                     s.holdPhase -= std::floor (s.holdPhase);

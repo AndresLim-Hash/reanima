@@ -1143,7 +1143,12 @@ public:
             gains[k] = std::pow (10.0f, -3.0f * (lengths[k] / sr) / std::max (0.1f, decay));
         }
 
-        const float dampCoef = juce::jlimit (0.0f, 0.95f, dampAmt * 0.8f + dampBias[type]);
+        // (the same brightness and movement at any rate, as at 48 kHz: FX-12, 27-12-2026)
+        const float sizeOfRate = sampleRate == 48000.0 ? 1.0f : (float) (sampleRate / 48000.0);
+        float dampCoef = juce::jlimit (0.0f, 0.95f, dampAmt * 0.8f + dampBias[type]);
+        if (sizeOfRate != 1.0f)
+            dampCoef = std::pow (dampCoef, 1.0f / sizeOfRate);
+        const float swing = modDepth[type] * sizeOfRate;
         const float diff = diffusion[type];
         static const float diffMs[4] = { 4.7f, 3.6f, 12.7f, 9.3f };
         const auto& sn = sine();
@@ -1174,7 +1179,7 @@ public:
             float outs[8];
             for (int k = 0; k < 8; ++k)
             {
-                const float mod = (k & 1) ? modDepth[type] * sn (modPhase + k * 0.125) : 0.0f;
+                const float mod = (k & 1) ? swing * sn (modPhase + k * 0.125) : 0.0f;
                 outs[k] = lines[(size_t) k].read (std::max (1.0f, lengthNow[(size_t) k].next() + mod));
             }
 
@@ -1234,6 +1239,42 @@ private:
 };
 
 //------------------------------------------------------------------------------
+// A biquad for very low frequencies at high rates, where the arithmetic of the other one adds noise under the band (FX-28,
+// 27-12-2026: up to 13 dB at 192 kHz). Anywhere else it is the other one, bit for bit.
+struct FineBiquad : Biquad
+{
+    void reset() noexcept { Biquad::reset(); d1[0] = d1[1] = d2[0] = d2[1] = 0.0; }
+
+    void set (Kind kind, double sr, float freq, float q, float gainDb = 0.0f) noexcept
+    {
+        double c[5];
+        Biquad::set (kind, sr, freq, q, gainDb, c);
+        const bool wanted = sr > 90000.0 && freq < 0.0016 * sr;
+        if (wanted != fine)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                if (wanted) { d1[ch] = z1[ch]; d2[ch] = z2[ch]; }
+                else        { z1[ch] = (float) d1[ch]; z2[ch] = (float) d2[ch]; }
+            }
+        fine = wanted;
+        std::copy (c, c + 5, k);
+    }
+
+    float process (int ch, float x) noexcept
+    {
+        if (! fine)
+            return Biquad::process (ch, x);
+        const double y = k[0] * x + d1[ch];
+        d1[ch] = k[1] * x - k[3] * y + d2[ch];
+        d2[ch] = k[2] * x - k[4] * y;
+        return (float) y;
+    }
+
+private:
+    double k[5] { 1.0, 0.0, 0.0, 0.0, 0.0 }, d1[2] {}, d2[2] {};
+    bool fine = false;
+};
+
 class EqModule final : public Module
 {
 public:
@@ -1256,7 +1297,7 @@ public:
 
 private:
     double sampleRate = 48000.0;
-    Biquad b1, b2;
+    FineBiquad b1, b2;
 };
 
 //------------------------------------------------------------------------------

@@ -117,7 +117,7 @@ struct Biquad
 
     enum Kind { LowPass, HighPass, BandPass, Peak, LowShelf, HighShelf, AllPass };
 
-    void set (Kind kind, double sr, float freq, float q, float gainDb = 0.0f) noexcept
+    void set (Kind kind, double sr, float freq, float q, float gainDb = 0.0f, double* exact = nullptr) noexcept      // exact: b0, b1, b2, a1, a2
     {
         const double w0 = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sr * 0.49, (double) freq) / sr;
         const double cw = std::cos (w0), sw = std::sin (w0);
@@ -150,6 +150,11 @@ struct Biquad
 
         b0 = (float) (nb0 / na0); b1 = (float) (nb1 / na0); b2 = (float) (nb2 / na0);
         a1 = (float) (na1 / na0); a2 = (float) (na2 / na0);
+        if (exact != nullptr)
+        {
+            exact[0] = nb0 / na0; exact[1] = nb1 / na0; exact[2] = nb2 / na0;
+            exact[3] = na1 / na0; exact[4] = na2 / na0;
+        }
     }
 };
 
