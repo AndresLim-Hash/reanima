@@ -79,6 +79,8 @@ struct Scale { int steps[12]; int count; };
 // 07-12-2026: the scale Live gives (REANIMA Link) when none of Reanima's has the same notes: its notes as a mask (bit
 // n: n semitones over the tonic). Outside the Escala choice; shared by every instance (one Live set, one scale).
 constexpr int ScaleLive = numScales;
+constexpr int ScaleOfMask = 1000;                    // ScaleOfMask + mask: a scale of Live's kept as it was (a chord held)
+int pinned (int scale) noexcept;                     // ScaleLive as it is now; the others, themselves
 void setLiveScaleMask (int mask) noexcept;
 int liveScaleMask() noexcept;
 int maskOf (int scale) noexcept;                     // bit n: n semitones over the tonic
@@ -111,6 +113,8 @@ public:
     // ppq < 0 or ! playing: no transport.
     void process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const Settings& s, const Pattern& pattern,
                   bool hostPlaying, double ppq, double hostBpm);
+    // The ends of what it has sounding now, for whoever takes its place in the chain (Acordes por paso switched on).
+    void soundingEnds (juce::MidiBuffer& into) const;
     // The chord last held (for the MIDI clip), as notes and velocities; count 0: none yet.
     struct Chord { std::array<int, 16> note {}; std::array<int, 16> velocity {}; int count = 0; };
     Chord lastChord() const noexcept;
@@ -122,18 +126,20 @@ public:
 
 private:
     struct Held { int note, velocity; juce::uint32 order; };
-    struct Pending { juce::int64 at; int note; bool on; int velocity; };
+    struct Pending { juce::int64 at; int note; bool on; int velocity; juce::uint32 id; };      // id: the same for a start and its end
     double rate = 48000.0;
     std::array<Held, 16> held {};
     int heldCount = 0;
-    bool keysDown = false;          // with Latch: a key is down now (a new press after all released starts a chord anew)
-    std::array<bool, 128> physicallyDown {};
+    std::array<std::uint16_t, 128> downOn {};       // the keys down: a bit per MIDI channel each is held on (27-12-2026)
+    std::array<juce::int64, 128> pressedAt {};      // the sample each key was pressed
+    juce::int64 struckAt = std::numeric_limits<juce::int64>::min();     // and the last of them
     juce::uint32 pressCounter = 0;
     std::array<Pending, 512> pending {};
     int pendingCount = 0;
-    std::array<int, 128> sounding {};
+    std::array<juce::uint32, 128> sounding {};      // the id of the start each note sounds from (0: silent)
+    juce::uint32 startCount = 0;
     juce::int64 now = 0;            // samples since prepare
-    bool running = false, wasOn = false, wasHost = false;
+    bool running = false, wasOn = false, wasHost = false, ppqKnown = false;
     double freeBeat = 0.0, lastPpqEnd = -1.0;
     juce::int64 anchorSample = 0;           // exactClock: where the free clock (re)started or the tempo changed
     double anchorBeat = 0.0, anchorBps = 0.0;
@@ -144,7 +150,10 @@ private:
     std::atomic<unsigned> chordVersion { 0 };
     Chord chordCopy;
 
-    void addPending (juce::int64 at, int note, bool on, int velocity) noexcept;
+    void addNote (juce::int64 on, juce::int64 off, int note, int velocity) noexcept;
+    void playPending (juce::int64 before, int numSamples, juce::MidiBuffer& out) noexcept;
+    void dropLetGo() noexcept;
+    bool olderDown (juce::int64 than) const noexcept;
     void allOff (juce::MidiBuffer& out, int at) noexcept;
     void playStep (juce::int64 step, juce::int64 atSample, double stepSamples, const Settings& s, const Pattern& p);
     int arpNote (const Settings& s) noexcept;

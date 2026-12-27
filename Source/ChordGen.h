@@ -122,7 +122,7 @@ private:
     bool wasOn = false;
     // the notes on (or waiting to start, in `pending`): velocity and channel of each, -1 when off
     std::array<std::int8_t, 128> onVelocity {}, onChannel {};
-    std::array<std::int8_t, 128> rawOn {};   // the notes sounding as they came (CHD off): their channel, 0 = none
+    std::array<std::array<bool, 128>, 16> rawOn {};      // the notes sounding as they came (CHD off), by channel (27-12-2026)
     std::array<Pending, 64> pending {};
     int pendingCount = 0;
     Notes leadFrom;                     // the voices before the chord now (Conducción suave)
@@ -177,8 +177,9 @@ public:
     bool latchNow (bool latchAsked) const noexcept { return pendLatch >= 0 ? pendLatch == 1 : latchAsked; }
 
 private:
-    std::array<std::int16_t, 128> mapped {};     // per key: -1 none, -2 a button, -3 ended (its chord already off), else its note
-    std::array<std::int8_t, 128> mappedChannel {};
+    // per channel and key (27-12-2026: in MPE the same key may be down on two): -1 none, -2 a button, -3 ended (its chord
+    // already off), else its note
+    std::array<std::array<std::int16_t, 128>, 16> mapped {};
     std::array<unsigned, numButtons> heldAt {};   // Hold: when each button went down (0: up)
     unsigned clock = 0;
     int pendType = -1, pendExtMask = 0, pendExtOn = 0, pendLatch = -1;

@@ -240,6 +240,9 @@ public:
     // The parameters as Trozo ONE SHOT plays `shot` (a plain ONE SHOT of it; Tal cual: its own shape). `start`: Inicio
     // within it. Also for the dice, which measure the slice that sounds (13-12-2026).
     static void shotParams (ParamSnapshot& p, const SampleData& shot, float start) noexcept;
+    // Asked from any thread, done at the start of the next block (27-12-2026): the note Glide starts from forgotten, and the
+    // timbre of CC74 back in the middle.
+    std::atomic<bool> forgetLastNote { false }, centreTimbre { false };
     static bool shotWanted (const ParamSnapshot& p) noexcept
     {
         return p[P::SliceShot] > 0.5f && (int) p[P::PlayMode] == P::PlayLoop && (int) p[P::LoopKind] == P::LoopSlice;
@@ -323,12 +326,17 @@ private:
     bool hostPlaying = false;
     double hostPpq = 0.0, transportPpqNow = 0.0;
     Voice* transportVoice = nullptr;
-    double lastLoad = 0.0;          // Protección de CPU: the share of its time the last block took
+    double lastLoad = 0.0;          // Protección de CPU: the share of its time the last block took (or the last millisecond)
+    double loadSeconds = 0.0;
+    int loadSamples = 0;
+    int expressionCcWas = -1;
     void guardCpu() noexcept;
     int grainBudget = 0;            // LOOP Complex: grains the notes starting in this block may still compute
     int transportNote = 60;
     void manageTransport (const ParamSnapshot& p);
-    std::vector<int> heldNotes;
+    struct HeldKey { int note, channel; };
+    std::vector<HeldKey> heldNotes;
+    bool forgetKey (int note, int channel) noexcept;
     bool pedalDown = false;
     // Sostenuto (CC66, 29-11-2026): the notes held down when it is pressed keep sounding after their keys are let go,
     // until it is released; the notes played after it are not held by it.

@@ -262,24 +262,24 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     arp.prepare (sampleRate);
     chd.prepare (sampleRate);
     chdKeys.reset();
-    for (auto* b : { &chdMidi, &chdInMidi, &chdTail, &chdMove, &chdPre, &chdKeysMidi, &linkMidi, &panelMidi })
-        b->ensureSize (8192);
-    arpMidi.ensureSize (8192);
-    snapMidi.ensureSize (8192);
-    arpInMidi.ensureSize (8192);
-    handOverMidi.ensureSize (8192);
-    keyHeldVelocity.fill (0);
-    calibratedMidi.ensureSize (8192);
-    orderedMidi.ensureSize (8192);
+    (void) StepSeq::scaleOf (StepSeq::ScaleLive);       // its table is made here, not on the audio thread
+    // They change places with one another: all with the same room (some 7000 events).
+    for (auto* b : { &chdMidi, &chdInMidi, &chdTail, &chdMove, &chdPre, &chdKeysMidi, &linkMidi, &panelMidi, &arpMidi, &snapMidi,
+                     &arpInMidi, &handOverMidi, &calibratedMidi, &orderedMidi, &inMidi })
+        b->ensureSize (65536);
+    for (auto& row : keyHeldVelocity)
+        row.fill (0);
+    for (auto& k : keysDown)            // the panel's keys too (AUD-09: one down at the restart stayed lit)
+        k.store (0, std::memory_order_relaxed);
+    resetAsked = false;
+    bypassedNow = false;
     hostEvents.reserve (2048);
     for (auto& channel : hostKeys)
         channel.fill ({});
     hostClock = 0;
     wasPlaying = keysKept = false;
-    for (auto& row : snapTo)
-        row.fill (-1);
-    for (auto& row : snapCount)
-        row.fill (0);
+    engineSnap.clear();
+    chdSnap.clear();
     {
         const juce::ScopedLock lock (engineBuildLock);
         engine.prepare (sampleRate);
@@ -1501,9 +1501,73 @@ void ReanimaProcessor::snapshot (ParamSnapshot& out) const
         out[i] = paramPtrs[i]->load (std::memory_order_relaxed);
 }
 
-void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+// The host asks for silence (it stops, or jumps; 27-12-2026): the voices, their tails, the arpeggio and the keys held are
+// forgotten at the start of the next block, on the audio thread. The host's restart that follows our own change of delay
+// asks for it too, and there everything goes on (prepareToPlay, 17-12-2026).
+void ReanimaProcessor::reset()
+{
+    if (latencyToldAt.load() != 0 && juce::Time::getMillisecondCounter() - latencyToldTime.load() < 5000)
+        return;
+    resetAsked = true;
+}
+
+void ReanimaProcessor::silenceEverything() noexcept
+{
+    engine.reset();
+    masterStage.reset();
+    masterDirect.reset();
+    arp.reset();
+    chd.reset();
+    chdKeys.reset();
+    engineSnap.clear();
+    chdSnap.clear();
+    for (auto& row : keyHeldVelocity)
+        row.fill (0);
+    for (auto& channel : hostKeys)
+        channel.fill ({});
+    keysKept = false;
+    for (auto& k : keysDown)
+        k.store (0, std::memory_order_relaxed);
+}
+
+// The host's bypass (27-12-2026). JUCE's own lets the input through, and here the input is the sidechain: another track was
+// heard, and the notes let go meanwhile hung. Bypassed, an instrument is silent: the first block fades out, and what was
+// playing is forgotten.
+void ReanimaProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    if (bypassedNow)
+    {
+        buffer.clear();
+        return;
+    }
+    processBlock (buffer, midi);
+    buffer.applyGainRamp (0, buffer.getNumSamples(), 1.0f, 0.0f);
+    bypassedNow = true;
+    resetAsked = true;
+}
+
+void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& hostMidi)
 {
     juce::ScopedNoDenormals noDenormals;
+    bypassedNow = false;
+    if (resetAsked.exchange (false))
+        silenceEverything();
+    // The MIDI in a buffer of our own, with room (AUD-08, 27-12-2026): the host's was exchanged for ours, and a block with more
+    // events than it had room for made it grow on the audio thread. SysEx stays out: Reanima does not use it, and each
+    // message of it allocates.
+    {
+        bool plain = true;
+        for (const auto meta : hostMidi)
+            plain = plain && meta.numBytes <= 3;
+        inMidi.clear();
+        if (plain)
+            inMidi.data.addArray (hostMidi.data);
+        else
+            for (const auto meta : hostMidi)
+                if (meta.numBytes <= 3)
+                    inMidi.addEvent (meta.data, meta.numBytes, meta.samplePosition);
+    }
+    juce::MidiBuffer& midi = inMidi;
     // how long the block took, for the error log (two reads of the clock and a few counters)
     struct Stopwatch
     {
@@ -1672,54 +1736,81 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     chdKeys.process (midi, chdKeysMidi, chdSet, audioParams[(size_t) P::ChdButtons] > 0.5f, chdRoot, chdScale);
     midi.swapWith (chdKeysMidi);
     chdSet = chdKeys.atStart();             // (and how its buttons change it within the block: changesNow)
-    const bool perStep = audioParams[(size_t) P::ChdPerStep] > 0.5f && (audioParams[(size_t) P::ArpOn] > 0.5f || arp.active());
+    const bool arpOn = audioParams[(size_t) P::ArpOn] > 0.5f;
+    // (27-12-2026: with ARP · SEQ just switched off it is already before; it stayed after for one block more, and the chord
+    // held was struck twice)
+    const bool perStep = audioParams[(size_t) P::ChdPerStep] > 0.5f && arpOn;
+    const bool snapWanted = keySnapNow.load (std::memory_order_relaxed);
+    const auto keysHeldAsEvents = [this] (juce::MidiBuffer& into, bool on)
+    {
+        for (int ch = 0; ch < 16; ++ch)
+            for (int n = 0; n < 128; ++n)
+                if (const auto velocity = keyHeldVelocity[(size_t) ch][(size_t) n]; velocity > 0)
+                    into.addEvent (on ? juce::MidiMessage::noteOn (ch + 1, n, velocity) : juce::MidiMessage::noteOff (ch + 1, n), 0);
+    };
     chdTail.clear();
-    bool chdMoved = false;
-    if (perStep != chdPerStepWas)
+    const bool chdMoves = perStep != chdPerStepWas, chdMovedBefore = chdMoves && ! perStep;
+    bool endsToTail = false;
+    // With Ajustar a la escala, the keys CHD takes are moved to the key first. Each key remembers its note until it is let go,
+    // wherever CHD is by then.
+    const bool snapBefore = ! perStep && chdSet.on && snapWanted;
+    if (chdMovedBefore)
+    {
+        // now before ARP · SEQ: the keys (which it played) go into CHD, and what follows lets go of them
+        chdMove.clear();
+        chdPre.clear();
+        for (int ch = 0; ch < 16; ++ch)
+            for (int n = 0; n < 128; ++n)
+                if (const auto velocity = keyHeldVelocity[(size_t) ch][(size_t) n]; velocity > 0)
+                {
+                    const int to = snapBefore ? juce::jlimit (0, 127, StepSeq::snapToKey (n, chdRoot, chdScale)) : n;
+                    if (to != n)
+                    {
+                        for (auto& key : chdSnap.to[(size_t) ch])
+                            if (key == n)
+                                key = (std::int8_t) to;
+                        auto& count = chdSnap.count[(size_t) ch];
+                        count[(size_t) to] = (std::uint8_t) (count[(size_t) to] + count[(size_t) n]);
+                        count[(size_t) n] = 0;
+                    }
+                    chdMove.addEvent (juce::MidiMessage::noteOn (ch + 1, to, velocity), 0);
+                    chdPre.addEvent (juce::MidiMessage::noteOff (ch + 1, n), 0);
+                }
+    }
+    snapToKey (midi, chdInMidi, chdSnap, snapBefore);
+    midi.swapWith (chdInMidi);
+    if (chdMoves)
     {
         // CHD moved (before or after ARP · SEQ, mostly when ARP · SEQ is switched): its chord ends where it was, and
         // it starts anew in its new place with the keys still down
         chdInMidi.clear();
         chd.process (chdInMidi, chdTail, buffer.getNumSamples(), Chd::Settings(), chdRoot, chdScale);
-        chdMove.clear();
-        chdPre.clear();
         if (perStep)
         {
             // now after: ARP · SEQ lets go of the chord and takes the keys as they are played
+            chdMove.clear();
             chdMove.addEvents (chdTail, 0, -1, 0);
             chd.heldAsEvents (chdMove);
-            chdMove.addEvents (midi, 0, -1, 0);
-            midi.swapWith (chdMove);
+            // The ends of what the engine has sounding go straight to it (27-12-2026: they went through CHD, which starts anew
+            // and knows nothing of those notes: it dropped them, and they hung): the notes of ARP · SEQ, if it was on, or
+            // those of the keys, below.
             chdTail.clear();
+            if (arpWasOn)
+                arp.soundingEnds (chdTail);
+            else
+                endsToTail = true;
         }
-        else
-        {
-            // now before: the keys (which ARP · SEQ played) go into CHD, and what follows lets go of them
-            for (int n = 0; n < 128; ++n)
-                if (keyHeldVelocity[(size_t) n] > 0)
-                {
-                    chdMove.addEvent (juce::MidiMessage::noteOn (keyHeldChannel[(size_t) n], n, keyHeldVelocity[(size_t) n]), 0);
-                    chdPre.addEvent (juce::MidiMessage::noteOff (keyHeldChannel[(size_t) n], n), 0);
-                }
-            chdMove.addEvents (midi, 0, -1, 0);
-            midi.swapWith (chdMove);
-            chdMoved = true;
-        }
+        chdMove.addEvents (midi, 0, -1, 0);
+        midi.swapWith (chdMove);
         chd.reset();
         chdPerStepWas = perStep;
     }
     snapBypass = false;
     if (! perStep)
     {
-        const juce::MidiBuffer* into = &midi;
-        if (chdSet.on && keySnapNow.load (std::memory_order_relaxed))
-        {
-            snapToKey (midi, chdInMidi);
-            into = &chdInMidi;
-        }
         const bool was = chd.active();
-        chd.process (*into, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale, &chdKeys.changesNow());
-        if (chdMoved)
+        chd.process (midi, chdMidi, buffer.getNumSamples(), chdSet, chdRoot, chdScale, &chdKeys.changesNow());
+        if (chdMovedBefore)
         {
             chdPre.addEvents (chdMidi, 0, -1, 0);
             chdMidi.swapWith (chdPre);
@@ -1727,31 +1818,24 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         midi.swapWith (chdMidi);            // from here on, the chord's notes are the keys
         snapBypass = chdSet.on || was;
     }
+    const bool snapNow = snapWanted && ! snapBypass;
     // ARP · SEQ: the keys pressed become the steps' notes, always in the key (off: the MIDI as it came, or with Ajustar
     // a la escala each note moved to the key's nearest)
     juce::MidiBuffer* engineMidi = &midi;
-    const bool arpOn = audioParams[(size_t) P::ArpOn] > 0.5f;
-    const auto keysHeldAsEvents = [this] (juce::MidiBuffer& into, bool on)
-    {
-        for (int n = 0; n < 128; ++n)
-            if (keyHeldVelocity[(size_t) n] > 0)
-                into.addEvent (on ? juce::MidiMessage::noteOn (keyHeldChannel[(size_t) n], n, keyHeldVelocity[(size_t) n])
-                                  : juce::MidiMessage::noteOff (keyHeldChannel[(size_t) n], n), 0);
-    };
     if (arpOn && ! arpWasOn)
     {
         // switched on with keys down: their notes (as they were played, with Ajustar a la escala) end, and the
         // arpeggiator takes them as its chord
         handOverMidi.clear();
         keysHeldAsEvents (handOverMidi, false);
-        snapToKey (handOverMidi, snapMidi);
+        snapToKey (handOverMidi, snapMidi, engineSnap, snapNow);
         arpInMidi.clear();
         keysHeldAsEvents (arpInMidi, true);
         arpInMidi.addEvents (midi, 0, -1, 0);
         arpPattern.read (arpPatternAudio);
-        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams), arpPatternAudio, playing, ppq, bpm);
+        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams, true), arpPatternAudio, playing, ppq, bpm);
         handOverMidi.clear();
-        handOverMidi.addEvents (snapMidi, 0, -1, 0);
+        (endsToTail ? chdTail : handOverMidi).addEvents (snapMidi, 0, -1, 0);
         handOverMidi.addEvents (arpMidi, 0, -1, 0);
         engineMidi = &handOverMidi;
     }
@@ -1760,11 +1844,12 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         // switched off: the arpeggiator's notes end, and the keys still down play as they came
         arpPattern.read (arpPatternAudio);
         arpInMidi.clear();
-        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams), arpPatternAudio, playing, ppq, bpm);
+        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams, true), arpPatternAudio, playing, ppq, bpm);
         handOverMidi.clear();
-        keysHeldAsEvents (handOverMidi, true);
+        if (! chdMovedBefore)               // (CHD took them already, above)
+            keysHeldAsEvents (handOverMidi, true);
         handOverMidi.addEvents (midi, 0, -1, 0);
-        snapToKey (handOverMidi, snapMidi);
+        snapToKey (handOverMidi, snapMidi, engineSnap, snapNow);
         handOverMidi.clear();
         handOverMidi.addEvents (arpMidi, 0, -1, 0);
         handOverMidi.addEvents (snapMidi, 0, -1, 0);
@@ -1773,12 +1858,12 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     else if (arpOn || arp.active())
     {
         arpPattern.read (arpPatternAudio);
-        arp.process (midi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams), arpPatternAudio, playing, ppq, bpm);
+        arp.process (midi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams, true), arpPatternAudio, playing, ppq, bpm);
         engineMidi = &arpMidi;
     }
     else
     {
-        snapToKey (midi, snapMidi);
+        snapToKey (midi, snapMidi, engineSnap, snapNow);
         engineMidi = &snapMidi;
     }
     arpWasOn = arpOn;
@@ -1796,15 +1881,20 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     for (const auto meta : midi)
     {
         const auto msg = meta.getMessage();
+        auto& row = keyHeldVelocity[(size_t) (juce::jlimit (1, 16, msg.getChannel()) - 1)];
         if (msg.isNoteOn())
-        {
-            keyHeldVelocity[(size_t) msg.getNoteNumber()] = (juce::uint8) std::max (1, (int) msg.getVelocity());
-            keyHeldChannel[(size_t) msg.getNoteNumber()] = (juce::uint8) juce::jlimit (1, 16, msg.getChannel());
-        }
+            row[(size_t) msg.getNoteNumber()] = (juce::uint8) std::max (1, (int) msg.getVelocity());
         else if (msg.isNoteOff())
-            keyHeldVelocity[(size_t) msg.getNoteNumber()] = 0;
+        {
+            const auto n = (size_t) msg.getNoteNumber();
+            if (row[n] == 0)                    // an end on a channel it was not pressed on ends it wherever it is
+                for (auto& other : keyHeldVelocity)
+                    other[n] = 0;
+            row[n] = 0;
+        }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-            keyHeldVelocity.fill (0);
+            for (auto& other : keyHeldVelocity)
+                other.fill (0);
     }
     // the sidechain (before the engine writes over the buffer), in mono, into a ring the message thread analyses
     bool sideGiven = false;
@@ -2216,7 +2306,7 @@ KeyDetect::Chord ReanimaProcessor::midiChord() const
     return KeyDetect::chordFromNotes (notes);
 }
 
-StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p) const noexcept
+StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p, bool modulated) const noexcept
 {
     StepSeq::Settings s;
     s.on = p[(size_t) P::ArpOn] > 0.5f;
@@ -2227,11 +2317,15 @@ StepSeq::Settings ReanimaProcessor::seqSettings (const ParamSnapshot& p) const n
     s.direction = (int) p[(size_t) P::SeqDir];
     s.stepBeats = StepSeq::rateBeats ((int) p[(size_t) P::ArpRate]);
     s.octaves = juce::roundToInt (p[(size_t) P::ArpOctaves]);
-    // the matrix (13-12-2026): the last block's modulation of the three
-    const auto& g = engine.globalModNow;
-    s.swing = juce::jlimit (0.0f, 100.0f, SynthEngine::modulated (P::ArpSwing, p[(size_t) P::ArpSwing], g[P::DstArpSwing])) / 100.0f;
-    s.gate = juce::jlimit (10.0f, 200.0f, SynthEngine::modulated (P::ArpGate, p[(size_t) P::ArpGate], g[P::DstArpGate])) / 100.0f;
-    s.density = juce::jlimit (-100.0f, 100.0f, SynthEngine::modulated (P::ArpDensity, p[(size_t) P::ArpDensity], g[P::DstArpDensity])) / 100.0f;
+    // the matrix (13-12-2026): the last block's modulation of the three. Only for the audio thread (27-12-2026): the clip
+    // dragged and what the dice measure are the knobs as set, not wherever an LFO was at that moment.
+    const auto with = [&] (int param, int dest)
+    {
+        return modulated ? SynthEngine::modulated (param, p[(size_t) param], engine.globalModNow[(size_t) dest]) : p[(size_t) param];
+    };
+    s.swing = juce::jlimit (0.0f, 100.0f, with (P::ArpSwing, P::DstArpSwing)) / 100.0f;
+    s.gate = juce::jlimit (10.0f, 200.0f, with (P::ArpGate, P::DstArpGate)) / 100.0f;
+    s.density = juce::jlimit (-100.0f, 100.0f, with (P::ArpDensity, P::DstArpDensity)) / 100.0f;
     s.latch = p[(size_t) P::ArpLatch] > 0.5f;
     s.sync = p[(size_t) P::ArpSync] < 0.5f;
     s.freeBpm = p[(size_t) P::ArpBpm];
@@ -2348,53 +2442,63 @@ void ReanimaProcessor::tidyNotes (juce::MidiBuffer& midi, int numSamples, bool s
         midi.swapWith (orderedMidi);
 }
 
-void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept
+void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out, SnapState& state, bool on) noexcept
 {
     out.clear();
-    const bool on = keySnapNow.load (std::memory_order_relaxed) && ! snapBypass;
     const int root = keyRootNow.load (std::memory_order_relaxed), scale = keyScaleNow.load (std::memory_order_relaxed);
     for (const auto meta : in)
     {
         const auto msg = meta.getMessage();
         const int ch = juce::jlimit (1, 16, msg.getChannel()) - 1;
+        auto& to = state.to[(size_t) ch];
+        auto& count = state.count[(size_t) ch];
         if (msg.isNoteOn())
         {
-            const int note = msg.getNoteNumber();
+            const auto note = (size_t) msg.getNoteNumber();
             if (! on)
             {
-                out.addEvent (msg, meta.samplePosition);       // off: as it came (its note-off finds nothing to move)
+                // off: as it came, and noted all the same (AUD-16, 27-12-2026: a key moved to this note later would end it)
+                if (to[note] != (std::int8_t) note)
+                {
+                    if (const int before = to[note]; before >= 0 && count[(size_t) before] > 0 && --count[(size_t) before] == 0)
+                        out.addEvent (juce::MidiMessage::noteOff (ch + 1, before), meta.samplePosition);
+                    to[note] = (std::int8_t) note;
+                    ++count[note];
+                }
+                out.addEvent (msg, meta.samplePosition);
                 continue;
             }
-            const int to = juce::jlimit (0, 127, StepSeq::snapToKey (note, root, scale));
-            auto& count = snapCount[(size_t) ch][(size_t) to];
-            if (snapTo[(size_t) ch][(size_t) note] >= 0)
+            if (to[note] >= 0)
                 continue;                   // the key is already down (a repeated note-on): as it is
-            snapTo[(size_t) ch][(size_t) note] = (std::int8_t) to;
-            if (count++ > 0)
+            const int moved = juce::jlimit (0, 127, StepSeq::snapToKey ((int) note, root, scale));
+            to[note] = (std::int8_t) moved;
+            if (count[(size_t) moved]++ > 0)
                 continue;                   // the note already sounds, from another key
-            out.addEvent (juce::MidiMessage::noteOn (ch + 1, to, msg.getVelocity()), meta.samplePosition);
+            out.addEvent (juce::MidiMessage::noteOn (ch + 1, moved, msg.getVelocity()), meta.samplePosition);
         }
         else if (msg.isNoteOff())
         {
-            const int note = msg.getNoteNumber();
-            const int to = snapTo[(size_t) ch][(size_t) note];
-            if (to < 0)
+            const auto note = (size_t) msg.getNoteNumber();
+            const int moved = to[note];
+            if (moved < 0)
             {
                 out.addEvent (msg, meta.samplePosition);
                 continue;
             }
-            snapTo[(size_t) ch][(size_t) note] = -1;
-            auto& count = snapCount[(size_t) ch][(size_t) to];
-            if (count > 0 && --count > 0)
+            to[note] = -1;
+            if (count[(size_t) moved] > 0 && --count[(size_t) moved] > 0)
                 continue;                   // another key still holds it
-            out.addEvent (juce::MidiMessage::noteOff (ch + 1, to, msg.getVelocity()), meta.samplePosition);
+            if (moved == (int) note)
+                out.addEvent (msg, meta.samplePosition);
+            else
+                out.addEvent (juce::MidiMessage::noteOff (ch + 1, moved, msg.getVelocity()), meta.samplePosition);
         }
         else
         {
             if (msg.isAllNotesOff() || msg.isAllSoundOff())
             {
-                snapTo[(size_t) ch].fill (-1);
-                snapCount[(size_t) ch].fill (0);
+                to.fill (-1);
+                count.fill (0);
             }
             out.addEvent (msg, meta.samplePosition);
         }
@@ -2491,7 +2595,7 @@ juce::File ReanimaProcessor::writeSeqMidi (int bars) const
     const auto pattern = seqPattern();
     ParamSnapshot p;
     snapshot (p);
-    auto s = seqSettings (p);
+    auto s = seqSettings (p, false);
     s.on = true;
     s.sync = true;
     const double bpm = lastBpm.load() > 0.0 ? lastBpm.load() : 120.0;
@@ -2512,11 +2616,11 @@ juce::File ReanimaProcessor::writeSeqMidi (int bars) const
     auto chord = arp.lastChord();
     if (chord.count == 0)
     {
-        chord.count = s.seq ? 1 : 3;
+        chord.count = s.seq && ! s.chord ? 1 : 3;
         chord.note = { 60, 64, 67 };
         chord.velocity = { 100, 100, 100 };
     }
-    if (s.seq)
+    if (s.seq && ! s.chord)             // (with CHD in front each step plays its whole chord, and so does the clip: SEQ-15)
     {
         // the key pressed last: the chord's last note as held
         chord.note[0] = chord.note[(size_t) chord.count - 1];
@@ -4709,7 +4813,7 @@ std::pair<float, float> ReanimaProcessor::measureOf (const std::shared_ptr<const
     e.prepareFx (p);
     e.stepFxPattern = stepFx;          // STEP FX as set (07-12-2026: it was left out of the measure)
     // ARP · SEQ as set, on a chord (07-12-2026: it was left out of the measure too); off, the single note as always
-    const auto seq = seqSettings (p);
+    const auto seq = seqSettings (p, false);
     StepSeq::Player player;
     player.prepare (rate);
     player.setSeed (1);
@@ -5290,6 +5394,9 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
         state.appendChild (engines, nullptr);
     }
     apvts.replaceState (state);
+    engine.centreTimbre = true;         // (27-12-2026: a single CC74 darkened every project and preset opened after it)
+    if (! presetLoading)
+        engine.forgetLastNote = true;
     // STEP FX's lanes for the audio thread now (an offline render may start before the timer runs), templates too
     stepFxText = apvts.state.getProperty ("stepFxPattern").toString();
     stepFxShared.write (StepFx::Pattern::fromString (stepFxText));

@@ -204,7 +204,8 @@ void Player::reset() noexcept
 {
     heldCount = 0;
     pendingCount = 0;
-    rawOn.fill (0);
+    for (auto& row : rawOn)
+        row.fill (false);
     onVelocity.fill (-1);
     onChannel.fill (1);
     leadFrom = {};
@@ -336,7 +337,7 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
     const auto press = [&] (int note, int velocity, int channel, bool raw)
     {
         for (int i = 0; i < heldCount; ++i)
-            if (held[(size_t) i].note == note)
+            if (held[(size_t) i].note == note && held[(size_t) i].channel == channel)
             {
                 std::move (held.begin() + i + 1, held.begin() + heldCount, held.begin() + i);
                 --heldCount;
@@ -347,15 +348,21 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
             std::move (held.begin() + 1, held.end(), held.begin());
             --heldCount;
         }
-        held[(size_t) heldCount++] = { note, velocity, channel, keyRoot, keyScale, raw };
+        // (Live's own scale as it is now: a chord held never moves when the scale changes, SEQ-10)
+        held[(size_t) heldCount++] = { note, velocity, channel, keyRoot, StepSeq::pinned (keyScale), raw };
     };
-    // the index of a key held, -1: not held
-    const auto find = [this] (int note)
+    // the index of a key held, -1: not held. An end on a channel it was not pressed on ends it too.
+    const auto find = [this] (int note, int channel)
     {
+        int other = -1;
         for (int i = 0; i < heldCount; ++i)
             if (held[(size_t) i].note == note)
-                return i;
-        return -1;
+            {
+                if (held[(size_t) i].channel == channel)
+                    return i;
+                other = i;
+            }
+        return other;
     };
 
     if (! s.on)
@@ -369,22 +376,31 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         for (const auto meta : in)
         {
             const auto msg = meta.getMessage();
+            const size_t row = (size_t) (juce::jlimit (1, 16, msg.getChannel()) - 1);
             if (msg.isNoteOn())
             {
                 press (msg.getNoteNumber(), msg.getVelocity(), msg.getChannel(), true);
-                rawOn[(size_t) msg.getNoteNumber()] = (std::int8_t) juce::jlimit (1, 16, msg.getChannel());
+                rawOn[row][(size_t) msg.getNoteNumber()] = true;
             }
             else if (msg.isNoteOff())
             {
-                if (const int i = find (msg.getNoteNumber()); i >= 0)
+                const size_t n = (size_t) msg.getNoteNumber();
+                if (const int i = find (msg.getNoteNumber(), msg.getChannel()); i >= 0)
                 {
                     std::move (held.begin() + i + 1, held.begin() + heldCount, held.begin() + i);
                     --heldCount;
                 }
                 // a key pressed while on: its chord already ended, the key itself never sounded
-                if (rawOn[(size_t) msg.getNoteNumber()] == 0)
-                    continue;
-                rawOn[(size_t) msg.getNoteNumber()] = 0;
+                if (rawOn[row][n])
+                    rawOn[row][n] = false;
+                else
+                {
+                    bool elsewhere = false;     // it sounds from another channel: the end as it came (MPE or not, the engine knows)
+                    for (const auto& r : rawOn)
+                        elsewhere = elsewhere || r[n];
+                    if (! elsewhere)
+                        continue;
+                }
             }
             else if (msg.isAllNotesOff() || msg.isAllSoundOff())
                 heldCount = 0;
@@ -399,12 +415,13 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
     {
         // switched on with keys down: they sounded as they came; they end, and the last one's chord starts
         wasOn = true;
-        for (int n = 0; n < 128; ++n)
-            if (rawOn[(size_t) n] != 0)
-            {
-                out.addEvent (juce::MidiMessage::noteOff (rawOn[(size_t) n], n), 0);
-                rawOn[(size_t) n] = 0;
-            }
+        for (int ch = 0; ch < 16; ++ch)
+            for (int n = 0; n < 128; ++n)
+                if (rawOn[(size_t) ch][(size_t) n])
+                {
+                    out.addEvent (juce::MidiMessage::noteOff (ch + 1, n), 0);
+                    rawOn[(size_t) ch][(size_t) n] = false;
+                }
         leadFrom = {};
         lastVoices = {};
         if (heldCount > 0)
@@ -441,7 +458,7 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         }
         else if (msg.isNoteOff())
         {
-            const int i = find (msg.getNoteNumber());
+            const int i = find (msg.getNoteNumber(), msg.getChannel());
             if (i < 0)
                 continue;
             const bool wasLast = i == heldCount - 1;
@@ -509,8 +526,8 @@ bool extOf (const Settings& s, int ext) noexcept
 
 void Keyboard::reset() noexcept
 {
-    mapped.fill (-1);
-    mappedChannel.fill (1);
+    for (auto& row : mapped)
+        row.fill (-1);
     heldAt.fill (0);
     pendType = -1;
     pendExtMask = pendExtOn = 0;
@@ -616,26 +633,36 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
     {
         const auto msg = meta.getMessage();
         const int at = meta.samplePosition;
+        auto& own = mapped[(size_t) (juce::jlimit (1, 16, msg.getChannel()) - 1)];
+        // another key down on this channel gives the same note (a scale of five or six notes): it goes on until both are let
+        // go (SEQ-14, 27-12-2026)
+        const auto shared = [&own] (int key, int note)
+        {
+            for (int k = 0; k < 128; ++k)
+                if (k != key && own[(size_t) k] == note)
+                    return true;
+            return false;
+        };
         if (msg.isNoteOn())
         {
             const int n = msg.getNoteNumber();
-            if (mapped[(size_t) n] >= 0)                    // the same key again without its end: the note before ends
-                out.addEvent (juce::MidiMessage::noteOff (msg.getChannel(), mapped[(size_t) n]), at);
-            else if (mapped[(size_t) n] == button && n != latchKey)
+            if (own[(size_t) n] >= 0)                       // the same key again without its end: the note before ends
+                out.addEvent (juce::MidiMessage::noteOff (msg.getChannel(), own[(size_t) n]), at);
+            else if (own[(size_t) n] == button && n != latchKey)
             {
                 heldAt[(size_t) (n - buttonFirst)] = 0;
                 changes.add (at, effective (s));
             }
-            mapped[(size_t) n] = -1;
+            own[(size_t) n] = -1;
             if (! s.on)
             {
-                mapped[(size_t) n] = (std::int16_t) n;
+                own[(size_t) n] = (std::int16_t) n;
                 out.addEvent (msg, at);
                 continue;
             }
             if (n == latchKey)                              // Si2: Hold <-> Latch
             {
-                mapped[(size_t) n] = button;
+                own[(size_t) n] = button;
                 pendLatch = latchParam ? 0 : 1;
                 latchParam = ! latchParam;
                 ask();
@@ -643,7 +670,7 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             }
             if (n >= buttonFirst && n < buttonFirst + numButtons)
             {
-                mapped[(size_t) n] = button;
+                own[(size_t) n] = button;
                 press (n - buttonFirst, s, latchParam);
                 changes.add (at, effective (s));
                 continue;
@@ -651,15 +678,14 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
             const int d = degreeNote (n, keyRoot, keyScale);
             if (d < 0)
                 continue;                                   // a key that does not sound
-            mapped[(size_t) n] = (std::int16_t) d;
-            mappedChannel[(size_t) n] = (std::int8_t) juce::jlimit (1, 16, msg.getChannel());
+            own[(size_t) n] = (std::int16_t) d;
             out.addEvent (juce::MidiMessage::noteOn (msg.getChannel(), d, msg.getVelocity()), at);
         }
         else if (msg.isNoteOff())
         {
             const int n = msg.getNoteNumber();
-            const int m = mapped[(size_t) n];
-            mapped[(size_t) n] = -1;
+            const int m = own[(size_t) n];
+            own[(size_t) n] = -1;
             if (m == button && n != latchKey)
             {
                 // Hold (08-12-2026): letting go of a button ends the chords it shaped, as letting go of their keys
@@ -672,19 +698,35 @@ void Keyboard::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, const
                 for (int x = 0; x < numExtButtons; ++x)
                     changed = changed || extOf (before, x) != extOf (after, x);
                 if (changed)
-                    for (int k = degreesFrom; k < 128; ++k)
-                        if (mapped[(size_t) k] >= 0)
-                        {
-                            out.addEvent (juce::MidiMessage::noteOff (mappedChannel[(size_t) k], mapped[(size_t) k]), at);
-                            mapped[(size_t) k] = ended;
-                        }
+                    for (int ch = 0; ch < 16; ++ch)
+                        for (int k = degreesFrom; k < 128; ++k)
+                            if (auto& to = mapped[(size_t) ch][(size_t) k]; to >= 0)
+                            {
+                                out.addEvent (juce::MidiMessage::noteOff (ch + 1, to), at);
+                                to = ended;
+                            }
             }
             else if (m >= 0)
-                out.addEvent (juce::MidiMessage::noteOff (msg.getChannel(), m), at);
+            {
+                if (! shared (n, m))
+                    out.addEvent (juce::MidiMessage::noteOff (msg.getChannel(), m), at);
+            }
+            else if (m == -1)
+            {
+                // Not pressed on this channel: if it is down on another, the end goes on as it came (before 27-12-2026 there was
+                // one entry per key, and with the same key down on two channels the second end was lost: a note that hung).
+                for (auto& row : mapped)
+                    if (const int to = row[(size_t) n]; to >= 0)
+                    {
+                        out.addEvent (juce::MidiMessage::noteOff (msg.getChannel(), to), at);
+                        break;
+                    }
+            }
         }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
         {
-            mapped.fill (-1);
+            for (auto& row : mapped)
+                row.fill (-1);
             heldAt.fill (0);
             changes.add (at, effective (s));
             out.addEvent (msg, at);

@@ -329,8 +329,12 @@ int scaleForMask (int mask) noexcept
     return ScaleLive;
 }
 
+int pinned (int scale) noexcept { return scale == ScaleLive ? ScaleOfMask + liveScaleMask() : scale; }
+
 const Scale& scaleOf (int scale) noexcept
 {
+    if (scale >= ScaleOfMask)
+        return maskScales().byMask[(size_t) ((scale - ScaleOfMask) & 0xFFF)];
     if (scale == ScaleLive)
         return maskScales().byMask[(size_t) liveScaleMask()];
     {
@@ -420,7 +424,7 @@ const char* scaleName (int scale) noexcept
                                             "egipcia",
                                             "prometeo",
                                             "crom\xc3\xa1tica" };
-    if (scale == ScaleLive)
+    if (scale >= ScaleLive)
         return "de Live";
     return names[juce::jlimit (0, (int) numScales - 1, scale)];
 }
@@ -499,8 +503,9 @@ void Player::prepare (double sampleRate)
 void Player::reset() noexcept
 {
     heldCount = 0;
-    keysDown = false;
-    physicallyDown.fill (false);
+    downOn.fill (0);
+    pressedAt.fill (std::numeric_limits<juce::int64>::min());
+    struckAt = std::numeric_limits<juce::int64>::min();
     pendingCount = 0;
     sounding.fill (0);
     running = false;
@@ -508,6 +513,7 @@ void Player::reset() noexcept
     wasHost = false;
     freeBeat = 0.0;
     lastPpqEnd = -1.0;
+    ppqKnown = false;
     arpIndex = 0;
     lastFired = lastStepAt = std::numeric_limits<juce::int64>::min();
     for (auto& s : shownStep)
@@ -547,16 +553,46 @@ void Player::keepChord() noexcept
     chordVersion.fetch_add (1, std::memory_order_acq_rel);
 }
 
-void Player::addPending (juce::int64 at, int note, bool on, int velocity) noexcept
+// A note of a step: its start and its end, or neither if there is no room (SEQ-06: a start without its end hung).
+void Player::addNote (juce::int64 on, juce::int64 off, int note, int velocity) noexcept
 {
-    if (pendingCount < (int) pending.size())
-        pending[(size_t) pendingCount++] = { at, note, on, velocity };
+    if (pendingCount + 2 > (int) pending.size())
+        return;
+    if (++startCount == 0)
+        ++startCount;
+    pending[(size_t) pendingCount++] = { on, note, true, velocity, startCount };
+    pending[(size_t) pendingCount++] = { off, note, false, 0, startCount };
+}
+
+// With Latch, the notes no longer held by a key leave the chord.
+void Player::dropLetGo() noexcept
+{
+    for (int i = 0; i < heldCount;)
+        if (downOn[(size_t) held[(size_t) i].note] == 0)
+            held[(size_t) i] = held[(size_t) --heldCount];
+        else
+            ++i;
+}
+
+bool Player::olderDown (juce::int64 than) const noexcept
+{
+    for (size_t n = 0; n < downOn.size(); ++n)
+        if (downOn[n] != 0 && pressedAt[n] < than)
+            return true;
+    return false;
+}
+
+void Player::soundingEnds (juce::MidiBuffer& into) const
+{
+    for (int n = 0; n < 128; ++n)
+        if (sounding[(size_t) n] != 0)
+            into.addEvent (juce::MidiMessage::noteOff (1, n), 0);
 }
 
 void Player::allOff (juce::MidiBuffer& out, int at) noexcept
 {
     for (int n = 0; n < 128; ++n)
-        if (sounding[(size_t) n] > 0)
+        if (sounding[(size_t) n] != 0)
             out.addEvent (juce::MidiMessage::noteOff (1, n), at);
     sounding.fill (0);
     pendingCount = 0;
@@ -571,7 +607,8 @@ int Player::arpNote (const Settings& s) noexcept
     for (int i = 0; i < heldCount; ++i)
     {
         Held h = held[(size_t) i];
-        h.note = snapToKey (h.note, s.keyRoot, s.keyScale);
+        if (! s.chord)              // CHD's chord as it is, also what it borrows or forces out of the key (SEQ-21, 27-12-2026)
+            h.note = snapToKey (h.note, s.keyRoot, s.keyScale);
         bool known = false;
         for (int j = 0; j < n; ++j)
             if (chord[(size_t) j].note == h.note)
@@ -615,15 +652,15 @@ void Player::playStep (juce::int64 step, juce::int64 atSample, double stepSample
     const auto indexOf = [&] (int lane)
     {
         const int len = juce::jlimit (1, maxSteps, p.length[(size_t) lane]);
-        const juce::int64 k = step < 0 ? 0 : step;
-        int idx = (int) (k % len);
+        const auto wrapped = [step] (int n) { const int m = (int) (step % n); return m < 0 ? m + n : m; };      // before bar 1 too (SEQ-08)
+        int idx = wrapped (len);
         const int dir = s.seq ? s.direction : 0;
         if (dir == 1)
             idx = len - 1 - idx;
         else if (dir == 2 && len > 1)
         {
             const int period = 2 * len - 2;
-            const int m = (int) (k % period);
+            const int m = wrapped (period);
             idx = m < len ? m : period - m;
         }
         else if (dir == 3)
@@ -672,7 +709,9 @@ void Player::playStep (juce::int64 step, juce::int64 atSample, double stepSample
     int numNotes = 0;
     for (int b = 0; b < count; ++b)
     {
-        const int note = moveInKey (bases[b], degrees, s.keyRoot, s.keyScale) + 12 * octave;
+        // CHD's chord keeps its notes out of the key: they move with the nearest one of it (SEQ-21, 27-12-2026)
+        const int off = s.chord ? bases[b] - snapToKey (bases[b], s.keyRoot, s.keyScale) : 0;
+        const int note = moveInKey (bases[b], degrees, s.keyRoot, s.keyScale) + off + 12 * octave;
         if (note < 0 || note > 127 || std::find (notes, notes + numNotes, note) != notes + numNotes)
             continue;
         notes[numNotes++] = note;
@@ -682,11 +721,36 @@ void Player::playStep (juce::int64 step, juce::int64 atSample, double stepSample
         const auto on = atSample + (juce::int64) std::llround (r * sub);
         const auto off = on + std::max ((juce::int64) 1, (juce::int64) std::llround (length));
         for (int b = 0; b < numNotes; ++b)
+            addNote (on, off, notes[b], velocity);
+    }
+}
+
+// What falls before that sample, in time order (at the same sample, the ends before the starts).
+void Player::playPending (juce::int64 before, int numSamples, juce::MidiBuffer& out) noexcept
+{
+    std::sort (pending.begin(), pending.begin() + pendingCount,
+               [] (const Pending& a, const Pending& b) { return a.at != b.at ? a.at < b.at : (! a.on && b.on); });
+    int used = 0;
+    for (; used < pendingCount && pending[(size_t) used].at < before; ++used)
+    {
+        const auto& e = pending[(size_t) used];
+        const int at = (int) juce::jlimit ((juce::int64) 0, (juce::int64) numSamples - 1, e.at - now);
+        auto& from = sounding[(size_t) e.note];
+        if (e.on)
         {
-            addPending (on, notes[b], true, velocity);
-            addPending (off, notes[b], false, 0);
+            if (from != 0)              // the same note still playing: it ends here, and its own end, later, finds another start
+                out.addEvent (juce::MidiMessage::noteOff (1, e.note), at);
+            out.addEvent (juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.velocity), at);
+            from = e.id;
+        }
+        else if (from == e.id)          // the end of the start it sounds from (SEQ-05, 27-12-2026: before, the first end found)
+        {
+            out.addEvent (juce::MidiMessage::noteOff (1, e.note), at);
+            from = 0;
         }
     }
+    std::move (pending.begin() + used, pending.begin() + pendingCount, pending.begin());
+    pendingCount -= used;
 }
 
 void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const Settings& s, const Pattern& pattern,
@@ -721,7 +785,7 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         running = false;
         wasHost = host;
     }
-    if (host && lastPpqEnd >= 0.0 && std::abs (ppq - lastPpqEnd) > 0.5 * sb)
+    if (host && ppqKnown && std::abs (ppq - lastPpqEnd) > 0.5 * sb)
     {
         // the DAW jumped (a loop, a click on the timeline): the notes out, and the steps from here
         for (int i = 0; i < pendingCount;)
@@ -732,20 +796,19 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         lastFired = std::numeric_limits<juce::int64>::min();
     }
     if (! s.latch)
-    {
-        // Latch let go: only the keys down stay
-        for (int i = 0; i < heldCount;)
-            if (! physicallyDown[(size_t) held[(size_t) i].note])
-                held[(size_t) i] = held[(size_t) --heldCount];
-            else
-                ++i;
-    }
+        dropLetGo();                // Latch let go: only the keys down stay
+    const auto ms = (juce::int64) (0.001 * rate);
 
-    // the clock over [from, to) of the block
-    const auto runClock = [&] (int from, int to)
+    // the clock over [from, to) of the block; toNote: a key goes down or up at `to`
+    const auto runClock = [&] (int from, int to, bool toNote)
     {
         if (to <= from)
             return;
+        // With Latch and CHD in front (SEQ-20, 27-12-2026): CHD ends only the notes that leave its chord, so the ones kept
+        // never let the chord start anew, and the old notes stayed in the arpeggio. While any note of it is down, what is
+        // not down is not of the chord.
+        if (s.latch && s.chord && olderDown (std::numeric_limits<juce::int64>::max()))
+            dropLetGo();
         if (heldCount <= 0)
         {
             running = false;
@@ -781,7 +844,7 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         // dice roll, a turn of the knob): counted again at the new rate, the next step of the new grid plays on time.
         // Before, a slower rate waited for the new count to reach the old one (1/32 to 1/4: eight times as long, the
         // arpeggio silent for bars).
-        if (firedStepBeats != sb && lastFired != std::numeric_limits<juce::int64>::min() && lastFired >= 0)
+        if (firedStepBeats != sb && lastFired != std::numeric_limits<juce::int64>::min() && (lastFired >= 0 || host))
             lastFired = (juce::int64) std::ceil (b0 / sb - 1.0e-9) - 1;
         firedStepBeats = sb;
         const auto first = (juce::int64) std::floor (b0 / sb) - 1;
@@ -805,6 +868,11 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
                 // (and at the end of a clip, a note more). It waits for the notes of that sample.
                 if (due >= to)
                     break;
+                // The host works out the notes' samples on its own, and with a tempo that moves the two disagree by some
+                // samples: a step within 1 ms before a key goes down or up waits for it, and one on the block's last two
+                // samples, for the next block, which may start with it (SEQ-04, 27-12-2026).
+                if (due >= to - (toNote ? (int) ms : 2) && (toNote || to == numSamples))
+                    break;
                 // The DAW's loop started again inside the block before: this step already sounded there.
                 if (start < b0 && lastStepAt != std::numeric_limits<juce::int64>::min()
                     && std::abs (now + due - lastStepAt) <= (juce::int64) (0.001 * rate))
@@ -814,6 +882,19 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
                 }
             }
             int offset = juce::jlimit (from, to - 1, due);
+            if (exactClock && host && ! s.chord && struckAt != std::numeric_limits<juce::int64>::min())
+            {
+                // A chord that starts at the end of a block with the one before still down: its ends may come in the next
+                // block, up to 1 ms late (within a block, tidyNotes puts them in order). The step waits for them, 1 ms at most:
+                // before, it was played with the notes of both (SEQ-03, 27-12-2026). CHD's chords come in order.
+                const juce::int64 limit = struckAt + ms;
+                if (now + offset < limit && (struckAt < now || limit >= now + numSamples) && olderDown (struckAt - ms))
+                {
+                    if (limit >= now + to)
+                        break;
+                    offset = (int) (limit - now);
+                }
+            }
             if (exactClock && ! host)
             {
                 // the step's sample from the clock's start: the same whatever the blocks
@@ -822,6 +903,8 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
                     break;
                 offset = (int) juce::jlimit ((juce::int64) from, (juce::int64) to - 1, at - now);
             }
+            if (pendingCount > (int) pending.size() - 128)      // a block of tens of thousands of samples: room for it (SEQ-06)
+                playPending (now + offset, numSamples, out);
             playStep (k, now + offset, stepSamples, s, pattern);
             lastFired = k;
             lastStepAt = now + offset;
@@ -840,32 +923,40 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
             out.addEvent (msg, at);         // pitch bend, controllers, sustain: as they come
             continue;
         }
-        runClock (position, at);
+        runClock (position, at, msg.isNoteOnOrOff());
         position = std::max (position, at);
-        if (msg.isAllNotesOff() || msg.isAllSoundOff())
+        const auto letGo = [&]
         {
-            heldCount = 0;
-            physicallyDown.fill (false);
+            // the repeats not yet played are dropped; the notes playing end as they would. With exactClock
+            // (A/B 08-12-2026) only those after this moment: before, a step due earlier in the same block, not yet
+            // sent, was dropped too, and the block size decided whether it sounded.
             for (int i = 0; i < pendingCount;)
                 if (pending[(size_t) i].on && (! exactClock || pending[(size_t) i].at >= now + at))
                     pending[(size_t) i] = pending[(size_t) --pendingCount];
                 else
                     ++i;
+        };
+        if (msg.isAllNotesOff() || msg.isAllSoundOff())
+        {
+            heldCount = 0;
+            downOn.fill (0);
+            letGo();
+            out.addEvent (msg, at);         // to the engine too: what sounds, and what a pedal holds, ends (SEQ-11, 27-12-2026)
             continue;
         }
         const int note = msg.getNoteNumber();
+        const auto channelBit = (std::uint16_t) (1u << (juce::jlimit (1, 16, msg.getChannel()) - 1));
         if (msg.isNoteOn())
         {
-            bool anyDown = false;
-            for (const bool d : physicallyDown)
-                anyDown = anyDown || d;
+            const bool anyDown = olderDown (std::numeric_limits<juce::int64>::max());
             if (s.latch && ! anyDown)
                 heldCount = 0;              // a new chord after all keys were let go
             // 23-12-2026: a new chord starts the arpeggio from its first note, also when it follows the one before with no
             // gap, as in a clip. Before, it went on from where it was, and each pass of the same clip played other notes.
             if (heldCount == 0 && exactClock)
                 arpIndex = 0;
-            physicallyDown[(size_t) note] = true;
+            downOn[(size_t) note] = (std::uint16_t) (downOn[(size_t) note] | channelBit);
+            pressedAt[(size_t) note] = struckAt = now + at;
             bool known = false;
             for (int i = 0; i < heldCount; ++i)
                 if (held[(size_t) i].note == note)
@@ -879,75 +970,34 @@ void Player::process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int num
         }
         else
         {
-            physicallyDown[(size_t) note] = false;
-            if (! s.latch)
+            // held on another channel too (MPE): still down. An end on a channel it was not pressed on ends it.
+            auto& down = downOn[(size_t) note];
+            down = (std::uint16_t) ((down & channelBit) != 0 ? down & ~channelBit : 0);
+            if (! s.latch && down == 0)
                 for (int i = 0; i < heldCount; ++i)
                     if (held[(size_t) i].note == note)
                     {
                         held[(size_t) i] = held[(size_t) --heldCount];
                         break;
                     }
+            // Latch (AUD-10, 27-12-2026): the last end of the old chord, up to 1 ms after the new one started, in another
+            // block: the new one starts anew, as when the ends come first.
+            if (s.latch && down == 0 && struckAt != std::numeric_limits<juce::int64>::min() && now + at - struckAt <= ms
+                && pressedAt[(size_t) note] < struckAt - ms && ! olderDown (struckAt - ms))
+                dropLetGo();
         }
         if (heldCount == 0)
-        {
-            // let go: the repeats not yet played are dropped; the notes playing end as they would. With exactClock
-            // (A/B 08-12-2026) only those after this moment: before, a step due earlier in the same block, not yet
-            // sent, was dropped too, and the block size decided whether it sounded.
-            for (int i = 0; i < pendingCount;)
-                if (pending[(size_t) i].on && (! exactClock || pending[(size_t) i].at >= now + at))
-                    pending[(size_t) i] = pending[(size_t) --pendingCount];
-                else
-                    ++i;
-        }
+            letGo();
     }
-    runClock (position, numSamples);
+    runClock (position, numSamples, false);
     if (heldCount == 0)
         for (auto& st : shownStep)
             st.store (-1, std::memory_order_relaxed);
     heldShown.store (heldCount, std::memory_order_relaxed);
 
-    // what falls in this block, in time order (at the same sample, the ends before the starts)
-    std::sort (pending.begin(), pending.begin() + pendingCount,
-               [] (const Pending& a, const Pending& b) { return a.at != b.at ? a.at < b.at : (! a.on && b.on); });
-    const auto end = now + numSamples;
-    int used = 0;
-    for (; used < pendingCount && pending[(size_t) used].at < end; ++used)
-    {
-        const auto& e = pending[(size_t) used];
-        if (e.note < 0)
-            continue;
-        const int at = (int) juce::jlimit ((juce::int64) 0, (juce::int64) numSamples - 1, e.at - now);
-        auto& count = sounding[(size_t) e.note];
-        if (e.on)
-        {
-            if (count > 0)
-            {
-                // the same note still playing: it ends here, and its own end later is dropped
-                out.addEvent (juce::MidiMessage::noteOff (1, e.note), at);
-                for (int j = used + 1; j < pendingCount; ++j)
-                    if (! pending[(size_t) j].on && pending[(size_t) j].note == e.note)
-                    {
-                        pending[(size_t) j].note = -1;
-                        break;
-                    }
-                count = 0;
-            }
-            out.addEvent (juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.velocity), at);
-            ++count;
-        }
-        else if (count > 0)
-        {
-            out.addEvent (juce::MidiMessage::noteOff (1, e.note), at);
-            --count;
-        }
-    }
-    // keep the rest (the dropped ends out)
-    int kept = 0;
-    for (int i = used; i < pendingCount; ++i)
-        if (pending[(size_t) i].note >= 0)
-            pending[(size_t) kept++] = pending[(size_t) i];
-    pendingCount = kept;
-    now = end;
-    lastPpqEnd = host ? ppq + numSamples * beatsPerSample : -1.0;
+    playPending (now + numSamples, numSamples, out);
+    now += numSamples;
+    lastPpqEnd = ppq + numSamples * beatsPerSample;
+    ppqKnown = host;
 }
 }

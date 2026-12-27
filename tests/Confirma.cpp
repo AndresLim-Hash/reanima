@@ -4112,6 +4112,20 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           check (std::abs (fresh - after) < 0.3 && std::abs (fresh - restarted) < 0.3, "MOT2-18: dos notas en dos canales no cambian para siempre lo que hace la rueda",
                  "la rueda del canal 2 mueve una nota del 1: recien abierto " + juce::String (fresh, 2) + " semitonos; despues de dos canales a la vez " + juce::String (after, 2) + "; y tras reiniciar el audio " + juce::String (restarted, 2));
       } },
+    { "MOT2-18C", []
+      {
+          // MPE: the tail of a note let go, while the wheel of its channel moves for the next one
+          Rig r;
+          r.proc.loadSampleNow (sound ("sine")); r.wait();
+          r.sustained();
+          r.set (P::AmpR, 5000.0f);
+          r.run (1.0, { { 0.05, on (2, 60) }, { 0.10, on (3, 67) }, { 0.3, off (3, 67) }, { 0.3, off (2, 60) } });
+          r.run (6.0, {});
+          const double f0 = pitchOf (r.run (0.8, { { 0.05, on (2, 60) }, { 0.7, off (2, 60) } }), 0.4, 0.65, r.rate);
+          r.run (0.05, { { 0.0, juce::MidiMessage::pitchWheel (2, 16383) } });
+          const double moved = 12.0 * std::log2 (pitchOf (r.run (0.4, {}), 0.1, 0.35, r.rate) / f0);
+          check (std::abs (moved) < 0.3, "MOT2-18C: la cola de una nota soltada no sigue la rueda que viene despues", "se mueve " + juce::String (moved, 2) + " semitonos");
+      } },
     { "AUD-09", []
       {
           Rig r;

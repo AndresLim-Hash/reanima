@@ -36,6 +36,9 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlockBypassed;
+    void reset() override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -635,8 +638,21 @@ private:
     // note of the key. Each key remembers where it went (its note-off goes there even if the key changed meanwhile),
     // and two keys that land on the same note are that note once: it ends when the last of them is let go.
     std::atomic<bool> keySnapNow { false };
-    std::array<std::array<std::int8_t, 128>, 16> snapTo {};      // -1: not moved
-    std::array<std::array<std::uint8_t, 128>, 16> snapCount {};
+    struct SnapState
+    {
+        std::array<std::array<std::int8_t, 128>, 16> to {};           // per channel and key, the note it plays; -1: not down
+        std::array<std::array<std::uint8_t, 128>, 16> count {};       // the keys down on each note
+        void clear() noexcept
+        {
+            for (auto& row : to)
+                row.fill (-1);
+            for (auto& row : count)
+                row.fill (0);
+        }
+    };
+    // 27-12-2026: one for the keys CHD takes and one for what goes to the engine (with one for both, a key pressed with CHD on
+    // and let go with it off stayed noted as down: silent the next time), and they count every note, moved or not.
+    SnapState engineSnap, chdSnap;
     // The notes as the host gives them, put in order before anything reads them (23-12-2026; see tidyNotes)
     struct HostKey { std::uint8_t down = 0, velocity = 0; bool kept = false; juce::int64 at = 0; };      // down: starts without their end
     std::array<std::array<HostKey, 128>, 16> hostKeys {};
@@ -650,12 +666,16 @@ private:
     // ARP · SEQ switched on or off with keys down (its tab's switch): the keys held are handed over, so no note hangs
     // and none goes silent. Off to on: the notes playing as they came end and the arpeggiator takes the chord; on to
     // off: its notes end and the keys held play as they came.
-    std::array<juce::uint8, 128> keyHeldVelocity {}, keyHeldChannel {};
+    std::array<std::array<juce::uint8, 128>, 16> keyHeldVelocity {};      // by channel and note; 0: not down
+    std::atomic<bool> resetAsked { false };         // the host asked for silence: done at the start of the next block
+    bool bypassedNow = false;
+    void silenceEverything() noexcept;
+    juce::MidiBuffer inMidi;                        // the block's MIDI, in a buffer of our own (without SysEx)
     bool arpWasOn = false;
     juce::MidiBuffer arpInMidi, handOverMidi;
     KeyboardCalibration::Settings keyboardCalibration;
     KeyboardCalibration::Maps calibrationMaps;
-    void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out) noexcept;
+    void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out, SnapState& state, bool on) noexcept;
     // CHD's player, before ARP · SEQ (or after it: Acordes por paso); the notes it plays are not moved to the key again
     Chd::Player chd;
     Chd::Keyboard chdKeys;             // Do2..La#2 the buttons, from Do3 the degrees (CHD on)
@@ -667,7 +687,7 @@ private:
     std::atomic<unsigned> linkCount { 0 };
     unsigned linkCountSeen = 0;
     double linkSeenAt = -100.0;
-    StepSeq::Settings seqSettings (const ParamSnapshot& p) const noexcept;
+    StepSeq::Settings seqSettings (const ParamSnapshot& p, bool modulated) const noexcept;     // modulated: with the matrix (audio thread only)
     // the sidechain: mono, from the audio thread through a ring (some 2.7 s at 48 kHz) to the key's stream
     // The sidechain of the block, copied before the engine writes its output over the same channels (the input and
     // the output share them): the matrix's Sidechain source and the Impronta effect read it.

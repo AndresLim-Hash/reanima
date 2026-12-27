@@ -2026,13 +2026,35 @@ public:
     bool original = false;      // started under Original (CP9): plays with engine.originalParams, after the effects
 
     // MPE of this note: bend in semitones, pressure 0-1, and how much brighter its timbre makes it (octaves).
+    // Its key let go, they stay as they are: the controller gives the channel to another finger, whose bend moved the tail
+    // of this one (MOT2-18, 27-12-2026).
+    bool mpeFrozen = false;
+    float frozenBend = 0.0f, frozenPressure = 0.0f, frozenTimbre = 0.0f;
+    void freezeMpe() noexcept
+    {
+        if (mpeFrozen || ! engine.mpe || channel == 1)
+            return;
+        frozenBend = mpeBend();
+        frozenPressure = mpePressure();
+        frozenTimbre = timbreOct();
+        mpeFrozen = true;
+    }
     float mpeBend() const noexcept
     {
+        if (mpeFrozen)
+            return frozenBend;
         return engine.mpe && channel != 1 ? engine.chanBend[(size_t) channel] * engine.chanBendRange[(size_t) channel] : 0.0f;
     }
-    float mpePressure() const noexcept { return engine.mpe && channel != 1 ? engine.chanPressure[(size_t) channel] : 0.0f; }
+    float mpePressure() const noexcept
+    {
+        if (mpeFrozen)
+            return frozenPressure;
+        return engine.mpe && channel != 1 ? engine.chanPressure[(size_t) channel] : 0.0f;
+    }
     float timbreOct() const noexcept
     {
+        if (mpeFrozen)
+            return frozenTimbre;
         return engine.timbreSeen[(size_t) channel] ? (engine.chanTimbre[(size_t) channel] - 0.5f) * 3.0f : 0.0f;
     }
 
@@ -2053,6 +2075,7 @@ public:
         // (to C at -59 dB, to F cut: C and F set their state up when the note starts). Approved 23-11.
         noteEngine = (int) p[P::Engine];
         followStarted = false;
+        mpeFrozen = false;
         original = false;           // (noteOn marks it again when it starts under Original)
         droneHalf = false;
         resynthHalf = halfRateDroneOn && hostRate >= 88000.0 && noteEngine == P::EngineResynth;
@@ -2314,6 +2337,7 @@ public:
         if (released || (slicing && ! sliceGate))      // a slice plays to its end (trigger), unless Por golpe
             return;
         released = true;
+        freezeMpe();
         pedalHeld = false;
         sostenutoHeld = sostenutoKeyUp = false;
         relLevel = ampLevel;
@@ -5916,7 +5940,9 @@ SynthEngine::SynthEngine()
     fx = std::make_unique<FxRack>();
     pedalNoise = std::make_unique<Mechanism>();
     pedalNoise->seed (0x9edd);
-    heldNotes.reserve (128);
+    heldNotes.reserve (128 * 16);
+    rpnMsb.fill (127);              // no RPN chosen: a CC6 alone changes nothing (MOT2-17; at 0 it was "RPN 0", the bend range)
+    rpnLsb.fill (127);
     beatCutsLive.reserve ((size_t) maxBeatCuts);
     for (auto& ps : playSlices)
         ps.store (-1, std::memory_order_relaxed);
@@ -6184,6 +6210,7 @@ void SynthEngine::reset()
     heldNotes.clear();
     pedalDown = false;
     sostenutoDown = false;
+    timbreSeen.fill (false);
     exprNow = 1.0f;
     exprLow = {};
     sideEnv = sideHighEnv = sideValue = 0.0f;
@@ -6590,14 +6617,38 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         juce::int64 from = juce::Time::getHighResolutionTicks();
         ~LoadClock()
         {
-            if (e.cpuGuard && num > 0)
-                e.lastLoad = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - from) * e.sampleRate / num;
+            if (! e.cpuGuard || num <= 0)
+                return;
+            // judged over a millisecond at least (AUD-06, 27-12-2026): in a block of a few samples what every block costs
+            // whatever it plays passes for an overload, and release tails were cut with the computer idle
+            e.loadSeconds += juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - from);
+            e.loadSamples += num;
+            e.lastLoad = 0.0;
+            if (e.loadSamples >= 64 && e.loadSamples >= 0.001 * e.sampleRate)
+            {
+                e.lastLoad = e.loadSeconds * e.sampleRate / e.loadSamples;
+                e.loadSeconds = 0.0;
+                e.loadSamples = 0;
+            }
         }
     } clock { *this, buffer.getNumSamples() };
     if (cpuGuard)
         guardCpu();
     else
         lastLoad = 0.0;
+    // a project just opened: nothing was played before it (CAO-01, 27-12-2026: with Glide its first note slid from the last
+    // one heard), and the timbre of CC74 is in the middle, as in a new Reanima (CAO-04; a preset too)
+    if (forgetLastNote.exchange (false, std::memory_order_relaxed))
+        lastNotePitch = -1.0f;
+    if (centreTimbre.exchange (false, std::memory_order_relaxed))
+        timbreSeen.fill (false);
+    // another pedal chosen for expression: the level is not left where the one before was (MOT2-20)
+    if (const int cc = expressionController (p); cc != expressionCcWas)
+    {
+        if (expressionCcWas >= 0)
+            expression = 1.0f;
+        expressionCcWas = cc;
+    }
     takeBeatCuts();
     manageTransport (p);
     grainBudget = 6;
@@ -7291,6 +7342,7 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p
         // left Reanima's pedal down, and the next notes kept sounding after their key went up.
         chanBend[(size_t) ch] = 0.0f;
         chanPressure[(size_t) ch] = 0.0f;
+        timbreSeen[(size_t) ch] = false;        // CC74 in the middle (CAO-04, 27-12-2026)
         if (! mpe || ch == 1)
         {
             pitchBend = 0.0f;
@@ -7304,7 +7356,7 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p
                 if (v->isActive() && v->sostenutoHeld)
                 {
                     v->sostenutoHeld = false;
-                    if (v->sostenutoKeyUp)
+                    if (v->sostenutoKeyUp || v->pedalHeld)
                         v->release();               // its key is up and both pedals go up
                     v->sostenutoKeyUp = false;
                 }
@@ -7341,7 +7393,7 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const ParamSnapshot& p
                 if (v->isActive() && v->sostenutoHeld)
                 {
                     v->sostenutoHeld = false;
-                    if (v->sostenutoKeyUp && ! pedalDown)
+                    if ((v->sostenutoKeyUp || v->pedalHeld) && ! pedalDown)       // pedalHeld: let go under the sustain, which went up while this one held the note (MOT2-05)
                         v->release();
                     else if (v->sostenutoKeyUp)
                         v->pedalHeld = true;
@@ -7438,10 +7490,19 @@ void SynthEngine::fadeStolen (Voice& v, const ParamSnapshot& p) noexcept
     }
 }
 
+// A key goes up: false if it was not down on that channel.
+bool SynthEngine::forgetKey (int note, int channel) noexcept
+{
+    const auto from = std::remove_if (heldNotes.begin(), heldNotes.end(), [&] (const HeldKey& k) { return k.note == note && k.channel == channel; });
+    const bool known = from != heldNotes.end();
+    heldNotes.erase (from, heldNotes.end());
+    return known;
+}
+
 void SynthEngine::noteOn (int note, float velocity, const ParamSnapshot& p, int channel)
 {
-    heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), note), heldNotes.end());
-    heldNotes.push_back (note);
+    forgetKey (note, channel);
+    heldNotes.push_back ({ note, channel });
 
     if (sample == nullptr)
         return;
@@ -7469,6 +7530,8 @@ void SynthEngine::noteOn (int note, float velocity, const ParamSnapshot& p, int 
             {
                 v->glideTo (note, p);
                 v->channel = channel;
+                v->mpeFrozen = false;
+                v->pedalHeld = v->sostenutoKeyUp = false;       // a key holds it now, not the pedal: the pedal's release must not end it (MOT2-03)
                 return;
             }
         }
@@ -7531,26 +7594,40 @@ void SynthEngine::noteOn (int note, float velocity, const ParamSnapshot& p, int 
 
 void SynthEngine::noteOff (int note, const ParamSnapshot& p, int channel)
 {
-    heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), note), heldNotes.end());
+    // The same key may be down on two channels (27-12-2026): each end is of its own. An end on a channel the key was not
+    // pressed on ends it all the same, except in MPE.
+    const bool known = forgetKey (note, channel);
+    if (! known && ! mpe)
+        heldNotes.erase (std::remove_if (heldNotes.begin(), heldNotes.end(), [note] (const HeldKey& k) { return k.note == note; }), heldNotes.end());
 
     const int mode = (int) p[P::PolyMode];
 
     for (auto& v : voices)
     {
-        if (! v->isActive() || v->isReleased() || v->isFading() || v->getNote() != note || (mpe && v->channel != channel) || v->transport)
+        if (! v->isActive() || v->isReleased() || v->isFading() || v->getNote() != note || ((mpe || known) && v->channel != channel) || v->transport)
             continue;
 
         if ((int) p[P::PlayMode] == P::PlayLoop && (int) p[P::LoopKind] == P::LoopSlice)
             v->release();       // a slice ignores it and plays to its end; never a glide to another key
         else if (mode != P::Poly && ! heldNotes.empty())
         {
-            v->glideTo (heldNotes.back(), p);
-            lastNotePitch = (float) heldNotes.back();
+            // back to a key still down, and to its channel: in MPE its end comes on that one, and so do its bend and
+            // pressure (MOT2-04: the voice stayed on the channel of the key let go, and never ended)
+            v->glideTo (heldNotes.back().note, p);
+            v->channel = heldNotes.back().channel;
+            v->mpeFrozen = false;
+            lastNotePitch = (float) heldNotes.back().note;
         }
         else if (v->sostenutoHeld)
+        {
             v->sostenutoKeyUp = true;       // the sostenuto keeps it; its release decides
+            v->freezeMpe();
+        }
         else if (pedalDown)
+        {
             v->pedalHeld = true;
+            v->freezeMpe();
+        }
         else
             v->release();
     }
