@@ -809,6 +809,61 @@ target_link_libraries(ReanimaEstres
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# The loop with a real cable of the extreme audit (27-12-2026): the round trip measured, and hours of playing compared. Uses ASIO.
+juce_add_console_app(ReanimaCable PRODUCT_NAME "ReanimaCable")
+
+target_sources(ReanimaCable
+    PRIVATE
+        tests/Cable.cpp
+        Source/Params.cpp
+        Source/PluginProcessor.cpp
+        Source/FactoryPresets.cpp
+        Source/Randomizer.cpp
+        Source/Dice.cpp
+        Source/Diagnostics.cpp
+        Source/PluginEditor.cpp
+        Source/NuevaUi.cpp
+        Source/HostWindow.cpp
+        Source/PresetUsage.cpp
+        Source/SampleBrowser.cpp
+        Source/SampleLibrary.cpp
+        Source/SampleTags.cpp
+        Source/TonalAnalysis.cpp
+        Source/CalibrationPanel.cpp
+        Source/Displays.cpp
+        Source/EditPage.cpp
+        Source/Guide.cpp
+        Source/TabGuides.cpp
+        Source/FxPage.cpp
+        Source/FxRack.cpp
+        Source/HelpText.cpp
+        Source/Reconstruct.cpp
+        Source/SampleAnalysis.cpp
+        Source/KeyDetect.cpp
+        Source/StepSeq.cpp
+        Source/ChordGen.cpp
+        Source/StepFx.cpp
+        Source/PatternPresets.cpp
+        Source/SynthEngine.cpp
+        Source/Mechanism.cpp
+        Source/DroneStretch.cpp
+        Source/WaveformView.cpp)
+
+target_include_directories(ReanimaCable PRIVATE Source)
+target_compile_options(ReanimaCable PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(ReanimaCable PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Reanima" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_ASIO=1)
+
+target_link_libraries(ReanimaCable
+    PRIVATE
+        ReanimaMechanism
+        signalsmith_stretch
+        juce::juce_audio_utils
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # The MASTER output stage lab: the old and new stage over the same signals (24-11-2026).
 juce_add_console_app(ReanimaMasterLab PRODUCT_NAME "ReanimaMasterLab")
 
