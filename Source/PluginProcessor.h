@@ -394,13 +394,19 @@ private:
         juce::String name;
         bool reverse = false, forAllEngines = true, applyDetected = true;
         bool modern = true;                                     // the models of the new engines (P::NewEngines)
-        const std::atomic<bool>* stop = nullptr;                // set while it runs: it gives up at its next stage
+        std::shared_ptr<std::atomic<bool>> stop;                // set while it runs: it gives up at its next stage
         bool sameSound = false;                                 // only more analysis of the sample that sounds
         bool inPlace = false;                                   // the sample there is, analysed once more (Reverse, the other engines): it stays if that fails
         float oldStart = -1.0f;                                 // "Inicio" saved by an earlier version
         bool earlierDetection = false;                          // saved before the attack of a swelling note was read where it settles
         bool edit = false, structural = false, followDetected = false;  // an edit, one that moved the timing, an envelope left as detected
         juce::String encoded;                                   // the audio as saved in a project, to decode
+        bool cut = false;                                       // the file was longer than what is loaded (120 s)
+        bool damaged = false;                                   // that copy is not the one that was saved: the file first, if it is there
+        // Reverse moved by something that brings its own settings (a preset, the dice): of what the analysis detects only what
+        // was still as the one before detected it is set; moved by the host: nothing is set, the engine follows (flipFrom)
+        bool keepOwn = false, byHost = false;
+        SampleData::Following follow;
         bool record = false;                                    // a step of the history, made by the user
         bool fresh = false;                                     // a sample the user loaded: a session of its own starts
         bool advise = false;                                    // «Auto»: with the engine that suits it (advice)
@@ -433,12 +439,34 @@ private:
     static void settledSections (ParamSnapshot& p) noexcept;
 
     juce::AudioBuffer<float> shownAudio() const;
-    void rememberCurrentSample (Load& load) const;
+    void rememberCurrentSample (Load& load);
+    // Chosen while a new sample is analysed (EST-04, 27-12-2026): the preset is put again once the sample is in, and the
+    // controls taken by hand meanwhile stay where they were left. Before, the new sample's fresh start threw it all away.
+    std::function<void()> chosenMeanwhile;
+    std::array<std::atomic<bool>, P::Count> movedMeanwhile {};
+    std::atomic<bool> freshOnItsWay { false };
+    bool freshLoading() const noexcept { return freshOnItsWay.load() && loading.load(); }
+    // Who moved Reverse last (parameterChanged): the user, the plug-in itself (a preset, the dice, undo) or the host.
+    enum ReverseBy { ByHost, ByHand, ByItself };
+    std::atomic<int> reverseBy { ByHost };
+    std::atomic<bool> reverseGesture { false };
+    bool reverseRestored = false;                    // by Deshacer or Rehacer, which bring the envelope too
+    std::atomic<bool> engineChoiceMoved { false };   // Reverse, Motor... moved from another thread: seen to by the timer
+    void applyFollowing (const SampleData& before, const SampleData& now);
+    // What a factory preset or the dice put in place of the user's own Graves mono and key of the song: given back when
+    // the next one does not name them (EST-27, 27-12-2026).
+    void giveBackOwn (ParamSnapshot& p) const;
+    void keepOwn (const ParamSnapshot& own);
+    // An export started right after opening the project (EST-10, 27-12-2026): the audio waits for its sample.
+    void takeSampleOffline();
+    int offlineGaveUp = 0;                           // the load that took too long: not waited for again (audio thread)
+    std::weak_ptr<const juce::AudioBuffer<float>> demoAudio;        // the demo, while it is the sample loaded
     void installEdit (Audio audio, bool structural);
     bool envelopeIsDetected() const;
     static juce::String encodeAudio (const juce::AudioBuffer<float>& audio, double rate);
     static bool decodeAudio (const juce::String& text, juce::AudioBuffer<float>& audio, double& rate);
     juce::String savedAudio (const Audio& audio, double rate);
+    static bool isIntact (const juce::String& text);
     void encodeInBackground();
 
     bool needsAllEngines() const;
@@ -524,11 +552,11 @@ private:
     struct Props
     {
         juce::String seq, stepFx, sliceMarks, sliceOrder, hitEdits, presetName;
-        bool keySync = false;
+        bool keySync = false, snapPinned = false;
         bool operator== (const Props& o) const
         {
             return seq == o.seq && stepFx == o.stepFx && sliceMarks == o.sliceMarks && sliceOrder == o.sliceOrder
-                   && hitEdits == o.hitEdits && presetName == o.presetName && keySync == o.keySync;
+                   && hitEdits == o.hitEdits && presetName == o.presetName && keySync == o.keySync && snapPinned == o.snapPinned;
         }
         bool operator!= (const Props& o) const { return ! (*this == o); }
     };
@@ -544,6 +572,7 @@ private:
         juce::String nameBefore, nameAfter;
         juce::File fileBefore, fileAfter;
         bool editedBefore = false, editedAfter = false;
+        bool nameRootBefore = false, nameRootAfter = false;
     };
     Curve currentCurve() const;
     void commitHistory (bool atOnce = false);
@@ -746,7 +775,7 @@ private:
     const SampleData* shotEnvOf = nullptr;          // the copy whose shape the knobs show
     std::array<float, 5> shotEnvWritten {};
     std::atomic<bool> envelopeByHand { false };     // a knob of the envelope taken by hand (the editor, or the host)
-    bool selfWriting = false;                        // setParam: the plug-in's own changes (dice, Detectado...)
+    std::atomic<bool> selfWriting { false };         // setParam: the plug-in's own changes (dice, Detectado...)
     void retireShots (bool bridge = false);
     struct ShotDone { int job = 0, slice = 0; std::shared_ptr<SampleData> data; };
     juce::CriticalSection shotLock;
@@ -767,6 +796,7 @@ private:
     JobPool shotPool { "Reanima slices", juce::Thread::Priority::low };
     JobPool loader { "Reanima analysis", juce::Thread::Priority::low };
     std::atomic<int> latestLoad { 0 };
+    std::shared_ptr<std::atomic<bool>> loadStop;                // the one of the last load (message thread)
     // 13-12-2026: the analysis for all engines, made in the background as soon as a sample analysed for engine A alone
     // is in, so that the dice and a change of engine find it ready (the first roll of a loop waited 5-13 s for it). On
     // 14-12-2026: on this instance's own thread, stopped between stages when the plugin is removed or another sample

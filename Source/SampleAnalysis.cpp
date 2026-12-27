@@ -128,6 +128,10 @@ std::vector<float> rmsEnvelope (const std::vector<float>& x, int hop, int window
     return env;
 }
 
+// The window of YIN: long enough for the lowest note at any rate (over 200 kHz it was cut, and 43 Hz the lowest read at 352.8:
+// ANA-13, 27-12-2026).
+int longestWindow (double sr) noexcept { return sr > 200000.0 ? 131072 : 16384; }
+
 // YIN fundamental estimate for one window. Returns {frequency, aperiodicity}.
 // The difference function comes from an autocorrelation through the FFT, so that many
 // windows can be measured along the whole note.
@@ -863,6 +867,8 @@ void measureNoise (SampleData& d, const std::vector<float>& mono, bool held)
         const auto& sn = Dsp::sine();
         for (int f = 0; f < pm.numFrames; ++f)
         {
+            if ((f & 31) == 0 && askedToStop())
+                return;
             const int c = f * hop;
             for (int k = 0; k < K; ++k)
             {
@@ -979,6 +985,11 @@ void modernPartials (SampleData& d, const std::vector<float>& mono)
         d.partials.tracked = true;
         measureNoise (d, mono);
         measureNoise (d, mono, true);
+        if (askedToStop())          // (the noise half measured: no model at all, as when the partials are left half made)
+        {
+            d.partials = {};
+            return;
+        }
         Modern::findRests (d);
     }
     else if (cancelFlag == nullptr || ! cancelFlag->load (std::memory_order_relaxed))
@@ -1868,12 +1879,12 @@ void onlyNumbers (juce::AudioBuffer<float>& audio) noexcept
     {
         float* x = audio.getWritePointer (ch);
         for (int i = 0; i < audio.getNumSamples(); ++i)
-            if (! std::isfinite (x[i]))
+            if (! (std::abs (x[i]) < 1.0e6f))       // (nor over +120 dBFS, which no recording reaches: squared, they are infinite. 27-12-2026)
                 x[i] = 0.0f;
     }
 }
 
-bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate)
+bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate, bool* cut)
 {
     juce::AudioFormatManager fm;
     fm.registerBasicFormats();
@@ -1887,8 +1898,12 @@ bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sa
     const int ch = (int) std::min<unsigned> (2u, reader->numChannels);
 
     out.setSize (ch, len);
-    reader->read (&out, 0, len, 0, true, ch > 1);
+    out.clear();            // (a file cut short left here whatever the memory held, at any level: ANA-10, 27-12-2026)
+    if (! reader->read (&out, 0, len, 0, true, ch > 1))
+        return false;
     onlyNumbers (out);
+    if (cut != nullptr)
+        *cut = reader->lengthInSamples > maxLen;
     sampleRate = reader->sampleRate;
     return true;
 }
@@ -1970,6 +1985,8 @@ static void findMarks (SampleData& d, const std::vector<float>& mono)
     std::vector<double> track;
     for (int at = 0; at < n; at += hop)
     {
+        if (askedToStop())
+            return;
         const int from = juce::jlimit (0, std::max (0, n - window - maxTau - 1), at - window / 2);
         double best = -2.0, tau = base;
         double e0 = 1.0e-12;
@@ -2789,7 +2806,7 @@ float quickNote (const float* mono, int n, double sr, float& sure)
     if (n < 2048 || sr <= 0.0)
         return -1.0f;
     int window = 1024;
-    while (window < (int) (2.5 * sr / minPitchHz) && window < 16384)
+    while (window < (int) (2.5 * sr / minPitchHz) && window < longestWindow (sr))
         window *= 2;
     if (n < window + 1)
         return -1.0f;
@@ -2804,34 +2821,53 @@ float quickNote (const float* mono, int n, double sr, float& sure)
     struct Reading { float midi, weight; };
     std::vector<Reading> readings;
     const int stride = window / 4;
-    for (int pos = (int) (loudest - level.begin()) * hop + (int) (0.01 * sr); pos + window < n && (int) readings.size() < 64; pos += stride)
+    const auto readAt = [&] (int pos)
     {
         const float lv = level[(size_t) (pos / hop)];
         if (lv < *loudest * 0.03f)
-            break;
+            return false;
         const auto [hz, aperiodicity] = yin (mono + pos, window, sr);
         if (aperiodicity < 0.25f && hz >= minPitchHz && hz <= maxPitchHz)
             readings.push_back ({ 69.0f + 12.0f * std::log2 (hz / 440.0f), lv * lv * (1.0f - aperiodicity) });
-    }
-    float total = 0.0f;
-    for (const auto& r : readings)
-        total += r.weight;
-    float bestScore = 0.0f, bestMidi = -1.0f;
-    for (const auto& c : readings)
+        return true;
+    };
+    const int loudestAt = (int) (loudest - level.begin()) * hop;
+    int tried = 0;
+    for (int pos = loudestAt + (int) (0.01 * sr); pos + window < n && (int) readings.size() < 64; pos += stride, ++tried)
+        if (! readAt (pos))
+            break;
+    float total = 0.0f, bestScore = 0.0f, bestMidi = -1.0f;
+    const auto vote = [&]
     {
-        float score = 0.0f;
+        total = bestScore = 0.0f;
+        bestMidi = -1.0f;
         for (const auto& r : readings)
+            total += r.weight;
+        for (const auto& c : readings)
         {
-            const float d = (r.midi - c.midi) / 0.35f;
-            score += r.weight * std::exp (-d * d);
+            float score = 0.0f;
+            for (const auto& r : readings)
+            {
+                const float d = (r.midi - c.midi) / 0.35f;
+                score += r.weight * std::exp (-d * d);
+            }
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestMidi = c.midi;
+            }
         }
-        if (score > bestScore)
-        {
-            bestScore = score;
-            bestMidi = c.midi;
-        }
+        return readings.size() >= 2 && total > 0.0f && bestScore >= 0.35f * total;
+    };
+    bool holds = vote();
+    if (! holds && tried < 4)       // (as analyse does: it grows to its end, and is read before it)
+    {
+        for (int pos = std::min (n - window - 1, loudestAt); pos >= 0 && (int) readings.size() < 64; pos -= stride)
+            if (! readAt (pos))
+                break;
+        holds = vote();
     }
-    if (readings.size() < 2 || total <= 0.0f || bestScore < 0.35f * total)
+    if (! holds)
         return -1.0f;
     float sum = 0.0f, weights = 0.0f;
     for (const auto& r : readings)
@@ -2909,6 +2945,19 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
     std::vector<float> mono ((size_t) n);
     for (int i = 0; i < n; ++i)
         mono[(size_t) i] = 0.5f * (d->audio.getSample (0, i) + d->audio.getSample (1, i));
+    // Sides that cancel each other (one of them inverted) leave nothing to analyse in their sum: the louder one is
+    // (ANA-04, 27-12-2026: a sound that was heard was taken for silence). Only when the sum is 30 dB under the sides.
+    {
+        double sides[2] {}, sum = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                sides[ch] += (double) d->audio.getSample (ch, i) * d->audio.getSample (ch, i);
+            sum += (double) mono[(size_t) i] * mono[(size_t) i];
+        }
+        if (sum < 0.001 * 0.5 * (sides[0] + sides[1]))
+            std::copy (d->audio.getReadPointer (sides[1] > sides[0] ? 1 : 0), d->audio.getReadPointer (sides[1] > sides[0] ? 1 : 0) + n, mono.begin());
+    }
     d->peakLevel = std::max ({ 1.0e-6f, d->audio.getMagnitude (0, 0, n), d->audio.getMagnitude (1, 0, n) });
 
     d->measureLoudness();
@@ -2923,6 +2972,7 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
         d->env.assign (2, 0.0f);
         d->modelTable.assign (2, 1.0f);
         d->usableEnd = d->knee = d->sustainPos = n * 0.5;
+        d->forAllEngines = forAllEngines;           // all there is to know of it (27-12-2026: with B, C, D and F it was analysed again and again, for good)
         return d;
     }
 
@@ -2996,17 +3046,18 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
     // so that a glide into it, or the drop of a kick or an 808, does not decide it.
     {
         int window = 1024;
-        while (window < (int) (2.5 * sr / minPitchHz) && window < 16384)
+        while (window < (int) (2.5 * sr / minPitchHz) && window < longestWindow (sr))
             window *= 2;
 
         struct Reading { float midi, weight; int pos; };
         std::vector<Reading> readings;
         const float roughMax = rough[(size_t) roughPeak];
         const int stride = window / 4;
-        for (int pos = roughPeak * hop + (int) (0.01 * sr); pos + window < n && (int) readings.size() < 64; pos += stride)
+        // (false: the sound has ended there)
+        const auto readAt = [&] (int pos)
         {
             if (rough[(size_t) (pos / hop)] < roughMax * 0.03f)
-                break;
+                return false;
 
             const auto [hz, aperiodicity] = yin (mono.data() + pos, window, sr);
             if (aperiodicity < 0.25f && hz >= minPitchHz && hz <= maxPitchHz)
@@ -3015,31 +3066,50 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
                 const float level = rough[(size_t) (pos / hop)];
                 readings.push_back ({ 69.0f + 12.0f * std::log2 (hz / 440.0f), level * level * (1.0f - aperiodicity), pos });
             }
-        }
+            return true;
+        };
+        int tried = 0;
+        for (int pos = roughPeak * hop + (int) (0.01 * sr); pos + window < n && (int) readings.size() < 64 && ! askedToStop(); pos += stride, ++tried)
+            if (! readAt (pos))
+                break;
 
-        float total = 0.0f;
-        for (const auto& r : readings)
-            total += r.weight;
-
-        // Each reading votes for the pitches within a third of a semitone of it.
-        float bestScore = 0.0f, bestMidi = 0.0f;
-        for (const auto& candidate : readings)
+        float total = 0.0f, bestScore = 0.0f, bestMidi = 0.0f;
+        const auto vote = [&]
         {
-            float score = 0.0f;
+            total = bestScore = bestMidi = 0.0f;
             for (const auto& r : readings)
+                total += r.weight;
+
+            // Each reading votes for the pitches within a third of a semitone of it.
+            for (const auto& candidate : readings)
             {
-                const float distance = (r.midi - candidate.midi) / 0.35f;
-                score += r.weight * std::exp (-distance * distance);
+                float score = 0.0f;
+                for (const auto& r : readings)
+                {
+                    const float distance = (r.midi - candidate.midi) / 0.35f;
+                    score += r.weight * std::exp (-distance * distance);
+                }
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestMidi = candidate.midi;
+                }
             }
-            if (score > bestScore)
-            {
-                bestScore = score;
-                bestMidi = candidate.midi;
-            }
+            return readings.size() >= 2 && bestScore >= 0.35f * total;
+        };
+        bool holds = vote();
+        // A sound that grows to its end has nothing after its loudest moment to read: read before it then, backwards
+        // (TONO-01, 27-12-2026: a plain sine rising 1 dB came without a note). One with a note already keeps it as it was.
+        if (! holds && tried < 4)
+        {
+            for (int pos = std::min (n - window - 1, roughPeak * hop); pos >= (int) d->onset && (int) readings.size() < 64 && ! askedToStop(); pos -= stride)
+                if (! readAt (pos))
+                    break;
+            holds = vote();
         }
 
         // A sweep or a riser has no pitch that holds: better no root than a wrong one.
-        if (readings.size() >= 2 && bestScore >= 0.35f * total)
+        if (holds)
         {
             float sum = 0.0f, weights = 0.0f, loudest = 0.0f;
             int where = readings.front().pos;
@@ -3335,7 +3405,11 @@ std::shared_ptr<SampleData> analyse (const juce::AudioBuffer<float>& source, dou
 
     measureExcitation (*d, mono);
     findMarks (*d, mono);
+    if (cancelled())
+        return nullptr;
     SynthEngine::checkTones (*d);
+    if (cancelled())
+        return nullptr;
     d->mechanismHint = Mechanism::nameHint (name, d->mechanismHintWord);
 
     // Zero-phase high-pass of the first two seconds after the onset (see SampleData::attackHigh).

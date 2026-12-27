@@ -63,7 +63,10 @@ juce::String Estimate::text() const
 Estimate fromName (const juce::String& fileName)
 {
     Estimate e;
-    const auto stem = fileName.upToLastOccurrenceOf (".", false, false);
+    // (without its extension; a name that comes without one may have a dot of its own, «Keys_v1.2_Am»: ANA-14, 27-12-2026)
+    const auto extension = fileName.fromLastOccurrenceOf (".", false, false).toLowerCase();
+    const bool known = fileName.containsChar ('.') && juce::StringArray { "wav", "wave", "bwf", "aif", "aiff", "aifc", "flac", "ogg", "mp3", "m4a", "mp4", "aac", "caf", "wma", "w64", "rf64" }.contains (extension);
+    const auto stem = known ? fileName.upToLastOccurrenceOf (".", false, false) : fileName;
     auto words = juce::StringArray::fromTokens (stem, "_- .()[]", "");
     words.removeEmptyStrings();
     for (int w = words.size(); --w >= 0;)

@@ -243,6 +243,11 @@ public:
     // Asked from any thread, done at the start of the next block (27-12-2026): the note Glide starts from forgotten, and the
     // timbre of CC74 back in the middle.
     std::atomic<bool> forgetLastNote { false }, centreTimbre { false };
+    // The envelope, Transitorio and Inicio detected (as the parameters hold them), and those of a sample turned round by the
+    // host (SampleData::following) put in their place.
+    static constexpr int followingParams[8] = { P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR, P::TransientMs, P::StartPos };
+    static std::array<float, 8> detectedOf (const SampleData& data) noexcept;
+    static bool sameValue (float a, float b) noexcept { return std::abs (a - b) <= 1.0e-3f * std::max (std::abs (a), std::abs (b)) + 1.0e-3f; }
     static bool shotWanted (const ParamSnapshot& p) noexcept
     {
         return p[P::SliceShot] > 0.5f && (int) p[P::PlayMode] == P::PlayLoop && (int) p[P::LoopKind] == P::LoopSlice;
@@ -330,6 +335,8 @@ private:
     double loadSeconds = 0.0;
     int loadSamples = 0;
     int expressionCcWas = -1;
+    ParamSnapshot followed {};
+    const ParamSnapshot& following (const ParamSnapshot& given) noexcept;
     void guardCpu() noexcept;
     int grainBudget = 0;            // LOOP Complex: grains the notes starting in this block may still compute
     int transportNote = 60;

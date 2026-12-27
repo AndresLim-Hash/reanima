@@ -854,7 +854,7 @@ int Mechanism::nameHint (const juce::String& fileName, juce::String& word)
         for (const auto* k : keys)
             if ((" " + n + " ").contains (juce::String (" ") + k) )
             {
-                word = juce::String (k).trim();
+                word = juce::String::fromUTF8 (k).trim();
                 return true;
             }
         return false;

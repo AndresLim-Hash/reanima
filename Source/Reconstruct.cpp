@@ -1128,6 +1128,14 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
             for (int t = 0; t < T; ++t)
                 vibTerm[(size_t) t] = std::cos (vibW * t);
         }
+        struct Sounding
+        {
+            double w = 0.0, beta = 0.0;
+            float ampL = 0.0f, ampR = 0.0f, phaseL = 0.0f, phaseR = 0.0f;
+            std::complex<double> zL, zR, step;
+            const float* gains = nullptr;
+        };
+        std::vector<Sounding> sounding;
         for (size_t i = 0; i < partials.size() && ! noiseOnly; ++i)
         {
             auto p = partials[i];
@@ -1160,69 +1168,106 @@ juce::AudioBuffer<float> makeAdditiveBed (const juce::AudioBuffer<float>& audio,
             const double w = 2.0 * juce::MathConstants<double>::pi * cycles / T;
             finalCycles.push_back (cycles);
             finalWeight.push_back ((double) p.ampL * p.ampL + (double) p.ampR * p.ampR);
-            const float* g = gains.empty() ? nullptr : gains.data() + i * (size_t) gPoints;
-            if (vibRate <= 0.0 && warp.empty())
+            Sounding s;
+            s.w = w;
+            s.ampL = p.ampL;
+            s.ampR = p.ampR;
+            s.phaseL = p.phaseL;
+            s.phaseR = p.phaseR;
+            s.beta = vibRate > 0.0 ? w * vibDepth / vibW : 0.0;
+            s.zL = std::polar (1.0, (double) p.phaseL);
+            s.zR = std::polar (1.0, (double) p.phaseR);
+            s.step = std::polar (1.0, w);
+            s.gains = gains.empty() ? nullptr : gains.data() + i * (size_t) gPoints;
+            sounding.push_back (s);
+        }
+
+        // 27-12-2026 (CARGA-01): a stretch of the loop at a time, all the partials in it, in their order: the same sums, sample by
+        // sample, as one partial after another through the whole loop (millions of samples each, out of the processor's memory,
+        // and up to thousands of partials in a voice with vibrato). What they share in a stretch is worked out once.
+        constexpr int stretch = 1024;           // (the rotating phasors are renormalised every 1024 samples, as before)
+        const bool still = vibRate <= 0.0 && warp.empty();
+        // Cosines from a table (16384 points, linear: error under -100 dB), five times quicker than std::cos here.
+        static const std::vector<float> table = []
+        {
+            std::vector<float> c (16385);
+            for (int i = 0; i <= 16384; ++i)
+                c[(size_t) i] = (float) std::cos (2.0 * juce::MathConstants<double>::pi * i / 16384.0);
+            return c;
+        }();
+        const float* cosines = table.data();
+        const auto fastCos = [cosines] (double x) noexcept
+        {
+            double u = x * (1.0 / (2.0 * juce::MathConstants<double>::pi));
+            // floor, without leaving the processor's registers (u is far within an int64)
+            const double whole = (double) (juce::int64) u;
+            u -= whole > u ? whole - 1.0 : whole;
+            const double f = u * 16384.0;
+            const int a = (int) f;
+            const float fr = (float) (f - a);
+            return cosines[a] + fr * (cosines[a + 1] - cosines[a]);
+        };
+        std::array<int, stretch> cellA {}, cellB {};
+        std::array<float, stretch> cellF {}, flicks {}, level {};
+        std::array<double, stretch> clock {};
+        for (int from = 0; from < T; from += stretch)
+        {
+            if (SampleAnalysis::askedToStop())
+                return bed;                     // (thrown away by who asked: analyse gives nothing)
+            const int count = std::min (stretch, T - from);
+            for (int k = 0; k < count; ++k)
             {
-                // Rotating phasor, renormalised now and then.
-                std::complex<double> zL = std::polar (1.0, (double) p.phaseL), zR = std::polar (1.0, (double) p.phaseR);
-                const std::complex<double> step = std::polar (1.0, w);
-                for (int t = 0; t < T; ++t)
-                {
-                    float gain = 1.0f;
-                    if (g != nullptr)
+                const int t = from + k, a = t / gHop;
+                cellA[(size_t) k] = a;
+                cellB[(size_t) k] = (a + 1) % gPoints;
+                cellF[(size_t) k] = (float) (t - a * gHop) / gHop;
+                flicks[(size_t) k] = flick.empty() ? 1.0f : flickAt (t);
+                clock[(size_t) k] = warp.empty() ? (double) t : (double) t + warp[(size_t) t];
+            }
+            const double* vib = vibTerm.empty() ? nullptr : vibTerm.data() + from;
+            float* outL = dl + from;
+            float* outR = dr + from;
+            for (auto& s : sounding)
+            {
+                if (s.gains != nullptr)
+                    for (int k = 0; k < count; ++k)
                     {
-                        const int a = t / gHop, b2 = (a + 1) % gPoints;
-                        const float f = (float) (t - a * gHop) / gHop;
-                        gain = g[a] + f * (g[b2] - g[a]);
+                        const float ga = s.gains[cellA[(size_t) k]];
+                        level[(size_t) k] = ga + cellF[(size_t) k] * (s.gains[cellB[(size_t) k]] - ga);
                     }
-                    if (! flick.empty())
-                        gain *= flickAt (t);
-                    dl[t] += p.ampL * gain * (float) zL.real();
-                    dr[t] += p.ampR * gain * (float) zR.real();
-                    zL *= step;
-                    zR *= step;
-                    if ((t & 1023) == 1023)
+                else
+                    std::fill (level.begin(), level.begin() + count, 1.0f);
+                if (! flick.empty())
+                    for (int k = 0; k < count; ++k)
+                        level[(size_t) k] *= flicks[(size_t) k];
+                if (still)
+                {
+                    // Rotating phasor, renormalised now and then.
+                    auto zL = s.zL, zR = s.zR;
+                    for (int k = 0; k < count; ++k)
+                    {
+                        outL[k] += s.ampL * level[(size_t) k] * (float) zL.real();
+                        outR[k] += s.ampR * level[(size_t) k] * (float) zR.real();
+                        zL *= s.step;
+                        zR *= s.step;
+                    }
+                    if (count == stretch)
                     {
                         zL /= std::abs (zL);
                         zR /= std::abs (zR);
                     }
+                    s.zL = zL;
+                    s.zR = zR;
                 }
-            }
-            else
-            {
-                // Phase of a frequency w (1 + depth sin): w t - (w depth / vibW) cos. Cosines from a table
-                // (16384 points, linear: error under -100 dB), five times quicker than std::cos here.
-                const double beta = vibRate > 0.0 ? w * vibDepth / vibW : 0.0;
-                static const std::vector<float> table = []
+                else
                 {
-                    std::vector<float> c (16385);
-                    for (int i = 0; i <= 16384; ++i)
-                        c[(size_t) i] = (float) std::cos (2.0 * juce::MathConstants<double>::pi * i / 16384.0);
-                    return c;
-                }();
-                auto fastCos = [] (double x) noexcept
-                {
-                    double u = x * (1.0 / (2.0 * juce::MathConstants<double>::pi));
-                    u -= std::floor (u);
-                    const double f = u * 16384.0;
-                    const int a = (int) f;
-                    const float fr = (float) (f - a);
-                    return table[(size_t) a] + fr * (table[(size_t) a + 1] - table[(size_t) a]);
-                };
-                for (int t = 0; t < T; ++t)
-                {
-                    float gain = 1.0f;
-                    if (g != nullptr)
+                    // Phase of a frequency w (1 + depth sin): w t - (w depth / vibW) cos.
+                    for (int k = 0; k < count; ++k)
                     {
-                        const int a = t / gHop, b2 = (a + 1) % gPoints;
-                        const float f = (float) (t - a * gHop) / gHop;
-                        gain = g[a] + f * (g[b2] - g[a]);
+                        const double ph = s.w * clock[(size_t) k] - (vib == nullptr ? 0.0 : s.beta * vib[k]);
+                        outL[k] += s.ampL * level[(size_t) k] * fastCos (ph + s.phaseL);
+                        outR[k] += s.ampR * level[(size_t) k] * fastCos (ph + s.phaseR);
                     }
-                    if (! flick.empty())
-                        gain *= flickAt (t);
-                    const double ph = (warp.empty() ? w * t : w * ((double) t + warp[(size_t) t])) - (vibTerm.empty() ? 0.0 : beta * vibTerm[(size_t) t]);
-                    dl[t] += p.ampL * gain * fastCos (ph + p.phaseL);
-                    dr[t] += p.ampR * gain * fastCos (ph + p.phaseR);
                 }
             }
         }
@@ -2155,7 +2200,11 @@ void buildBeds (SampleData& s)
         std::exception_ptr failure;
     };
     juce::AudioBuffer<float> lateColour;
-    Second second ([&] { lateColour = make (late, 23, late, true); });
+    Second second ([&, stop = SampleAnalysis::cancelFlag]
+    {
+        const juce::ScopedValueSetter<const std::atomic<bool>*> flag (SampleAnalysis::cancelFlag, stop);       // (its own on every thread)
+        lateColour = make (late, 23, late, true);
+    });
     if (! second.startThread (juce::Thread::Priority::low))
         second.run();
     auto brightRaw = make (early, 11, noise, false);

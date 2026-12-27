@@ -6530,6 +6530,8 @@ void SynthEngine::checkTones (SampleData& s)
         float out[WarpReader::Source::maxChannels] {};
         for (int t = 0; t < to; ++t)
         {
+            if ((t & 4095) == 0 && SampleAnalysis::askedToStop())
+                return;
             reader->tick (source, (double) t, 1.0, ratio, true, &s.marks, s.cycle, textureLen, power, out);
             if (t >= from)
             {
@@ -6602,8 +6604,33 @@ void SynthEngine::manageTransport (const ParamSnapshot& p)
         }
 }
 
-void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, const ParamSnapshot& p, double newBpm)
+std::array<float, 8> SynthEngine::detectedOf (const SampleData& data) noexcept
 {
+    const auto& d = data.detected;
+    return { d.attack * 1000.0f, d.curve, d.decay * 1000.0f, d.sustain, d.fadeDbPerSec, d.release * 1000.0f, data.transientMs,
+             data.length > 0 ? (float) (data.onset / data.length) : 0.0f };
+}
+
+const ParamSnapshot& SynthEngine::following (const ParamSnapshot& given) noexcept
+{
+    if (sample == nullptr || ! sample->following.on)
+        return given;
+    followed = given;
+    const auto now = detectedOf (*sample);
+    const bool envelope = given[P::EnvLock] < 0.5f && (int) given[P::EnvMode] != P::EnvSynth;     // as when it is written (install)
+    for (size_t k = 0; k < now.size(); ++k)
+    {
+        auto& value = followed[(size_t) followingParams[k]];
+        const float tolerance = followingParams[k] == P::StartPos ? 1.0e-5f : 0.0f;
+        if ((envelope || k >= 6) && (tolerance > 0.0f ? std::abs (value - sample->following.from[k]) <= tolerance : sameValue (value, sample->following.from[k])))
+            value = now[k];
+    }
+    return followed;
+}
+
+void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, const ParamSnapshot& given, double newBpm)
+{
+    const ParamSnapshot& p = following (given);
     tempoKnown = newBpm > 0.0;
     bpm = newBpm > 0.0 ? newBpm : 120.0;
     buffer.clear();

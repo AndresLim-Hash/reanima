@@ -468,6 +468,35 @@ const std::vector<Case>& cases()
           r.wait();
           check (std::abs (r.get (P::AmpR) - asked) < 1.0f, u8 ("EST-01: el preset «Al revés» conserva su Release"), "pide " + juce::String (asked, 0) + " ms y queda en " + juce::String (r.get (P::AmpR), 0) + " ms");
       } },
+    { "LIVE-01", []
+      {
+          // Reverse moved by the host (an automation): the controls stay where they are, and the note still has the envelope of the way it plays.
+          Rig r;
+          r.proc.loadSampleNow (sound ("pluck"));
+          r.wait();
+          const auto settle = [&] { for (int i = 0; i < 60; ++i) { juce::Thread::sleep (10); r.proc.serviceMessageThread(); } r.wait(); };
+          const auto all = [&] { std::array<float, 8> v {}; for (size_t i = 0; i < 8; ++i) v[i] = r.get (SynthEngine::followingParams[i]); return v; };
+          const auto same = [] (const std::array<float, 8>& a, const std::array<float, 8>& b) { for (size_t i = 0; i < 8; ++i) if (std::abs (a[i] - b[i]) > 1.0e-4f * std::max (1.0f, std::abs (a[i]))) return false; return true; };
+          const auto play = [&] { r.proc.engine.keySeeds.store (true); r.proc.engine.reset(); return r.run (2.0, { { 0.1, on (1, 60) }, { 1.5, off (1, 60) } }); };
+          const auto apart = [] (const Audio& a, const Audio& b) { Audio d (a); for (int ch = 0; ch < 2; ++ch) d.addFrom (ch, 0, b, ch, 0, std::min (a.getNumSamples(), b.getNumSamples()), -1.0f); return db (d, 0.0, 2.0, 48000.0) - db (a, 0.0, 2.0, 48000.0); };
+          const auto before = all();
+          const auto forward = play();
+          r.set (P::Reverse, 1.0f);          // (with no gesture: as the host does)
+          settle();
+          const auto turned = all();
+          const bool reversed = r.proc.getSample() != nullptr && r.proc.getSample()->reversed;
+          const auto byHost = play();
+          r.set (P::Reverse, 0.0f);
+          settle();
+          const auto back = all();
+          const auto again = play();
+          auto* q = r.proc.apvts.getParameter (P::defs()[(size_t) P::Reverse].id);
+          q->beginChangeGesture(); q->setValueNotifyingHost (1.0f); q->endChangeGesture();
+          settle();
+          const auto byHand = play();
+          check (reversed && same (before, turned) && same (before, back), "LIVE-01: Reverse automatizado no mueve los demas mandos", juce::String (reversed ? "" : "(no se ha dado la vuelta) ") + "Ataque " + juce::String (before[0], 2) + " ms, con Reverse " + juce::String (turned[0], 2) + ", de vuelta " + juce::String (back[0], 2));
+          check (apart (byHost, byHand) < -40.0 && apart (forward, again) < -60.0, "LIVE-01: automatizado suena igual que pulsado a mano", "diferencia al reves " + juce::String (apart (byHost, byHand), 1) + " dB; de vuelta al derecho " + juce::String (apart (forward, again), 1) + " dB; derecho y reves entre si " + juce::String (apart (forward, byHost), 1) + " dB");
+      } },
     { "EST-02", []
       {
           Rig r;
@@ -2335,6 +2364,60 @@ const std::vector<Case>& cases()
           }
           check (took[1] < took[0] + 0.5, "EST-07: quitar Reanima con el dado general trabajando no detiene el programa", juce::String (took[1], 2) + " s; sin dado " + juce::String (took[0], 2) + " s");
           check (std::max (took[2], took[3]) < took[0] + 0.5, "ANA-05: quitar Reanima mientras analiza un archivo largo no detiene el programa", "a los 2 s de cargar, " + juce::String (took[2], 2) + " s; a los 10 s, " + juce::String (took[3], 2) + " s");
+      } },
+    { "CAMAS", []
+      {
+          // What the analysis makes of each file, as a number, to compare two versions bit by bit, and how long it takes. The files or
+          // folders of REANIMA_ESTRES_ARCHIVO (several, with |); REANIMA_ESTRES_PARTE=k/n: one of every n.
+          juce::StringArray names;
+          names.addTokens (juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_ARCHIVO", {}), "|", "");
+          juce::Array<juce::File> files;
+          for (const auto& name : names)
+          {
+              const juce::File f (name);
+              if (f.isDirectory()) files.addArray (f.findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac;*.mp3")); else files.add (f);
+          }
+          files.sort();
+          const auto part = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_PARTE", "0/1");
+          const int k = part.getIntValue(), every = std::max (1, part.fromFirstOccurrenceOf ("/", false, false).getIntValue());
+          const bool all = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESTRES_TODOS", "1") == "1";
+          struct Hash
+          {
+              juce::uint64 h = 14695981039346656037ull;
+              void add (const void* p, size_t n) { for (size_t i = 0; i < n; ++i) h = (h ^ ((const juce::uint8*) p)[i]) * 1099511628211ull; }
+              void add (const std::vector<float>& v) { add (v.data(), v.size() * sizeof (float)); }
+              void add (const std::vector<double>& v) { add (v.data(), v.size() * sizeof (double)); }
+              void add (const Audio& a) { for (int c = 0; c < a.getNumChannels(); ++c) add (a.getReadPointer (c), (size_t) a.getNumSamples() * sizeof (float)); }
+          };
+          for (int i = 0; i < files.size(); ++i)
+          {
+              if (i % every != k) continue;
+              Audio a; double sr = 0.0;
+              if (! SampleAnalysis::loadFile (files[i], a, sr)) { std::printf ("CAMA;%s;no se lee\n", files[i].getFileName().toRawUTF8()); continue; }
+              double took[2] {};
+              juce::uint64 mark[2] {};
+              bool pitched = false; double root = 0.0;
+              for (int m = 0; m < (all ? 2 : 1); ++m)
+              {
+                  const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                  const auto d = SampleAnalysis::analyse (a, sr, files[i].getFileNameWithoutExtension(), false, m == 1, true, true);
+                  took[m] = juce::Time::getMillisecondCounterHiRes() - t0;
+                  Hash h;
+                  if (d != nullptr)
+                  {
+                      pitched = d->pitched; root = d->rootMidi;
+                      h.add (d->bedBright.audio); h.add (d->bedDark.audio); h.add (d->env); h.add (d->marks); h.add (d->bedOffsets); h.add (d->attackHigh);
+                      const double at[] { d->onset, d->peak, d->knee, d->sustainPos, d->usableEnd, d->period, d->cycle };
+                      h.add (at, sizeof (at));
+                      if (m == 1) { h.add (d->partials.amp); h.add (d->partials.freq); h.add (d->partials.phase); h.add (d->partials.noise); }
+                  }
+                  mark[m] = h.h;
+              }
+              std::printf ("CAMA;%s;%.0f;%d;%d;%.4f;%016llx;%016llx;%.0f;%.0f\n", files[i].getFileName().toRawUTF8(), sr, a.getNumSamples(), pitched ? 1 : 0, root,
+                           (unsigned long long) mark[0], (unsigned long long) mark[1], took[0], took[1]);
+              std::fflush (stdout);
+          }
+          check (true, "CAMAS: acaba", juce::String (files.size()) + " archivos");
       } },
     { "TONO", []
       {
@@ -6011,7 +6094,7 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           // A file longer than two minutes: how much of it is loaded, and is anything said about the rest?
           const auto lengthy = folder.getChildFile ("ciento_treinta.wav");
           { Audio t (1, 22050 * 130); for (int i = 0; i < t.getNumSamples(); ++i) t.setSample (0, i, 0.3f * (float) std::sin (i * 0.05)); lengthy.deleteFile(); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (lengthy), 22050.0, 1u, 16, {}, 0)); if (w != nullptr) w->writeFromAudioSampleBuffer (t, 0, t.getNumSamples()); }
-          Rig r; r.proc.loadSampleNow (lengthy); r.wait (300000); const auto d = r.proc.getSample(); const double got = d != nullptr ? d->audio.getNumSamples() / d->sampleRate : 0.0; const auto said = r.proc.takeLoadError();
+          Rig r; r.proc.loadSample (lengthy); r.wait (300000); const auto d = r.proc.getSample(); const double got = d != nullptr ? d->audio.getNumSamples() / d->sampleRate : 0.0; const auto said = r.proc.takeLoadError();
           check (got > 129.9 || said.isNotEmpty(), "ANA-21: un sample de 130 s entra entero o se avisa de lo que falta", "entran " + juce::String (got, 1) + " s; aviso: " + (said.isEmpty() ? juce::String ("ninguno") : said));
       } },
     { "TONO-ALTO", []

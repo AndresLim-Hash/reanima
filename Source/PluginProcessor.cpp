@@ -132,6 +132,8 @@ ReanimaProcessor::~ReanimaProcessor()
     // members it writes to still exist: left to the pool's own destructor it was cut after 5 s, or wrote into a
     // processor already half gone (removing the plugin while it rendered).
     leaving = true;
+    if (loadStop != nullptr)
+        loadStop->store (true);
     diceStop = true;
     dropDice();                             // a roll of the dice under way gives up, and is waited for
     if (diceRunning != nullptr)
@@ -342,6 +344,8 @@ void ReanimaProcessor::timerCallback()
         }
     }
     const Diagnostics::Operation operation ("Trabajo de fondo de Reanima");
+    if (engineChoiceMoved.exchange (false))
+        handleAsyncUpdate();
     // A moment after an instance is made: if it is still empty, the demo.
     if (! demoSettled && --demoCountdown <= 0)
     {
@@ -932,6 +936,9 @@ void ReanimaProcessor::serviceShots()
                         if (shotJob.load() == job)
                         {
                             auto audio = sliceShotAudio (*data, from, to, fadeMs);
+                            const SampleAnalysis::Turn turn (true, [this, job] { return leaving.load() || shotJob.load() != job; });
+                            if (! turn.granted())
+                                return;
                             const juce::ScopedValueSetter<const std::atomic<bool>*> stop (SampleAnalysis::cancelFlag, &leaving);
                             auto shot = SampleAnalysis::analyse (audio, data->sampleRate, data->name + P::u8 (" · trozo ") + juce::String (slice + 1), false, allEngines, hold, modern);
                             if (shot != nullptr && shotJob.load() == job)
@@ -1201,8 +1208,21 @@ bool ReanimaProcessor::writeAudioFile (const juce::File& out, const juce::AudioB
         bits = std::min (bits, 24);
     // Written apart and put in its place once whole (22-12-2026): an export that fails leaves the file that was there.
     const juce::TemporaryFile temporary (out);
+    // The last of it, and the header, are written as the file is closed: a disk that fills up right there is told too (EST-17,
+    // 27-12-2026; the cut file was given as good, in place of the one that was there).
+    struct Watched final : juce::FileOutputStream
     {
-        auto file = std::make_unique<juce::FileOutputStream> (temporary.getFile());
+        Watched (const juce::File& f, bool& w) : juce::FileOutputStream (f), whole (w) {}
+        ~Watched() override
+        {
+            flush();
+            whole = getStatus().wasOk();
+        }
+        bool& whole;
+    };
+    bool whole = false;
+    {
+        auto file = std::make_unique<Watched> (temporary.getFile(), whole);
         if (! file->openedOk())
         {
             error = P::u8 ("No se puede escribir el archivo.");
@@ -1223,6 +1243,11 @@ bool ReanimaProcessor::writeAudioFile (const juce::File& out, const juce::AudioB
             error = P::u8 ("No se pudo escribir el archivo entero (¿disco lleno?).");
             return false;
         }
+    }
+    if (! whole)
+    {
+        error = P::u8 ("No se pudo escribir el archivo entero (¿disco lleno?).");
+        return false;
     }
     if (! temporary.overwriteTargetFileWithTemporary())
     {
@@ -1585,6 +1610,8 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
         }
     };
+    if (isNonRealtime() && loading.load())
+        takeSampleOffline();
     const Stopwatch stopwatch { *this, buffer.getNumSamples() };
 
     {
@@ -2997,8 +3024,63 @@ void ReanimaProcessor::loadDemo()
     load.audio = std::move (audio);
     load.rate = reader->sampleRate;
     load.name = juce::String::fromUTF8 (demoName);
+    demoAudio = load.audio;
     nameRootHint = true;
     startLoad (std::move (load));
+}
+
+// Offline only (an export has no hurry). The sample is put in by the message thread, as always; if that one is waiting for this
+// very export, the audio of the sample is taken as it is, and the rest is seen to when it is free again.
+void ReanimaProcessor::takeSampleOffline()
+{
+    const int id = latestLoad.load();
+    if (offlineGaveUp == id)
+        return;
+    const bool messages = juce::MessageManager::existsAndIsCurrentThread();
+    const auto began = juce::Time::getMillisecondCounter();
+    juce::uint32 readyAt = 0;
+    while (loading.load() && latestLoad.load() == id && ! leaving.load())
+    {
+        std::shared_ptr<SampleData> ready;
+        bool done = false;
+        {
+            const juce::ScopedLock lock (finishedLock);
+            if (finished != nullptr && finished->id == id)
+            {
+                done = true;
+                ready = finished->data;
+            }
+        }
+        const auto now = juce::Time::getMillisecondCounter();
+        if (done && messages)
+        {
+            handleAsyncUpdate();
+            return;
+        }
+        if (done && readyAt == 0)
+            readyAt = now;
+        if (done && now - readyAt > 2000)
+        {
+            if (ready != nullptr)
+            {
+                const juce::SpinLock::ScopedLockType lock (swapLock);
+                if (! hasPending)
+                {
+                    pending = std::move (ready);
+                    pendingSameSound = false;
+                    hasPending = true;
+                }
+            }
+            offlineGaveUp = id;
+            return;
+        }
+        if (now - began > 180000)
+        {
+            offlineGaveUp = id;
+            return;
+        }
+        juce::Thread::sleep (2);
+    }
 }
 
 void ReanimaProcessor::startLoad (Load load)
@@ -3008,7 +3090,11 @@ void ReanimaProcessor::startLoad (Load load)
     load.advise = load.fresh && autoEngine().load();
     load.forAllEngines = load.advise || needsAllEngines();
     load.modern = load.fresh || wantsModern();          // (a new sample starts with every control where it starts)
-    load.stop = &leaving;
+    // a flag of its own (ANA-06, 27-12-2026): the analysis of the sample before stops, not only when the plugin goes
+    if (loadStop != nullptr)
+        loadStop->store (true);
+    loadStop = std::make_shared<std::atomic<bool>> (false);
+    load.stop = loadStop;
     analysisOnlyLoad = load.sameSound && ! load.record && ! load.edit && ! load.fresh && ! load.applyDetected && load.audio != nullptr;
     loading = true;
     if (adviceStop != nullptr && ! load.sameSound)      // the engine of the sample that leaves is no longer looked for
@@ -3017,6 +3103,10 @@ void ReanimaProcessor::startLoad (Load load)
         adviceAsked.reset();
     }
     wantedReverse = load.reverse;
+    freshOnItsWay = load.fresh;
+    chosenMeanwhile = nullptr;
+    for (auto& m : movedMeanwhile)
+        m = false;
     {
         const juce::ScopedLock lock (savedLock);
         arriving = {};
@@ -3076,9 +3166,13 @@ void ReanimaProcessor::readAndAnalyse (Load& load, const std::function<bool()>& 
             try { return decodeAudio (load.encoded, *audio, load.rate); }
             catch (const std::exception&) { return false; }
         };
-        const bool ok = (load.encoded.isNotEmpty() && ownCopy())
-                     || SampleAnalysis::loadFile (load.file, *audio, load.rate);
-        load.encoded = {};
+        // (a copy that is not the one saved, EST-29: its file, if it is there; else what can be read of it, and it is said)
+        load.damaged = load.encoded.isNotEmpty() && ! isIntact (load.encoded);
+        bool ok = load.damaged && SampleAnalysis::loadFile (load.file, *audio, load.rate, &load.cut);
+        const bool fromFile = ok;
+        ok = ok || (load.encoded.isNotEmpty() && ownCopy()) || SampleAnalysis::loadFile (load.file, *audio, load.rate, &load.cut);
+        if (fromFile || ! load.damaged)
+            load.encoded = {};
         if (! ok)
             return;
         load.audio = std::move (audio);
@@ -3088,7 +3182,7 @@ void ReanimaProcessor::readAndAnalyse (Load& load, const std::function<bool()>& 
     const SampleAnalysis::Turn turn (true, giveUp);
     if (! turn.granted())
         return;
-    const juce::ScopedValueSetter<const std::atomic<bool>*> stop (SampleAnalysis::cancelFlag, load.stop);
+    const juce::ScopedValueSetter<const std::atomic<bool>*> stop (SampleAnalysis::cancelFlag, load.stop.get());
     load.data = SampleAnalysis::analyse (*load.audio, load.rate, load.name, load.reverse, load.forAllEngines, true, load.modern);
     if (load.advise && load.data != nullptr && ! load.data->loopInfo.likely)        // (a loop plays without the engine)
         load.advice = EngineAdvice::of (load.data, [&] { return (giveUp != nullptr && giveUp()) || (load.stop != nullptr && load.stop->load()); });
@@ -3100,6 +3194,9 @@ void ReanimaProcessor::finishLoad (Load& load)
         return;
 
     loading = false;
+    const bool fresh = freshOnItsWay.exchange (false);
+    const auto chosen = std::exchange (chosenMeanwhile, nullptr);
+    const juce::ScopeGuard diceNext { [this] { startNextDice(); } };      // a roll asked for meanwhile waited for this sample
     Arriving was;
     {
         const juce::ScopedLock lock (savedLock);
@@ -3185,7 +3282,12 @@ void ReanimaProcessor::finishLoad (Load& load)
         step.nameAfter = load.name;
         step.fileAfter = sampleFile;
         step.editedAfter = edited;
+        step.nameRootBefore = load.nameRootBefore;
+        step.nameRootAfter = nameRootHint;
+        // Deshacer pressed while it was analysed stays asked for, and undoes this step (EST-03: it was forgotten here)
+        const int asked = queuedSteps;
         pushStep (std::move (step));
+        queuedSteps = std::min (0, asked);
         extendLast = true;          // the values the new sample sets belong to this step
     }
 
@@ -3202,19 +3304,33 @@ void ReanimaProcessor::finishLoad (Load& load)
     }
     // A new sample with a clear note: engine E's grains in phase from the start (Coherente, 23-12-2026; it was off, and
     // the note came out rough until it was found).
-    if (load.fresh && SynthEngine::clearNote (*load.data))
+    const auto moved = [&] (int i) { return fresh && movedMeanwhile[(size_t) i].load(); };
+    if (load.fresh && SynthEngine::clearNote (*load.data) && ! moved (P::GrainCoherent))
         setParam (P::GrainCoherent, 1.0f);
-    if (load.advice.engine >= 0)            // «Auto»
+    if (load.advice.engine >= 0 && ! moved (P::Engine))            // «Auto»
     {
         setParam (P::Engine, (float) load.advice.engine);
         advice = load.advice;
         adviceOf = adviceAsked = load.data;
     }
-    install (load.data, load.applyDetected, load.sameSound);
+    // the same sample analysed further goes on following as it did; turned round by the host, it follows from now on
+    if (load.sameSound && uiSample != nullptr)
+        load.data->following = uiSample->following;
+    else if (load.byHost && uiSample != nullptr)
+    {
+        load.data->following.on = true;
+        load.data->following.from = uiSample->following.on ? uiSample->following.from : SynthEngine::detectedOf (*uiSample);
+    }
+    else
+        load.data->following = load.follow;
+    const auto before = uiSample;
+    install (load.data, load.applyDetected && ! load.keepOwn, load.sameSound);
+    if (load.applyDetected && load.keepOwn && before != nullptr)
+        applyFollowing (*before, *load.data);
     if (! load.data->forAllEngines)
         upgradeInBackground (load.data, load.audio, load.rate, load.reverse, load.modern);
     // A loop the analysis is sure of plays as a loop; in doubt the sample stays a one shot (the choice is the user's).
-    if (load.fresh && load.data->loopInfo.likely)
+    if (load.fresh && load.data->loopInfo.likely && ! moved (P::PlayMode))
     {
         setParam (P::PlayMode, (float) P::PlayLoop);
         knownPlayMode = P::PlayLoop;
@@ -3259,6 +3375,26 @@ void ReanimaProcessor::finishLoad (Load& load)
         const auto& d = *load.data;
         setParam (P::StartPos, (float) ((d.onset + load.oldStart * (d.usableEnd - d.onset)) / d.length));
     }
+
+    if (load.damaged)
+        loadError = juce::String::fromUTF8 (load.encoded.isNotEmpty()
+            ? "La copia del sample guardada en este proyecto o preset está dañada y su archivo no aparece: puede faltarle un trozo."
+            : "La copia del sample guardada en este proyecto o preset está dañada: se ha usado su archivo.");
+    else if (load.cut && load.fresh)        // (ANA-21, 27-12-2026: it came in cut and nothing was said)
+        loadError = juce::String::fromUTF8 ("Este archivo dura más de 2 minutos: se han cargado los 2 primeros.");
+    if (chosen != nullptr)
+        chosen();
+}
+
+// A sample turned round by a preset or the dice: what was still as detected before is as detected now; the rest is theirs.
+void ReanimaProcessor::applyFollowing (const SampleData& before, const SampleData& now)
+{
+    const auto was = before.following.on ? before.following.from : SynthEngine::detectedOf (before);
+    const auto is = SynthEngine::detectedOf (now);
+    const bool envelope = paramValue (P::EnvLock) < 0.5f && (int) paramValue (P::EnvMode) != P::EnvSynth;
+    for (size_t k = 0; k < is.size(); ++k)
+        if ((envelope || k >= 6) && SynthEngine::sameValue (paramValue (SynthEngine::followingParams[k]), was[k]))
+            setParam (SynthEngine::followingParams[k], is[k]);
 }
 
 void ReanimaProcessor::upgradeInBackground (const std::shared_ptr<SampleData>& analysed, std::shared_ptr<const juce::AudioBuffer<float>> audio,
@@ -3317,6 +3453,7 @@ void ReanimaProcessor::installUpgrade()
     }
     if (full == nullptr || loading.load() || uiSample == nullptr || uiSample.get() != forSample || uiSample->forAllEngines)
         return;
+    full->following = uiSample->following;
     install (full, false, true);
 }
 
@@ -3390,7 +3527,9 @@ void ReanimaProcessor::install (std::shared_ptr<SampleData> data, bool applyDete
         if (! hasPending)
             keepLingering();
         pending = data;
-        pendingSameSound = sameSound;
+        // (with the audio stopped, a new sample and then its analysis for all engines come before a block takes either: together
+        // they are a new sample, and the note of the old one ends. AUD-18, 27-12-2026)
+        pendingSameSound = sameSound && (! hasPending || pendingSameSound);
         hasPending = true;
     }
 
@@ -3486,7 +3625,8 @@ void ReanimaProcessor::setParam (int index, float value)
 {
     if (auto* param = apvts.getParameter (P::defs()[(size_t) index].id))
     {
-        const juce::ScopedValueSetter<bool> self (selfWriting, true);
+        const bool was = selfWriting.exchange (true);
+        const juce::ScopeGuard back { [this, was] { selfWriting = was; } };
         param->beginChangeGesture();
         param->setValueNotifyingHost (param->convertTo0to1 (value));
         param->endChangeGesture();
@@ -3521,14 +3661,27 @@ void ReanimaProcessor::startFresh()
     // the limiter back on, as Directo if it was (how the player plays live; before 16-12-2026, Directo was kept and
     // Limitador went back on)
     const bool direct = limiterMode() == P::LimiterDirect;
+    const auto moved = [this] (int i) { return movedMeanwhile[(size_t) i].load(); };       // while the sample was analysed
+    // a Graves mono a preset had put in place of the user's: the user's again
+    ParamSnapshot own;
+    snapshot (own);
+    giveBackOwn (own);
+    if (own[P::MonoBass] != paramValue (P::MonoBass) && ! moved (P::MonoBass))
+        setParam (P::MonoBass, own[P::MonoBass]);
+    apvts.state.removeProperty ("ownValues", nullptr);
     for (int i = 0; i < P::FxSlotBase; ++i)
-        if (! kept (i) && i != P::Reverse)          // Reverse is already off (loadSample): a change would reload
+        if (! kept (i) && i != P::Reverse && ! moved (i))          // Reverse is already off (loadSample): a change would reload
             setParam (i, P::defs()[(size_t) i].def);
-    if (direct)
+    if (direct && ! moved (P::MstLimiter))
         setParam (P::MstLimiter, (float) P::LimiterDirect);
     for (int slot = 0; slot < P::numFxSlots; ++slot)
-        if (paramValue (P::fxType (slot)) > 0.5f)
+    {
+        bool touchedSlot = false;
+        for (int i = P::fxType (slot); i < P::fxType (slot) + P::fxSlotStride; ++i)
+            touchedSlot = touchedSlot || moved (i);
+        if (paramValue (P::fxType (slot)) > 0.5f && ! touchedSlot)
             setFxSlotType (slot, Fx::Empty);
+    }
     for (int point = 0; point < Drone::curvePoints; ++point)
         setDroneCurve (point, 0.0f);
     knownEnvMode = (int) paramValue (P::EnvMode);
@@ -3713,10 +3866,9 @@ bool ReanimaProcessor::envelopeIsDetected() const
 {
     if (uiSample == nullptr)
         return false;
-    const auto& d = uiSample->detected;
-    auto same = [] (float a, float b) { return std::abs (a - b) <= 1.0e-3f * std::max (std::abs (a), std::abs (b)) + 1.0e-3f; };
-    return same (paramValue (P::AmpA), d.attack * 1000.0f) && same (paramValue (P::AmpD), d.decay * 1000.0f)
-        && same (paramValue (P::AmpS), d.sustain) && same (paramValue (P::AmpR), d.release * 1000.0f);
+    const auto d = uiSample->following.on ? uiSample->following.from : SynthEngine::detectedOf (*uiSample);
+    const auto same = SynthEngine::sameValue;
+    return same (paramValue (P::AmpA), d[0]) && same (paramValue (P::AmpD), d[2]) && same (paramValue (P::AmpS), d[3]) && same (paramValue (P::AmpR), d[5]);
 }
 
 void ReanimaProcessor::copyAudio (int from, int to)
@@ -3899,11 +4051,13 @@ void ReanimaProcessor::installEdit (Audio audio, bool structural)
     load.edit = true;
     load.structural = structural;
     load.followDetected = envelopeIsDetected();
+    if (uiSample != nullptr)
+        load.follow = uiSample->following;
     rawAudio = std::move (audio);
     startLoad (std::move (load));
 }
 
-void ReanimaProcessor::rememberCurrentSample (Load& load) const
+void ReanimaProcessor::rememberCurrentSample (Load& load)
 {
     load.record = true;
     load.before = rawAudio;
@@ -3918,6 +4072,31 @@ void ReanimaProcessor::rememberCurrentSample (Load& load) const
         load.fileBefore = arriving.fileBefore;
         load.editedBefore = arriving.editedBefore;
         load.nameRootBefore = arriving.nameRootBefore;
+    }
+    // a project's, or one Deshacer brought back, still being analysed: it is the one replaced, with its own name and rate
+    // (EST-05, EST-20, 27-12-2026: it was noted with those of the sample before, or not at all)
+    else if (arriving.active)
+    {
+        if (arriving.audio == nullptr)
+        {
+            auto read = std::make_shared<juce::AudioBuffer<float>>();
+            double rate = 0.0;
+            bool ok = false;
+            try { ok = (arriving.encoded.isNotEmpty() && decodeAudio (arriving.encoded, *read, rate)) || SampleAnalysis::loadFile (arriving.file, *read, rate); }
+            catch (const std::exception&) {}
+            if (ok)
+            {
+                const juce::ScopedLock lock (savedLock);
+                arriving.audio = std::move (read);
+                arriving.rate = rate;
+            }
+        }
+        if (arriving.audio != nullptr)
+        {
+            load.before = arriving.audio;
+            load.rateBefore = arriving.rate;
+            load.nameBefore = arriving.name;
+        }
     }
 }
 
@@ -3941,6 +4120,7 @@ ReanimaProcessor::Props ReanimaProcessor::currentProps() const
     p.hitEdits = st.getProperty ("hitEdits").toString();
     p.presetName = st.getProperty ("presetName").toString();
     p.keySync = (bool) st.getProperty ("keySync", false);
+    p.snapPinned = snapPinned();
     return p;
 }
 
@@ -3965,6 +4145,8 @@ void ReanimaProcessor::applyProps (const Props& p)
         st.setProperty ("keySync", true, nullptr);
     else
         st.removeProperty ("keySync", nullptr);
+    if (p.snapPinned != snapPinned())
+        st.setProperty ("snapPinned", p.snapPinned, nullptr);
     arpPatternText = p.seq;
     arpPattern.write (StepSeq::Pattern::fromString (p.seq));
     stepFxText = p.stepFx;
@@ -3976,6 +4158,13 @@ void ReanimaProcessor::parameterGestureChanged (int index, bool starting)
 {
     if (restoring)
         return;
+    if (index >= 0 && index < P::Count && ! selfWriting)
+    {
+        if (index == P::Reverse)
+            reverseGesture = starting;
+        if (starting && freshLoading())
+            movedMeanwhile[(size_t) index] = true;
+    }
     if (starting && ! selfWriting)
         if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[index]))
             for (const int id : { P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade })
@@ -4099,6 +4288,7 @@ void ReanimaProcessor::restore (const Step& step, bool forward)
     Diagnostics::note (forward ? "Rehacer" : "Deshacer");
     dropDice();
     restoring = true;
+    reverseRestored = step.before[P::Reverse] != step.after[P::Reverse];
     const auto& values = forward ? step.after : step.before;
     const auto& curve = forward ? step.curveAfter : step.curveBefore;
 
@@ -4125,7 +4315,10 @@ void ReanimaProcessor::restore (const Step& step, bool forward)
         load.applyDetected = false;
         sampleFile = forward ? step.fileAfter : step.fileBefore;
         edited = forward ? step.editedAfter : step.editedBefore;
+        nameRootHint = forward ? step.nameRootAfter : step.nameRootBefore;
         rawAudio = audio;
+        rawRate = load.rate;            // (with it: a load right after noted this sample at the rate of the other, EST-05)
+        reverseRestored = false;        // (this analysis is in its direction already)
         startLoad (std::move (load));
     }
     else if (audio == nullptr && ! forward && step.audioAfter != nullptr)
@@ -4145,6 +4338,18 @@ void ReanimaProcessor::restore (const Step& step, bool forward)
 
 // The edited audio travels inside the project as FLAC (24 bit, lossless at that depth), scaled
 // down first if an edit took it over full scale.
+namespace
+{
+// FNV-1a over the text.
+juce::int64 checkOf (const juce::String& text) noexcept
+{
+    juce::uint64 h = 14695981039346656037ull;
+    for (const char* c = text.toRawUTF8(); *c != 0; ++c)
+        h = (h ^ (juce::uint8) *c) * 1099511628211ull;
+    return (juce::int64) h;
+}
+}
+
 juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audio, double rate)
 {
     float peak = 0.0f;
@@ -4158,11 +4363,14 @@ juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audi
     juce::AudioBuffer<float> scaled (audio);
     scaled.applyGain (1.0f / scale);
 
+    // A rate FLAC does not take (EST-24, 27-12-2026: 705.6 kHz, 88 201 Hz... were never kept in the project, and nothing was said):
+    // written as 48 000, and its own next to the scale.
+    const bool plainRate = rate == std::floor (rate) && rate < 655350.0 && (rate <= 65535.0 || std::fmod (rate, 10.0) == 0.0);
     juce::MemoryBlock block;
     {
         std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream> (block, false);
         juce::FlacAudioFormat flac;
-        const auto options = juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (audio.getNumChannels()).withBitsPerSample (24);
+        const auto options = juce::AudioFormatWriterOptions().withSampleRate (plainRate ? rate : 48000.0).withNumChannels (audio.getNumChannels()).withBitsPerSample (24);
         auto writer = flac.createWriterFor (stream, options);
         if (writer == nullptr)
             return {};
@@ -4187,7 +4395,18 @@ juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audi
                 return {};
         }
     }
-    return juce::String::formatted ("%.9g", (double) scale) + ":" + block.toBase64Encoding();
+    const auto packed = block.toBase64Encoding();
+    // "scale[@rate]#check:audio". The versions before read the scale up to the first letter that is not of a number.
+    return juce::String::formatted ("%.9g", (double) scale) + (plainRate ? juce::String() : "@" + juce::String::formatted ("%.9g", rate))
+         + "#" + juce::String::toHexString (checkOf (packed)) + ":" + packed;
+}
+
+// Whether the copy of the sample is the one that was saved (EST-29, 27-12-2026): FLAC fills what it cannot read with silence, and
+// says nothing. Saved before this, there is no check: as it was.
+bool ReanimaProcessor::isIntact (const juce::String& text)
+{
+    const int colon = text.indexOfChar (':'), mark = text.indexOfChar ('#');
+    return mark < 0 || mark > colon || text.substring (mark + 1, colon) == juce::String::toHexString (checkOf (text.substring (colon + 1)));
 }
 
 void ReanimaProcessor::encodeInBackground()
@@ -4295,16 +4514,26 @@ bool ReanimaProcessor::decodeAudio (const juce::String& text, juce::AudioBuffer<
 
     const int channels = (int) std::min<unsigned> (2u, reader->numChannels);
     audio.setSize (channels, (int) reader->lengthInSamples);
-    reader->read (&audio, 0, audio.getNumSamples(), 0, true, channels > 1);
+    audio.clear();
+    if (! reader->read (&audio, 0, audio.getNumSamples(), 0, true, channels > 1))
+        return false;
     audio.applyGain (scale);
     SampleAnalysis::onlyNumbers (audio);
-    rate = reader->sampleRate;
+    const auto head = text.upToFirstOccurrenceOf (":", false, false);
+    const double own = head.contains ("@") ? head.fromFirstOccurrenceOf ("@", false, false).getDoubleValue() : 0.0;
+    rate = SampleAnalysis::isUsableRate (own) ? own : reader->sampleRate;
     return true;
 }
 
-void ReanimaProcessor::parameterChanged (const juce::String&, float)
+void ReanimaProcessor::parameterChanged (const juce::String& id, float)
 {
-    triggerAsyncUpdate();   // may be called from the audio thread
+    if (id == P::defs()[P::Reverse].id)
+        reverseBy = selfWriting || restoring ? ByItself : reverseGesture ? ByHand : ByHost;
+    // may be called from the audio thread, where a message to the window's thread allocates: the timer sends it (AUD-08)
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        triggerAsyncUpdate();
+    else
+        engineChoiceMoved = true;
 }
 
 void ReanimaProcessor::handleAsyncUpdate()
@@ -4364,7 +4593,13 @@ void ReanimaProcessor::handleAsyncUpdate()
     load.rate = rawRate;
     load.name = uiSample->name;
     load.reverse = reverse;
-    load.applyDetected = reversing;
+    // The envelope and Inicio detected in the new direction: all of them when the user turns the sample round; after a preset
+    // or the dice, those they did not set (EST-01, 27-12-2026: «Al revés» asked for a Release of 800 ms and got 20); after
+    // Deshacer or Rehacer none, they bring theirs (EST-02); and the host's automation leaves every control as it is (LIVE-01).
+    const int by = reverseBy.load();
+    load.byHost = reversing && by == ByHost;
+    load.applyDetected = reversing && ! load.byHost && ! std::exchange (reverseRestored, false);
+    load.keepOwn = load.applyDetected && by == ByItself;
     load.sameSound = ! reversing;       // only the other engines' part of the analysis is new
     load.inPlace = true;
     startLoad (std::move (load));
@@ -4448,13 +4683,26 @@ bool ReanimaProcessor::savePreset (const juce::String& name, bool withSample)
     if (! folder.createDirectory())
         return false;
 
+    const auto nameBefore = apvts.state.getProperty ("presetName");
     apvts.state.setProperty ("presetName", clean, nullptr);
+    // not saved: the name it had, not that of a preset that does not exist (EST-15, 27-12-2026)
+    bool saved = false;
+    const juce::ScopeGuard nameBack { [&]
+    {
+        if (saved)
+            return;
+        if (nameBefore.isVoid())
+            apvts.state.removeProperty ("presetName", nullptr);
+        else
+            apvts.state.setProperty ("presetName", nameBefore, nullptr);
+    } };
     juce::MemoryBlock state;
     getStateInformation (state);
     const auto xml = getXmlFromBinary (state.getData(), (int) state.getSize());
     if (xml == nullptr)
         return false;
     xml->removeAttribute ("welcomeShown");      // of this instance, not of the preset
+    xml->removeAttribute ("ownValues");         // and so is what the user had before a factory preset
     xml->removeAttribute ("sampleFresh");       // a preset's settings are the ones there are
     xml->removeAttribute ("sampleDetect");
     const bool sample = withSample && xml->getStringAttribute ("sampleAudio").isNotEmpty();
@@ -4478,7 +4726,8 @@ bool ReanimaProcessor::savePreset (const juce::String& name, bool withSample)
         out.setAttribute (xml->getAttributeName (a), xml->getAttributeValue (a));
     for (auto* child : xml->getChildIterator())
         out.addChildElement (new juce::XmlElement (*child));
-    return out.writeTo (folder.getChildFile (clean + presetExtension));
+    saved = out.writeTo (folder.getChildFile (clean + presetExtension));
+    return saved;
 }
 
 namespace
@@ -4505,7 +4754,8 @@ juce::String ReanimaProcessor::presetBaseName (const juce::String& name)
 
 juce::String ReanimaProcessor::presetVersionName (const juce::String& base, bool withSample)
 {
-    return cleanPresetName (presetBaseName (base)) + (withSample ? withSampleSuffix() : settingsSuffix());
+    // (cut here, not by the file's 128 letters: that took off the end that tells the two versions apart. EST-14, 27-12-2026)
+    return cleanPresetName (presetBaseName (base)).substring (0, 100).trim() + (withSample ? withSampleSuffix() : settingsSuffix());
 }
 
 juce::Array<juce::File> ReanimaProcessor::presetVersionFiles (const juce::String& base, bool settingsOnly, bool withSample) const
@@ -4569,6 +4819,12 @@ ReanimaProcessor::PresetKind ReanimaProcessor::presetKindOf (const juce::File& f
 
 bool ReanimaProcessor::loadPreset (const juce::File& file, PresetLoad* result)
 {
+    // while a new sample is analysed: now, on what sounds, and again on that sample once it is in (EST-04, 27-12-2026)
+    const juce::ScopeGuard again { [this, file, fresh = freshLoading(), id = latestLoad.load()]
+    {
+        if (fresh && freshLoading() && latestLoad.load() == id)        // (a preset with a sample of its own takes its place)
+            chosenMeanwhile = [this, file] { loadPreset (file); };
+    } };
     PresetLoad found;
     auto xml = juce::XmlDocument::parse (file);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
@@ -4653,6 +4909,9 @@ bool ReanimaProcessor::loadPresetWithSample (const juce::File& preset, const juc
     xml->removeAttribute ("sampleAudio");
     xml->removeAttribute ("sampleEdited");
     xml->setAttribute ("samplePath", sample.getFullPathName());
+    // another file than the one it was made with: its own name, not the old one's (EST-16, 27-12-2026)
+    if (const auto print = (juce::uint64) xml->getStringAttribute ("samplePrint").getLargeIntValue(); print == 0 || print != Catalog::printOfFile (sample))
+        xml->setAttribute ("sampleName", sample.getFileNameWithoutExtension());
     xml->setAttribute ("presetKind", "sample");
     const auto temp = juce::File::createTempFile (presetExtension);
     if (! xml->writeTo (temp))
@@ -4675,6 +4934,54 @@ juce::String ReanimaProcessor::factoryPresetName (int index)
     return P::u8 ("Fábrica · ") + P::u8 (Factory::presets()[(size_t) index].name);
 }
 
+namespace
+{
+// The user's, not a preset's: Graves mono, and the key of the song (its three controls together).
+constexpr int ownParams[] = { P::MonoBass, P::KeySource, P::KeyRoot, P::KeyScale };
+}
+
+// "ownValues", in the state: for each control a preset moved, what the user had and what the preset put. A control moved
+// since (or brought back by Deshacer) is the user's again as it is.
+void ReanimaProcessor::giveBackOwn (ParamSnapshot& p) const
+{
+    std::array<bool, std::size (ownParams)> held {};
+    std::array<float, std::size (ownParams)> users {};
+    for (const auto& entry : juce::StringArray::fromTokens (apvts.state.getProperty ("ownValues").toString(), ";", ""))
+    {
+        const auto part = juce::StringArray::fromTokens (entry, ":", "");
+        for (size_t k = 0; k < std::size (ownParams); ++k)
+            if (part.size() == 3 && part[0] == P::defs()[(size_t) ownParams[k]].id && std::isfinite (part[1].getFloatValue())
+                && SynthEngine::sameValue (p[(size_t) ownParams[k]], part[2].getFloatValue()))
+            {
+                held[k] = true;
+                users[k] = part[1].getFloatValue();
+            }
+    }
+    if (held[0])
+        p[(size_t) ownParams[0]] = users[0];
+    if (held[1] && held[2] && held[3])          // one of the three moved by the user: the key is the user's as it stands
+        for (size_t k = 1; k < 4; ++k)
+            p[(size_t) ownParams[k]] = users[k];
+}
+
+void ReanimaProcessor::keepOwn (const ParamSnapshot& own)
+{
+    const auto entry = [&] (int i) { return juce::String (P::defs()[(size_t) i].id) + ":" + juce::String::formatted ("%.9g", (double) own[(size_t) i]) + ":"
+                                            + juce::String::formatted ("%.9g", (double) paramValue (i)); };
+    juce::StringArray text;
+    if (paramValue (ownParams[0]) != own[(size_t) ownParams[0]])
+        text.add (entry (ownParams[0]));
+    bool key = false;
+    for (size_t k = 1; k < 4; ++k)
+        key = key || paramValue (ownParams[k]) != own[(size_t) ownParams[k]];
+    for (size_t k = 1; k < 4 && key; ++k)
+        text.add (entry (ownParams[k]));
+    if (text.isEmpty())
+        apvts.state.removeProperty ("ownValues", nullptr);
+    else
+        apvts.state.setProperty ("ownValues", text.joinIntoString (";"), nullptr);
+}
+
 // Everything goes back to its default except what belongs to the sample (its start, end, loop and
 // detected envelope) and to the mix (volume, pan, mono); then the template sets its own values.
 void ReanimaProcessor::applyFactoryPreset (int index)
@@ -4684,6 +4991,12 @@ void ReanimaProcessor::applyFactoryPreset (int index)
     const auto& preset = Factory::presets()[(size_t) juce::jlimit (0, (int) Factory::presets().size() - 1, index)];
     dropDice();
     commitHistory (true);       // what was done just before is its own step, not part of the preset's
+    ParamSnapshot own;
+    snapshot (own);
+    giveBackOwn (own);
+    for (const int i : ownParams)
+        if (own[(size_t) i] != paramValue (i))
+            setParam (i, own[(size_t) i]);
     applySetup (preset.values, preset.effects, preset.fx, false);
     // its ARP · SEQ and STEP FX patterns (06-12-2026). An ARP preset sets its mode, rhythm and lanes; what the preset
     // itself lists of ARP still wins. A preset that turns ARP on without naming one plays the plain pattern, as it
@@ -4702,6 +5015,9 @@ void ReanimaProcessor::applyFactoryPreset (int index)
     knownEnvMode = (int) paramValue (P::EnvMode);     // the template's ADSR is not replaced
     knownPlayMode = (int) paramValue (P::PlayMode);
     apvts.state.setProperty ("presetName", factoryPresetName (index), nullptr);
+    keepOwn (own);
+    if (freshLoading())         // and again once the sample being analysed is in (EST-04)
+        chosenMeanwhile = [this, index] { applyFactoryPreset (index); };
     sendChangeMessage();
 }
 
@@ -4896,6 +5212,8 @@ void ReanimaProcessor::fillDiceJob (DiceJob& j, int kind) const
     j.reverse = wantedReverse;
     snapshot (j.base);
     j.p = j.base;
+    if (kind == Dice::Global)
+        giveBackOwn (j.p);          // (what a preset put in place of the user's Graves mono and key is not the user's)
     j.seq = seqPattern();
     j.step = stepFxPattern();
     j.pinned = snapPinned();
@@ -4931,6 +5249,17 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
         return measureOf (j.sample, j.p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss);
     };
     const bool measured = j.sample != nullptr;
+    // an analysis of its own, on one of the process's turns and given up with the roll (EST-07, ANA-07, 27-12-2026: the host
+    // waited for it when the plugin was removed)
+    const auto analysed = [&j] (const juce::AudioBuffer<float>& audio, double rate, const juce::String& name, bool reverse, bool beds, bool modern)
+        -> std::shared_ptr<SampleData>
+    {
+        const SampleAnalysis::Turn turn (false, [&j] { return j.stopped(); });
+        if (! turn.granted())
+            return nullptr;
+        const juce::ScopedValueSetter<const std::atomic<bool>*> stop (SampleAnalysis::cancelFlag, &j.cancel);
+        return SampleAnalysis::analyse (audio, rate, name, reverse, true, beds, modern);
+    };
 
     if (j.kind == Dice::Global)
     {
@@ -4959,7 +5288,7 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
             const bool modern = get (P::NewEngines) > 0.5f;
             if (j.shot != nullptr && (! j.shot->forAllEngines || j.shot->modern != modern) && chosen != P::EngineRebuild && chosen != P::EngineGranular)
             {
-                auto full = SampleAnalysis::analyse (j.shot->audio, j.shot->sampleRate, j.shot->name, false, true, get (P::SliceShotHold) > 0.5f, modern);
+                auto full = analysed (j.shot->audio, j.shot->sampleRate, j.shot->name, false, get (P::SliceShotHold) > 0.5f, modern);
                 if (full == nullptr)
                     break;
                 j.shot = std::move (full);
@@ -4967,7 +5296,7 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
             }
             if (j.shot == nullptr && (! j.sample->forAllEngines || j.sample->modern != modern) && chosen != P::EngineRebuild && chosen != P::EngineGranular)
             {
-                auto full = j.raw != nullptr ? SampleAnalysis::analyse (*j.raw, j.rawRate, j.sample->name, j.reverse, true, true, modern) : nullptr;
+                auto full = j.raw != nullptr ? analysed (*j.raw, j.rawRate, j.sample->name, j.reverse, true, modern) : nullptr;
                 if (full == nullptr)
                     break;
                 j.sample = std::move (full);
@@ -5146,9 +5475,14 @@ void ReanimaProcessor::applyDice (const DiceJob& j)
     // What was done before is a step of its own, even while the analysis an earlier roll asked for is still
     // running (two quick rolls would otherwise be undone together).
     commitHistory (true);
+    ParamSnapshot own;
+    snapshot (own);
+    giveBackOwn (own);
     for (int i = 0; i < P::Count; ++i)
         if (j.p[(size_t) i] != j.base[(size_t) i])
             setParam (i, j.p[(size_t) i]);
+    if (j.kind == Dice::Global)
+        keepOwn (own);
     if (j.seqSet)
         setSeqPattern (j.seq);
     if (j.stepSet)
@@ -5228,7 +5562,7 @@ void ReanimaProcessor::prepareDice()
 
 void ReanimaProcessor::startNextDice()
 {
-    if (diceRunning != nullptr)
+    if (diceRunning != nullptr || freshLoading())       // (a new sample on its way: rolled on it, once it is in: EST-04)
         return;
     int next = -1;
     for (int k = 0; k < Dice::numKinds; ++k)
@@ -5334,7 +5668,16 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
     demoSettled = true;
     auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+    {
+        // (EST-11, 27-12-2026: nothing was said, and saving the project then wrote over what might have been recovered)
+        if (sizeInBytes > 0)
+        {
+            Diagnostics::incident ("ESTADO_ILEGIBLE", "Proyecto", P::u8 ("Los ajustes guardados en un proyecto no se pueden leer (") + juce::String (sizeInBytes) + " bytes).");
+            loadError = P::u8 ("Los ajustes de Reanima guardados en este proyecto no se pueden leer: están dañados.\n\n"
+                               "Si guardas el proyecto ahora, se perderán. Guárdalo con otro nombre y recupera una copia anterior.");
+        }
         return;
+    }
 
     dropDice();
     auto state = juce::ValueTree::fromXml (*xml);
@@ -5345,6 +5688,8 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (const auto* param = apvts.getParameter (child.getProperty ("id").toString()))
                 child.setProperty ("value", param->convertFrom0to1 (param->getDefaultValue()), nullptr);
     const int version = state.getProperty ("stateVersion", 1);
+    if (version > currentStateVersion)
+        loadError = P::u8 ("Esto se guardó con una versión de Reanima más nueva que esta: puede faltar algo o sonar distinto.");
 
     // The sample comes with the state; the parameters do not need to carry it.
     const auto embedded = state.getProperty ("sampleAudio").toString();
@@ -5393,7 +5738,12 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
         engines.setProperty ("value", 0.0f, nullptr);
         state.appendChild (engines, nullptr);
     }
-    apvts.replaceState (state);
+    {
+        const bool was = selfWriting.exchange (true);
+        const juce::ScopeGuard back { [this, was] { selfWriting = was; } };
+        apvts.replaceState (state);
+    }
+    reverseRestored = false;
     engine.centreTimbre = true;         // (27-12-2026: a single CC74 darkened every project and preset opened after it)
     if (! presetLoading)
         engine.forgetLastNote = true;
@@ -5427,7 +5777,12 @@ void ReanimaProcessor::setStateInformation (const void* data, int sizeInBytes)
     // A template (a preset without a sample) keeps the sample that is loaded.
     const auto path = state.getProperty ("samplePath").toString();
     if (path.isEmpty() && embedded.isEmpty())
+    {
+        // (a project saved with no sample, opened by the host once the demo was already in: EST-26, 27-12-2026)
+        if (const auto demo = demoAudio.lock(); ! presetLoading && demo != nullptr && demo == rawAudio)
+            unloadSample();
         return;
+    }
 
     Load load;
     if (presetLoading)

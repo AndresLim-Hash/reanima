@@ -35,6 +35,11 @@ struct SampleData
     static constexpr float autoGainTarget = -16.0f, autoGainMost = 18.0f;       // LUFS (its loudest 400 ms), dB
     void measureLoudness();
     float autoGainFor (int from, int to) const noexcept;
+    // Reverse moved by the host's automation (27-12-2026): writing the envelope and Inicio detected for the other direction
+    // made Live switch off the automation of those controls. They stay as they are, and while they hold the values detected
+    // before (`from`: the envelope, Transitorio and Inicio) the engine plays the ones detected now in their place.
+    struct Following { bool on = false; std::array<float, 8> from {}; };
+    Following following;
     bool reversed = false;
     bool forAllEngines = false;         // has the models of engines B, C and D too
     // Those models as the new engines make them (23-12-2026, see Modern.h). Projects and presets saved before keep the
@@ -395,7 +400,8 @@ void onlyNumbers (juce::AudioBuffer<float>& audio) noexcept;
 // A sample rate the plug-in can work with. A damaged file can say anything (27-12-2026: at 100 Hz the analysis closed the host,
 // at 1 Hz it hung): out of here it is not opened.
 inline bool isUsableRate (double rate) noexcept { return rate >= 1000.0 && rate <= 1.0e6; }
-bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate);
+// cut (may be null): whether the file is longer than what is loaded (2 minutes).
+bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate, bool* cut = nullptr);
 // A reader for a file, by its name and, if that fails, by its content: a FLAC saved as .wav (14-12-2026, Kick_04.wav
 // of the library) did not load, because the format was chosen only by the extension.
 std::unique_ptr<juce::AudioFormatReader> openReader (juce::AudioFormatManager& formats, const juce::File& file);
@@ -414,6 +420,8 @@ juce::File audioFileFromText (const juce::String& text);
 // then returns nullptr. For the background analysis for all engines, so that a plugin removed meanwhile does not
 // wait for it to finish; unset, the analysis is the same as ever.
 inline thread_local const std::atomic<bool>* cancelFlag = nullptr;
+// 27-12-2026 (ANA-05): asked inside the long stages too. What they leave half made is thrown away: analyse asks again after them.
+inline bool askedToStop() noexcept { return cancelFlag != nullptr && cancelFlag->load (std::memory_order_relaxed); }
 
 // A turn to analyse, shared by every instance in the process (14-12-2026). Live opening a set with 16 instances ran 16
 // analyses at once on 16 cores, and Live's own audio threads were held back: Reanima's log counted 328 blocks late in

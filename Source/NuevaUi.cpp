@@ -1602,7 +1602,7 @@ std::vector<GuideOverlay::Step> NuevaUi::tourSteps()
         }
         if (i == Movimiento)
         {
-            steps.push_back ({ "LFO 1 · 2 · 3", P::u8 ("Los tres LFO en un solo bloque: sus pestañas eligen cuál ver. Un punto marca los que mueven algo en la MATRIZ."),
+            steps.push_back ({ P::u8 ("LFO 1 · 2 · 3"), P::u8 ("Los tres LFO en un solo bloque: sus pestañas eligen cuál ver. Un punto marca los que mueven algo en la MATRIZ."),
                                area (lfoTabs.get()), Movimiento });
             Step m { "MATRIZ", P::u8 ("Conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover: las conexiones en uso, una fila libre y "
                                       "todas las fuentes. El ⚙ junto a Sidechain abre sus ajustes."),

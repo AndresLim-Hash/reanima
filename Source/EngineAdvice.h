@@ -123,7 +123,7 @@ inline double clarity (const std::vector<float>& x, double sr)
         correlate (z);
         double best = 1.0e-3;
         if (z[0] > 1.0e-12f)
-            for (int lag = (int) (sr / 900.0); lag < (int) (sr / 30.0) && lag < half; ++lag)
+            for (int lag = (int) (sr / 900.0); lag < (int) (sr / 30.0) && lag < half * 9 / 10; ++lag)       // (nearer its end the window has nothing left to divide by)
                 best = std::max (best, (double) z[(size_t) lag] / own[(size_t) lag] * own[0] / z[0]);
         sum += 10.0 * std::log10 (best / std::max (1.0 - best, 1.0e-4));
         ++count;

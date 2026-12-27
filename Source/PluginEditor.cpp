@@ -11,6 +11,19 @@
 
 namespace
 {
+// The name typed may take another extension («tema.mp3» as WAV): the file that would then be replaced was never asked about
+// (EST-18, 27-12-2026).
+void withItsExtension (const juce::File& chosen, const juce::String& extension, std::function<void (juce::File)> save)
+{
+    const auto target = chosen.withFileExtension (extension);
+    if (target == chosen || ! target.existsAsFile())
+        return save (target);
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Reanima",
+                                        juce::String::fromUTF8 ("Ya existe «") + target.getFileName() + juce::String::fromUTF8 ("». ¿Sustituirlo?"),
+                                        "Sustituir", "Cancelar", nullptr,
+                                        juce::ModalCallbackFunction::create ([target, save = std::move (save)] (int ok) { if (ok != 0) save (target); }));
+}
+
 // The grid of the window: the pages on the left, the output on the right.
 constexpr int margin = 10, gap = 8, headerHeight = 60, tabDepth = 30;
 constexpr int railWidth = 78;
@@ -1526,7 +1539,7 @@ struct MidiDrag : juce::TextButton
                               {
                                   const auto target = fc.getResult();
                                   if (target != juce::File())
-                                      file.copyFileTo (target.withFileExtension ("mid"));
+                                      withItsExtension (target, "mid", [file] (juce::File to) { file.copyFileTo (to); });
                               });
     }
     std::function<juce::File()> write;
@@ -1807,10 +1820,12 @@ struct ExportMenu : juce::TextButton
                               {
                                   if (safe == nullptr || fc.getResult() == juce::File())
                                       return;
-                                  juce::String error;
-                                  const auto target = fc.getResult().withFileExtension (e);
-                                  if (! safe->proc.renderExport (target, format, rate, bits, error))
-                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Guardar el audio"), error);
+                                  withItsExtension (fc.getResult(), e, [safe, format, rate, bits] (juce::File target)
+                                  {
+                                      juce::String error;
+                                      if (safe != nullptr && ! safe->proc.renderExport (target, format, rate, bits, error))
+                                          juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Guardar el audio"), error);
+                                  });
                               });
     }
     void saveMidi()
@@ -1825,7 +1840,7 @@ struct ExportMenu : juce::TextButton
                               {
                                   const auto target = fc.getResult();
                                   if (target != juce::File())
-                                      file.copyFileTo (target.withFileExtension ("mid"));
+                                      withItsExtension (target, "mid", [file] (juce::File to) { file.copyFileTo (to); });
                               });
     }
     ReanimaProcessor& proc;
