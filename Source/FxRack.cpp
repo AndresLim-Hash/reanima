@@ -895,9 +895,17 @@ public:
         {
             return sync ? beatsForDivision ((int) value (Delay, divIndex, norm)) * 60.0 / bpm : value (Delay, msIndex, norm) / 1000.0;
         };
+        // A time longer than the memory, half of it: it keeps to the beat (FX-10, 27-12-2026: "4 comp" under 163 BPM repeated at 5.9 s)
         const double maxT = sampleRate * 5.9;
-        const float targetL = (float) juce::jlimit (1.0, maxT, seconds (1, 3) * sampleRate);
-        const float targetR = link ? targetL : (float) juce::jlimit (1.0, maxT, seconds (2, 4) * sampleRate);
+        const auto samples = [&] (int msIndex, int divIndex)
+        {
+            double t = seconds (msIndex, divIndex) * sampleRate;
+            while (t > maxT)
+                t *= 0.5;
+            return (float) std::max (1.0, t);
+        };
+        const float targetL = samples (1, 3);
+        const float targetR = link ? targetL : samples (2, 4);
         if (timeL < 0.0) { timeL = targetL; timeR = targetR; }
 
         const float feedback = value (Delay, 6, norm);
