@@ -2266,7 +2266,7 @@ public:
         stretchMix = 0.0f;
         plainPos = 0.0;
         jumpFade = 1.0f;
-        loopTurned = false;
+        loopTurned = loopOver = false;
         tailLength = tailAt = 0;
         playedAt = heard = 0;
         slicing = looping && (int) p[P::LoopKind] == P::LoopSlice;
@@ -5660,7 +5660,15 @@ private:
         const float fadeOut = (float) std::max (1.0, 0.004 * hostRate), rise = (float) std::max (1.0, 0.001 * hostRate);
         for (int i = 0; i < num; ++i)
         {
-            const int k = juce::jlimit (0, numSlices - 1, (int) (std::upper_bound (slices, slices + numSlices, (int) loopTime) - slices) - 1);
+            // Each hit comes in a rise (1 ms) before its place, so that the hit itself falls on it (LOOP-02, 27-12-2026: it came in at
+            // its place and the hit sounded about 1 ms late at any tempo but the loop's own)
+            const double lead = rise * timeStep;
+            const bool over = loopTime + lead >= length;
+            loopTurned = loopTurned || (over && ! loopOver);
+            loopOver = over;
+            const double ahead = over ? std::max (0.0, loopTime + lead - length) : loopTime + lead;
+            const int k = juce::jlimit (0, numSlices - 1, (int) (std::upper_bound (slices, slices + numSlices, (int) ahead) - slices) - 1);
+            const double toCut = ((over ? loopTime - length : loopTime) - slices[k]) / timeStep;
             // (or the time line has gone round, LOOP-01: with a single cut the slice is always the same one, and it was
             // only heard the first time)
             if (k != loopSlice || std::exchange (loopTurned, false))
@@ -5669,9 +5677,10 @@ private:
                 loopFadeRead = loopRead;
                 loopFadeEnd = loopEnd;
                 loopFadeGain = loopSlice >= 0 ? loopSliceGain : 0.0f;
+                const bool first = loopSlice < 0 && t <= 0.0 && std::abs (toCut) < 0.5;      // the note starts here: its own attack is its rise
                 loopSlice = k;
-                loopRead = slices[k] - rise * step;
-                loopRise = 0.0f;
+                loopRead = slices[k] + (first ? 0.0 : toCut > -(double) rise - 1.0 && toCut < 0.0 ? toCut : -(double) rise) * step;
+                loopRise = first ? 1.0f : 0.0f;
             }
             const double end = k + 1 < numSlices ? slices[k + 1] : length;
             loopEnd = end;
@@ -5707,7 +5716,7 @@ private:
             {
                 // The stretched loop where the slice is not: its weight is what the slice (and the cut slice
                 // fading out) leave, and it is gone 3 ms before the next hit (its smeared copy of the hit stays out).
-                const double toHit = (end - loopTime) / timeStep;
+                const double toHit = toCut < 0.0 ? -toCut : (end - loopTime) / timeStep;
                 const float beforeHit = (float) juce::jlimit (0.0, 1.0, (toHit - 0.0005 * hostRate) / (0.003 * hostRate));
                 const float held = std::min (1.0f, loopSliceGain + loopFadeGain);
                 const float w = std::max (0.0f, 1.0f - held) * beforeHit;
@@ -5720,7 +5729,6 @@ private:
             bufR[(size_t) i] += r * uArr[(size_t) i];
             loopRead += step;           // not wrapped: past its slice's end a slice is silent (the read wraps)
             loopTime += timeStep;
-            loopTurned = loopTime >= length;
             wrap (loopTime);
         }
         return true;
@@ -6055,7 +6063,7 @@ private:
     LoopStretcher* stretcher = nullptr;
     bool stretcherPrimed = false, slicing = false, looping = false, transportTuned = false;
     float stretchMix = 0.0f, jumpFade = 1.0f;
-    bool loopTurned = false;        // Beats: the time line has just gone round (LOOP-01, 27-12-2026)
+    bool loopTurned = false, loopOver = false;      // Beats: the time line is about to go round (LOOP-01, LOOP-02, 27-12-2026)
     // Play con el host, a jump (MOT2-09, 27-12-2026): what the place left behind would have gone on with, to fade out as the
     // new one comes in; and the last pair played, for the ways of reading that cannot say.
     static constexpr int maxTail = 640;                     // 3 ms at 192 kHz
