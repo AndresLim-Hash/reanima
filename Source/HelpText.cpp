@@ -334,7 +334,9 @@ const char* controlHelp (int index)
         case ExprCC:        return "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación "
                                    "o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) "
                                    "y es una fuente de la MATRIZ.\n"
-                                   "Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.";
+                                   "Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\n"
+                                   "Aparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, "
+                                   "como son. Vuelve solo al centro al abrir un proyecto o un preset.";
 
         // TONALIDAD
         case KeySource:     return "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\n"
@@ -359,7 +361,8 @@ const char* controlHelp (int index)
                                    "Modo Arp.";
         case SeqDir:        return "Dirección: cómo recorre Seq sus carriles: adelante, atrás, de ida y vuelta (Péndulo) o al azar.\nModo Seq.";
         case ArpRate:       return "Ritmo: la duración de cada paso (1/16 = semicorchea; el punto alarga la mitad, T = tresillo).";
-        case ArpOctaves:    return "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp.";
+        case ArpOctaves:    return "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI "
+                                   "(la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp.";
         case ArpSwing:      return "Swing: retrasa los pasos pares; 0 % recto, 100 % tresillo (shuffle).";
         case ArpGate:       return "Gate: alarga o acorta todas las notas a la vez, sobre el GATE de cada paso. Más de 100 % une cada nota con la siguiente.";
         case ArpLatch:      return "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde.";

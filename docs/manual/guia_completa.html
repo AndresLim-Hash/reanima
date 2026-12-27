@@ -182,7 +182,7 @@ El <a href="#referencia">Apéndice A</a> recoge todos esos textos.</p>
 <p class="entradilla">Cualquier sonido sirve: una nota, un golpe, una voz, un loop, un ruido. Cuanto más limpio, mejor instrumento.</p>
 <h3>Tres formas de cargar</h3>
 <ol class="pasos">
-  <li><strong>Cargar</strong> abre un archivo WAV, AIFF, FLAC, MP3 u OGG.</li>
+  <li><strong>Cargar</strong> abre un archivo WAV, AIFF, FLAC, MP3 u OGG. De uno que dure más de dos minutos se cargan los dos primeros, y Reanima lo avisa.</li>
   <li><strong>Arrastrar</strong> un archivo sobre la forma de onda, desde el explorador del sistema o desde el navegador del DAW.</li>
   <li><strong>El explorador de samples</strong> (icono de carpeta): tus carpetas de Ableton Live, las de Splice y las que añadas. Un clic escucha
       el archivo tal cual (sus primeros 15 s) sin cambiar el sample cargado, al volumen de la barra <b>Volumen</b> junto a <b>Escuchar</b> (de silencio a +6 dB; doble clic la deja en -6 dB); doble clic en el archivo lo carga. Con las flechas <kbd>↑</kbd> <kbd>↓</kbd> se oye cada archivo al pasar por él; <kbd>→</kbd> vuelve a oír el elegido desde el principio. <kbd>Esc</kbd> lo cierra y
@@ -947,7 +947,7 @@ trozo de Slice con <span class="ctl">Trozo ONE SHOT</span>. Con CHD encendido en
 </ul>
 <h3>Arpegiador y secuenciador</h3>
 <ul>
-  <li><strong>Arp</strong>: el acorde que mantienes, en el orden de <span class="ctl">Estilo</span> y en <span class="ctl">Octavas</span>.</li>
+  <li><strong>Arp</strong>: el acorde que mantienes, en el orden de <span class="ctl">Estilo</span> y en <span class="ctl">Octavas</span>. Toma hasta 16 teclas a la vez, y los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio.</li>
   <li><strong>Seq</strong>: el carril NOTA en grados de la tonalidad desde la tecla pulsada; <span class="ctl">Dirección</span> elige el recorrido. Con CHD encendido, cada paso toca el acorde de CHD entero, movido por los grados y la octava del paso, con su velocidad, gate y repeticiones: la frase dibujada, en acordes.</li>
   <li><span class="ctl">Ritmo</span>, <span class="ctl">Swing</span>, <span class="ctl">Gate</span>, <span class="ctl">Latch</span>, <span class="ctl">Tempo</span> (DAW o Propio) valen para todos los pasos.</li>
   <li><span class="ctl">Generar</span> crea un patrón en la tonalidad con la <span class="ctl">Densidad</span> elegida; cada carril tiene su dado y su longitud.</li>
@@ -979,7 +979,7 @@ No actúa con Tonalidad de: MIDI.</p>
     <tr><td class="m">CC2 · soplo</td><td>Actúa como la presión (salvo si es el CC de expresión).</td></tr>
     <tr><td class="m">Presión de canal y polifónica</td><td>Aftertouch: brillo, volumen y vibrato según <span class="ctl">Aftertouch</span>.</td></tr>
     <tr><td class="m">Pitch bend</td><td>Hasta <span class="ctl">Bend</span> semitonos.</td></tr>
-    <tr><td class="m">MPE</td><td>Cada nota en su canal, con su propio bend, su presión y su timbre (CC74, que aclara u oscurece la nota). Se activa solo al recibir notas en varios canales o el mensaje de configuración MPE.</td></tr>
+    <tr><td class="m">MPE</td><td>Cada nota en su canal, con su propio bend, su presión y su timbre (CC74, que aclara u oscurece la nota). Se activa solo al recibir notas en varios canales o el mensaje de configuración MPE. El CC74 actúa también sin MPE (algunos teclados lo mandan con un mando giratorio): en 64 el sonido queda como es, y vuelve solo al centro al abrir un proyecto o un preset, o con «Reset All Controllers».</td></tr>
   </tbody>
 </table>
 <h3>CC de expresión</h3>
