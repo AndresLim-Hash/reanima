@@ -1152,6 +1152,7 @@ int main (int argc, char* argv[])
             if (! param->getName (32).startsWith ("MIDI CC"))
                 params.add (param);
 
+        wait (9000);      // the demonstration sample's analysis done: it sets the envelope's knobs when it ends
         juce::Random rng (11);
         juce::String wrongStep, wrongValue;
 
@@ -1178,7 +1179,10 @@ int main (int argc, char* argv[])
             {
                 const auto now = params[i]->getCurrentValueAsText();
                 if (! sameSetting (*params[i], texts[i], now))
+                {
+                    std::printf ("  vuelta %d: %s %s -> %s\n", round, params[i]->getName (32).toRawUTF8(), texts[i].toRawUTF8(), now.toRawUTF8());
                     (params[i]->isDiscrete() || params[i]->isBoolean() ? wrongStep : wrongValue) << params[i]->getName (32) << " ";
+                }
             }
         }
 
@@ -1257,11 +1261,20 @@ int main (int argc, char* argv[])
         editor->setTopLeftPosition (30, 30);
         editor->addToDesktop (juce::ComponentPeer::windowIsResizable);
         editor->setVisible (true);
-        wait (2500);      // the demonstration sample's analysis sets its envelope in the background: done by now
-
-        std::vector<float> before;
-        for (auto* prm : p->getParameters())
-            before.push_back (prm->getValue());
+        // the demonstration sample's analysis sets its envelope in the background, later on a busy computer: the
+        // knobs are read once they have moved and then stayed still for 5 s (or after a minute)
+        const auto knobs = [&] { std::vector<float> v; for (auto* prm : p->getParameters()) v.push_back (prm->getValue()); return v; };
+        const auto atOpening = knobs();
+        auto before = atOpening;
+        int settledMs = 0;
+        for (int still = 0; settledMs < 60000 && (still < 5000 || (before == atOpening && settledMs < 20000)); settledMs += 500)
+        {
+            wait (500);
+            auto now = knobs();
+            still = now == before ? still + 500 : 0;
+            before = std::move (now);
+        }
+        std::printf ("  mandos quietos a los %d ms\n", settledMs);
         const int w0 = editor->getWidth(), h0 = editor->getHeight();
         const double ratio = (double) w0 / h0;
         const auto steps = [&] (const char* what, std::function<juce::Point<int> (int)> size, int n)
@@ -1314,7 +1327,20 @@ int main (int argc, char* argv[])
         editor.reset();
         wait (200);
         editor.reset (p->createEditorAndMakeActive());
-        check (std::abs (editor->getWidth() - wl) <= 2, "al reabrir conserva el tamaño", juce::String (editor->getWidth()) + " (era " + juce::String (wl) + ")");
+        // written down as it was left, whatever the screen: the scale is relative to the design's width
+        const auto kept = settingsFile.loadFileAsString().fromFirstOccurrenceOf ("name=\"uiScale\" val=\"", false, false).getDoubleValue();
+        const double design = 1280.0;      // the design's width, and its smallest scale 0.8 (PluginEditor.h)
+        check (std::abs (kept * design - wl) <= 2.0, "el tamaño elegido queda guardado", juce::String (kept, 4) + " x " + juce::String (design, 0) + " (ventana de " + juce::String (wl) + ")");
+        // never larger than the primary screen holds (screenMaxScale), nor smaller than the window's minimum
+        int expected = wl;
+        if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        {
+            const auto room = display->userBounds;
+            const double fit = std::min ((room.getHeight() - 60) / (double) h0, (room.getWidth() - 20) / (double) w0);
+            expected = std::min (wl, std::max (juce::roundToInt (design * 0.8), juce::roundToInt (w0 * fit)));
+            std::printf ("  pantalla %dx%d, se espera %d\n", juce::roundToInt (room.getWidth()), juce::roundToInt (room.getHeight()), expected);
+        }
+        check (std::abs (editor->getWidth() - expected) <= 2, "al reabrir conserva el tamaño", juce::String (editor->getWidth()) + " (era " + juce::String (wl) + ")");
         editor.reset();
 
         running = false;
