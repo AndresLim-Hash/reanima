@@ -635,9 +635,9 @@ void arpPage (Writer& w)
            "con CHD encendido, gira Voicing mientras mantienes una tecla.",
            "el acorde sube o baja nota a nota sin cambiar de nombre.");
     w.add ("La escala de Live",
-           "Con SYNC DAW y el dispositivo REANIMA Link delante de Reanima (o MASTER LINK en cualquier pista), la tonalidad sigue a la escala del transporte de Ableton Live.",
+           "Con SYNC DAW y el dispositivo MASTER LINK en cualquier pista MIDI (o REANIMA Link delante de Reanima), la tonalidad sigue a la escala del transporte de Ableton Live.",
            either (w.id ("keySync"), w.section ("TONALIDAD")),
-           "pon REANIMA Link en la pista, enciende SYNC DAW y cambia la escala de Live.",
+           "arrastra MASTER LINK a una pista MIDI (navegador de Live: Max for Live > Max MIDI Effect; pide Max for Live), enciende SYNC DAW y cambia la escala de Live.",
            "la tonalidad en uso cambia con ella y dice «la de Live».",
            "sin señal, se usa la de Tonalidad de.");
     w.add ("El acorde y la progresión",

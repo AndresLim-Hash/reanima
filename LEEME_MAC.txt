@@ -17,12 +17,16 @@ Dónde se instala (para todos los usuarios del Mac):
     Elige la salida de audio y el teclado MIDI en su botón «Options», arriba a la izquierda.
 
   Manuales: /Aplicaciones/Blackpanda/Reanima/Manual (Guía rápida y Guía completa en PDF)
-  REANIMA Link: tu User Library de Ableton > Presets > MIDI Effects > Max MIDI Effect
+  MASTER LINK y REANIMA Link: tu User Library de Ableton > Presets > MIDI Effects > Max MIDI Effect
                 (por defecto ~/Música/Ableton/User Library; si en Live elegiste otra, se usa esa)
 
 REANIMA LINK (Ableton Live con Max for Live)
 Manda la escala de Live a Reanima. El instalador lo deja en tu User Library, así que aparece en el navegador de Live:
 ponlo en la pista delante de Reanima y enciende SYNC DAW en la pestaña CHD · ARP · SEQ. La carpeta "REANIMA Link"
 del disco trae una copia y su LEEME.md.
+
+MASTER LINK (Ableton Live con Max for Live)
+El dispositivo común de los plugins Blackpanda: uno en cualquier pista MIDI manda la escala de Live a todas las instancias
+de Reanima con SYNC DAW encendido. Se instala en el mismo sitio; en Live, Max for Live > Max MIDI Effect.
 
 Licencia: AGPLv3 (código en https://github.com/AndresLim-Hash/reanima). Ver LICENSE.md y LICENCIAS_TERCEROS.md.
