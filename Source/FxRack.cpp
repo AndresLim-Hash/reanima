@@ -1108,6 +1108,8 @@ public:
         highCut.reset();
         holdCount = 0.0f;
         held[0] = held[1] = 0.0f;
+        typeWas = -1;
+        turning = 0;
         jump();
     }
 
@@ -1152,6 +1154,20 @@ public:
         const float diff = diffusion[type];
         static const float diffMs[4] = { 4.7f, 3.6f, 12.7f, 9.3f };
         const auto& sn = sine();
+        // Another type: its lengths are other places of the lines, and going there at once was a step that then went round and
+        // round (SON-02, 27-12-2026). For 6 ms the lines are read at both.
+        if (typeWas >= 0 && typeWas != type)
+        {
+            for (size_t k = 0; k < 8; ++k)
+                old.lengths[k] = lengthNow[k].now;
+            for (size_t a = 0; a < 4; ++a)
+                old.diffusers[a] = diffNow[a].now;
+            old.gains = gainsWere;
+            old.type = typeWas;
+            turnLength = turning = std::max (1, (int) (0.006f * sr));
+        }
+        typeWas = type;
+        std::copy (std::begin (gains), std::end (gains), gainsWere.begin());
         // Tamaño, Pre-delay and Ancho go to where they are set sample by sample (FX-05, SON-03): a length that jumps is a cut
         for (int k = 0; k < 8; ++k)
             lengthNow[(size_t) k].to (lengths[k], n);
@@ -1166,10 +1182,13 @@ public:
             predelay.push (in);
             const float before = preNow.next();
             in = before > 1.0f ? predelay.read (before) : in;
+            const float leaving = turning > 0 ? (float) turning-- / (float) turnLength : 0.0f;     // what is left of the type before
 
             for (int a = 0; a < 4; ++a)
             {
-                const float delayed = diffusers[(size_t) a].read (diffNow[(size_t) a].next());
+                float delayed = diffusers[(size_t) a].read (diffNow[(size_t) a].next());
+                if (leaving > 0.0f)
+                    delayed += (diffusers[(size_t) a].read (old.diffusers[(size_t) a]) - delayed) * leaving;
                 const float v = in + diff * delayed;
                 diffusers[(size_t) a].push (v);
                 in = delayed - diff * v;
@@ -1181,6 +1200,11 @@ public:
             {
                 const float mod = (k & 1) ? swing * sn (modPhase + k * 0.125) : 0.0f;
                 outs[k] = lines[(size_t) k].read (std::max (1.0f, lengthNow[(size_t) k].next() + mod));
+                if (leaving > 0.0f)
+                {
+                    const float modOld = (k & 1) ? modDepth[old.type] * sizeOfRate * sn (modPhase + k * 0.125) : 0.0f;
+                    outs[k] += (lines[(size_t) k].read (std::max (1.0f, old.lengths[(size_t) k] + modOld)) - outs[k]) * leaving;
+                }
             }
 
             // Hadamard 8x8 (fast Walsh-Hadamard), normalised.
@@ -1197,11 +1221,14 @@ public:
 
             for (int k = 0; k < 8; ++k)
             {
-                float v = h[k] * 0.35355339f * gains[k];
+                float v = h[k] * 0.35355339f * (leaving > 0.0f ? gains[k] + (old.gains[(size_t) k] - gains[k]) * leaving : gains[k]);
                 damp[(size_t) k] = v + (damp[(size_t) k] - v) * dampCoef;
                 v = damp[(size_t) k];
-                if (type == 3)
-                    v = fastTanh (v * 1.3f) / 1.3f;   // Nitrous: gritty loop
+                if (type == 3 || (leaving > 0.0f && old.type == 3))   // Nitrous: gritty loop
+                {
+                    const float gritty = fastTanh (v * 1.3f) / 1.3f;
+                    v = leaving <= 0.0f ? gritty : v + (gritty - v) * (type == 3 ? 1.0f - leaving : leaving);
+                }
                 lines[(size_t) k].push (v + (k < 4 ? in : -in) * 0.5f);
             }
 
@@ -1236,6 +1263,10 @@ private:
     std::array<Glide, 8> lengthNow;
     std::array<Glide, 4> diffNow;
     Glide preNow, widthNow;
+    // the type before, on its way out
+    struct { std::array<float, 8> lengths {}, gains {}; std::array<float, 4> diffusers {}; int type = 0; } old;
+    std::array<float, 8> gainsWere {};
+    int typeWas = -1, turning = 0, turnLength = 1;
 };
 
 //------------------------------------------------------------------------------
@@ -2028,7 +2059,7 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
     const bool moving = ! frozen && moveKnobs (slot, s, p, std::min (n, movingPiece));
     const float asked = frozen ? slot.mix : p[(size_t) P::fxMix (s)];
     const float* norm = slot.knobs.data();
-    const bool shifts = module->shifts (norm), own = module->mixesItself (norm);
+    bool own = module->mixesItself (norm), shifts = module->shifts (norm);
     const int settle = (int) (module->settleSeconds() * sampleRate);
 
     // Phase Distortion's dry is delayed to meet its wet in phase (its centre, ~5 ms); at Mix 0 the signal goes on as it came,
@@ -2038,7 +2069,8 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
 
     // The dry of Mix stands still while Mix is at 100 %: its filters fill before it is heard again (FX-08).
     float mixTo = asked;
-    const bool blend = ! own && (asked < 0.999f || slot.mix < 0.999f);
+    const bool mixes = asked < 0.999f || slot.mix < 0.999f;
+    bool blend = mixes && ! own;
     if (blend && shifts)
     {
         if (slot.dryFed < settle && slot.mix >= 0.999f)
@@ -2048,7 +2080,7 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
     else
         slot.dryFed = 0;
 
-    if (blend)
+    if (mixes)
     {
         scratch.copyFrom (0, 0, L, n);
         scratch.copyFrom (1, 0, R, n);
@@ -2121,6 +2153,8 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
                 r[i] = dr[at + i] + (r[i] - dr[at + i]) * m;
             }
         }
+        else
+            m += mixStep * (float) num;
         if (ducks && all)
             duck();
         if (slot.duck == 0.0f && ! frozen)
@@ -2130,6 +2164,14 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
                 slot.knobs[(size_t) k] = p[(size_t) P::fxParam (s, k)];
             module->jump();
             slot.duck = duckStep;
+            // the dry it is blended with goes the new choice's way from here too, unheard (its turn of phase, or blended inside
+            // the effect; SON-02, 27-12-2026: it changed in the next block, when the effect was already back)
+            const bool turned = blend && shifts;
+            own = module->mixesItself (norm);
+            shifts = module->shifts (norm);
+            blend = mixes && ! own;
+            if (blend && shifts && ! turned)
+                module->clearAlign (0);
         }
         at += num;
     }
