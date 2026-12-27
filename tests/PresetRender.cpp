@@ -392,6 +392,15 @@ int main (int argc, char* argv[])
                     break;
                 juce::Thread::sleep (20);
             }
+            // KNOBS=1: no audio; every knob as it is once the analysis has ended, one line for each preset
+            if (std::getenv ("KNOBS") != nullptr)
+            {
+                std::printf ("KNOBS\t%d\t%s", preset, Factory::presets()[(size_t) preset].name);
+                for (int k = 0; k < P::Count; ++k)
+                    std::printf ("\t%s=%s", P::defs()[(size_t) k].id, proc.apvts.getParameter (P::defs()[(size_t) k].id)->getCurrentValueAsText().toRawUTF8());
+                std::printf ("\n");
+                continue;
+            }
             proc.serviceMessageThread();
             // SETTLE=ms: the background analysis finished before the first note (A/B: the same start for both)
             if (const char* settle = std::getenv ("SETTLE"))
