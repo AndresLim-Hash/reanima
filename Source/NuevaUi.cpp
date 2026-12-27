@@ -166,7 +166,7 @@ public:
             g.setColour (Theme::panel.withAlpha (chosen ? 0.9f : 0.5f));
             g.fillRoundedRectangle (getLocalBounds().toFloat().withTrimmedBottom (2.0f), 5.0f);
         }
-        auto colour = chosen ? info.colour : (over ? Theme::text : Theme::dim);
+        auto colour = chosen ? Theme::live (info.colour) : (over ? Theme::text : Theme::dim);
         g.setColour (off ? colour.withAlpha (0.45f) : colour);
         g.setFont (Theme::caps (13.0f));
         g.drawText (P::u8 (info.name), 12, 3, nameWidth() + 2, 20, juce::Justification::centredLeft);
@@ -196,7 +196,7 @@ public:
         }
         if (chosen)
         {
-            g.setColour (info.colour);
+            g.setColour (Theme::live (info.colour));
             g.fillRect (getLocalBounds().removeFromBottom (2).reduced (10, 0));
         }
     }

@@ -483,7 +483,7 @@ inline double parse (int index, const juce::String& text)
                 return (double) (n + 12 * (t.substring ((int) std::strlen (names[n])).getIntValue() + 2));
     }
 
-    if (unit == "ms" && text.trimEnd().endsWithIgnoreCase (" s"))
+    if (unit == "ms" && text.trimEnd().endsWithIgnoreCase ("s") && ! text.containsIgnoreCase ("ms"))       // "1.5s" too, as in FX (UI-20)
         return v * 1000.0;
     if (unit == "Hz" && text.containsIgnoreCase ("k"))
         return v * 1000.0;

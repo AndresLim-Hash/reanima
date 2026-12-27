@@ -45,6 +45,20 @@ struct ReanimaProcessor::DiceJob
     bool stopped() const noexcept { return cancel.load (std::memory_order_relaxed); }
 };
 
+// The Reanimas open in this program.
+namespace
+{
+struct OpenInstances { juce::CriticalSection guard; juce::Array<ReanimaProcessor*> list; };
+OpenInstances& openInstances() { static OpenInstances all; return all; }
+}
+
+void ReanimaProcessor::calibrateAll (const KeyboardCalibration::Settings& s)
+{
+    const juce::ScopedLock lock (openInstances().guard);
+    for (auto* one : openInstances().list)
+        one->setKeyboardCalibration (s);
+}
+
 KeyboardCalibration::Settings ReanimaProcessor::savedKeyboardCalibration()
 {
     // the editor's settings file (PresetBar::settingsFile), read here without the editor
@@ -102,6 +116,10 @@ ReanimaProcessor::ReanimaProcessor()
     }
     if (loadKeyboardCalibration)
         setKeyboardCalibration (savedKeyboardCalibration());
+    {
+        const juce::ScopedLock lock (openInstances().guard);
+        openInstances().list.add (this);
+    }
     for (int i = 0; i < P::Count; ++i)
     {
         paramPtrs[(size_t) i] = apvts.getRawParameterValue (P::defs()[(size_t) i].id);
@@ -132,6 +150,12 @@ ReanimaProcessor::~ReanimaProcessor()
     // members it writes to still exist: left to the pool's own destructor it was cut after 5 s, or wrote into a
     // processor already half gone (removing the plugin while it rendered).
     leaving = true;
+    *gone = true;
+    exportPool.finish();                    // (a render for EXPORTAR gives up)
+    {
+        const juce::ScopedLock lock (openInstances().guard);
+        openInstances().list.removeFirstMatchingValue (this);
+    }
     if (loadStop != nullptr)
         loadStop->store (true);
     diceStop = true;
@@ -394,6 +418,15 @@ void ReanimaProcessor::timerCallback()
         }
     }
     const Diagnostics::Operation operation ("Trabajo de fondo de Reanima");
+    // A step drawn, a cut moved, the sample edited...: no parameter moves, and the host is told that the project has changed, once a
+    // second at most (UI-08, 27-12-2026: it could be closed without asking whether to save it).
+    if (tellHostTicks > 0)
+        --tellHostTicks;
+    else if (tellHost.exchange (false))
+    {
+        tellHostTicks = 10;
+        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    }
     if (engineChoiceMoved.exchange (false))
         handleAsyncUpdate();
     // A moment after an instance is made: if it is still empty, the demo.
@@ -1130,20 +1163,63 @@ juce::File ReanimaProcessor::writeSliceMidi() const
 //    host, else its own);
 //  - ONE SHOT: Do3 held for the sample's length, then its release (up to 4 s).
 // What EXPORTAR renders (to a file, to drag, or to load as the sample again): what the plug-in plays, offline.
+struct ReanimaProcessor::SoundNow
+{
+    std::shared_ptr<const SampleData> data;
+    ParamSnapshot p;
+    StepFx::Pattern steps;
+    double host = 0.0, loopBeats = 0.0, sliceBpm = 0.0, sliceBeats = 0.0, rate = 48000.0;
+    std::vector<SliceNote> notes;
+    bool nameRoot = false;
+    std::array<float, Drone::curvePoints> curve {};
+    std::vector<int> slices, order, beats;
+    std::vector<float> gains;
+    float hitRef = 1.0f;
+};
+
+double ReanimaProcessor::exportRate() const { return getSampleRate() > 8000.0 ? getSampleRate() : 48000.0; }
+
+std::shared_ptr<const ReanimaProcessor::SoundNow> ReanimaProcessor::soundNow() const
+{
+    auto now = std::make_shared<SoundNow>();
+    now->data = uiSample;
+    now->rate = exportRate();
+    if (now->data == nullptr)
+        return now;
+    snapshot (now->p);
+    settledSections (now->p);   // a tab switched off is off here too (22-12-2026: MATRIZ off was exported with its modulation)
+    now->steps = stepFxPattern();
+    now->host = lastBpm.load();
+    now->loopBeats = loopBeatsNow();
+    if ((int) now->p[P::PlayMode] == P::PlayLoop && (int) now->p[P::LoopKind] == P::LoopSlice)
+        now->notes = sliceSequence (now->sliceBpm, now->sliceBeats);
+    now->nameRoot = nameRootHint.load();
+    for (size_t i = 0; i < now->curve.size(); ++i)
+        now->curve[i] = droneCurve[i].load (std::memory_order_relaxed);
+    now->slices = slicePoints;
+    now->order = sliceOrder;
+    now->beats = beatPoints;
+    now->gains = sliceGains;
+    now->hitRef = engine.hitStrengthRef.load (std::memory_order_relaxed);
+    return now;
+}
+
 bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& result, juce::String& error) const
 {
-    const auto data = uiSample;
+    return renderSound (*soundNow(), rate, result, error);
+}
+
+bool ReanimaProcessor::renderSound (const SoundNow& now, double rate, juce::AudioBuffer<float>& result, juce::String& error, const std::atomic<bool>* giveUp)
+{
+    const auto data = now.data;
     if (data == nullptr)
     {
         error = P::u8 ("No hay sample.");
         return false;
     }
-    ParamSnapshot p;
-    snapshot (p);
-    settledSections (p);        // a tab switched off is off here too (22-12-2026: MATRIZ off was exported with its modulation)
-    const auto steps = stepFxPattern();
+    const auto& p = now.p;
     const auto& s = *data;
-    const double host = lastBpm.load();
+    const double host = now.host;
     const bool looping = (int) p[P::PlayMode] == P::PlayLoop, slicing = looping && (int) p[P::LoopKind] == P::LoopSlice;
     const int length = s.loopInfo.length > 0 ? std::min (s.loopInfo.length, s.length) : s.length;
     struct Ev { double at; int key; bool on; };
@@ -1151,10 +1227,9 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
     double seconds = 0.0, tempo = host > 0.0 ? host : 120.0;
     if (slicing)
     {
-        double bpm = 0.0, beats = 0.0;
-        const auto notes = sliceSequence (bpm, beats);
-        tempo = host > 0.0 ? host : bpm;
-        for (const auto& n : notes)
+        const double beats = now.sliceBeats;
+        tempo = host > 0.0 ? host : now.sliceBpm;
+        for (const auto& n : now.notes)
         {
             events.push_back ({ n.beat * 60.0 / tempo, n.key, true });
             events.push_back ({ (n.beat + n.length) * 60.0 / tempo, n.key, false });
@@ -1163,7 +1238,7 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
     }
     else if (looping)
     {
-        const double beats = loopBeatsNow();
+        const double beats = now.loopBeats;
         const bool follow = p[P::LoopWarp] > 0.5f && p[P::LoopSync] > 0.5f && host > 0.0 && beats > 0.0;
         tempo = follow ? host : (beats > 0.0 ? beats * 60.0 / (length / s.sampleRate) : tempo);
         seconds = follow ? beats * 60.0 / host : length / s.sampleRate;
@@ -1184,15 +1259,12 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
     e.prepare (rate);
     e.setSample (data);
     e.prepareFx (p);
-    e.stepFxPattern = steps;            // the steps drawn, and Snap a C by the name (22-12-2026: they were left out)
-    e.nameRootOn.store (nameRootHint.load());
-    std::array<float, Drone::curvePoints> curve;
-    for (size_t i = 0; i < curve.size(); ++i)
-        curve[i] = droneCurve[i].load (std::memory_order_relaxed);
-    e.setDroneCurve (curve.data());
-    e.setSlices (slicePoints, sliceOrder, sliceGains);
-    e.setBeatCuts (data.get(), beatPoints);
-    e.hitStrengthRef.store (engine.hitStrengthRef.load (std::memory_order_relaxed), std::memory_order_relaxed);
+    e.stepFxPattern = now.steps;            // the steps drawn, and Snap a C by the name (22-12-2026: they were left out)
+    e.nameRootOn.store (now.nameRoot);
+    e.setDroneCurve (now.curve.data());
+    e.setSlices (now.slices, now.order, now.gains);
+    e.setBeatCuts (data.get(), now.beats);
+    e.hitStrengthRef.store (now.hitRef, std::memory_order_relaxed);
     constexpr int block = 256;
     std::unique_ptr<RubberRender> rubber;
     if (looping && ! slicing && (int) p[P::LoopAlgo] == P::LoopRubberBand && ! events.empty())
@@ -1203,7 +1275,7 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
         probe.prepare (rate);
         probe.setSample (data);
         probe.prepareFx (p);
-        probe.nameRootOn.store (nameRootHint.load());
+        probe.nameRootOn.store (now.nameRoot);
         juce::AudioBuffer<float> b (2, block);
         juce::MidiBuffer m;
         m.addEvent (juce::MidiMessage::noteOn (1, events.front().key, 1.0f), 0);
@@ -1220,7 +1292,7 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
         {
             const int wantLength = probe.rubberWantLength.load() > 0 ? std::min (probe.rubberWantLength.load(), length) : length;
             rubber = makeRubberRender (data, juce::jlimit (0, length - wantLength, probe.rubberWantStart.load()), wantLength,
-                                       probe.rubberWantTempo.load(), probe.rubberWantPitch.load());
+                                       probe.rubberWantTempo.load(), probe.rubberWantPitch.load(), giveUp);
             e.rubberReady.store (rubber.get());
         }
     }
@@ -1238,6 +1310,8 @@ bool ReanimaProcessor::renderSound (double rate, juce::AudioBuffer<float>& resul
     // The engine runs on the latency of the output stage more, so the file starts with the first sample.
     for (int pos = 0; pos < total + latency; pos += block)
     {
+        if (giveUp != nullptr && giveUp->load (std::memory_order_relaxed))
+            return false;
         juce::MidiBuffer midi;
         while (next < events.size() && (int) std::llround (events[next].at * rate) < pos + block)
         {
@@ -1335,28 +1409,79 @@ bool ReanimaProcessor::renderExport (const juce::File& out, int format, double r
 }
 
 // EXPORTAR dragged: the sound as a WAV (24 bits, the host's rate) in a folder of its own, to drop on an audio track.
-juce::File ReanimaProcessor::renderDragFile (juce::String& error) const
+juce::File ReanimaProcessor::renderDragFile (juce::String& error) const { return writeDragFile (*soundNow(), error); }
+
+juce::File ReanimaProcessor::writeDragFile (const SoundNow& now, juce::String& error, const std::atomic<bool>* giveUp)
 {
-    const double rate = getSampleRate() > 8000.0 ? getSampleRate() : 48000.0;
     juce::AudioBuffer<float> result;
-    if (! renderSound (rate, result, error))
+    if (! renderSound (now, now.rate, result, error, giveUp))
         return {};
     const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Reanima audio");
     folder.createDirectory();
-    const auto s = uiSample;
-    const auto name = juce::File::createLegalFileName ((s != nullptr ? s->name : juce::String ("Reanima")) + " (Reanima)");
+    const auto name = juce::File::createLegalFileName (now.data->name + " (Reanima)");
     const auto file = folder.getNonexistentChildFile (name, ".wav", false);
-    return writeAudioFile (file, result, 0, rate, 24, error) ? file : juce::File();
+    return writeAudioFile (file, result, 0, now.rate, 24, error) ? file : juce::File();
+}
+
+void ReanimaProcessor::exportInBackground (const juce::File& out, int format, double rate, int bits, std::function<void (bool, const juce::String&)> done)
+{
+    exportPool.addJob ([now = soundNow(), out, format, rate, bits, done = std::move (done), away = gone]
+    {
+        juce::AudioBuffer<float> result;
+        juce::String error;
+        bool ok = false;
+        try { ok = renderSound (*now, rate, result, error, away.get()) && writeAudioFile (out, result, format, rate, bits, error); }
+        catch (...) { error = P::u8 ("No hay memoria para exportar algo tan largo."); }
+        juce::MessageManager::callAsync ([ok, error, done, away] { if (! *away) done (ok, error); });
+    });
+}
+
+void ReanimaProcessor::dragFileInBackground (std::function<void (const juce::File&, const juce::String&)> done)
+{
+    exportPool.addJob ([now = soundNow(), done = std::move (done), away = gone]
+    {
+        juce::String error;
+        juce::File file;
+        try { file = writeDragFile (*now, error, away.get()); }
+        catch (...) { error = P::u8 ("No hay memoria para exportar algo tan largo."); }
+        juce::MessageManager::callAsync ([file, error, done, away] { if (! *away) done (file, error); });
+    });
+}
+
+void ReanimaProcessor::resampleInBackground (std::function<void (bool, const juce::String&)> done)
+{
+    exportPool.addJob ([this, now = soundNow(), of = rawAudio, done = std::move (done), away = gone]
+    {
+        auto audio = std::make_shared<juce::AudioBuffer<float>>();
+        juce::String error;
+        bool ok = false;
+        try { ok = renderSound (*now, now->rate, *audio, error, away.get()); }
+        catch (...) { error = P::u8 ("No hay memoria para remuestrear algo tan largo."); }
+        juce::MessageManager::callAsync ([this, ok, audio, error, of, rate = now->rate, done, away]
+        {
+            if (*away)
+                return;
+            auto said = error;
+            bool taken = ok && rawAudio == of;
+            if (ok && ! taken)
+                said = P::u8 ("El sample ha cambiado mientras se remuestreaba: se queda el nuevo.");
+            taken = taken && takeResampled (audio, rate, said);
+            done (taken, said);
+        });
+    });
 }
 
 // Remuestrear (14-12-2026): what plays, rendered and loaded as the sample, so it can be shaped again. One step of the
 // history: Deshacer brings the sample before back.
 bool ReanimaProcessor::resample (juce::String& error)
 {
-    const double rate = getSampleRate() > 8000.0 ? getSampleRate() : 48000.0;
+    const double rate = exportRate();
     auto audio = std::make_shared<juce::AudioBuffer<float>>();
-    if (! renderSound (rate, *audio, error))
-        return false;
+    return renderSound (rate, *audio, error) && takeResampled (audio, rate, error);
+}
+
+bool ReanimaProcessor::takeResampled (std::shared_ptr<juce::AudioBuffer<float>> audio, double rate, juce::String& error)
+{
     const float peak = audio->getMagnitude (0, audio->getNumSamples());
     if (peak < 1.0e-4f)                 // below -80 dBFS: nothing to bring up
     {
@@ -4219,7 +4344,16 @@ void ReanimaProcessor::noteUserChange() noexcept
     if (restoring)
         return;
     touched = true;
+    tellHost = true;
     lastGesture = juce::Time::getMillisecondCounterHiRes();
+}
+
+void ReanimaProcessor::endOpenGestures()
+{
+    for (int i = 0; i < P::Count && i < getParameters().size(); ++i)
+        if (gestureOpen[(size_t) i].load())
+            getParameters()[i]->endChangeGesture();
+    gestures = 0;
 }
 
 ReanimaProcessor::Props ReanimaProcessor::currentProps() const
@@ -4269,6 +4403,8 @@ void ReanimaProcessor::applyProps (const Props& p)
 
 void ReanimaProcessor::parameterGestureChanged (int index, bool starting)
 {
+    if (index >= 0 && index < P::Count)
+        gestureOpen[(size_t) index] = starting;
     if (restoring)
         return;
     if (index >= 0 && index < P::Count && ! selfWriting)

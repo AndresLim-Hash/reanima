@@ -31,6 +31,7 @@ struct Pattern
     float at (int lane, int step) const noexcept { return value[(size_t) lane][(size_t) step]; }
     juce::String toString() const;
     static Pattern fromString (const juce::String& text);      // a bad text gives the default pattern
+    static bool isPattern (const juce::String& text);
     bool operator== (const Pattern& o) const noexcept { return value == o.value && length == o.length; }
 };
 

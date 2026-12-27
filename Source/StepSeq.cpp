@@ -45,6 +45,16 @@ juce::String Pattern::toString() const
     return s;
 }
 
+// Whether a text is one of toString's, whole (a file chosen by the user may be anything).
+bool Pattern::isPattern (const juce::String& text)
+{
+    const auto parts = juce::StringArray::fromTokens (text, ";", "");
+    bool whole = parts.size() == numLanes + 1 && parts[0] == "v1";
+    for (int l = 0; l < numLanes && whole; ++l)
+        whole = juce::StringArray::fromTokens (parts[l + 1].fromFirstOccurrenceOf (":", false, false), ",", "").size() == maxSteps;
+    return whole;
+}
+
 Pattern Pattern::fromString (const juce::String& text)
 {
     Pattern p;

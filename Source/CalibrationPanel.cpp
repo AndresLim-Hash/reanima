@@ -36,6 +36,8 @@ CalibrationPanel::CalibrationPanel (ReanimaProcessor& p) : proc (p), settings (p
             s.atCurve = (float) atCurve.slider.getValue();
             apply (s);
         };
+        r.slider.onDragStart = [this] { sliding = true; };
+        r.slider.onDragEnd = [this] { sliding = false; keep(); };       // on disk when it is let go, not at each step of it (UI-18)
         addAndMakeVisible (r.label);
         addAndMakeVisible (r.slider);
     };
@@ -100,9 +102,28 @@ CalibrationPanel::~CalibrationPanel() { stopTimer(); }
 void CalibrationPanel::apply (const KeyboardCalibration::Settings& s)
 {
     settings = s;
+    ReanimaProcessor::calibrateAll (s);         // every Reanima open in this program: it is the computer's (UI-16)
     proc.setKeyboardCalibration (s);
-    prefs().setValue ("keyboardCalibration", s.toString());
+    if (! sliding)
+        keep();
+    showControls();
+    repaint();
+}
+
+void CalibrationPanel::keep()
+{
+    prefs().setValue ("keyboardCalibration", settings.toString());
     prefs().saveIfNeeded();
+}
+
+// Closed: the guided calibration is over (UI-02: it went on, and playing changed the calibration). Shown again: as it is now, which
+// another window may have changed.
+void CalibrationPanel::visibilityChanged()
+{
+    wizard = 0;
+    if (! isVisible())
+        return;
+    settings = proc.getKeyboardCalibration();
     showControls();
     repaint();
 }

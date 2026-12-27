@@ -348,6 +348,8 @@ private:
     int dragTab = -1;
     double dragTabSince = 0.0;
     std::unique_ptr<juce::BubbleMessageComponent> bubble;
+    bool sourceDragged = false;             // a source of the matrix, dragged from this window
+    int themeShown = -1;                    // the palette this window is drawn with
     void say (juce::Component& near, const juce::String& text);
     void updateSampleInfo();
     void buildPages();

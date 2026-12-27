@@ -15,11 +15,13 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
     bool keyPressed (const juce::KeyPress& key) override;
+    void visibilityChanged() override;
     std::function<void()> onClose;
 
 private:
     void timerCallback() override;
     void apply (const KeyboardCalibration::Settings& s);     // to the processor, the file and the controls
+    void keep();                                             // to the file
     void showControls();
     void showProfiles();
     void startWizard();
@@ -40,5 +42,5 @@ private:
     int wizard = 0, wizardNotes = 0, seenNotes = 0, softest = 127, hardest = 0, pressureMax = 0;
     double wizardUntil = 0.0;
     int lastRaw = -1, lastPressure = -1;
-    bool updating = false;
+    bool updating = false, sliding = false;
 };

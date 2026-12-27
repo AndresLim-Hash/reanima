@@ -1,5 +1,6 @@
 #pragma once
 
+#include "WavePeaks.h"
 #include "PluginProcessor.h"
 #include "LiveView.h"
 
@@ -115,6 +116,7 @@ private:
     std::shared_ptr<const SampleData> shotShown;
     void showSample (std::shared_ptr<const SampleData> data);
     std::vector<std::pair<float, float>> overview;
+    WavePeaks extremes;
     double overviewFirst = -1.0, overviewShown = -1.0;
     float samplePeak = 1.0f;
     int hover = -1, dragging = -1;

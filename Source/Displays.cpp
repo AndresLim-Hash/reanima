@@ -718,6 +718,7 @@ void DroneCurveView::mouseDoubleClick (const juce::MouseEvent&)
 // Every point the mouse passed over since the last event takes the height of the stroke there.
 void DroneCurveView::drawTo (juce::Point<float> p)
 {
+    proc.noteUserChange();          // all the stroke is one step of the history, however long it takes (UI-10)
     const auto r = plot();
     const auto dbAt = [&] (float y) { return Drone::curveMaxDb - (y - r.getY()) / r.getHeight() * (Drone::curveMaxDb - Drone::curveMinDb); };
     const float x0 = std::min (last.x, p.x), x1 = std::max (last.x, p.x);

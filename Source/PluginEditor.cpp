@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "SharedSettings.h"
 #include "HostWindow.h"
 #include "SampleBrowser.h"
 #include "SampleLibrary.h"
@@ -24,6 +25,14 @@ void withItsExtension (const juce::File& chosen, const juce::String& extension, 
                                         juce::ModalCallbackFunction::create ([target, save = std::move (save)] (int ok) { if (ok != 0) save (target); }));
 }
 
+// A file that could not be written is told (UI-19, 27-12-2026: nothing was said).
+void sayNotSaved (const juce::String& title, const juce::File& target)
+{
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, title,
+                                            juce::String::fromUTF8 ("No se ha podido guardar «") + target.getFileName()
+                                            + juce::String::fromUTF8 ("». Mira que haya sitio en el disco y que se pueda escribir en esa carpeta."));
+}
+
 // The grid of the window: the pages on the left, the output on the right.
 constexpr int margin = 10, gap = 8, headerHeight = 60, tabDepth = 30;
 constexpr int railWidth = 78;
@@ -42,7 +51,7 @@ constexpr float minScale = 0.8f, maxScale = 2.0f;
 // Settings of the editor that are not part of a project, like its size.
 juce::PropertiesFile& settings()
 {
-    static juce::PropertiesFile file ([]
+    static SharedSettings file ([]
     {
         juce::PropertiesFile::Options o;
         o.applicationName = "Reanima";
@@ -51,6 +60,7 @@ juce::PropertiesFile& settings()
         o.osxLibrarySubFolder = "Application Support";
         return o;
     }());
+    file.refresh();
     return file;
 }
 }
@@ -694,7 +704,8 @@ void PresetBar::askName()
     window->addTextEditor ("name", ReanimaProcessor::presetBaseName (proc.getPresetName()));
     window->addCustomComponent (versions.get());
     auto* nameEditor = window->getTextEditor ("name");
-    const auto update = [versions, nameEditor] { versions->show (nameEditor != nullptr ? nameEditor->getText() : juce::String()); };
+    // (the boxes' own functions do not keep the boxes: a circle that was never freed, UI-14)
+    const auto update = [versions = versions.get(), nameEditor] { versions->show (nameEditor != nullptr ? nameEditor->getText() : juce::String()); };
     if (nameEditor != nullptr)
         nameEditor->onTextChange = update;
     versions->settingsBox.onClick = update;
@@ -893,7 +904,8 @@ ReanimaEditor::ReanimaEditor (ReanimaProcessor& p)
     content.addAndMakeVisible (header);
 
     loadButton.setButtonText ("Cargar");
-    loadButton.setTooltip (P::u8 ("Abre un archivo de audio. También puedes arrastrarlo sobre la forma de onda."));
+    loadButton.setTooltip (P::u8 ("Abre un archivo de audio. También puedes arrastrarlo sobre la forma de onda. "
+                                    "De uno que dure más de dos minutos se cargan los dos primeros."));
     loadButton.setColour (juce::TextButton::textColourOffId, Theme::text);
     loadButton.onClick = [this] { openFileChooser(); };
     content.addAndMakeVisible (loadButton);
@@ -1038,6 +1050,9 @@ ReanimaEditor::~ReanimaEditor()
 {
     HostWindow::unhook (std::exchange (hookedWindow, nullptr));
     frames.reset();         // no live frame while the drawings go
+    if (sourceDragged)
+        ModDrag::dragging = -1;     // a source of the matrix was being dragged: nobody would let it go (UI-15)
+    proc.endOpenGestures();         // nor a knob or a handle held as the window closes (UI-09)
     chdPanel.reset();       // (a key held with the mouse is let go)
     stopTimer();
     proc.removeChangeListener (this);
@@ -1540,7 +1555,7 @@ struct MidiDrag : juce::TextButton
                               {
                                   const auto target = fc.getResult();
                                   if (target != juce::File())
-                                      withItsExtension (target, "mid", [file] (juce::File to) { file.copyFileTo (to); });
+                                      withItsExtension (target, "mid", [file] (juce::File to) { if (! file.copyFileTo (to)) sayNotSaved (P::u8 ("Guardar el clip MIDI"), to); });
                               });
     }
     std::function<juce::File()> write;
@@ -1747,8 +1762,31 @@ struct ExportMenu : juce::TextButton
     {
         if (dragging || e.getDistanceFromDragStart() < 6)
             return;
-        juce::String error;
-        const auto file = e.mods.isShiftDown() && slicing() ? proc.writeSliceMidi() : proc.renderDragFile (error);
+        juce::File file;
+        if (e.mods.isShiftDown() && slicing())
+            file = proc.writeSliceMidi();
+        else if (! asked)
+        {
+            // The sound is made in the background while the button is dragged (EST-09, UI-22; 27-12-2026: the host's windows
+            // stood still meanwhile). It goes along as soon as it is ready; let go before that, nothing is dropped.
+            asked = true;
+            working (P::u8 ("PREPARANDO\u2026"));
+           #if JUCE_WINDOWS
+            beginDragAutoRepeat (40);           // it goes along with the mouse still, too
+           #endif
+            proc.dragFileInBackground ([safe = juce::Component::SafePointer<ExportMenu> (this)] (const juce::File& made, const juce::String& error)
+            {
+                if (safe == nullptr)
+                    return;
+                safe->working ({});
+                safe->ready = made;
+                if (! made.existsAsFile() && error.isNotEmpty())
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Exportar"), error);
+            });
+            return;
+        }
+        else
+            file = std::exchange (ready, juce::File());
         if (! file.existsAsFile())
             return;
         dragging = true;
@@ -1756,9 +1794,22 @@ struct ExportMenu : juce::TextButton
                                                                     [safe = juce::Component::SafePointer<ExportMenu> (this)]
                                                                     { if (safe != nullptr) safe->dragging = false; });
     }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (busy == 0)
+            asked = false;
+        ready = juce::File();
+        juce::TextButton::mouseDown (e);
+    }
+    // What the button says while a sound is being made; empty: done.
+    void working (const juce::String& what)
+    {
+        busy += what.isNotEmpty() ? 1 : -1;
+        setButtonText (busy > 0 ? (what.isNotEmpty() ? what : getButtonText()) : P::u8 ("EXPORTAR \u25be"));
+    }
     void clicked() override
     {
-        if (dragging)
+        if (dragging || busy > 0)
             return;
         juce::PopupMenu menu;
         menu.addSectionHeader (P::u8 ("Lo que suena, con todo su proceso"));
@@ -1774,9 +1825,14 @@ struct ExportMenu : juce::TextButton
                 return;
             if (r == 1)
             {
-                juce::String error;
-                if (! safe->proc.resample (error))
-                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Remuestrear"), error);
+                safe->working (P::u8 ("REMUESTREANDO\u2026"));
+                safe->proc.resampleInBackground ([safe] (bool ok, const juce::String& error)
+                {
+                    if (safe != nullptr)
+                        safe->working ({});
+                    if (! ok)
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Remuestrear"), error);
+                });
             }
             else if (r == 2)
                 safe->askAudio();
@@ -1823,9 +1879,16 @@ struct ExportMenu : juce::TextButton
                                       return;
                                   withItsExtension (fc.getResult(), e, [safe, format, rate, bits] (juce::File target)
                                   {
-                                      juce::String error;
-                                      if (safe != nullptr && ! safe->proc.renderExport (target, format, rate, bits, error))
-                                          juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Guardar el audio"), error);
+                                      if (safe == nullptr)
+                                          return;
+                                      safe->working (P::u8 ("GUARDANDO\u2026"));
+                                      safe->proc.exportInBackground (target, format, rate, bits, [safe] (bool ok, const juce::String& error)
+                                      {
+                                          if (safe != nullptr)
+                                              safe->working ({});
+                                          if (! ok)
+                                              juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Guardar el audio"), error);
+                                      });
                                   });
                               });
     }
@@ -1833,7 +1896,10 @@ struct ExportMenu : juce::TextButton
     {
         const auto file = proc.writeSliceMidi();
         if (! file.existsAsFile())
+        {
+            sayNotSaved (P::u8 ("Guardar el clip MIDI"), file);
             return;
+        }
         chooser = std::make_unique<juce::FileChooser> (P::u8 ("Guardar el clip MIDI"),
                                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (file.getFileName()), "*.mid");
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -1841,11 +1907,13 @@ struct ExportMenu : juce::TextButton
                               {
                                   const auto target = fc.getResult();
                                   if (target != juce::File())
-                                      withItsExtension (target, "mid", [file] (juce::File to) { file.copyFileTo (to); });
+                                      withItsExtension (target, "mid", [file] (juce::File to) { if (! file.copyFileTo (to)) sayNotSaved (P::u8 ("Guardar el clip MIDI"), to); });
                               });
     }
     ReanimaProcessor& proc;
-    bool dragging = false;
+    bool dragging = false, asked = false;
+    int busy = 0;                       // sounds being made
+    juce::File ready;                   // the one to drag, once made
     std::unique_ptr<juce::FileChooser> chooser;
 };
 } // namespace
@@ -2191,7 +2259,26 @@ private:
         shown = source == 2 ? midiEstimate : source == 3 ? externalEstimate : sampleEstimate;
         fix.setEnabled (source != 0 && shown.root >= 0 && ! lastInUse.fromLive);
         fix.setButtonText (source == 2 ? "Fijar MIDI" : source == 3 ? "Fijar audio" : "Fijar");
-        repaint();
+        // drawn again only when something it says has changed (UI-18, 27-12-2026: five times a second, also with all still)
+        juce::String now;
+        now << lastInUse.root << "," << lastInUse.scale << "," << (int) lastInUse.fromLive << (int) lastInUse.doubtful << (int) lastInUse.liveWaiting
+            << (int) lastInUse.liveScaleOff << "," << source << (int) proc.hasSidechain() << "," << juce::roundToInt (proc.externalSeconds()) << (int) (proc.externalSeconds() < 1.0) << ",";
+        for (const auto* e : { &sampleEstimate, &midiEstimate, &externalEstimate })
+            now << e->root << (e->minor ? "m" : "M") << (int) e->fromName << "," << juce::roundToInt (e->confidence * 1000.0f) << ",";
+        const auto chord = [&now] (const KeyDetect::Chord& c) { now << c.root << "/" << c.kind << "/" << c.bass << ","; };
+        chord (playedChord);
+        chord (heardChord);
+        now << (int) chdOn << ",";
+        for (const int n : chdNotes)
+            now << n << ",";
+        now << ":";
+        for (const auto& c : progression)
+            chord (c);
+        if (now != seen)
+        {
+            seen = now;
+            repaint();
+        }
     }
     ReanimaProcessor& proc;
     juce::TextButton fix;
@@ -2201,6 +2288,7 @@ private:
     bool chdOn = false;
     std::vector<int> chdNotes;
     std::vector<KeyDetect::Chord> progression;
+    juce::String seen;          // what it said when it was last drawn
     juce::TextButton clearChords;
 };
 
@@ -3303,9 +3391,21 @@ private:
             shownText = text;
             pattern = StepFx::Pattern::fromString (text);
             syncSliders();
+            seenLast.clear();
         }
-        repaint();
+        // drawn again only when something of it has moved (UI-18, 27-12-2026: thirty times a second, also with all still)
+        std::vector<float> now { proc.paramValue (P::StepFxOn), proc.paramValue (P::StepFxX), proc.paramValue (P::StepFxY),
+                                 proc.engine.modShown[(size_t) P::DstXyX].load (std::memory_order_relaxed),
+                                 proc.engine.modShown[(size_t) P::DstXyY].load (std::memory_order_relaxed) };
+        for (int k = 0; k < StepFx::numLanes; ++k)
+            now.push_back ((float) proc.stepFxPlayer().shownStep[(size_t) k].load (std::memory_order_relaxed));
+        if (now != seenLast)
+        {
+            seenLast = std::move (now);
+            repaint();
+        }
     }
+    std::vector<float> seenLast;
 
     ReanimaProcessor& proc;
     StepFx::Pattern pattern;
@@ -3605,7 +3705,8 @@ private:
                               {
                                   const auto target = fc.getResult();
                                   if (target != juce::File())
-                                      target.withFileExtension ("reanimapat").replaceWithText (text);
+                                      if (const auto to = target.withFileExtension ("reanimapat"); ! to.replaceWithText (text))
+                                          sayNotSaved (P::u8 ("Guardar el patrón"), to);
                               });
     }
 
@@ -3620,7 +3721,14 @@ private:
                                   const auto file = fc.getResult();
                                   if (safe != nullptr && file.existsAsFile())
                                   {
-                                      safe->pattern = StepSeq::Pattern::fromString (file.loadFileAsString().trim());
+                                      const auto text = file.loadFileAsString().trim();
+                                      if (! StepSeq::Pattern::isPattern (text))
+                                      {
+                                          juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, P::u8 ("Cargar un patrón"),
+                                                                                  P::u8 ("«") + file.getFileName() + P::u8 ("» no es un patrón de Reanima, o está dañado. El que había se queda como estaba."));
+                                          return;
+                                      }
+                                      safe->pattern = StepSeq::Pattern::fromString (text);
                                       safe->commit();
                                   }
                               });
@@ -3641,9 +3749,18 @@ private:
         {
             shownText = text;
             pattern = StepSeq::Pattern::fromString (text);
+            seenLast.clear();
         }
-        repaint();
+        std::vector<float> now { proc.paramValue (P::ArpMode), proc.paramValue (P::ArpDensity) };       // (as StepFxGrid)
+        for (int lane = 0; lane < StepSeq::numLanes; ++lane)
+            now.push_back ((float) proc.seqPlayer().shownStep[(size_t) lane].load (std::memory_order_relaxed));
+        if (now != seenLast)
+        {
+            seenLast = std::move (now);
+            repaint();
+        }
     }
+    std::vector<float> seenLast;
 
     ReanimaProcessor& proc;
     StepSeq::Pattern pattern;
@@ -4233,6 +4350,7 @@ void ReanimaEditor::liveFrame (bool evenOffScreen)
 void ReanimaEditor::dragOperationStarted (const juce::DragAndDropTarget::SourceDetails& d)
 {
     ModDrag::dragging = ModDrag::sourceOf (d.description);
+    sourceDragged = ModDrag::dragging > 0;
     dragTab = -1;
     if (ModDrag::dragging > 0)
         repaintKnobs();
@@ -4241,6 +4359,7 @@ void ReanimaEditor::dragOperationStarted (const juce::DragAndDropTarget::SourceD
 void ReanimaEditor::dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&)
 {
     const bool was = ModDrag::dragging > 0;
+    sourceDragged = false;
     ModDrag::dragging = -1;
     if (was)
         repaintKnobs();
@@ -4266,15 +4385,17 @@ void ReanimaEditor::repaintKnobs()
 void ReanimaEditor::say (juce::Component& near, const juce::String& text)
 {
     if (bubble == nullptr)
-    {
         bubble = std::make_unique<juce::BubbleMessageComponent> (300);
-        content.addChildComponent (*bubble);
-    }
+    // over the interface shown (UI-01, 27-12-2026: it was on the hidden one's page, and nobody ever saw it)
+    auto& root = shownRoot();
+    if (bubble->getParentComponent() != &root)
+        root.addChildComponent (*bubble);
     juce::AttributedString message;
     message.append (text, Theme::font (13.0f), Theme::text);
     bubble->setColour (juce::BubbleComponent::backgroundColourId, Theme::panelTop);
     bubble->setColour (juce::BubbleComponent::outlineColourId, Theme::good);
-    bubble->showAt (content.getLocalArea (&near, near.getLocalBounds()), message, 2600, true, false);
+    bubble->toFront (false);
+    bubble->showAt (root.getLocalArea (&near, near.getLocalBounds()), message, 2600, true, false);
 }
 
 void ReanimaEditor::connectModulation (juce::Component& knob, int source, int param)
@@ -4339,6 +4460,8 @@ void ReanimaEditor::timerCallback()
         nueva->outputMeter().update (proc.takeMeterReading());
     else
         meter->update (proc.takeMeterReading());
+    if (themeShown != Theme::generation())      // day mode changed in another window: this one's texts and knobs follow (UI-12)
+        applyDayMode (Theme::isDayMode());
     updateDimmed();
     // a source held over a tab opens it (0.35 s), so it can be dropped on a knob of another page
     if (ModDrag::dragging > 0 && nuevaShown)       // the Nueva's tabs (16-12-2026)
@@ -4429,8 +4552,9 @@ void ReanimaEditor::timerCallback()
         auto& box = warpChoice->box;
         if (box.getItemText (P::WarpTones) != text)
         {
+            const int chosen = box.getSelectedId();         // (asked for after the change, with Tonos chosen: none. UI-25)
             box.changeItemText (P::WarpTones + 1, text);
-            box.setSelectedId (box.getSelectedId(), juce::dontSendNotification);
+            box.setSelectedId (chosen, juce::dontSendNotification);
         }
     }
 
@@ -4637,6 +4761,7 @@ void ReanimaEditor::applyDayMode (bool day)
 {
     if (day != Theme::isDayMode())
         Theme::setDayMode (day);
+    themeShown = Theme::generation();
     look.applyColours();
     recolourTree (*this);
     sendLookAndFeelChange();

@@ -33,6 +33,7 @@ void EditView::sampleChanged()
     const auto previous = sample;
     sample = proc.getSample();
     overview.clear();
+    extremes.clear();
     peak = sample != nullptr ? sample->peakLevel : 1.0f;
     if (sample == nullptr || previous == nullptr || previous->length != sample->length)
     {
@@ -127,7 +128,7 @@ EditView::Grid EditView::grid() const
         {
             const auto& c = gridChoices()[(size_t) choice - 1];
             gr.step = c.beats * gr.beat;
-            gr.name = c.name;
+            gr.name = P::u8 (c.name);
         }
         else
         {
@@ -138,7 +139,7 @@ EditView::Grid EditView::grid() const
                     && c.beats * gr.beat * pixelsPerSample >= minPixels && c.beats * gr.beat < gr.step)
                 {
                     gr.step = c.beats * gr.beat;
-                    gr.name = c.name;
+                    gr.name = P::u8 (c.name);
                 }
             gr.name = "Auto (" + gr.name + ")";
         }
@@ -405,6 +406,8 @@ juce::Rectangle<float> EditView::labelRect (int m) const
 
 int EditView::markerAt (const juce::MouseEvent& e) const
 {
+    // what a move before this one found lying together is over (UI-07: taking a fade's handle after it, INICIO moved)
+    const_cast<EditView*> (this)->tied.clear();
     if (sample == nullptr)
         return None;
     const auto p = e.position;
@@ -443,7 +446,6 @@ int EditView::markerAt (const juce::MouseEvent& e) const
     // The lines: the nearest within reach (before 30-11-2026 the first in a fixed order, so INICIO hid the loop's
     // start lying close to it); two on the same spot are both kept, and the first move decides (rightwards the later).
     auto* self = const_cast<EditView*> (this);
-    self->tied.clear();
     // The tabs of INICIO and FINAL are handles too (30-11-2026: in Live the line at the very left edge was hard to take,
     // and the tab is what one reaches for).
     if (edges)
@@ -604,20 +606,31 @@ void EditView::mouseDown (const juce::MouseEvent& e)
 // The parameters a marker moves, for the host's automation gestures: in LOOP, the Ventana's two (or the Cruce).
 void EditView::gesture (int m, bool starting)
 {
+    const auto each = [this] (bool begin)
+    {
+        for (const int id : held)
+            if (auto* param = proc.apvts.getParameter (P::defs()[(size_t) id].id))
+            {
+                if (begin)
+                    param->beginChangeGesture();
+                else
+                    param->endChangeGesture();
+            }
+    };
+    if (! starting)                 // those it began with, whatever the mode is now
+    {
+        each (false);
+        held.clear();
+        return;
+    }
     if (m < 0 || m >= Pan)
         return;
     static const int ids[] = { P::StartPos, P::EndPos, P::LoopStart, P::LoopEnd, P::FadeIn, P::FadeOut };
     std::vector<int> which { ids[m] };
     if (mode() == ModeLoop)
         which = m == Start || m == End ? std::vector<int> { P::LoopWinLen, P::LoopWinPos } : std::vector<int> { P::LoopXfade };
-    for (const int id : which)
-        if (auto* param = proc.apvts.getParameter (P::defs()[(size_t) id].id))
-        {
-            if (starting)
-                param->beginChangeGesture();
-            else
-                param->endChangeGesture();
-        }
+    held = which;
+    each (true);
 }
 
 void EditView::mouseDrag (const juce::MouseEvent& e)
@@ -761,21 +774,12 @@ void EditView::buildOverview()
     overviewFirst = first;
     overviewShown = shown;
 
-    const float* l = sample->audio.getReadPointer (0);
-    const float* r = sample->audio.getReadPointer (1);
     const double len = sample->length;
     for (int c = 0; c < columns; ++c)
     {
         const int i0 = std::max (0, (int) ((first + (double) c / columns * shown) * len));
         const int i1 = std::min (sample->length, std::max (i0 + 1, (int) ((first + (double) (c + 1) / columns * shown) * len)));
-        float mn = 0.0f, mx = 0.0f;
-        for (int i = i0; i < i1; ++i)
-        {
-            const float v = 0.5f * (l[i] + r[i]);
-            mn = std::min (mn, v);
-            mx = std::max (mx, v);
-        }
-        overview[(size_t) c] = { mn, mx };
+        overview[(size_t) c] = extremes.between (sample->audio, sample->length, std::min (i0, i1), i1);
     }
 }
 
@@ -1024,7 +1028,7 @@ void EditView::paint (juce::Graphics& g)
     if (snapsToGrid() && gr.step > 0.0)
         text << P::u8 ("   ·   imán: ") << gr.name << (gr.musical ? "" : P::u8 (" (sin tempo)"));
     if (shown < 1.0)
-        text << juce::String::formatted ("   ·   x%.1f", 1.0 / shown);
+        text << P::u8 ("   ·   x") + juce::String (1.0 / shown, 1);
     if (proc.isEdited())
         text << P::u8 ("   ·   editado (se guarda en el proyecto)");
     g.drawText (text, 12, 3, getWidth() - 24, 16, juce::Justification::centredLeft);
@@ -1073,7 +1077,7 @@ EditToolbar::EditToolbar (ReanimaProcessor& p, EditView& v) : proc (p), view (v)
     {
         juce::PopupMenu menu;
         const bool musical = view.grid().musical;
-        menu.addItem (1, "Auto (según el zoom)", true, view.gridChoice() == 0);
+        menu.addItem (1, P::u8 ("Auto (según el zoom)"), true, view.gridChoice() == 0);
         menu.addSeparator();
         const auto& choices = EditView::gridChoices();
         for (int i = 0; i < (int) choices.size(); ++i)

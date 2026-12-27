@@ -270,7 +270,7 @@ FxPage::FxPage (ReanimaProcessor& p) : proc (p), editor ({}, chainColour (0)), m
     {
         proc.rollInBackground (Dice::Effects);
     };
-    die.watch ([this] { return proc.isRolling (Dice::Effects); }, [this] { rebuildEditor(); });
+    die.watch ([this] { return proc.isRolling (Dice::Effects); }, [this] { rebuildEditor(); if (inlineMode) layoutInline(); });     // (its room too, UI-06)
 
     const auto busRouting = [&] (Section& bus, int send, int level, int toMain, juce::Colour colour)
     {

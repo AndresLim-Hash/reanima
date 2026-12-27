@@ -92,6 +92,7 @@ void WaveformView::refreshNoteInfo()
 void WaveformView::resized()
 {
     overview.clear();
+    extremes.clear();
     int x = 8 + leftInset;
     for (auto* b : { &zoomOut, &zoomIn, &zoomAll })
     {
@@ -415,6 +416,7 @@ void WaveformView::showSample (std::shared_ptr<const SampleData> data)
         frozenView = -1.0;
     }
     overview.clear();
+    extremes.clear();
     zoom = 1.0f;
     viewFirst = 0.0;
     samplePeak = sample != nullptr ? std::max (1.0e-6f, std::max (sample->audio.getMagnitude (0, 0, sample->length),
@@ -731,7 +733,10 @@ void WaveformView::setGesture (int handle, bool starting)
 
 void WaveformView::mouseMove (const juce::MouseEvent& e)
 {
+    const int slice = hoverSlice, hit = hoverHit;
     setHover (handleAt (e.position));
+    if (hoverSlice != slice || hoverHit != hit)
+        repaint();          // from one mark to the next one: the lit one is another (UI-23)
 }
 
 void WaveformView::mouseDown (const juce::MouseEvent& e)
@@ -900,6 +905,7 @@ void WaveformView::mouseUp (const juce::MouseEvent& e)
     dragging = -1;
     frozenView = -1.0;
     overview.clear();
+    extremes.clear();
     repaint();
 }
 
@@ -994,21 +1000,15 @@ void WaveformView::buildOverview (const SampleData& s, const Geometry& g)
     {
         const int i0 = std::max (0, (int) ((g.first + (double) c / columns * g.shown) * s.sampleRate));
         const int i1 = std::min (s.length, (int) ((g.first + (double) (c + 1) / columns * g.shown) * s.sampleRate));
-        float mn = 0.0f, mx = 0.0f;
-        for (int i = i0; i < i1; ++i)
-        {
-            const float v = 0.5f * (l[i] + r[i]);
-            mn = std::min (mn, v);
-            mx = std::max (mx, v);
-        }
+        auto [mn, mx] = i1 > i0 ? extremes.between (s.audio, s.length, i0, i1) : std::pair<float, float>();
 
         // Zoomed in further than one sample per column: the waveform itself, interpolated.
         if (i1 <= i0 && i0 < s.length)
         {
             const double at = (g.first + ((double) c + 0.5) / columns * g.shown) * s.sampleRate;
-            const int i = std::min (s.length - 2, (int) at);
+            const int i = std::max (0, std::min (s.length - 2, (int) at)), next = std::min (i + 1, s.length - 1);
             const float frac = (float) (at - i);
-            const float v = 0.5f * ((l[i] + frac * (l[i + 1] - l[i])) + (r[i] + frac * (r[i + 1] - r[i])));
+            const float v = 0.5f * ((l[i] + frac * (l[next] - l[i])) + (r[i] + frac * (r[next] - r[i])));
             mn = std::min (0.0f, v);
             mx = std::max (0.0f, v);
         }

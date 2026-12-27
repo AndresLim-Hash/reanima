@@ -1,5 +1,6 @@
 #pragma once
 
+#include "WavePeaks.h"
 #include "Displays.h"
 
 // The sample as a whole, for editing. Dragging over the waveform selects a part to cut, copy,
@@ -107,6 +108,8 @@ private:
 
     std::shared_ptr<const SampleData> sample;
     std::vector<std::pair<float, float>> overview;
+    WavePeaks extremes;
+    std::vector<int> held;                  // the parameters with a gesture of this view open
     double overviewFirst = -1.0, overviewShown = -1.0;
     float peak = 1.0f;
     double first = 0.0, shown = 1.0;        // the visible part of the file, as fractions

@@ -109,6 +109,7 @@ public:
     bool redo();
     bool canUndo() const noexcept { return historyPos > 0; }
     bool canRedo() const noexcept { return historyPos < (int) history.size(); }
+    void endOpenGestures();             // the window goes with a knob or a handle held: let go here
     void noteUserChange() noexcept;     // for changes made without a parameter gesture (a step of the history)
 
     // What the output did since the last call, for the meter.
@@ -124,6 +125,7 @@ public:
     void setKeyboardCalibration (const KeyboardCalibration::Settings& s) { keyboardCalibration = s; calibrationMaps.set (s); }
     const KeyboardCalibration::Settings& getKeyboardCalibration() const noexcept { return keyboardCalibration; }
     static KeyboardCalibration::Settings savedKeyboardCalibration();
+    static void calibrateAll (const KeyboardCalibration::Settings& s);      // every Reanima open in this program
     static inline bool loadKeyboardCalibration = true;      // tools that measure the plugin turn it off
     std::atomic<int> rawVelocity { -1 }, rawPressure { -1 }, rawNotes { 0 };
 
@@ -260,6 +262,11 @@ public:
     // EXPORTAR AUDIO: what the plug-in plays, rendered offline (format 0 WAV, 1 AIFF, 2 FLAC; bits 16/24/32).
     bool renderExport (const juce::File& out, int format, double rate, int bits, juce::String& error) const;
     bool renderSound (double rate, juce::AudioBuffer<float>& result, juce::String& error) const;
+    // The same without holding the window (EST-09, UI-22; 27-12-2026): the sound as it is now, made on a thread of its own; the
+    // answer comes on the message thread, unless the plugin has gone.
+    void exportInBackground (const juce::File& out, int format, double rate, int bits, std::function<void (bool, const juce::String&)> done);
+    void dragFileInBackground (std::function<void (const juce::File&, const juce::String&)> done);
+    void resampleInBackground (std::function<void (bool, const juce::String&)> done);
     static bool writeAudioFile (const juce::File& out, const juce::AudioBuffer<float>& audio, int format, double rate, int bits, juce::String& error);
     // EXPORTAR dragged to a track: a WAV of what plays (empty file: nothing to render)
     juce::File renderDragFile (juce::String& error) const;
@@ -615,6 +622,18 @@ private:
     Curve committedCurve {};
     Props committedProps;
     std::atomic<bool> touched { false };    // the user changed something since then
+    // What EXPORTAR needs of the instance, taken on the message thread: the render itself touches nothing of it.
+    struct SoundNow;
+    std::shared_ptr<const SoundNow> soundNow() const;
+    static bool renderSound (const SoundNow& now, double rate, juce::AudioBuffer<float>& result, juce::String& error, const std::atomic<bool>* giveUp = nullptr);
+    static juce::File writeDragFile (const SoundNow& now, juce::String& error, const std::atomic<bool>* giveUp = nullptr);
+    double exportRate() const;
+    bool takeResampled (std::shared_ptr<juce::AudioBuffer<float>> audio, double rate, juce::String& error);
+    JobPool exportPool { "Reanima exportar" };
+    std::shared_ptr<std::atomic<bool>> gone = std::make_shared<std::atomic<bool>> (false);       // for the answers still on their way
+    std::array<std::atomic<bool>, (size_t) P::Count> gestureOpen {};
+    std::atomic<bool> tellHost { false };       // something of the project that is not a parameter has changed (UI-08)
+    int tellHostTicks = 0;
     std::atomic<int> gestures { 0 };
     std::atomic<double> lastGesture { 0.0 };
     bool extendLast = false;
