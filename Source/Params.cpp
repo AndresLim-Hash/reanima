@@ -359,6 +359,34 @@ static juce::String hostName (int index)
     return name;
 }
 
+// The version hint of each parameter. An Audio Unit puts them in the order of these numbers, and some hosts write automation down by
+// that order: those of 1.0 (the first with an Audio Unit) keep theirs for ever, and one added after it takes a number larger than any
+// here (3, then 4...), so that it goes behind all of them (EST-25, 27-12-2026). `ReanimaEstres confirma COMP-01` watches over it,
+// and over the rest of what automation is made of: a control's range and curve, and the number and order of its options, do not
+// change after 1.0 either (a curve holds a place from 0 to 1, and with one more option the same place is another one): what needs
+// that is a new control.
+static int versionHint (int i) noexcept
+{
+    return i >= MechAdapt && i <= WarpMode ? 2 : 1;      // 2: added in 0.9
+}
+
+// A value as the host shows it (VAL-01, 27-12-2026: "1000.0000610"): four figures or so, and read back it is the same text. With its
+// unit where the format has no place of its own for it (CLAP).
+static juce::String hostText (float v, float step, const char* unit)
+{
+    int decimals = std::abs (v) >= 100.0f ? 1 : std::abs (v) >= 10.0f ? 2 : 3;
+    for (float s = step; s > 0.0f && decimals < 6 && std::abs (s * std::pow (10.0f, (float) decimals) - std::round (s * std::pow (10.0f, (float) decimals))) > 1.0e-3f;)
+        ++decimals;
+    auto text = juce::String ((double) v, decimals);
+    if (text.containsChar ('.'))
+        text = text.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+    if (text == "-0" || text.isEmpty())
+        text = "0";
+    if (*unit != 0 && juce::PluginHostType::getPluginLoadedAs() == juce::AudioProcessor::wrapperType_Undefined)
+        text << (*unit == '/' ? "" : " ") << u8 (unit);
+    return text;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -367,7 +395,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     {
         const auto& d = defs()[(size_t) i];
         jassert (d.id != nullptr);
-        const juce::ParameterID pid { d.id, i >= MechAdapt && i <= WarpMode ? 2 : 1 };      // 2: added in 0.9
+        const juce::ParameterID pid { d.id, versionHint (i) };
         const auto name = hostName (i);
 
         switch (d.kind)
@@ -402,7 +430,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
                 layout.add (std::make_unique<juce::AudioParameterFloat> (
                     pid, name, range, d.def,
-                    juce::AudioParameterFloatAttributes().withLabel (u8 (d.unit))));
+                    juce::AudioParameterFloatAttributes().withLabel (u8 (d.unit))
+                        .withStringFromValueFunction ([step = d.step, unit = d.unit] (float v, int) { return hostText (v, step, unit); })
+                        .withValueFromStringFunction ([] (const juce::String& t) { return t.replaceCharacter (',', '.').getFloatValue(); })));
                 break;
             }
         }

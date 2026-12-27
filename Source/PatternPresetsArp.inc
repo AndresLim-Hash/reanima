@@ -120,12 +120,12 @@ const char* movimientoArp = "Movimiento y variación";
 const char* complejosArp = "Complejos";
 { ArpBuilder b (complejosArp, "Cinco contra cuatro"); b.arp (Up, A16, 2).on ("xx.x.").notes ({ 0, 2, 0, 4 }).oct ({ 0, 0, 1 }).why ("Ritmo de 5, notas de 4 y octavas de 3."); add (b); }
 { ArpBuilder b (complejosArp, "Arpegio con giros"); b.arp (AsPlayed, A16, 2).notes ({ 0, 2, -1, 4, 0, 1 }).rat ({ 1, 1, 1, 2, 1, 1, 3, 1 }).why ("Adornos de la escala y redobles sobre el acorde."); add (b); }
-{ ArpBuilder b (complejosArp, "Siete contra cuatro"); b.arp (Up, A16, 2).notes ({ 0, 0, 2, 0, 0, 4, 0 }).on ("xxx.").why ("Siete notas sobre un ritmo de cuatro: la frase tarda siete compases en volver."); add (b); }
+{ ArpBuilder b (complejosArp, "Siete contra cuatro"); b.arp (Up, A16, 2).notes ({ 0, 0, 2, 0, 0, 4, 0 }).on ("xxx.").why ("Siete notas sobre un ritmo de cuatro: la frase tarda un compás y tres cuartos en volver."); add (b); }
 { ArpBuilder b (complejosArp, "Arpegio en cinco por cuatro"); b.arp (UpDown, A8, 2).on ("xxxxxxxxx.").vel ({ 120, 80, 80, 110, 80, 120, 80, 80, 110, 80 }).why ("Diez corcheas por frase en 3+2, el compás de «Take Five» de Dave Brubeck."); add (b); }
 
 const char* resoluciones = "Resoluciones";
 { ArpBuilder b (resoluciones, "Redondas");     b.arp (Up, A1, 1).gates ({ 1.0f }).why ("Una nota larga en cada compás: el acorde se despliega muy despacio."); add (b); }
-{ ArpBuilder b (resoluciones, "Negras con puntillo"); b.arp (Up, A4d, 2).why ("Negras con puntillo: tres notas cada dos compases y una cuarta."); add (b); }
+{ ArpBuilder b (resoluciones, "Negras con puntillo"); b.arp (Up, A4d, 2).why ("Negras con puntillo: ocho notas cada tres compases."); add (b); }
 { ArpBuilder b (resoluciones, "Tresillos de negra"); b.arp (UpDown, A4T, 2).why ("Tres notas cada blanca."); add (b); }
 { ArpBuilder b (resoluciones, "Corcheas con puntillo"); b.arp (Down, A8d, 2).why ("El ritmo de corchea con puntillo del delay de The Edge."); add (b); }
 { ArpBuilder b (resoluciones, "Fusas");        b.arp (UpDown, A32, 3).gates ({ 0.6f }).why ("Fusas por tres octavas."); add (b); }

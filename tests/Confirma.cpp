@@ -266,6 +266,22 @@ void fx (Rig& r, int slot, int type, const std::vector<std::pair<int, float>>& v
 }
 
 // The worst corner of the wave (second difference) in a stretch: a click stands far over what the sound itself has.
+// Each control as automation sees it: id|name|kind|least|most|step|value halfway|its options|version hint
+juce::String mandos()
+{
+    Rig r;
+    juce::String out;
+    for (int i = 0; i < P::Count; ++i)
+    {
+        const auto& d = P::defs()[(size_t) i];
+        auto* p = r.proc.apvts.getParameter (d.id);
+        const auto& range = p->getNormalisableRange();
+        out << d.id << "|" << (int) d.kind << "|" << juce::String (range.start, 4) << "|" << juce::String (range.end, 4) << "|" << juce::String (range.interval, 5) << "|"
+            << juce::String (range.convertFrom0to1 (0.5f), 3) << "|" << (d.kind == P::Def::Choice ? P::choicesOf (i).joinIntoString (",") : juce::String()) << "|" << p->getVersionHint() << "\n";
+    }
+    return out;
+}
+
 double corner (const Audio& a, double fromSeconds, double toSeconds, double rate)
 {
     const int from = std::max (1, (int) (fromSeconds * rate)), to = std::min (a.getNumSamples() - 1, (int) (toSeconds * rate));
@@ -2163,7 +2179,7 @@ const std::vector<Case>& cases()
               c.setActive (true);
               const bool done = c.waitUntilDone (20000);
               detail << (k == 0 ? "sano: " : "; danado: ") << (done ? "termina" : "no termina en 20 s");
-              for (const auto& l : c.libraries()) detail << ", " << l.name << " " << l.files << " archivos, estado " << (int) l.state;
+              for (const auto& l : c.libraries()) detail << ", " << l.name << " " << l.files << " archivos, " << l.analysed << " analizados, estado " << (int) l.state;
               good[k] = done && c.totalFiles() == 6;
           }
           check (good[0] && good[1], "EXP-10: un catalogo danado no deja sin catalogo a las demas bibliotecas", detail);
@@ -2247,7 +2263,9 @@ const std::vector<Case>& cases()
       } },
     { "EXP-13", []
       {
-          const auto lib = folder.getChildFile ("enlace"), inner = lib.getChildFile ("dentro");
+          // (a link needs a disk in NTFS: another folder may be given)
+          const auto other = juce::SystemStats::getEnvironmentVariable ("CARPETA_NTFS", {});
+          const auto lib = (other.isEmpty() ? folder : juce::File (other)).getChildFile ("enlace"), inner = lib.getChildFile ("dentro");
           inner.createDirectory();
           for (const char* n : { "kick", "sine", "saw" }) sound (n).copyFileTo (inner.getChildFile (juce::String (n) + ".wav"));
           const auto link = inner.getChildFile ("vuelta");
@@ -4531,6 +4549,28 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
                       ++n;
                   }
               }
+          // the effects' controls too, and the two that read as «on» in a control in Hz
+          for (const auto& one : Factory::presets())
+          {
+              for (const auto& e : one.fx)
+                  for (const auto& [which, value] : e.params)
+                  {
+                      const auto& spec = Fx::spec (e.type);
+                      if (which < 0 || which >= (int) spec.params.size()) { out << juce::String::fromUTF8 (one.name) << ": efecto " << e.type << " sin mando " << which << "; "; ++n; continue; }
+                      const auto& c = spec.params[(size_t) which];
+                      if (value < c.min - 1.0e-4f || value > c.max + 1.0e-4f)
+                      {
+                          out << juce::String::fromUTF8 (one.name) << ": efecto " << e.type << " mando " << which << " = " << juce::String (value, 2) << " (de " << juce::String (c.min, 2) << " a " << juce::String (c.max, 2) << "); ";
+                          ++n;
+                      }
+                  }
+              for (const auto& v : one.values)
+                  if (v.param == P::MonoBass && v.value > 0.0f && v.value < 20.0f)
+                  {
+                      out << juce::String::fromUTF8 (one.name) << ": Graves mono = " << juce::String (v.value, 1) << " Hz; ";
+                      ++n;
+                  }
+          }
           check (n == 0, "EST-19: los valores de los presets de fabrica caben en su mando", juce::String (n) + " fuera: " + out);
       } },
     { "EST-28", []
@@ -5140,16 +5180,43 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
               }
           check (loaded == 24, "MOT1-02B: cargar samples con el motor A no cierra el programa", juce::String (loaded));
       } },
-    { "EST-25", []
+    { "COMP-01", []
       {
-          // The version hints of the parameters, in order: the AU puts them in order by them, so that automation keeps its place
-          Rig r; std::map<int, int> hints; juce::String text; int last = -1;
-          for (int i = 0; i < P::Count; ++i)
+          // What automation is made of, against 1.0 (tests/Mandos_1_0.txt, written by «confirma MANDOS» with it): each control of then is there, with its
+          // range, its curve, its options in their order and its version hint; and one added since carries a hint larger than all of those (EST-25)
+          const auto lines = juce::StringArray::fromLines (mandos());
+          const auto then = juce::StringArray::fromLines (juce::File (__FILE__).getSiblingFile ("Mandos_1_0.txt").loadFileAsString());
+          std::map<juce::String, juce::String> now; for (const auto& l : lines) if (l.isNotEmpty()) now[l.upToFirstOccurrenceOf ("|", false, false)] = l;
+          juce::String moved; int count = 0, largest = 0, late = 0;
+          for (const auto& l : then)
           {
-              const int h = r.proc.apvts.getParameter (P::defs()[(size_t) i].id)->getVersionHint(); ++hints[h];
-              if (h != last) { text << (last < 0 ? "" : ", ") << "desde el " << i << " (" << P::defs()[(size_t) i].id << "): " << h; last = h; }
+              if (l.isEmpty()) continue;
+              ++count; largest = std::max (largest, l.fromLastOccurrenceOf ("|", false, false).getIntValue());
+              const auto id = l.upToFirstOccurrenceOf ("|", false, false); const auto it = now.find (id);
+              if (it == now.end()) moved << id << " ya no esta; "; else if (it->second != l) moved << "era " << l << " y es " << it->second << "; ";
+              if (it != now.end()) now.erase (it);
           }
-          check (hints[1] < 300 && hints.size() > 2, "EST-25: los mandos anadidos despues llevan un numero de version mayor", text + "; con 1, " + juce::String (hints[1]) + " de " + juce::String ((int) P::Count));
+          for (const auto& [id, l] : now) if (l.fromLastOccurrenceOf ("|", false, false).getIntValue() <= largest) { ++late; moved << id << " es nuevo y no lleva un numero mayor que " << largest << "; "; }
+          check (count > 400 && moved.isEmpty(), "COMP-01 y EST-25: los mandos de la 1.0 siguen como eran para la automatizacion, y los nuevos van detras", juce::String (count) + " mandos de la 1.0, " + juce::String ((int) now.size()) + " nuevos. " + moved);
+      } },
+    { "MANDOS", []
+      {
+          const auto file = folder.getChildFile ("Mandos.txt"); file.replaceWithText (mandos(), false, false, "\n");
+          std::printf ("MANDOS %s\n%s", file.getFullPathName().toRawUTF8(), mandos().toRawUTF8()); check (true, "MANDOS: escritos", "");
+      } },
+    { "VAL-01", []
+      {
+          // Every control's text read back gives the same text (what a CLAP host asks), short, over a hundred places of its travel and at its ends
+          Rig r; int bad = 0, longest = 0; juce::String text, sample;
+          for (auto* p : r.proc.getParameters())
+              for (int k = 0; k <= 100; ++k)
+              {
+                  const float v = (float) k / 100.0f; const auto one = p->getText (v, 128); const float back = p->getValueForText (one); const auto two = p->getText (back, 128);
+                  const float again = p->getValueForText (two); longest = std::max (longest, one.length());
+                  if (one != two || back != again) { if (++bad <= 6) text << p->getName (40) << ": " << one << " -> " << two << "; "; }
+              }
+          for (const int i : { (int) P::E2D, (int) P::FltFreq, (int) P::MstOutput, (int) P::GrainDensity }) sample << P::hostName (i) << " " << r.proc.apvts.getParameter (P::defs()[(size_t) i].id)->getText (0.5f, 128) << "; ";
+          check (bad == 0 && longest < 40, "VAL-01: el texto de cada mando, leido de vuelta, es el mismo", juce::String (bad) + " distintos; el mas largo " + juce::String (longest) + " letras; por ejemplo " + sample + text);
       } },
     { "MOT1-09", []
       {

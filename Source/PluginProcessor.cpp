@@ -480,7 +480,15 @@ std::unique_ptr<RubberRender> makeRubberRender (std::shared_ptr<const SampleData
            1.0 / tempo, pitch);
     rb.setExpectedInputDuration ((size_t) total);
     const float* in[2] = { inL.data(), inR.data() };
-    rb.study (in, (size_t) total, true);
+    // a piece at a time: with two minutes of sound this took seconds, and the plugin being taken out waited for it (AUD-17)
+    for (int pos = 0; pos < total; pos += 65536)
+    {
+        if (cancel != nullptr && cancel->load (std::memory_order_relaxed))
+            return {};
+        const int n = std::min (65536, total - pos);
+        const float* p[2] = { in[0] + pos, in[1] + pos };
+        rb.study (p, (size_t) n, pos + n >= total);
+    }
     const int outTotal = (int) std::lround (total / tempo);
     std::vector<float> outL ((size_t) outTotal + 16384, 0.0f), outR ((size_t) outTotal + 16384, 0.0f);
     int got = 0;
@@ -600,7 +608,7 @@ void ReanimaProcessor::updateSlices()
     const int by = (int) paramValue (P::SliceBy), division = (int) paramValue (P::SliceDivision);
     const float sensitivity = paramValue (P::SliceSensitivity);
     const double beats = loopBeatsNow();
-    const juce::String signature = juce::String::toHexString ((juce::pointer_sized_int) data.get()) + "|" + juce::String (by) + "|"
+    const juce::String signature = juce::String (samplesTaken) + "|" + juce::String (by) + "|"
                                  + juce::String (division) + "|" + juce::String (sensitivity, 3) + "|" + juce::String (beats, 4) + "|" + marks + "|" + orderText
                                  + "|" + editsText;
     if (signature == sliceSignature)
@@ -896,7 +904,7 @@ void ReanimaProcessor::serviceShots()
     else if (shotModeOn())
     {
         // what the copies are made from: the sample's audio, its cuts, Thru and Fundido (the order of the keys only maps them)
-        if (shotPrintOf != data.get())
+        if (shotPrintOf != samplesTaken)
         {
             // the audio by content: its length, rate and 4096 samples spread over it (both channels)
             const auto& buf = data->loopAudio.getNumSamples() >= data->length ? data->loopAudio : data->audio;
@@ -909,7 +917,7 @@ void ReanimaProcessor::serviceShots()
                     sum = sum * 31 + (juce::uint64) (juce::int64) std::lround (buf.getSample (c, i) * 1.0e6f);
             }
             shotPrint = juce::String (data->length) + "/" + juce::String (data->sampleRate) + "/" + juce::String (data->reversed ? 1 : 0) + "/" + juce::String ((juce::int64) sum);
-            shotPrintOf = data.get();
+            shotPrintOf = samplesTaken;
         }
         juce::String source;
         source << shotPrint << "|" << (paramValue (P::SliceThru) > 0.5f ? 1 : 0)
@@ -3619,6 +3627,7 @@ void ReanimaProcessor::install (std::shared_ptr<SampleData> data, bool applyDete
     {
         const juce::ScopedLock lock (rubberLock);       // (an offline render reads it in serviceRubber, on the audio thread)
         uiSample = data;
+        ++samplesTaken;
     }
 
     {
@@ -3645,6 +3654,7 @@ void ReanimaProcessor::install (std::shared_ptr<SampleData> data, bool applyDete
             setParam (P::TransientMs, data->transientMs);
         setParam (P::StartPos, data->length > 0 ? (float) (data->onset / data->length) : 0.0f);
     }
+    updateSlices();         // its own cuts from the first note, not when the timer next comes round (AUD-11, 27-12-2026)
 
     sendChangeMessage();
 }
@@ -4453,7 +4463,7 @@ juce::int64 checkOf (const juce::String& text) noexcept
 }
 }
 
-juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audio, double rate)
+juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audio, double rate, const std::atomic<bool>* giveUp)
 {
     float peak = 0.0f;
     for (int ch = 0; ch < audio.getNumChannels(); ++ch)
@@ -4486,6 +4496,8 @@ juce::String ReanimaProcessor::encodeAudio (const juce::AudioBuffer<float>& audi
         std::vector<const int*> pointers ((size_t) channels + 1, nullptr);
         for (int start = 0; start < scaled.getNumSamples(); start += chunk)
         {
+            if (giveUp != nullptr && giveUp->load (std::memory_order_relaxed))
+                return {};
             const int n = std::min (chunk, scaled.getNumSamples() - start);
             for (int c = 0; c < channels; ++c)
             {
@@ -4521,7 +4533,9 @@ void ReanimaProcessor::encodeInBackground()
     }
     loader.addJob ([this, audio = rawAudio, rate = rawRate]
     {
-        auto text = encodeAudio (*audio, rate);
+        auto text = encodeAudio (*audio, rate, &leaving);
+        if (leaving)
+            return;
         const juce::ScopedLock lock (savedLock);
         savedFor = audio;
         saved = std::move (text);

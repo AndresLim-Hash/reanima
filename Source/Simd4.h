@@ -23,7 +23,8 @@ struct Simd4
     Simd4 operator- (Simd4 o) const noexcept { return { _mm_sub_ps (v, o.v) }; }
     Simd4 operator* (Simd4 o) const noexcept { return { _mm_mul_ps (v, o.v) }; }
     Simd4 abs() const noexcept { return { _mm_andnot_ps (_mm_set1_ps (-0.0f), v) }; }
-    static Simd4 max (Simd4 a, Simd4 b) noexcept { return { _mm_max_ps (a.v, b.v) }; }
+    // (with something that is not a number in b, a stays: ANA-19. Of the two, the instruction gives back the second)
+    static Simd4 max (Simd4 a, Simd4 b) noexcept { return { _mm_max_ps (b.v, a.v) }; }
    #elif REANIMA_NEON
     float32x4_t v;
     static Simd4 zero() noexcept { return { vdupq_n_f32 (0.0f) }; }
@@ -34,7 +35,7 @@ struct Simd4
     Simd4 operator- (Simd4 o) const noexcept { return { vsubq_f32 (v, o.v) }; }
     Simd4 operator* (Simd4 o) const noexcept { return { vmulq_f32 (v, o.v) }; }
     Simd4 abs() const noexcept { return { vabsq_f32 (v) }; }
-    static Simd4 max (Simd4 a, Simd4 b) noexcept { return { vmaxq_f32 (a.v, b.v) }; }
+    static Simd4 max (Simd4 a, Simd4 b) noexcept { return { vmaxnmq_f32 (a.v, b.v) }; }     // (and here the number of the two)
    #else
     float v[4];
     static Simd4 zero() noexcept { return of (0.0f); }

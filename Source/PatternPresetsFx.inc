@@ -126,7 +126,7 @@ add (filtros, "Banda que se mueve", "Paso bajo y paso alto se mueven a la vez: u
 add (filtros, "Filtro en tresillos", "El paso bajo cae en tresillos de corchea.", fx ({ { LowPass, R8T, cuts ({ 8000, 2500, 700 }), 0.3f } }));
 add (filtros, "Filtro de filter house", "El filtro que abre y cierra un sample de disco durante compases, la firma del «Discovery» de Daft Punk y del French touch.",
      fx ({ { LowPass, R1, cuts ({ 400, 1200, 4000, 18000 }), 1.0f } }));
-add (filtros, "Filtro de disco", "Un paso bajo que se abre del todo en cada compás par, como el loop de «Lady» de Modjo.",
+add (filtros, "Filtro de disco", "Un paso bajo que se abre del todo en la segunda mitad de cada compás, como el loop de «Lady» de Modjo.",
      fx ({ { LowPass, R2, cuts ({ 900, 18000 }), 0.8f } }));
 add (filtros, "Wah de soul", "El wah de guitarra rítmica del soul de los 70 («Shaft» de Isaac Hayes): banda que sube y baja en semicorcheas.",
      fx ({ { LowPass, R16, cuts ({ 1200, 3500, 1600, 4200 }), 0.6f }, { HighPass, R16, cuts ({ 250, 700, 350, 900 }), 0.6f } }));
@@ -135,7 +135,7 @@ add (filtros, "Envelope de funk", "El filtro de envolvente del clavinet de Stevi
 add (filtros, "Acid largo", "Dos compases de corte de 303 que no se repiten, como en el acid techno de Hardfloor, limpio y sin saturar.",
      fx ({ { LowPass, R16, cuts ({ 500, 700, 3000, 500, 900, 600, 4500, 700, 500, 2500, 600, 800, 5000, 600, 1200, 3500,
                                    600, 500, 2000, 700, 500, 3800, 600, 900, 700, 2800, 500, 600, 6000, 700, 1500, 2500 }), 0.3f } }));
-add (filtros, "Barrido de big beat", "El barrido ancho de los Chemical Brothers: el filtro sube un compás entero y baja el siguiente.",
+add (filtros, "Barrido de big beat", "El barrido ancho de los Chemical Brothers: el filtro sube durante dos compases y baja en los dos siguientes.",
      fx ({ { LowPass, R8, [] { auto v = ramp (16, cut (300), cut (16000)); auto d = ramp (16, cut (16000), cut (300)); v.insert (v.end(), d.begin(), d.end()); return v; }(), 1.0f } }));
 add (filtros, "Filtro de Moroder", "El filtro que late en semicorcheas sobre el arpegio, como en el sonido de Giorgio Moroder.",
      fx ({ { LowPass, R16, cuts ({ 1500, 6000 }), 0.3f } }));

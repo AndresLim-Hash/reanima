@@ -464,7 +464,7 @@ private:
     std::weak_ptr<const juce::AudioBuffer<float>> demoAudio;        // the demo, while it is the sample loaded
     void installEdit (Audio audio, bool structural);
     bool envelopeIsDetected() const;
-    static juce::String encodeAudio (const juce::AudioBuffer<float>& audio, double rate);
+    static juce::String encodeAudio (const juce::AudioBuffer<float>& audio, double rate, const std::atomic<bool>* giveUp = nullptr);
     static bool decodeAudio (const juce::String& text, juce::AudioBuffer<float>& audio, double& rate);
     juce::String savedAudio (const Audio& audio, double rate);
     static bool isIntact (const juce::String& text);
@@ -790,7 +790,8 @@ private:
     std::shared_ptr<const SampleData> shotBridge;
     // The audio the copies come from, by content: changing engine analyses the sample again (another SampleData, the
     // same audio), and keying on the pointer threw every copy away for nothing (Live 13-12-2026).
-    const SampleData* shotPrintOf = nullptr;
+    int samplesTaken = 0;                       // one more with each sample put in: a new one may live where an old one did (AUD-19)
+    int shotPrintOf = -1;
     juce::String shotPrint;
     std::vector<std::shared_ptr<SampleData>> shots;
     std::vector<std::pair<std::shared_ptr<const SampleData>, unsigned>> shotsRetired;

@@ -238,7 +238,7 @@
 { ArpBuilder b ("UK garage y 2-step", "Stabs de órgano"); b.group ("Electrónica").arp (Chord, A16, 1).on ("..x..x.....x..x.").vel ({ 100, 100, 95, 100, 100, 95, 100, 100, 100, 100, 100, 95, 100, 100, 95, 100 }).gates ({ 0.25f }).swing (45)
     .why ("Acordes de órgano cortos que caen fuera del tiempo, siempre con swing. Tempo orientativo del género: 130–138 BPM, con swing (sigue el del proyecto)."); add (b); }
 { ArpBuilder b ("UK garage y 2-step", "Acorde adelantado"); b.group ("Electrónica").arp (Chord, A8, 1).on ("x....x..").vel ({ 95, 100, 100, 100, 100, 95, 100, 100 }).gates ({ 2.0f }).swing (45)
-    .why ("Un acorde largo en el 1 y otro que se adelanta al 3: el empujón del 2-step. Tempo orientativo del género: 130–138 BPM, con swing (sigue el del proyecto)."); add (b); }
+    .why ("Un acorde largo en el 1 y otro a contratiempo, justo después del 3: el empujón del 2-step. Tempo orientativo del género: 130–138 BPM, con swing (sigue el del proyecto)."); add (b); }
 { ArpBuilder b ("UK garage y 2-step", "Corte de voz con swing"); b.group ("Electrónica").seq (Forward, A16).on ("x.x...x.x.x.....").vel ({ 95, 100, 95, 100, 100, 100, 95, 100, 95, 100, 95, 100, 100, 100, 100, 100 }).notes ({ 0, 0, 2, 0, 0, 0, 4, 0, 2, 0, 0, 0, 0, 0, 0, 0 }).gates ({ 0.35f }).swing (45)
     .why ("Una frase troceada con swing, como las voces cortadas del garage. Tempo orientativo del género: 130–138 BPM, con swing (sigue el del proyecto)."); add (b); }
 { ArpBuilder b ("UK garage y 2-step", "Kick de 2-step"); b.group ("Electrónica").seq (Forward, A16).on ("x......x..x.....").vel ({ 120, 100, 100, 100, 100, 100, 100, 95, 100, 100, 120, 100, 100, 100, 100, 100 }).gates ({ 0.5f }).swing (45)
