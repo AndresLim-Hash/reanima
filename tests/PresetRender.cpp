@@ -385,7 +385,7 @@ int main (int argc, char* argv[])
                 for (const auto& kv : juce::StringArray::fromTokens (set, "|", ""))
                     if (auto* param = proc.apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false)))
                         param->setValueNotifyingHost (param->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
-            for (int k = 0; k < 600; ++k)
+            for (int k = 0; k < 30000; ++k)         // (12 s until 27-12-2026: with a busy computer it recorded an analysis half done)
             {
                 proc.serviceMessageThread();
                 if (! proc.isLoading())

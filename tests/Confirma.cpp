@@ -2593,6 +2593,53 @@ const std::vector<Case>& cases()
           check (fresh == "63.0" && same == "63.0" && old == "sin nota" && oldAgain == "sin nota", "TONO-01: un sample que crece tiene su nota, y el de un proyecto de antes se queda como estaba",
                  "nuevo " + fresh + ", guardado y abierto " + same + " (marca " + mark + "); de un proyecto de antes: " + old + ", y guardado otra vez " + oldAgain);
       } },
+    { "PICO-MANDOS", []
+      {
+          // M34's peak: every control at random each block, by the limiter: left to chance (0), always True Peak (1) or always Directo (2). With one, nothing goes over its ceiling.
+          // REANIMA_MODO=<0|1|2>, REANIMA_SEMILLAS=<first>-<last>
+          const auto env = [] (const char* n, const char* d) { return juce::SystemStats::getEnvironmentVariable (n, d); };
+          const int mode = env ("REANIMA_MODO", "1").getIntValue(); const auto seeds = juce::StringArray::fromTokens (env ("REANIMA_SEMILLAS", "77-78"), "-", "");
+          const auto file = folder.getChildFile ("pico_" + juce::String (mode) + "_" + seeds[0] + ".wav");
+          Audio t (2, 144000); for (int i = 0; i < 144000; ++i) for (int ch = 0; ch < 2; ++ch) t.setSample (ch, i, (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 130.8128 * i / 48000.0)));
+          juce::WavAudioFormat wav; if (auto w = writerFor (wav, file, 48000.0, 2, 24)) w->writeFromAudioSampleBuffer (t, 0, 144000);
+          juce::StringArray tops; double most = -200.0;
+          for (int seed = seeds[0].getIntValue(); seed <= seeds[1].getIntValue(); ++seed)
+          {
+              Rig r (48000.0, 128); r.proc.loadSampleNow (file); r.wait();
+              juce::Random rng (seed); double top = 0.0; juce::String at;
+              r.side = [&] (Audio&, juce::int64) { for (int p = 0; p < P::Count; ++p) { const float v = rng.nextFloat(); r.proc.apvts.getParameter (P::defs()[(size_t) p].id)->setValueNotifyingHost (v); } if (mode > 0) r.set (P::MstLimiter, (float) mode); };
+              for (int i = 0; i < 24; ++i)
+              {
+                  const auto a = r.run (0.25, { { 0.0, i % 2 == 0 ? on (1, 48 + i) : off (1, 47 + i) } });
+                  const double m = a.getMagnitude (0, a.getNumSamples());
+                  if (m > top) { top = m; at = "tramo " + juce::String (i) + ", voces " + juce::String (r.voices()); }
+                  if (i % 6 == 0) r.wait();
+              }
+              const double db = juce::Decibels::gainToDecibels (top, -200.0); most = std::max (most, db);
+              std::printf ("  PICO|modo %d|semilla %d|%.1f dBFS|%s\n", mode, seed, db, at.toRawUTF8()); std::fflush (stdout);
+          }
+          check (mode == 0 || most <= 0.1, "M34: con el limitador puesto, los mandos al azar no pasan del techo", "modo " + juce::String (mode) + ", el mas alto " + juce::String (most, 2) + " dBFS");
+      } },
+    { "LOOP-05", []
+      {
+          // A loop with its sides opposed, stretched: its level is the one of the same loop with its sides alike, in every quality
+          juce::String text; double worst = 0.0;
+          for (int algo = 0; algo < 4; ++algo)
+          {
+              double level[2] {};
+              for (int opposed = 0; opposed < 2; ++opposed)
+              {
+                  Audio t (2, 96000); for (int i = 0; i < 96000; ++i) { const float v = (float) (0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * i / 48000.0)); t.setSample (0, i, v); t.setSample (1, i, opposed ? -v : v); }
+                  const auto file = folder.getChildFile ("lados_" + juce::String (algo) + "_" + juce::String (opposed) + ".wav"); juce::WavAudioFormat wav; if (auto w = writerFor (wav, file, 48000.0, 2, 24)) w->writeFromAudioSampleBuffer (t, 0, 96000);
+                  Rig r; r.proc.setPlayHead (&r.tempo); r.proc.loadSampleNow (file); r.wait(); r.sustained();
+                  r.set (P::PlayMode, (float) P::PlayLoop); r.set (P::LoopAlgo, (float) algo); r.wait(); r.run (0.1, {});
+                  const auto a = r.run (2.0, { { 0.0, on (1, 67) } }); r.proc.setPlayHead (nullptr);
+                  level[opposed] = juce::Decibels::gainToDecibels ((double) a.getRMSLevel (0, 24000, 72000), -200.0);
+              }
+              text << (algo > 0 ? ", " : "") << algo << ": " << juce::String (level[0], 1) << " y " << juce::String (level[1], 1); worst = std::max (worst, std::abs (level[1] - level[0]));
+          }
+          check (worst < 1.0, "LOOP-05: un loop con los lados opuestos conserva su nivel", "calidad: lados iguales y opuestos, dB: " + text);
+      } },
     { "TONO-C", []
       {
           // The same sounds growing by 1 dB to their end, and falling by 1 dB: is it where the loudest moment falls that decides?
