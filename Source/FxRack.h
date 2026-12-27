@@ -70,6 +70,7 @@ struct Module
     // Gives a dry signal the same delay and phase the wet one picked up inside the module. path 0: the one the slot's Mix
     // blends; 1 and 2: what sounds in parallel with the bus the module is in (each has filters of its own).
     virtual void align (int /*path*/, float*, float*, int) {}
+    virtual void clearAlign (int /*path*/) {}       // that path starts to be fed after a while without it
     void alignDry (float* l, float* r, int n) { align (0, l, r, n); }
     virtual bool shifts (const float* /*norm*/) const { return false; }         // align does something, with these knobs
     virtual bool shiftsBus (const float* norm) const { return shifts (norm); }  // ... for the sounds in parallel with its bus too
@@ -132,6 +133,7 @@ private:
         std::array<std::atomic<Fx::Module*>, Fx::NumTypes> live {};
         std::vector<std::unique_ptr<Fx::Module>> owned;
         std::array<juce::dsp::LinkwitzRileyFilter<float>, 3> xover;   // splitters
+        std::array<std::array<juce::dsp::LinkwitzRileyFilter<float>, 2>, 2> xoverDry;      // the same turn of phase for what sounds in parallel
         std::array<float, P::fxParamsPerSlot> knobs {};     // what the effect is given: its knobs, on their way to the parameters
         std::array<float, 6> bands {};      // splitters: each band's gain and its part that is processed, at the end of the last piece
         float mix = 1.0f;           // value at the end of the last piece, to ramp from
@@ -146,8 +148,13 @@ private:
     bool moveKnobs (Slot& slot, int slotIndex, const ParamSnapshot& p, int n) noexcept;    // true: a knob is on its way
     void runModule (Slot& slot, int slotIndex, float* L, float* R, int n, const ParamSnapshot& p, double bpm, bool leaving, bool frozen);
     void runSplitter (Slot& slot, int slotIndex, float* L, float* R, int n, const ParamSnapshot& p, bool leaving, bool frozen);
-    float cutOf (const Slot& slot, int k) const noexcept;
+    float cutOf (int type, const float* knobs, int k) const noexcept;
     void wakeChain (int chain, const ParamSnapshot& p) noexcept;
+    using Aligned = std::array<int, P::fxMainSlots + 2 * P::fxBusSlots>;       // the effect in each slot whose turn of phase is followed (0: none)
+    bool shiftsBus (int slotIndex, int type) const noexcept;
+    bool turning (int bus, const ParamSnapshot& p, bool sounding);
+    void alignTo (int bus, int path, float* L, float* R, int n, bool wanted);
+    Aligned aligned {};
     void forgetChain (int chain, int as) noexcept;
 
     void processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot& p, double bpm);
@@ -174,6 +181,10 @@ private:
     static constexpr int busAsleep = 1 << 30;
     int busRest[2] { busAsleep, busAsleep };
     float busIn[2] { 0.0f, 0.0f };          // a bus that is left without effects fades out with the last one still in (FX-07)
+    // What sounds in parallel with a bus whose effects turn the phase goes through the same turn (FX-02, SON-05): 0 as it came, 1 turned.
+    float alignIn[2] { 0.0f, 0.0f }, alignNext[2] { 0.0f, 0.0f };
+    int alignFed[2][2] {};                  // samples its filters have been through, for the dry sound and for the other bus
+    bool freshRack = true;                  // nothing has gone through since the reset
     float busRoute[2] { -1.0f, -1.0f };     // 0: added after the main chain; 1: into it (-1: as set, at the next piece)
     bool busSlept[2] { false, false };
     bool slept = false;                     // nothing sounded: the knobs moved meanwhile are taken at once

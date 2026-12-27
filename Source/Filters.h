@@ -87,6 +87,9 @@ public:
         downInner.reset();
     }
 
+    static bool oversamples (int type, int circuit) noexcept { return circuit != P::Clean && type != P::Comb && type != P::Vowel && type != P::Harmonic; }
+    void setMixNow (float m) noexcept { mix = m; }
+
     void set (int newType, int slope, int newCircuit, float cutoff, float res, float driveDb, float newMorph, float newMix)
     {
         type = newType;
@@ -113,7 +116,7 @@ public:
         }
 
         fc = juce::jlimit (20.0f, (float) sampleRate * 0.45f, fc);
-        const int oversampling = circuit != P::Clean && type != P::Comb && type != P::Vowel && type != P::Harmonic ? (sampleRate < 60000.0 ? 4 : 2) : 1;
+        const int oversampling = oversamples (type, circuit) ? (sampleRate < 60000.0 ? 4 : 2) : 1;
         if (oversampling != factor)
         {
             factor = oversampling;

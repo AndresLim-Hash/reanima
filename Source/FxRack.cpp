@@ -530,8 +530,10 @@ public:
     }
 
     // The oversampling filters shift the phase, so the dry signal goes through the same ones.
-    bool shifts (const float*) const override { return true; }
+    // (not Downsample, which runs as it is: FX-09, 27-12-2026)
+    bool shifts (const float* norm) const override { return (int) value (Distortion, 0, norm) != 8; }
     double settleSeconds() const override { return 0.002; }
+    void clearAlign (int path) override { if (dryPath[(size_t) path]) dryPath[(size_t) path]->reset(); }
     void align (int path, float* L, float* R, int n) override
     {
         float* channels[] = { L, R };
@@ -967,12 +969,35 @@ public:
         allpass.prepare (spec);
         allpass.setType (juce::dsp::LinkwitzRileyFilterType::allpass);
         allpass.setCutoffFrequency (2500.0f);
+        for (auto& path : dryPath)
+            for (size_t k = 0; k < 2; ++k)
+            {
+                path[k].prepare (spec);
+                path[k].setType (juce::dsp::LinkwitzRileyFilterType::allpass);
+                path[k].setCutoffFrequency (k == 0 ? 88.0f : 2500.0f);
+            }
         reset();
     }
+
+    // Its three bands together are the sound with its phase turned: the dry it is blended with takes the same turn (FX-01,
+    // 27-12-2026: with Mix in the middle, whole bands were cancelled).
+    bool shifts (const float* norm) const override { return value (Compressor, 5, norm) > 0.5f; }
+    double settleSeconds() const override { return 0.02; }
+    void align (int path, float* L, float* R, int n) override
+    {
+        for (auto& x : dryPath[(size_t) path])
+            for (int i = 0; i < n; ++i)
+            {
+                L[i] = x.processSample (0, L[i]);
+                R[i] = x.processSample (1, R[i]);
+            }
+    }
+    void clearAlign (int path) override { for (auto& x : dryPath[(size_t) path]) x.reset(); }
 
     void reset() override
     {
         for (auto& x : xover) x.reset();
+        for (int path = 0; path < 3; ++path) clearAlign (path);
         allpass.reset();
         env.fill (-120.0f);
         jump();
@@ -1044,6 +1069,7 @@ private:
     double sampleRate = 48000.0;
     std::array<juce::dsp::LinkwitzRileyFilter<float>, 2> xover;
     juce::dsp::LinkwitzRileyFilter<float> allpass;
+    std::array<std::array<juce::dsp::LinkwitzRileyFilter<float>, 2>, 3> dryPath;
     std::array<float, 3> env {};
     Glide makeupNow;
 };
@@ -1229,19 +1255,51 @@ private:
 class FilterModule final : public Module
 {
 public:
-    void prepare (double sr, int) override { filter.prepare (sr); }
-    void reset() override { filter.reset(); }
+    void prepare (double sr, int) override
+    {
+        filter.prepare (sr);
+        for (auto& path : dryPath)
+            path.prepare (sr);
+    }
+    void reset() override { filter.reset(); for (auto& path : dryPath) path.reset(); }
+
+    // A circuit that saturates runs at a higher rate, and its filters turn the phase: Mix is blended in there, where the dry has
+    // the same turn (FX-09, 27-12-2026), and what sounds in parallel with its bus goes through the same filters, dry.
+    bool mixesItself (const float* norm) const override { return VoiceFilter::oversamples ((int) value (Filter, 0, norm), (int) value (Filter, 2, norm)); }
+    void setMix (float from, float to) override { mixFrom = from; mixTo = to; }
+    bool shifts (const float*) const override { return false; }
+    bool shiftsBus (const float* norm) const override { return mixesItself (norm); }
+    void align (int path, float* L, float* R, int n) override
+    {
+        auto& f = dryPath[(size_t) (path - 1)];
+        f.set (P::LP, 0, P::OSR, 20000.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        for (int i = 0; i < n; ++i)
+            f.process (L[i], R[i]);
+    }
+    void clearAlign (int path) override { dryPath[(size_t) (path - 1)].reset(); }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
         filter.set ((int) value (Filter, 0, norm), (int) value (Filter, 1, norm), (int) value (Filter, 2, norm),
                     value (Filter, 3, norm), value (Filter, 4, norm), value (Filter, 5, norm), value (Filter, 6, norm), 1.0f);
+        if (mixesItself (norm) && (mixFrom < 0.999f || mixTo < 0.999f))
+        {
+            const float step = (mixTo - mixFrom) / (float) n;
+            for (int i = 0; i < n; ++i)
+            {
+                filter.setMixNow (mixFrom + step * (float) (i + 1));
+                filter.process (L[i], R[i]);
+            }
+            return;
+        }
         for (int i = 0; i < n; ++i)
             filter.process (L[i], R[i]);
     }
 
 private:
     VoiceFilter filter;
+    std::array<VoiceFilter, 2> dryPath;
+    float mixFrom = 1.0f, mixTo = 1.0f;
 };
 
 //------------------------------------------------------------------------------
@@ -1325,12 +1383,32 @@ public:
     {
         const juce::dsp::ProcessSpec spec { sr, 1, 2 };
         xover.prepare (spec);
+        for (auto& x : dryPath)
+        {
+            x.prepare (spec);
+            x.setType (juce::dsp::LinkwitzRileyFilterType::allpass);
+        }
         monoStep = (float) (1.0 / (0.01 * sr));
         reset();
     }
 
-    void reset() override { xover.reset(); jump(); }
+    void reset() override { xover.reset(); for (auto& x : dryPath) x.reset(); jump(); }
     void jump() override { leftNow.fresh = rightNow.fresh = widthNow.fresh = true; monoMix = -1.0f; }
+
+    // Graves mono's crossover turns the phase: the dry takes the same turn (FX-02).
+    bool shifts (const float* norm) const override { return value (Utility, 3, norm) > 1.0f; }
+    double settleSeconds() const override { return 0.02; }
+    void align (int path, float* L, float* R, int n) override
+    {
+        auto& x = dryPath[(size_t) path];
+        x.setCutoffFrequency (cut);
+        for (int i = 0; i < n; ++i)
+        {
+            L[i] = x.processSample (0, L[i]);
+            R[i] = x.processSample (1, R[i]);
+        }
+    }
+    void clearAlign (int path) override { dryPath[(size_t) path].reset(); }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
@@ -1352,7 +1430,7 @@ public:
         {
             if (monoMix <= 0.0f)
                 xover.reset();
-            xover.setCutoffFrequency (monoBelow);
+            xover.setCutoffFrequency (cut = monoBelow);
         }
         leftNow.to (gL, n);
         rightNow.to (gR, n);
@@ -1388,6 +1466,8 @@ public:
 
 private:
     juce::dsp::LinkwitzRileyFilter<float> xover;
+    std::array<juce::dsp::LinkwitzRileyFilter<float>, 3> dryPath;
+    float cut = 100.0f;
     Glide leftNow, rightNow, widthNow;
     float monoMix = -1.0f, monoStep = 0.002f;       // -1: where it is set, at the next block
 };
@@ -1721,6 +1801,12 @@ void FxRack::prepare (double sr)
         for (auto& x : slot.xover)
             x.prepare (spec);
         slot.xover[2].setType (juce::dsp::LinkwitzRileyFilterType::allpass);
+        for (auto& path : slot.xoverDry)
+            for (auto& x : path)
+            {
+                x.prepare (spec);
+                x.setType (juce::dsp::LinkwitzRileyFilterType::allpass);
+            }
         for (auto& m : slot.owned)
             m->prepare (sr, rackBlock);
     }
@@ -1738,6 +1824,7 @@ void FxRack::reset()
             }
     for (int chain = 0; chain < 3; ++chain)
         forgetChain (chain, neverRan);
+    freshRack = true;
     silentSamples = 0;
     busRest[0] = busRest[1] = busAsleep;
 }
@@ -2000,10 +2087,10 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
 }
 
 // A splitter's crossover k, under Nyquist at any rate (FX-27).
-float FxRack::cutOf (const Slot& slot, int k) const noexcept
+float FxRack::cutOf (int type, const float* knobs, int k) const noexcept
 {
-    const float most = 0.45f * (float) sampleRate, first = std::min (Fx::value (slot.running, 0, slot.knobs.data()), most);
-    return k == 0 ? first : std::min (std::max (first * 1.2f, Fx::value (slot.running, 1, slot.knobs.data())), most);
+    const float most = 0.45f * (float) sampleRate, first = std::min (Fx::value (type, 0, knobs), most);
+    return k == 0 ? first : std::min (std::max (first * 1.2f, Fx::value (type, 1, knobs)), most);
 }
 
 // A splitter: what it leaves to be processed goes on in L and R; the rest joins the end of the chain (bypass).
@@ -2033,11 +2120,11 @@ void FxRack::runSplitter (Slot& slot, int s, float* L, float* R, int n, const Pa
     }
 
     if (! midSide)
-        slot.xover[0].setCutoffFrequency (cutOf (slot, 0));
+        slot.xover[0].setCutoffFrequency (cutOf (type, norm, 0));
     if (three)
     {
-        slot.xover[1].setCutoffFrequency (cutOf (slot, 1));
-        slot.xover[2].setCutoffFrequency (cutOf (slot, 1));
+        slot.xover[1].setCutoffFrequency (cutOf (type, norm, 1));
+        slot.xover[2].setCutoffFrequency (cutOf (type, norm, 1));
     }
 
     float* by[2] = { bypass.getWritePointer (0), bypass.getWritePointer (1) };
@@ -2197,6 +2284,7 @@ void FxRack::silenceModules() noexcept
 {
     for (int chain = 0; chain < 3; ++chain)
         forgetChain (chain, neverRan);
+    freshRack = true;
     silentSamples = 0;
     busRest[0] = busRest[1] = busAsleep;
     // The effects themselves: one per block from the next one on (08-12-2026). Clearing them all in this block (several
@@ -2216,6 +2304,104 @@ void FxRack::clearModules (bool all) noexcept
                     return;
             }
     clearPending = false;
+}
+
+bool FxRack::shiftsBus (int s, int type) const noexcept
+{
+    if (Fx::isSplitter (type))
+        return type != Fx::SplitMS;
+    const auto* module = type > Fx::Empty ? slots[(size_t) s].live[(size_t) type].load() : nullptr;
+    return module != nullptr && module->shiftsBus (slots[(size_t) s].knobs.data());
+}
+
+// The effects of a bus whose turn of phase is followed. When they change, the turn of the ones before goes out first.
+bool FxRack::turning (int bus, const ParamSnapshot& p, bool sounding)
+{
+    const int first = chainStart (bus + 1), last = first + chainSize (bus + 1);
+    bool same = true, any = false;
+    for (const bool adopt : { false, true })
+    {
+        if (adopt && (same || alignIn[bus] > 0.0f))
+            break;
+        for (int s = first; s < last; ++s)
+        {
+            const int type = slots[(size_t) s].running;
+            const int now = sounding && type > Fx::Empty && askedOf (s, p) == type && shiftsBus (s, type) ? type : 0;
+            any = any || now != 0;
+            same = same && now == aligned[(size_t) s];
+            if (adopt)
+                aligned[(size_t) s] = now;
+        }
+        if (adopt)
+        {
+            alignFed[bus][0] = alignFed[bus][1] = 0;
+            return any;
+        }
+    }
+    return same && any;
+}
+
+// What sounds in parallel with a bus, through the turn of phase its effects make (path 0: the dry sound, 1: the other bus):
+// without it, both together were a comb filter (FX-02 and SON-05, 27-12-2026). It comes in once those filters have filled.
+void FxRack::alignTo (int bus, int path, float* L, float* R, int n, bool wanted)
+{
+    const auto& types = aligned;
+    float in = alignIn[bus];
+    int& fed = alignFed[bus][path];
+    if (! wanted && in <= 0.0f)
+    {
+        fed = 0;
+        alignNext[bus] = 0.0f;
+        return;
+    }
+    const int first = chainStart (bus + 1), last = first + chainSize (bus + 1);
+    const bool warm = freshRack || in > 0.0f || fed >= (int) (0.02 * sampleRate);
+    if (fed == 0)
+        for (int s = first; s < last; ++s)
+        {
+            auto& slot = slots[(size_t) s];
+            if (Fx::isSplitter (types[(size_t) s]))
+                for (auto& x : slot.xoverDry[(size_t) path])
+                    x.reset();
+            else if (types[(size_t) s] > Fx::Empty)
+                slot.live[(size_t) types[(size_t) s]].load()->clearAlign (path + 1);
+        }
+    fed = std::min (1 << 24, fed + n);
+    float* l = scratch.getWritePointer (0);
+    float* r = scratch.getWritePointer (1);
+    std::copy (L, L + n, l);
+    std::copy (R, R + n, r);
+    for (int s = first; s < last; ++s)
+    {
+        const int type = types[(size_t) s];
+        auto& slot = slots[(size_t) s];
+        if (Fx::isSplitter (type))
+            for (int k = 0; k < (type == Fx::SplitLMH ? 2 : 1); ++k)
+            {
+                auto& x = slot.xoverDry[(size_t) path][(size_t) k];
+                x.setCutoffFrequency (cutOf (type, slot.knobs.data(), k));
+                for (int i = 0; i < n; ++i)
+                {
+                    l[i] = x.processSample (0, l[i]);
+                    r[i] = x.processSample (1, r[i]);
+                }
+            }
+        else if (type > Fx::Empty)
+            slot.live[(size_t) type].load()->align (path + 1, l, r, n);
+    }
+    const float step = freshRack ? 1.0f : (float) (1.0 / (inSeconds * sampleRate));
+    for (int i = 0; i < n; ++i)
+    {
+        if (! wanted)
+            in = std::max (0.0f, in - step);
+        else if (warm)
+            in = std::min (1.0f, in + step);
+        const float w = smooth (in);
+        L[i] = w <= 0.0f ? L[i] : w >= 1.0f ? l[i] : L[i] + (l[i] - L[i]) * w;
+        R[i] = w <= 0.0f ? R[i] : w >= 1.0f ? r[i] : R[i] + (r[i] - R[i]) * w;
+    }
+    if (path == 0)
+        alignNext[bus] = in;
 }
 
 // The knobs of what is in a chain, moved while nothing was sounding, at once where they are.
@@ -2251,10 +2437,11 @@ void FxRack::processRack (juce::AudioBuffer<float>& buffer, const ParamSnapshot&
                             (p[P::FxBus2Send] > 0.0f || busRest[1] < tail) && chainActive (2, p) };
     const int total = buffer.getNumSamples();
 
-    if (! mainOn && ! busOn[0] && ! busOn[1] && std::abs (p[P::FxMainLevel] - 1.0f) < 1.0e-6f && std::abs (mainLevel - 1.0f) < 1.0e-6f)
+    if (! mainOn && ! busOn[0] && ! busOn[1] && alignIn[0] <= 0.0f && alignIn[1] <= 0.0f && std::abs (p[P::FxMainLevel] - 1.0f) < 1.0e-6f && std::abs (mainLevel - 1.0f) < 1.0e-6f)
     {
         // The signal has gone through without effects: one put now comes in over some milliseconds (FX-06)
         forgetChain (0, Fx::Empty);
+        freshRack = false;
         return;
     }
 
@@ -2292,7 +2479,7 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
     const float sends[2] = { p[P::FxBus1Send], p[P::FxBus2Send] };
     const float levels[2] = { p[P::FxBus1Level], p[P::FxBus2Level] };
     const float inStep = (float) (1.0 / (inSeconds * sampleRate));
-    bool sounds[2] { false, false };
+    bool sounds[2] { false, false }, stay[2] { false, false };
 
     for (int b = 0; b < 2; ++b)
     {
@@ -2322,6 +2509,7 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
             busIn[b] = 1.0f;                // (its send comes in from 0)
         const bool closing = running && ! stays;
         sounds[b] = true;
+        stay[b] = ! closing;
 
         auto& bb = *busBuffers[b];
         for (int ch = 0; ch < 2; ++ch)
@@ -2362,6 +2550,19 @@ void FxRack::processBlock (float* L, float* R, int n, const ParamSnapshot& p, do
     ramp (L, n, mainLevel, p[P::FxMainLevel]);
     ramp (R, n, mainLevel, p[P::FxMainLevel]);
     mainLevel = p[P::FxMainLevel];
+
+    // ... and each bus's turn of phase for what sounds with it: the dry sound and the other bus
+    for (int b = 0; b < 2; ++b)
+    {
+        const bool wanted = turning (b, p, sounds[b] && stay[b]);
+        alignTo (b, 0, L, R, n, wanted);
+        if (sounds[1 - b])
+            alignTo (b, 1, busBuffers[1 - b]->getWritePointer (0), busBuffers[1 - b]->getWritePointer (1), n, wanted);
+        else
+            alignFed[b][1] = 0;
+        alignIn[b] = alignNext[b];
+    }
+    freshRack = false;
 
     // "→ Main" switched while it sounds: from one place to the other in some milliseconds
     const float toMain[2] = { p[P::FxBus1ToMain] > 0.5f ? 1.0f : 0.0f, p[P::FxBus2ToMain] > 0.5f ? 1.0f : 0.0f };
