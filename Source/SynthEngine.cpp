@@ -1767,7 +1767,9 @@ const GrainShapes& grainShapes()
 
 struct GranularCloud
 {
-    struct Grain { double pos = 0, step = 1; int age = 0, len = 1; float gainL = 1, gainR = 1; bool active = false; const float* window = nullptr; };
+    // norm: the level it was born with, for the size and the density of that moment (SON-08, 27-12-2026: with the level of now, the
+    // grains that were sounding jumped when Tamaño or Densidad moved)
+    struct Grain { double pos = 0, step = 1; int age = 0, len = 1; float gainL = 1, gainR = 1; bool active = false; const float* window = nullptr; float norm = 1; };
     std::array<Grain, 64> grains {};
     std::uint64_t live = 0;         // bit i set: grains[i] sounds (visited in slot order, the free ones skipped)
     double untilNext = 0.0;
@@ -1794,13 +1796,13 @@ struct GranularCloud
         reading = -1.0;
     }
 
-    void spawn (double pos, double step, int len, float pan, const float* window = nullptr, float level = 1.0f) noexcept
+    void spawn (double pos, double step, int len, float pan, const float* window, float level, float norm) noexcept
     {
         if (live == ~std::uint64_t (0))
             return;
         const int i = lowestBit (~live);        // the first free slot
         auto& g = grains[(size_t) i];
-        g = { pos, step, 0, len, 1.0f, 1.0f, true, window };
+        g = { pos, step, 0, len, 1.0f, 1.0f, true, window, norm };
         Dsp::panGains (pan, g.gainL, g.gainR);
         if (window != nullptr)
         {
@@ -1834,6 +1836,9 @@ struct GranularCloud
             if (reading < 0.0)
                 reading = centre;
         }
+        bool moved = false;         // some of the grains were born with another level
+        for (auto m = live; m != 0; m &= m - 1)
+            moved = moved || grains[(size_t) lowestBit (m)].norm != norm;
 
         for (int i = 0; i < num; ++i)
         {
@@ -1847,7 +1852,7 @@ struct GranularCloud
                 float level = 1.0f;
                 const float* window = c.shape != 0.0f ? grainShapes().window (c.shape, c.size, coherent ? interval : c.interval, c.rate, coherent, level) : nullptr;
                 spawn (backwards ? pos + grainStep * c.size : pos, backwards ? -grainStep : grainStep, c.size,
-                       c.width * (rng.nextFloat() * 2.0f - 1.0f), window, level);
+                       c.width * (rng.nextFloat() * 2.0f - 1.0f), window, level, norm);
                 untilNext += coherent || c.regular ? interval : interval * (0.75 + 0.5 * rng.nextDouble());
             }
             if (coherent)
@@ -1859,7 +1864,9 @@ struct GranularCloud
                 const int gi = lowestBit (m);
                 auto& g = grains[(size_t) gi];
                 const float x01 = (float) g.age / (float) g.len;
-                const float w = g.window == nullptr ? win.at (x01) : GrainShapes::at (g.window, x01);
+                float w = g.window == nullptr ? win.at (x01) : GrainShapes::at (g.window, x01);
+                if (moved)
+                    w *= g.norm / norm;
                 float xl, xr;
                 readBandLimited (a, b, g.pos, s.length, g.step, coefs, xl, xr);
                 l += w * g.gainL * xl;
