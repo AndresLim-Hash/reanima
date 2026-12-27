@@ -2271,6 +2271,7 @@ public:
         stretchMix = 0.0f;
         plainPos = 0.0;
         jumpFade = 1.0f;
+        transportNext = -1.0e18;
         loopTurned = loopOver = false;
         tailLength = tailAt = 0;
         playedAt = heard = 0;
@@ -5191,7 +5192,20 @@ private:
                 at += beats;
             // At the loop's own tempo the reading lands on a whole sample (at most 11 us early or late): the
             // file itself, not a fraction of a sample away from it.
-            const double exact = at / beats * length;
+            double exact = at / beats * length;
+            // At a tempo of its own (Warp or Tempo del host off, and the host at another one) it goes at its speed from there, and
+            // only a jump of the host moves it (LOOP-04, 27-12-2026): held to the host's beat it was put back 50 times a second,
+            // a buzz. Its place is the time since the host's beat 1.
+            const bool free = ! (warp && follow) && engine.bpm > 0.0 && std::abs (engine.bpm / loopBpm - 1.0) * length >= 1.0;
+            const double beatsPerSecond = engine.bpm / 60.0;
+            const bool goesOn = free && std::abs (engine.transportPpqNow - transportNext) < 0.004 * beatsPerSecond;
+            transportNext = free ? engine.transportPpqNow + num * beatsPerSecond / hostRate : -1.0e18;
+            if (free)
+            {
+                exact = std::fmod (engine.transportPpqNow / beatsPerSecond * s.sampleRate, (double) length);
+                if (exact < 0.0)
+                    exact += length;
+            }
             const double target = std::abs (tempo - 1.0) * length < 1.0 ? std::round (exact) : exact;
             const auto apart = [length, target] (double x) { double d = target - x; return std::abs (d - length * std::round (d / length)); };
             // The file read as it is counts only at the loop's own tempo (stretched, it is not used and does
@@ -5199,10 +5213,12 @@ private:
             const bool ownTempo = std::abs (tempo - 1.0) * length < 1.0;
             if (! ownTempo)
                 plainPos = loopTime;
-            if (std::max (apart (loopTime), ownTempo ? apart (plainPos) : 0.0) > 0.004 * s.sampleRate)
+            if (! goesOn && std::max (apart (loopTime), ownTempo ? apart (plainPos) : 0.0) > 0.004 * s.sampleRate)
             {
                 // the 3 ms that would have followed where it was: the file as it is, or what the stretch had ready; if it
                 // had less than that, the last ones played turned about the last (they go on with its slope: no corner)
+                // (and if it was still coming in from another jump, that fade goes on in them: MOT2-09)
+                const int oldLength = tailLength, oldAt = tailAt;
                 tailLength = std::min (heard, juce::jlimit (1, (int) maxTail, (int) (0.003 * hostRate)));
                 tailAt = 0;
                 const bool asIs = ownTempo && stretchMix <= 0.0f;
@@ -5219,6 +5235,12 @@ private:
                         const size_t at = (size_t) (stretcher->fifoStart + i) % stretcher->fifo[0].size();
                         l = stretcher->fifo[0][at];
                         r = stretcher->fifo[1][at];
+                    }
+                    if ((asIs || ready) && oldAt + i < oldLength)
+                    {
+                        const float x = (float) (oldAt + i + 1) / (float) oldLength, w = x * x * (3.0f - 2.0f * x);
+                        l = l * w + tailL[(size_t) (oldAt + i)] * (1.0f - w);
+                        r = r * w + tailR[(size_t) (oldAt + i)] * (1.0f - w);
                     }
                     tailL[(size_t) i] = l;
                     tailR[(size_t) i] = r;
@@ -6140,6 +6162,7 @@ private:
     static constexpr int maxTail = 640;                     // 3 ms at 192 kHz
     std::array<float, maxTail> tailL {}, tailR {};
     int tailLength = 0, tailAt = 0;
+    double transportNext = -1.0e18;                         // where the host will be if it does not jump (a loop at its own tempo)
     std::array<float, maxTail> playedL {}, playedR {};      // the last ones played, in a ring
     int playedAt = 0, heard = 0;
     double plainPos = 0.0;

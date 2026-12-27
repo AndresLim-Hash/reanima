@@ -171,6 +171,7 @@ const char* controlHelp (int index)
                                    "Complex Pro: conserva los formantes al transponer (voces); en bajos, mejor Complex.\n"
                                    "Rubber Band: más pegada en golpes y guitarras; tarda un segundo o dos en prepararse y mientras suena Complex.";
         case LoopPlay:      return "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. "
+                                   "Sin Warp o sin «Tempo del host», va a su propia velocidad. "
                                    "Apagado, suena mientras mantienes una tecla.\n"
                                    "LOOP Normal.";
         case LoopWinLen:    return "Ventana: toca sólo una parte del loop, de 1/32 a 4 compases, en bucle y a tempo. Completo: el loop entero. "
