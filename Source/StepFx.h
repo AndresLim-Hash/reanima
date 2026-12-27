@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HalfBand.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include <atomic>
@@ -127,8 +128,23 @@ private:
         void process (float& l, float& r, int mode) noexcept;
         void reset() noexcept { ic1[0] = ic1[1] = ic2[0] = ic2[1] = 0.0f; }
     };
+    // Distorsión and Excitador at a higher rate (four times; twice from 60 kHz up): what they add over half the rate does not
+    // fold back into the sound (FX-15, 27-12-2026). Its filters turn the phase a little, so the whole sound goes through.
+    struct Oversampled
+    {
+        HalfBand::StereoUp2x<10> upOuter;
+        HalfBand::StereoDown2x<10> downOuter;
+        HalfBand::StereoUp2x<6> upInner;
+        HalfBand::StereoDown2x<6> downInner;
+        bool four = true;
+        float in = 0.0f;            // 0: the sound as it came (the step at 0), 1: through here
+        void prepare (double rate);
+        void reset() noexcept;
+        template <class Shape> void process (float& l, float& r, Shape&& shape) noexcept;
+    };
     struct LaneState
     {
+        Oversampled over;
         // The effect that sounds: when the lane is given another one, it goes out first and the new one comes in from clean
         // (FX-14, 27-12-2026: what it had in its memory came back with it, whenever that was). -1: nothing since the reset.
         int running = -1;

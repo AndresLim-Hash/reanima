@@ -402,11 +402,55 @@ void Processor::Svf::process (float& l, float& r, int mode) noexcept
     }
 }
 
+void Processor::Oversampled::prepare (double sampleRate)
+{
+    four = sampleRate < 60000.0;
+    const auto outer = HalfBand::design (10, 0.0417), inner = HalfBand::design (6, 0.1);
+    upOuter.setCoefs (outer);
+    downOuter.setCoefs (outer);
+    upInner.setCoefs (inner);
+    downInner.setCoefs (inner);
+    reset();
+}
+
+void Processor::Oversampled::reset() noexcept
+{
+    upOuter.reset();
+    downOuter.reset();
+    upInner.reset();
+    downInner.reset();
+    in = 0.0f;
+}
+
+// shape (l, r): one sample of both sides at the higher rate, in place.
+template <class Shape>
+void Processor::Oversampled::process (float& l, float& r, Shape&& shape) noexcept
+{
+    alignas (16) float u[4];            // left's two samples, then right's
+    upOuter.process (l, r, u);
+    if (! four)
+    {
+        shape (u[0], u[2]);
+        shape (u[1], u[3]);
+    }
+    else
+        for (int j = 0; j < 2; ++j)
+        {
+            alignas (16) float w[4];
+            upInner.process (u[j], u[j + 2], w);
+            shape (w[0], w[2]);
+            shape (w[1], w[3]);
+            downInner.process (w[0], w[1], w[2], w[3], u[j], u[j + 2]);
+        }
+    downOuter.process (u[0], u[1], u[2], u[3], l, r);
+}
+
 void Processor::prepare (double sampleRate)
 {
     rate = sampleRate;
     for (auto& s : lanes)
     {
+        s.over.prepare (sampleRate);
         for (auto& d : s.delay)
             d.assign ((size_t) (delaySeconds * sampleRate) + 4, 0.0f);
         for (auto& d : s.pitch)
@@ -444,6 +488,7 @@ void Processor::clearLane (LaneState& s) noexcept
     s.ringPhase = s.modPhase = 0.0;
     s.holdPhase = 1.0;
     s.held[0] = s.held[1] = s.exLp[0] = s.exLp[1] = 0.0f;
+    s.over.reset();
     s.lastStep = -1;
     s.lastBeat = -1.0e9;
     s.tiedIn = false;
@@ -734,6 +779,26 @@ void Processor::process (float* L, float* R, int n, bool on, int start, const Cl
 
 void Processor::processLane (LaneState& s, int target, float* L, float* R, int n, const float* v) noexcept
 {
+    // Distorsión and Excitador: at the higher rate while the step is over 0, and the sound itself, bit for bit, at 0 (from one
+    // to the other in 5 ms).
+    const float overStep = (float) (1.0 / (inSeconds * rate));
+    const auto through = [&s, L, R, overStep] (int i, float amount, auto&& shape)
+    {
+        auto& o = s.over;
+        if (amount <= 0.0f && o.in <= 0.0f)
+            return;
+        if (o.in <= 0.0f)
+        {
+            o.reset();
+            s.exLp[0] = s.exLp[1] = 0.0f;
+        }
+        float l = L[i], r = R[i];
+        o.process (l, r, shape);
+        o.in = juce::jlimit (0.0f, 1.0f, o.in + (amount > 0.0f ? overStep : -overStep));
+        const float w = o.in * o.in * (3.0f - 2.0f * o.in);
+        L[i] = w >= 1.0f ? l : L[i] + (l - L[i]) * w;
+        R[i] = w >= 1.0f ? r : R[i] + (r - R[i]) * w;
+    };
     switch (target)
     {
         case LowPass:
@@ -795,11 +860,12 @@ void Processor::processLane (LaneState& s, int target, float* L, float* R, int n
             for (int i = 0; i < n; ++i)
             {
                 const float a = juce::jlimit (0.0f, 1.0f, v[i]);
-                if (a <= 0.0f)
-                    continue;
                 const float k = 1.0f + 15.0f * a, comp = 1.0f / std::sqrt (k);
-                L[i] += a * (std::tanh (k * L[i]) * comp - L[i]);
-                R[i] += a * (std::tanh (k * R[i]) * comp - R[i]);
+                through (i, a, [=] (float& l, float& r)
+                {
+                    l += a * (std::tanh (k * l) * comp - l);
+                    r += a * (std::tanh (k * r) * comp - r);
+                });
             }
             break;
         case DelaySend:
@@ -1005,18 +1071,20 @@ void Processor::processLane (LaneState& s, int target, float* L, float* R, int n
         {
             // the highs above 2.5 kHz through a soft clipper, added back (Excitador): new harmonics up top; 0 leaves
             // the signal as it is
-            const float c = 1.0f - std::exp (-2.0f * pi * 2500.0f / (float) rate);
+            const float c = 1.0f - std::exp (-2.0f * pi * 2500.0f / ((float) rate * (s.over.four ? 4.0f : 2.0f)));
             for (int i = 0; i < n; ++i)
             {
                 const float a = juce::jlimit (0.0f, 1.0f, v[i]);
-                float* io[] = { L + i, R + i };
-                for (int ch = 0; ch < 2; ++ch)
+                through (i, a, [&s, a, c] (float& l, float& r)
                 {
-                    const float x = *io[ch];
-                    s.exLp[ch] += (x - s.exLp[ch]) * c;
-                    if (a > 0.0f)
+                    float* io[] = { &l, &r };
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const float x = *io[ch];
+                        s.exLp[ch] += (x - s.exLp[ch]) * c;
                         *io[ch] = x + 0.5f * a * std::tanh (3.0f * (x - s.exLp[ch]));
-                }
+                    }
+                });
             }
             break;
         }
