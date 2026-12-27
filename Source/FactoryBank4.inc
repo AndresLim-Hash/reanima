@@ -154,7 +154,7 @@
           nullptr, "Reverb en los contratiempos" },
         { "Rumble de techno", "Club", "Tu sample como un golpe grave que se alarga en una reverb oscura sin agudos y bombea con el compás: el rumble del techno de Berlín.", "Techno, hard techno, bajos de rumble. Notas graves, el bombo aparte.",
           { { Engine, EngineRebuild }, { EnvMode, EnvSynth }, { AmpA, 1.0f }, { AmpD, 300.0f }, { AmpS, 0.0f }, { AmpR, 200.0f }, { FltOn, 1.0f }, { FltType, LP }, { FltFreq, 400.0f }, { FltRes, 0.3f }, { FltSlope, 1.0f }, { Transpose, -12.0f }, { MonoBass, 150.0f } },
-          {}, { { main1 + 0, Fx::Reverb, 0.4f, { { 0, 1.0f }, { 1, 0.9f }, { 2, 3.5f }, { 3, 10.0f }, { 6, 0.2f } } },
+          {}, { { main1 + 0, Fx::Reverb, 0.4f, { { 0, 1.0f }, { 1, 0.9f }, { 2, 3.5f }, { 3, 10.0f }, { 6, 1000.0f } } },
                 { main1 + 1, Fx::Filter, 1.0f, { { 0, 0.0f }, { 1, 1.0f }, { 2, 0.0f }, { 3, 300.0f }, { 4, 0.25f }, { 5, 0.0f } } },
                 { main1 + 2, Fx::Compressor, 1.0f, { { 0, -18.0f }, { 1, 3.0f }, { 2, 5.0f }, { 3, 100.0f }, { 4, 2.0f } } } },
           nullptr, "Bombeo de techno" },
