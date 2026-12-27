@@ -467,7 +467,10 @@ void prints (const juce::String& what, int first, int last, const juce::Array<ju
             for (int modern = what == "loop" ? 1 : 0; modern < 2; ++modern)
             {
                 const auto name = files[k].getFileNameWithoutExtension() + (modern == 1 ? "_nuevo" : "_clasico");
-                Bench b; b.set (P::NewEngines, (float) modern); b.proc.loadSampleNow (files[k]); b.wait();
+                Bench b;
+                // LOOP: what Rubber Band prepares behind comes in when it is ready, sooner or later; offline it is waited for (27-12-2026)
+                b.proc.setNonRealtime (juce::SystemStats::getEnvironmentVariable ("REANIMA_SINTIEMPO", "0") == "1");
+                b.set (P::NewEngines, (float) modern); b.proc.loadSampleNow (files[k]); b.wait();
                 b.set (P::NewEngines, (float) modern); b.set (P::Engine, (float) P::EngineReenvelope); settle (b);        // (all the engines' analysis)
                 if (what == "loop") { b.set (P::PlayMode, (float) P::PlayLoop); settle (b); }
                 for (int e = 0; e < 6; ++e)
