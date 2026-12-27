@@ -225,11 +225,9 @@ SampleBrowser::SampleBrowser (ReanimaProcessor& p) : proc (p)
     volumeSlider.setValue (juce::jlimit (0.0, 1.0, prefs().getDoubleValue ("browserPreviewVolume", defaultPosition)), juce::dontSendNotification);
     volumeSlider.setTooltip (u8 ("Volumen de la preescucha: lo fuerte que se oye cada archivo al seleccionarlo, de silencio a +6 dB "
                                  "(doble clic: -6 dB). Solo cambia la preescucha, no el sample cargado ni la salida de Reanima. Se recuerda en todos los proyectos."));
-    volumeSlider.onValueChange = [this]
-    {
-        proc.setPreviewVolumeDb (volumeDb (volumeSlider.getValue()));
-        prefs().setValue ("browserPreviewVolume", volumeSlider.getValue());
-    };
+    volumeSlider.onValueChange = [this] { proc.setPreviewVolumeDb (volumeDb (volumeSlider.getValue())); };
+    // written once per movement: each value put in the settings goes to the disk at once (SharedSettings)
+    volumeSlider.onDragEnd = [this] { prefs().setValue ("browserPreviewVolume", volumeSlider.getValue()); };
     proc.setPreviewVolumeDb (volumeDb (volumeSlider.getValue()));
     addAndMakeVisible (volumeSlider);
 
