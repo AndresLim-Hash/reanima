@@ -387,6 +387,25 @@ static juce::String hostText (float v, float step, const char* unit)
     return text;
 }
 
+// An option from its text. CLAP's wrapper reads the text one byte at a time, and one with an accent ("Armónicos") was not found: the
+// control went to its first option (VAL-01, 27-12-2026). Those bytes are put back together.
+static int optionFrom (const juce::StringArray& options, const juce::String& text)
+{
+    if (const int found = options.indexOf (text); found >= 0)
+        return found;
+    std::string bytes;
+    for (auto t = text.getCharPointer(); ! t.isEmpty();)
+    {
+        const auto c = t.getAndAdvance();
+        if (c > 255)
+            return 0;
+        bytes.push_back ((char) (unsigned char) c);
+    }
+    if (! juce::CharPointer_UTF8::isValidString (bytes.data(), (int) bytes.size()))
+        return 0;
+    return std::max (0, options.indexOf (juce::String::fromUTF8 (bytes.data(), (int) bytes.size())));
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -401,7 +420,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         switch (d.kind)
         {
             case Def::Choice:
-                layout.add (std::make_unique<juce::AudioParameterChoice> (pid, name, choicesOf (i), (int) d.def));
+                layout.add (std::make_unique<juce::AudioParameterChoice> (
+                    pid, name, choicesOf (i), (int) d.def,
+                    juce::AudioParameterChoiceAttributes().withValueFromStringFunction ([options = choicesOf (i)] (const juce::String& t) { return optionFrom (options, t); })));
                 break;
 
             case Def::Bool:
