@@ -6293,9 +6293,9 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
       } },
     { "EST-17", []
       {
-          const juce::XmlElement x ("prueba"); const auto one = folder.getChildFile ("uno.xml"), two = folder.getChildFile ("dos.xml"); const auto text = juce::String::fromUTF8 ("a\nb\xc3\xb1");
+          const juce::XmlElement x ("prueba"); const auto one = folder.getChildFile ("uno.xml"), two = folder.getChildFile ("dos.xml"); const auto words = juce::String::fromUTF8 ("a\nb\xc3\xb1");
           bool same = x.writeTo (one) && wholefile::replace (two, x) && one.hasIdenticalContentTo (two);
-          same = same && one.replaceWithText (text) && wholefile::replace (two, text) && one.hasIdenticalContentTo (two);
+          same = same && one.replaceWithText (words) && wholefile::replace (two, words) && one.hasIdenticalContentTo (two);
           check (same, "EST-17: los archivos salen iguales que antes, byte a byte", {});
           // An export to a disk that fills up (REANIMA_LLENO: a folder on a disk of some 300 KB; here nothing is done without it), its size going up by 1 KB:
           // is a cut file ever given as good, and is the one that was there kept?
