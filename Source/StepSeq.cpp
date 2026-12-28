@@ -263,33 +263,6 @@ void generate (Pattern& p, int lane, float density, juce::Random& rng)
     }
 }
 
-void SharedPattern::write (const Pattern& p) noexcept
-{
-    version.fetch_add (1, std::memory_order_acq_rel);       // odd: being written
-    std::atomic_thread_fence (std::memory_order_release);
-    data = p;
-    std::atomic_thread_fence (std::memory_order_release);
-    version.fetch_add (1, std::memory_order_acq_rel);
-}
-
-bool SharedPattern::read (Pattern& out) const noexcept
-{
-    for (int tries = 0; tries < 4; ++tries)
-    {
-        const unsigned before = version.load (std::memory_order_acquire);
-        if (before & 1u)
-            continue;
-        Pattern copy = data;
-        std::atomic_thread_fence (std::memory_order_acquire);
-        if (version.load (std::memory_order_acquire) == before)
-        {
-            out = copy;
-            return true;
-        }
-    }
-    return false;
-}
-
 double rateBeats (int choice) noexcept
 {
     static constexpr double beats[] = { 4.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0, 0.125 };

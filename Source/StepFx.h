@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SeqLocked.h"
 #include "HalfBand.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
@@ -79,15 +80,7 @@ void shift (Pattern& p, int laneIndex, int by) noexcept;   // turned one step (b
 void duplicate (Pattern& p, int laneIndex) noexcept;    // the steps twice, the length doubled (up to 64)
 
 // Written by the message thread, read by the audio thread (a seqlock, as StepSeq's).
-class SharedPattern
-{
-public:
-    void write (const Pattern& p) noexcept;
-    bool read (Pattern& out) const noexcept;
-private:
-    std::atomic<unsigned> version { 0 };
-    Pattern data;
-};
+using SharedPattern = SeqLocked<Pattern>;
 
 enum Start { Transport, EachNote, Free };
 

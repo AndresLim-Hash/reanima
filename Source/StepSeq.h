@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SeqLocked.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include <atomic>
@@ -46,15 +47,7 @@ bool stepSounds (const Pattern& p, int step, float density) noexcept;
 
 // The pattern, written by the message thread and read by the audio thread (a seqlock: the reader retries a
 // copy caught half-written, and keeps its last one if it keeps failing).
-class SharedPattern
-{
-public:
-    void write (const Pattern& p) noexcept;
-    bool read (Pattern& out) const noexcept;
-private:
-    std::atomic<unsigned> version { 0 };
-    Pattern data;
-};
+using SharedPattern = SeqLocked<Pattern>;
 
 struct Settings
 {

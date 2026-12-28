@@ -344,32 +344,6 @@ void duplicate (Pattern& p, int k) noexcept
 }
 
 //==============================================================================
-void SharedPattern::write (const Pattern& p) noexcept
-{
-    version.fetch_add (1, std::memory_order_acq_rel);       // odd: being written
-    std::atomic_thread_fence (std::memory_order_release);   // (as StepSeq's: FX-26)
-    data = p;
-    version.fetch_add (1, std::memory_order_release);
-}
-
-bool SharedPattern::read (Pattern& out) const noexcept
-{
-    for (int attempt = 0; attempt < 4; ++attempt)
-    {
-        const unsigned before = version.load (std::memory_order_acquire);
-        if (before & 1u)
-            continue;
-        Pattern copy = data;
-        std::atomic_thread_fence (std::memory_order_acquire);
-        if (version.load (std::memory_order_relaxed) == before)
-        {
-            out = copy;
-            return true;
-        }
-    }
-    return false;
-}
-
 //==============================================================================
 void Processor::Svf::set (float hz, float q, float sr) noexcept
 {
