@@ -1,0 +1,35 @@
+# V02 (28-12-2026): the VST3 of the corrected version on Windows through pluginval at level 10 with its window, 20 seeds.
+name: Ventana Windows
+
+on:
+  push:
+    branches: [auditoria-ventana]
+
+permissions:
+  contents: read
+
+jobs:
+  ventana:
+    runs-on: windows-2025
+    timeout-minutes: 300
+    defaults: { run: { shell: bash } }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release || exit /b 1
+          cmake --build b --target Reanima_VST3 || exit /b 1
+      - name: Validate
+        run: |
+          set +e; mkdir -p registros v; gh release download -R Tracktion/pluginval -p 'pluginval_Windows.zip' -D v && (cd v && unzip -q pluginval_Windows.zip)
+          P=$(find b -name Reanima.vst3 -type d | head -1); PV=$(find v -name pluginval.exe | head -1); "$PV" --version | tee registros/entorno.txt; bad=0
+          for s in $(seq 1 20); do
+            t=$(date +%s); timeout -k 30 1500 "$PV" --strictness-level 10 --random-seed $s --timeout-ms 900000 --verbose --validate "$P" > registros/pluginval_$s.txt 2>&1; x=$?
+            echo "semilla_$s salida=$x segundos=$(( $(date +%s) - t )) ventana=$(grep -ci editor registros/pluginval_$s.txt)" | tee -a registros/resumen.txt; [ $x = 0 ] || { bad=1; tail -5 registros/pluginval_$s.txt; }
+          done; exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: registros-ventana-windows, path: registros }
