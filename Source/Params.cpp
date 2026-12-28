@@ -368,6 +368,8 @@ static juce::String hostName (int index)
 // that is a new control.
 static int versionHint (int i) noexcept
 {
+    if (i == ChordSnap)
+        return 3;                                        // 3: added after 1.0
     return i >= MechAdapt && i <= WarpMode ? 2 : 1;      // 2: added in 0.9
 }
 
