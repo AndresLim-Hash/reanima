@@ -4551,6 +4551,13 @@ int main (int argc, char* argv[])
         return sweepNueva (proc);
     if (argc > 2 && juce::String (argv[2]) == "clip")
         return checkLiveClip (sampleFile, out);
+    if (argc > 2 && juce::String (argv[2]) == "cargas")     // what is loaded by the user, on its own
+    {
+        checkFreshSample (sampleFile, out);
+        checkDrop (sampleFile, out.getChildFile ("arrastre"));
+        checkLoopMode (out.getChildFile ("loop"));
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 2 && juce::String (argv[2]) == "historial")
         return sweepHistory (proc, out);
     if (argc > 2 && juce::String (argv[2]) == "fase2")
