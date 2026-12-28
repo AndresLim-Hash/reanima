@@ -5760,6 +5760,19 @@ void auditBrowser()
         names << s.name << " | ";
     check (found.size() == 3 && found[0].folder == splice && found[1].folder == place.getParentDirectory() && found[2].folder == lib,
            "Library.cfg: descargas de Splice (carpeta propia), Places existentes y User Library; sin rutas fijas", names);
+    {
+        // as Live writes it: the library is ProjectName inside ProjectPath, and Splice's downloads are in it
+        const auto real = dir.getChildFile ("real/User Library"), downloads = real.getChildFile ("Samples/Splice");
+        downloads.createDirectory();
+        const auto cfg2 = dir.getChildFile ("Library2.cfg");
+        cfg2.replaceWithText ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Ableton><ContentLibrary><UserLibrary><LibraryProject Id=\"0\"><ProjectLocation />"
+                              "<ProjectName Value=\"User Library\" /><ProjectPath Value=\"" + real.getParentDirectory().getFullPathName() + "\" /></LibraryProject></UserLibrary>"
+                              "<UserFolderInfoList /><SpliceDownloadFolderModeMember Value=\"UserLibrary\" /></ContentLibrary></Ableton>");
+        const auto two = SampleBrowser::liveSources (cfg2);
+        check (two.size() == 2 && two[0].folder == downloads && two[1].folder == real,
+               "Library.cfg: la User Library es la carpeta ProjectName dentro de ProjectPath, y las descargas de Splice están en ella",
+               two.empty() ? juce::String ("ninguna") : two[0].folder.getFullPathName());
+    }
     const auto mine = SampleBrowser::newestLiveLibraryCfg();
     if (mine.existsAsFile())
     {

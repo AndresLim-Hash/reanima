@@ -111,8 +111,17 @@ std::vector<SampleBrowser::Source> SampleBrowser::liveFolders (const juce::File&
     std::vector<Source> places;
     std::function<void (const juce::XmlElement&)> walk = [&] (const juce::XmlElement& e)
     {
-        if (e.hasTagName ("ProjectPath") && userLibrary == juce::File())
-            userLibrary = juce::File (e.getStringAttribute ("Value"));
+        if (e.hasTagName ("UserLibrary") && userLibrary == juce::File())
+        {
+            // the library is the folder ProjectName inside ProjectPath (28-12-2026: ProjectPath alone was taken, one folder too high,
+            // and Splice's downloads were looked for where they are not)
+            if (const auto* project = e.getChildByName ("LibraryProject"))
+            {
+                const auto value = [project] (const char* tag) { const auto* v = project->getChildByName (tag); return v != nullptr ? v->getStringAttribute ("Value") : juce::String(); };
+                if (const auto path = value ("ProjectPath"); path.isNotEmpty())
+                    userLibrary = value ("ProjectName").isNotEmpty() ? juce::File (path).getChildFile (value ("ProjectName")) : juce::File (path);
+            }
+        }
         else if (e.hasTagName ("SpliceDownloadFolderModeMember"))
             spliceMode = e.getStringAttribute ("Value");
         else if (e.hasTagName ("CustomSpliceDownloadPathMember"))

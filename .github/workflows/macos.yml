@@ -69,6 +69,11 @@ jobs:
           echo "usuario de la consola: $(stat -f%Su /dev/console)"
           ls -la "$HOME/Music/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect/REANIMA Link.amxd"
           ls -la "$HOME/Music/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect/MASTER LINK.amxd"
+          # the same with a library of the user's choosing, as Live writes it: the folder ProjectName inside ProjectPath
+          C="$HOME/Library/Preferences/Ableton/Live 12.9"; L="$HOME/Music/Otra/Mi Library"; mkdir -p "$C" "$L"
+          printf '<Ableton>\n<UserLibrary>\n<ProjectName Value="Mi Library" />\n<ProjectPath Value="%s" />\n</UserLibrary>\n</Ableton>\n' "$HOME/Music/Otra" > "$C/Library.cfg"
+          sudo sh mac_installer/scripts_link/postinstall && sudo sh mac_installer/scripts_master/postinstall
+          ls -la "$L/Presets/MIDI Effects/Max MIDI Effect/REANIMA Link.amxd" "$L/Presets/MIDI Effects/Max MIDI Effect/MASTER LINK.amxd" && echo "biblioteca elegida OK"
           ls -la /Applications/Blackpanda/Reanima/Manual/*.pdf
           # the standalone app (17-12-2026): installed, signed, universal, and it starts (killed after 8 s)
           codesign --verify --deep --strict /Applications/Blackpanda/Reanima/Reanima.app && echo "app firmada"
