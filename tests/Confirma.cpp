@@ -4,6 +4,7 @@
 
 #include "Params.h"
 #include "PluginProcessor.h"
+#include "WholeFile.h"
 #include "PluginEditor.h"
 #include "EditPage.h"
 #include "NuevaUi.h"
@@ -6292,6 +6293,10 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
       } },
     { "EST-17", []
       {
+          const juce::XmlElement x ("prueba"); const auto one = folder.getChildFile ("uno.xml"), two = folder.getChildFile ("dos.xml"); const auto text = juce::String::fromUTF8 ("a\nb\xc3\xb1");
+          bool same = x.writeTo (one) && wholefile::replace (two, x) && one.hasIdenticalContentTo (two);
+          same = same && one.replaceWithText (text) && wholefile::replace (two, text) && one.hasIdenticalContentTo (two);
+          check (same, "EST-17: los archivos salen iguales que antes, byte a byte", {});
           // An export to a disk that fills up (REANIMA_LLENO: a folder on a disk of some 300 KB; here nothing is done without it), its size going up by 1 KB:
           // is a cut file ever given as good, and is the one that was there kept?
           const auto small = juce::SystemStats::getEnvironmentVariable ("REANIMA_LLENO", {}); if (small.isEmpty()) { std::printf ("  (falta REANIMA_LLENO)\n"); return; }
@@ -6304,6 +6309,17 @@ check (lost[0] == 0 && lost[1] == 0, "TONO-C: la nota de un sonido no depende de
           }
           out.deleteFile();
           check (cut == 0 && good > 0 && refused > 0, "EST-17: exportar a un disco que se llena no da por bueno un archivo cortado", "disco de " + juce::String (room) + " bytes: bien " + juce::String (good) + ", rechazados " + juce::String (refused) + ", cortados y dados por buenos " + juce::String (cut) + ": " + text);
+          // and what is replaced whole (presets, tags, patterns, the catalogue): given as good only if it is, and otherwise what was there stays
+          const auto kept = juce::File (small).getChildFile ("guardado.txt"); const juce::String before ("lo que habia"); int fine = 0, no = 0, wrong = 0; juce::String which;
+          for (int k = 0; k < 40; ++k)
+          {
+              kept.deleteFile(); kept.replaceWithText (before);
+              const auto left = (int) kept.getBytesFreeOnVolume(); const int bytes = std::max (1, left - 20000 + k * 1000); juce::MemoryBlock m ((size_t) bytes); m.fillWith ((juce::uint8) (65 + k % 20));
+              const bool ok = wholefile::replace (kept, m.getData(), m.getSize()); juce::MemoryBlock now; kept.loadFileAsData (now);
+              if (ok ? now == m : now == juce::MemoryBlock (before.toRawUTF8(), before.getNumBytesAsUTF8())) ++(ok ? fine : no); else { ++wrong; which << bytes << (ok ? " dado por bueno; " : " rechazado, y no queda lo que habia; "); }
+          }
+          kept.deleteFile();
+          check (wrong == 0 && fine > 0 && no > 0, "EST-17: con el disco lleno, un guardado sale entero o deja lo que habia", "bien " + juce::String (fine) + ", rechazados " + juce::String (no) + ", mal " + juce::String (wrong) + ": " + which.substring (0, 300));
       } },
     { "MOT1-08", []
       {

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "WholeFile.h"
 #include <utility>
 #include <mutex>
 #include <tuple>
@@ -1353,21 +1354,10 @@ bool ReanimaProcessor::writeAudioFile (const juce::File& out, const juce::AudioB
         bits = std::min (bits, 24);
     // Written apart and put in its place once whole (22-12-2026): an export that fails leaves the file that was there.
     const juce::TemporaryFile temporary (out);
-    // The last of it, and the header, are written as the file is closed: a disk that fills up right there is told too (EST-17,
-    // 27-12-2026; the cut file was given as good, in place of the one that was there).
-    struct Watched final : juce::FileOutputStream
+    // The last of it, and the header, are written as the file is closed: a disk that fills up right there is told too (EST-17)
+    wholefile::Written written;
     {
-        Watched (const juce::File& f, bool& w) : juce::FileOutputStream (f), whole (w) {}
-        ~Watched() override
-        {
-            flush();
-            whole = getStatus().wasOk();
-        }
-        bool& whole;
-    };
-    bool whole = false;
-    {
-        auto file = std::make_unique<Watched> (temporary.getFile(), whole);
+        auto file = std::make_unique<wholefile::Stream> (temporary.getFile(), written);
         if (! file->openedOk())
         {
             error = P::u8 ("No se puede escribir el archivo.");
@@ -1389,7 +1379,7 @@ bool ReanimaProcessor::writeAudioFile (const juce::File& out, const juce::AudioB
             return false;
         }
     }
-    if (! whole)
+    if (! written.all (temporary.getFile()))
     {
         error = P::u8 ("No se pudo escribir el archivo entero (¿disco lleno?).");
         return false;
@@ -5084,7 +5074,7 @@ bool ReanimaProcessor::savePreset (const juce::String& name, bool withSample)
         out.setAttribute (xml->getAttributeName (a), xml->getAttributeValue (a));
     for (auto* child : xml->getChildIterator())
         out.addChildElement (new juce::XmlElement (*child));
-    saved = out.writeTo (folder.getChildFile (clean + presetExtension));
+    saved = wholefile::replace (folder.getChildFile (clean + presetExtension), out);
     return saved;
 }
 

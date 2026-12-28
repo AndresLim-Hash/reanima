@@ -1,4 +1,5 @@
 #include "SampleTags.h"
+#include "WholeFile.h"
 #include "SampleLibrary.h"
 #include <set>
 
@@ -376,9 +377,7 @@ void UserTags::save() const
         f->setAttribute ("remove", remove.joinIntoString (","));
     }
     file.getParentDirectory().createDirectory();
-    juce::TemporaryFile temp (file);
-    if (root.writeTo (temp.getFile()))
-        temp.overwriteTargetFileWithTemporary();
+    wholefile::replace (file, root);
 }
 
 Set UserTags::apply (const Catalog::Entry& e, Set s) const

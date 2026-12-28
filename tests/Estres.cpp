@@ -32,6 +32,8 @@
 #endif
 
 void check (bool ok, const juce::String& what, const juce::String& detail);
+std::array<long, 4> programResources();       // Noche.cpp
+double memoryMB();
 void confirm (const juce::String& which, const juce::File& sounds);     // Confirma.cpp
 void combinations (const juce::File& table, int first, int rows, const juce::File& folder);     // Combina.cpp
 void combinationsOfRest (const juce::File& table, int first, int rows, const juce::File& folder);     // Combina2.cpp
@@ -393,13 +395,32 @@ int threads (double seconds, juce::int64 seed, int howMany)
     const int sizes[] = { 32, 64, 128, 256, 512, 1024 };
     std::array<int, 14> done {};
     long badBefore = 0, blocks = 0, silencedBefore = 0;
+    // REANIMA_VENTANA: 1, the windows on the screen; «fuera», beside it (a trial). In a long run, a line each minute and the memory at its end
+    // against the one of its second hour (N04, 28-12-2026)
+    const auto onScreen = juce::SystemStats::getEnvironmentVariable ("REANIMA_VENTANA", {});
+    int shown = 0, minute = 0;
+    std::array<double, 14> slowest {};
+    std::vector<double> memory;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     while ((juce::Time::getMillisecondCounterHiRes() - t0) * 0.001 < seconds)
     {
+        if ((juce::Time::getMillisecondCounterHiRes() - t0) >= 60000.0 * (minute + 1))
+        {
+            ++minute;
+            const auto r = programResources();
+            memory.push_back (memoryMB());
+            int open = 0; long bad = badBefore, silenced = silencedBefore;
+            for (auto& i : all) { open += i->editor != nullptr ? 1 : 0; bad += i->watch.bad.load(); silenced += (long) i->proc.nonFiniteBlocks.load(); }
+            std::printf ("%d|%s|%.0f MB|asas %ld|hilos %ld|dibujo %ld|ventanas %ld|abiertas %d, enseñadas %d|malos %ld|silenciados %ld\n", minute,
+                         juce::Time::getCurrentTime().toString (false, true).toRawUTF8(), memory.back(), r[0], r[1], r[2], r[3], open, shown, bad, silenced);
+            std::fflush (stdout);
+            if (memory.back() > 16000.0) break;
+        }
         auto& x = *all[(size_t) rng.nextInt ((int) all.size())];
         auto& proc = x.proc;
         const int op = rng.nextInt ((int) done.size());
         ++done[(size_t) op];
+        const auto began = juce::Time::getMillisecondCounterHiRes();
         switch (op)
         {
             case 0: case 1: for (int k = 0; k < 10; ++k) randomParameter (proc, rng); break;
@@ -418,7 +439,16 @@ int threads (double seconds, juce::int64 seed, int howMany)
             case 7: proc.loadSample (folder.files[(size_t) rng.nextInt ((int) folder.files.size())]); break;
             case 8:
                 if (x.editor == nullptr)
+                {
                     x.editor.reset (proc.createEditorAndMakeActive());
+                    if (onScreen.isNotEmpty() && x.editor != nullptr)       // really painted; it never takes the keyboard
+                    {
+                        x.editor->setTopLeftPosition (onScreen == "fuera" ? -6000 : rng.nextInt (600), rng.nextInt (200));
+                        x.editor->addToDesktop (juce::ComponentPeer::windowIgnoresKeyPresses);
+                        x.editor->setVisible (true);
+                        ++shown;
+                    }
+                }
                 else if (rng.nextBool())
                     x.editor->setSize (900 + rng.nextInt (900), 560 + rng.nextInt (500));
                 else
@@ -468,7 +498,15 @@ int threads (double seconds, juce::int64 seed, int howMany)
                 proc.noteUserChange();
                 break;
         }
+        const double did = juce::Time::getMillisecondCounterHiRes() - began;
         pump (1 + rng.nextInt (25));
+        const double after = juce::Time::getMillisecondCounterHiRes() - began - did;
+        slowest[(size_t) op] = std::max (slowest[(size_t) op], did);
+        if (onScreen.isNotEmpty() && (did > 1000.0 || after > 1000.0))
+        {
+            std::printf ("LENTA: operacion %d, %.0f ms; la ventana despues, %.0f ms\n", op, did, after);
+            std::fflush (stdout);
+        }
     }
     long bad = badBefore, silenced = silencedBefore;
     float loudest = 0.0f;
@@ -479,6 +517,21 @@ int threads (double seconds, juce::int64 seed, int howMany)
         silenced += (long) x->proc.nonFiniteBlocks.load();
         loudest = std::max (loudest, x->watch.loudest.load());
     }
+    if (onScreen.isNotEmpty())
+    {
+        std::printf ("lo mas de cada operacion, ms:");
+        for (const double m : slowest) std::printf (" %.0f", m);
+        std::printf ("\n");
+    }
+    if (minute >= 180)
+    {
+        // the middle value of an hour: what is open changes from one minute to the next
+        const auto middle = [&] (int from) { std::vector<double> v (memory.begin() + from, memory.begin() + from + 60); std::sort (v.begin(), v.end()); return v[30]; };
+        const double early = middle (60), late = middle (minute - 60);
+        check (late - early < 300.0 && memory.back() <= 16000.0, "hilos: la memoria no crece", "segunda hora " + juce::String (juce::roundToInt (early)) + " MB, ultima " + juce::String (juce::roundToInt (late)) + " MB");
+    }
+    else if (minute > 0 && memory.back() > 16000.0)
+        check (false, "hilos: la memoria no crece", "parada a " + juce::String (juce::roundToInt (memory.back())) + " MB");
     all.clear();
     juce::String ops;
     for (const int d : done)

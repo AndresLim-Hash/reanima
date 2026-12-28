@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "WholeFile.h"
 #include "SharedSettings.h"
 #include "HostWindow.h"
 #include "SampleBrowser.h"
@@ -3714,7 +3715,7 @@ private:
                               {
                                   const auto target = fc.getResult();
                                   if (target != juce::File())
-                                      if (const auto to = target.withFileExtension ("reanimapat"); ! to.replaceWithText (text))
+                                      if (const auto to = target.withFileExtension ("reanimapat"); ! wholefile::replace (to, text))
                                           sayNotSaved (P::u8 ("Guardar el patrón"), to);
                               });
     }

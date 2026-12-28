@@ -1,4 +1,5 @@
 #include "SampleLibrary.h"
+#include "WholeFile.h"
 #include "SampleAnalysis.h"
 #include "KeyDetect.h"
 #include <set>
@@ -1696,9 +1697,7 @@ void Catalogue::save (int index)
     for (const auto& e : copy)
         writeEntry (o, e);
     file.getParentDirectory().createDirectory();
-    juce::TemporaryFile temp (file);
-    if (temp.getFile().replaceWithData (o.getData(), o.getDataSize()))
-        temp.overwriteTargetFileWithTemporary();
+    wholefile::replace (file, o);
 }
 
 void Catalogue::load (int index)
