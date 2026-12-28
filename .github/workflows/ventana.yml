@@ -22,10 +22,18 @@ jobs:
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release || exit /b 1
           cmake --build b --target Reanima_VST3 || exit /b 1
+      - name: Validator
+        shell: pwsh
+        run: |
+          gh release view -R Tracktion/pluginval --json tagName,assets -q '.tagName, .assets[].name'
+          New-Item -ItemType Directory v | Out-Null
+          gh release download -R Tracktion/pluginval -p '*indows*.zip' -D v; Get-ChildItem v
+          Get-ChildItem v -Filter *.zip | ForEach-Object { Expand-Archive $_.FullName v -Force }
+          Get-ChildItem v -Recurse; if (-not (Get-ChildItem v -Recurse -Filter pluginval.exe)) { throw 'sin pluginval' }
       - name: Validate
         run: |
-          set +e; mkdir -p registros v; gh release download -R Tracktion/pluginval -p 'pluginval_Windows.zip' -D v && (cd v && unzip -q pluginval_Windows.zip)
-          P=$(find b -name Reanima.vst3 -type d | head -1); PV=$(find v -name pluginval.exe | head -1); "$PV" --version | tee registros/entorno.txt; bad=0
+          set +e; mkdir -p registros
+          P=$(find b -name Reanima.vst3 -type d | head -1); PV=$(find v -name pluginval.exe | head -1); [ -n "$PV" ] && [ -n "$P" ] || { echo "FALTA: $PV / $P"; exit 1; }; "$PV" --version | tee registros/entorno.txt; bad=0
           for s in $(seq 1 20); do
             t=$(date +%s); timeout -k 30 1500 "$PV" --strictness-level 10 --random-seed $s --timeout-ms 900000 --verbose --validate "$P" > registros/pluginval_$s.txt 2>&1; x=$?
             echo "semilla_$s salida=$x segundos=$(( $(date +%s) - t )) ventana=$(grep -ci editor registros/pluginval_$s.txt)" | tee -a registros/resumen.txt; [ $x = 0 ] || { bad=1; tail -5 registros/pluginval_$s.txt; }
