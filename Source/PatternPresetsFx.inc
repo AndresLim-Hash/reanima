@@ -17,7 +17,7 @@ add (bombeo, "Bombeo extremo", "El bombeo exagerado de «Call on Me» de Eric Pr
 add (bombeo, "Bombeo progresivo", "Un bombeo largo y redondo, como el de deadmau5 en el progressive house: el pad respira con el bombo.",
      fx ({ { Volume, R32, { 0.25f, 0.5f, 0.7f, 0.85f, 0.95f, 1.0f, 1.0f, 1.0f }, 0.5f } }));
 add (bombeo, "Bombeo big room", "Big room de festival (Swedish House Mafia, Avicii): volumen y graves se apartan juntos del bombo.",
-     fx ({ { Volume, R32, { 0.02f, 0.2f, 0.5f, 0.75f, 0.9f, 1.0f, 1.0f, 1.0f }, 0.2f }, { HighPass, R32, cuts ({ 180, 90, 40, 20, 20, 20, 20, 20 }), 0.3f, 0.7f } }));
+     fx ({ { Volume, R32, { 0.02f, 0.2f, 0.5f, 0.75f, 0.9f, 1.0f, 1.0f, 1.0f }, 0.2f }, { HighPass, R32, cuts ({ 700, 400, 180, 70, 20, 20, 20, 20 }), 0.3f } }));
 add (bombeo, "Bombeo discreto de pop", "El sidechain casi invisible del pop de baile actual (Dua Lipa, The Weeknd): mueve sin que se note.",
      fx ({ { Volume, R16, duckSoft, 0.3f } }));
 add (bombeo, "Bombeo de bajo house", "Un bombeo en cada corchea, como el de los bajos de house que dejan sitio al bombo y al charles abierto.",
@@ -397,12 +397,12 @@ const char* sutiles = "Sutiles";
 add (sutiles, "Movimiento sutil", "El filtro se mueve poco por arriba: vida sin que se note el efecto.", fx ({ { LowPass, R2, cuts ({ 5000, 9000, 14000, 9000, 6000, 12000, 16000, 8000 }), 1.0f } }));
 add (sutiles, "Vaivén suave", "Un vaivén de volumen muy pequeño en negras.", fx ({ { Volume, R4, { 1.0f, 0.82f, 0.92f, 0.82f }, 0.7f } }));
 add (sutiles, "Aire en los tiempos", "Un paso alto ligero y un poco de reverb en los contratiempos.", fx ({ { HighPass, R4, cuts ({ 20, 120, 20, 160 }), 0.6f }, { ReverbSend, R8, gate ("...o...o") } }));
-add (sutiles, "Eco discreto", "Un solo eco suave al final de cada dos compases.", fx ({ { DelaySend, R4, gate (".......o") } }));
+add (sutiles, "Eco discreto", "Un solo eco suave al final de cada dos compases.", fx ({ { DelaySend, R4, { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f } } }));
 add (sutiles, "Respiro estéreo", "El sonido se mueve un poco a cada lado cada compás.", fx ({ { Pan, R1, pans ({ -0.25f, 0.25f }), 1.0f } }));
 add (sutiles, "Respiración de filtro", "El filtro baja apenas cada dos compases, como un músico que toca más suave.",
      fx ({ { LowPass, R1, cuts ({ 14000, 8000 }), 1.0f } }));
 add (sutiles, "Vaivén de cinta", "Una ondulación de volumen lentísima, como una cinta vieja.",
-     fx ({ { Volume, R2, { 1.0f, 0.9f }, 1.0f } }));
+     fx ({ { Volume, R2, { 1.0f, 0.8f }, 1.0f } }));
 add (sutiles, "Aire de R&B", "La reverb crece un poco en cada compás par, como en las mezclas del R&B de Frank Ocean.",
      fx ({ { ReverbSend, R2, { 0.15f, 0.3f }, 1.0f } }));
 add (sutiles, "Toque de eco en el 4", "Un eco pequeño en el último tiempo de cada compás.", fx ({ { DelaySend, R4, gate ("...o") } }));

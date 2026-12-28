@@ -344,6 +344,32 @@ struct DcBlocker
 };
 
 //------------------------------------------------------------------------------
+// A choice inside an effect going from one option to another with both running (SON-02, 28-12-2026: the effect used to go down and
+// up in 6 ms, which could still be heard as a click). Another choice asked for meanwhile waits until this one is there.
+struct Turn
+{
+    int now = -1, was = -1, left = 0, length = 1;
+    void jump() noexcept { now = was = -1; left = 0; }
+    // the option to run now; true once, when it has just changed
+    bool to (int wanted, double seconds, double rate) noexcept
+    {
+        if (now < 0) { now = was = wanted; return false; }
+        if (now == wanted || left > 0) return false;
+        was = now;
+        now = wanted;
+        left = length = std::max (1, (int) (seconds * rate));
+        return true;
+    }
+    // what is left of the option before, 1 to 0
+    float next() noexcept
+    {
+        if (left <= 0) return 0.0f;
+        const float x = (float) left-- / (float) length;
+        return x * x * (3.0f - 2.0f * x);
+    }
+};
+
+//------------------------------------------------------------------------------
 class HyperDimModule final : public Module
 {
 public:
@@ -358,12 +384,12 @@ public:
     }
 
     void reset() override { for (auto& d : lines) d.reset(); for (auto& d : dim) d.reset(); jump(); }
-    void jump() override { depthNow.fresh = aNow.fresh = bNow.fresh = hyperNow.fresh = dimNow.fresh = true; }
+    void jump() override { depthNow.fresh = aNow.fresh = bNow.fresh = hyperNow.fresh = dimNow.fresh = true; voicesTurn.jump(); }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
         const float rate = value (HyperDim, 0, norm), detune = value (HyperDim, 1, norm);
-        const int voices = (int) value (HyperDim, 2, norm);
+        voicesTurn.to ((int) value (HyperDim, 2, norm), 0.03, sampleRate);
         const float hyperMix = value (HyperDim, 3, norm), size = value (HyperDim, 4, norm), dimMix = value (HyperDim, 5, norm);
         const auto& sn = sine();
         const float sr = (float) sampleRate;
@@ -380,19 +406,38 @@ public:
             lines[0].push (l);
             lines[1].push (r);
 
-            float hl = 0.0f, hr = 0.0f;
-            for (int v = 0; v < voices; ++v)
+            const float leaving = voicesTurn.next();
+            const int voices = voicesTurn.now, before = leaving > 0.0f ? voicesTurn.was : 0;
+            float hl = 0.0f, hr = 0.0f, ol = 0.0f, oright = 0.0f;
+            for (int v = 0; v < std::max (voices, before); ++v)
             {
                 phases[(size_t) v] += rate * (1.0 + 0.13 * v) / sampleRate;
                 const float mod = sn (phases[(size_t) v]);
                 const float d = baseDelay + (float) v * 0.0011f * sr + mod * deep;
-                const float pan = voices > 1 ? (float) v / (float) (voices - 1) : 0.5f;
-                hl += lines[0].read (d) * (1.0f - pan) * 2.0f;
-                hr += lines[1].read (d) * pan * 2.0f;
+                const float a = lines[0].read (d), b = lines[1].read (d);
+                if (v < voices)
+                {
+                    const float pan = voices > 1 ? (float) v / (float) (voices - 1) : 0.5f;
+                    hl += a * (1.0f - pan) * 2.0f;
+                    hr += b * pan * 2.0f;
+                }
+                if (v < before)
+                {
+                    const float pan = before > 1 ? (float) v / (float) (before - 1) : 0.5f;
+                    ol += a * (1.0f - pan) * 2.0f;
+                    oright += b * pan * 2.0f;
+                }
             }
             const float norm1 = 1.0f / (float) voices;
-            float outL = l + (hl * norm1 - l) * hyper;
-            float outR = r + (hr * norm1 - r) * hyper;
+            hl *= norm1;
+            hr *= norm1;
+            if (before > 0)
+            {
+                hl += (ol / (float) before - hl) * leaving;
+                hr += (oright / (float) before - hr) * leaving;
+            }
+            float outL = l + (hl - l) * hyper;
+            float outR = r + (hr - r) * hyper;
 
             // Dimension: adds decorrelated side content; mono sum unchanged.
             const float mid = 0.5f * (outL + outR);
@@ -412,6 +457,7 @@ private:
     std::array<DelayLine, 2> lines, dim;
     std::array<double, 7> phases {};
     Glide depthNow, aNow, bNow, hyperNow, dimNow;
+    Turn voicesTurn;
 };
 
 //------------------------------------------------------------------------------
@@ -446,7 +492,7 @@ public:
         jump();
     }
 
-    void jump() override { gainNow.fresh = biasNow.fresh = compNow.fresh = restNow.fresh = true; }
+    void jump() override { gainNow.fresh = biasNow.fresh = compNow.fresh = restNow.fresh = true; modeTurn.jump(); }
 
     static float shape (int mode, float x) noexcept
     {
@@ -473,7 +519,7 @@ public:
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
-        const int mode = (int) value (Distortion, 0, norm);
+        const int asked = (int) value (Distortion, 0, norm);
         const float drive = value (Distortion, 1, norm);
         const float bias = value (Distortion, 2, norm) * 0.5f;
         const int filterMode = (int) value (Distortion, 3, norm);
@@ -490,7 +536,7 @@ public:
         if (filterMode == 1)
             for (int i = 0; i < n; ++i) { L[i] = filter.process (0, L[i]); R[i] = filter.process (1, R[i]); }
 
-        if (mode == 8)   // Downsample: sample and hold, no oversampling
+        if (asked == 8)   // Downsample: sample and hold, no oversampling
         {
             const float factor = std::max (1.0f, (1.0f + drive * 31.0f) * (float) (sampleRate / 44100.0));
             for (int i = 0; i < n; ++i)
@@ -509,6 +555,9 @@ public:
             const int m = (int) up.getNumSamples();
             // What the shape makes of silence (Bias DC) is taken away before the filters, not only by the DC filter after them,
             // which started from zero: the effect began with a thump (COMB-02, 27-12-2026).
+            if (modeTurn.to (asked, 0.015, sampleRate * m / std::max (1, n)))
+                restNow.fresh = true;
+            const int mode = modeTurn.now;
             gainNow.to (gain, m);
             biasNow.to (bias, m);
             compNow.to (comp, m);
@@ -518,8 +567,15 @@ public:
             for (int i = 0; i < m; ++i)
             {
                 const float g = gainNow.next(), b = biasNow.next(), c = compNow.next(), rest = restNow.next();
-                dl[i] = (shape (mode, dl[i] * g + b) - rest) * c;
-                dr[i] = (shape (mode, dr[i] * g + b) - rest) * c;
+                const float xl = dl[i] * g + b, xr = dr[i] * g + b;
+                dl[i] = (shape (mode, xl) - rest) * c;
+                dr[i] = (shape (mode, xr) - rest) * c;
+                if (const float leaving = modeTurn.next(); leaving > 0.0f)
+                {
+                    const float restOld = shape (modeTurn.was, b);
+                    dl[i] += ((shape (modeTurn.was, xl) - restOld) * c - dl[i]) * leaving;
+                    dr[i] += ((shape (modeTurn.was, xr) - restOld) * c - dr[i]) * leaving;
+                }
             }
             oversampling->processSamplesDown (block);
             for (int i = 0; i < n; ++i) { L[i] = dc.process (0, L[i]); R[i] = dc.process (1, R[i]); }
@@ -547,6 +603,7 @@ private:
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> dryPath;
     Glide gainNow, biasNow, compNow, restNow;
+    Turn modeTurn;
     Biquad filter;
     DcBlocker dc;
     float holdCount = 0.0f, held[2] {};
@@ -582,6 +639,7 @@ public:
             l.assign ((size_t) size, 0.0f);
         for (auto& l : dryLine)
             l.assign ((size_t) size, 0.0f);
+        centreTrack.assign ((size_t) (std::max (1, maxBlock) * factor), 4.0f);
         reset();
     }
 
@@ -595,7 +653,7 @@ public:
             for (auto& l : *lines)
                 std::fill (l.end() - reach, l.end(), 0.0f);
         write = dryWrite[0] = dryWrite[1] = 0;
-        delayNow.fresh = nominalNow.fresh = true;
+        jump();
         for (int c = 0; c < 2; ++c)
         {
             tone[c] = env[c] = 0.0f;
@@ -622,11 +680,15 @@ public:
         const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
         // Auto-PM: 1 at full scale and full Drive moves up to 1.2 ms (about 1.7 radians at 220 Hz); Drive squared, for a
         // fine start. The line reads behind a centre so the moves go both ways.
-        const float pmSamples = 0.0012f * fs, centre = 4.0f + 4.0f * pmSamples;       // room for the largest move
+        // The room for the moves is what Drive and Asimetría ask for (FX-04, 28-12-2026: it was always that of the largest move there can
+        // be, and everything came out 4.9 ms late). It grows with them at once and goes back slowly (half a millisecond a second), so
+        // that a Drive that comes and goes does not bend the pitch with it.
+        const float pmSamples = 0.0012f * fs;
+        roomNow.to (2.0f * (1.0f + std::max (0.0f, -asym)), std::max (1, n * factor));
         if (drive < 0.0f)
             drive = target;
         const float delaySamples = depthMs * 0.001f * fs;
-        nominal = mode == 0 ? centre : 2.0f + delaySamples * 0.5f;
+        nominal = mode == 0 ? -1.0f : 2.0f + delaySamples * 0.5f;       // (-1: the centre, sample by sample)
 
         float* channels[] = { L, R };
         juce::dsp::AudioBlock<float> block (channels, 2, (size_t) n);
@@ -639,6 +701,9 @@ public:
         {
             const float delaySpan = delayNow.next();
             drive += step;
+            const float reach = drive * drive * pmSamples, room = 4.0f + reach * roomNow.next();
+            centre = std::max (room, centre - 0.0005f);
+            centreTrack[(size_t) i] = centre;
             float mod[2];
             for (int c = 0; c < 2; ++c)
             {
@@ -667,7 +732,7 @@ public:
             for (int c = 0; c < 2; ++c)
             {
                 const float mc = (1.0f - cross) * mod[c] + cross * mod[1 - c];
-                const float d = mode == 0 ? centre + drive * drive * pmSamples * mc
+                const float d = mode == 0 ? std::max (2.0f, centre + reach * mc)
                                           : 2.0f + delaySpan * 0.5f * (1.0f + juce::jlimit (-1.0f, 1.0f, drive * 2.0f * mc));
                 x[c][i] = read (line[c], d) ;
             }
@@ -679,22 +744,24 @@ public:
 
     // The dry signal goes through the same filters and the same fixed delay as the wet one (Auto-PM's centre; the
     // modulated delay starts at 2 samples), so Mix blends them in phase.
-    // (Not for the sounds in parallel with its bus: 5 ms on all of them is not wanted, FX-02.)
+    // (Not for the sounds in parallel with its bus: up to 5 ms on all of them is not wanted, FX-02.)
     bool shifts (const float*) const override { return true; }
     bool shiftsBus (const float*) const override { return false; }
     double settleSeconds() const override { return 0.012; }
-    void jump() override { delayNow.fresh = nominalNow.fresh = true; }
+    void jump() override { delayNow.fresh = nominalNow.fresh = roomNow.fresh = true; centre = 0.0f; }
     void align (int, float* L, float* R, int n) override
     {
         float* channels[] = { L, R };
         juce::dsp::AudioBlock<float> block (channels, 2, (size_t) n);
         auto up = dryPath->processSamplesUp (block);
         const int m = (int) up.getNumSamples();
-        nominalNow.to (nominal, m);
+        const bool tracks = nominal < 0.0f;
+        if (! tracks)
+            nominalNow.to (nominal, m);
         float* d[] = { up.getChannelPointer (0), up.getChannelPointer (1) };
         for (int i = 0; i < m; ++i)
         {
-            const float delay = nominalNow.next();
+            const float delay = tracks ? centreTrack[(size_t) i] : nominalNow.next();
             for (int c = 0; c < 2; ++c)
             {
                 dryLine[c][(size_t) dryWrite[c]] = d[c][i];
@@ -726,8 +793,9 @@ private:
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampling, dryPath;
     std::array<std::vector<float>, 2> line, dryLine;
     int dryWrite[2] {};
-    float nominal = 4.0f;
-    Glide delayNow, nominalNow;
+    float nominal = 4.0f, centre = 0.0f;
+    std::vector<float> centreTrack;         // the centre of the piece just made, for the dry
+    Glide delayNow, nominalNow, roomNow;
     float tone[2] {}, env[2] {}, svfLow[2] {}, svfBand[2] {};
     float drive = -1.0f;
 };
@@ -885,15 +953,21 @@ public:
         jump();
     }
 
-    void jump() override { timeL = timeR = -1.0; }
+    void jump() override { timeL = timeR = -1.0; divL.jump(); divR.jump(); }
 
     void process (float* L, float* R, int n, const float* norm, double bpm) override
     {
         const bool sync = value (Delay, 0, norm) > 0.5f;
         const bool link = value (Delay, 5, norm) > 0.5f;
+        // Another División: from one echo to the other, with both read for 30 ms (SON-02, 28-12-2026: the time ran from one to the other,
+        // a chirp). The Tiempo knob and the song's tempo go on moving it as a tape does.
+        const int linkedDiv = (int) value (Delay, link ? 3 : 4, norm);
+        const double fromL = timeL, fromR = timeR;
+        const bool cutL = sync && divL.to ((int) value (Delay, 3, norm), 0.03, sampleRate), cutR = sync && divR.to (linkedDiv, 0.03, sampleRate);
+        if (! sync) { divL.jump(); divR.jump(); }
         auto seconds = [&] (int msIndex, int divIndex)
         {
-            return sync ? beatsForDivision ((int) value (Delay, divIndex, norm)) * 60.0 / bpm : value (Delay, msIndex, norm) / 1000.0;
+            return sync ? beatsForDivision (divIndex == 3 ? divL.now : divR.now) * 60.0 / bpm : value (Delay, msIndex, norm) / 1000.0;
         };
         // A time longer than the memory, half of it: it keeps to the beat (FX-10, 27-12-2026: "4 comp" under 163 BPM repeated at 5.9 s)
         const double maxT = sampleRate * 5.9;
@@ -905,8 +979,13 @@ public:
             return (float) std::max (1.0, t);
         };
         const float targetL = samples (1, 3);
-        const float targetR = link ? targetL : samples (2, 4);
+        const float targetR = link && ! sync ? targetL : samples (2, 4);
         if (timeL < 0.0) { timeL = targetL; timeR = targetR; }
+        else
+        {
+            if (cutL) { oldL = fromL; timeL = targetL; }
+            if (cutR) { oldR = fromR; timeR = targetR; }
+        }
 
         const float feedback = value (Delay, 6, norm);
         const int mode = (int) value (Delay, 7, norm);
@@ -926,16 +1005,17 @@ public:
         {
             towards (timeL, targetL);
             towards (timeR, targetR);
+            const float leaveL = divL.next(), leaveR = divR.next();
             float inL = L[i], inR = R[i];
 
             if (mode == 2)   // Tap→Delay: the input first passes a single tap of the L time
             {
                 tap.push (0.5f * (inL + inR));
-                inL = inR = tap.read ((float) timeL);
+                inL = inR = both (tap, timeL, oldL, leaveL);
             }
 
-            const float dl = lines[0].read ((float) (mode == 2 ? timeR : timeL));
-            const float dr = lines[1].read ((float) timeR);
+            const float dl = mode == 2 ? both (lines[0], timeR, oldR, leaveR) : both (lines[0], timeL, oldL, leaveL);
+            const float dr = both (lines[1], timeR, oldR, leaveR);
             const float fl = lp.process (0, hp.process (0, dl));
             const float fr = lp.process (1, hp.process (1, dr));
 
@@ -960,7 +1040,13 @@ private:
     std::array<DelayLine, 2> lines;
     DelayLine tap;
     Biquad hp, lp;
-    double timeL = -1.0, timeR = -1.0;
+    static float both (const DelayLine& line, double time, double old, float leaving) noexcept
+    {
+        const float x = line.read ((float) time);
+        return leaving > 0.0f ? x + (line.read ((float) old) - x) * leaving : x;
+    }
+    double timeL = -1.0, timeR = -1.0, oldL = 1.0, oldR = 1.0;
+    Turn divL, divR;
 };
 
 //------------------------------------------------------------------------------
@@ -1083,6 +1169,83 @@ private:
 };
 
 //------------------------------------------------------------------------------
+// A biquad for very low frequencies at high rates, where the arithmetic of the other one adds noise under the band (FX-28,
+// 27-12-2026: up to 13 dB at 192 kHz). Anywhere else it is the other one, bit for bit.
+struct FineBiquad : Biquad
+{
+    bool plain = false;         // always the other one's arithmetic
+    void reset() noexcept { Biquad::reset(); d1[0] = d1[1] = d2[0] = d2[1] = 0.0; }
+
+    void set (Kind kind, double sr, float freq, float q, float gainDb = 0.0f) noexcept
+    {
+        double c[5];
+        Biquad::set (kind, sr, freq, q, gainDb, c);
+        const bool wanted = ! plain && sr > 90000.0 && freq < 0.0016 * sr;
+        if (wanted != fine)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                if (wanted) { d1[ch] = z1[ch]; d2[ch] = z2[ch]; }
+                else        { z1[ch] = (float) d1[ch]; z2[ch] = (float) d2[ch]; }
+            }
+        fine = wanted;
+        std::copy (c, c + 5, k);
+    }
+
+    float process (int ch, float x) noexcept
+    {
+        if (! fine)
+            return Biquad::process (ch, x);
+        const double y = k[0] * x + d1[ch];
+        d1[ch] = k[1] * x - k[3] * y + d2[ch];
+        d2[ch] = k[2] * x - k[4] * y;
+        return (float) y;
+    }
+
+    std::array<double, 5> coefs() const noexcept { return { k[0], k[1], k[2], k[3], k[4] }; }
+    void use (const std::array<double, 5>& c) noexcept
+    {
+        std::copy (c.begin(), c.end(), k);
+        b0 = (float) c[0]; b1 = (float) c[1]; b2 = (float) c[2]; a1 = (float) c[3]; a2 = (float) c[4];
+    }
+
+private:
+    double k[5] { 1.0, 0.0, 0.0, 0.0, 0.0 }, d1[2] {}, d2[2] {};
+    bool fine = false;
+};
+
+// Its knobs moving, a biquad goes from one curve to the next sample by sample (SON-02, 28-12-2026: a step every 16 samples could be
+// heard as a click with a knob moved from end to end). At rest it is as it was, bit for bit.
+struct BiquadGlide
+{
+    std::array<double, 5> from {}, to {};
+    bool fresh = true, moves = false;
+    float step = 0.0f, at = 0.0f;
+
+    template <typename Set>
+    void set (FineBiquad& f, int n, Set&& put) noexcept
+    {
+        const auto was = f.coefs();
+        put();
+        to = f.coefs();
+        moves = ! fresh && was != to;
+        fresh = false;
+        from = was;
+        step = 1.0f / (float) std::max (1, n);
+        at = 0.0f;
+    }
+    void next (FineBiquad& f) noexcept
+    {
+        if (! moves)
+            return;
+        at += step;
+        if (at > 0.9999f) { f.use (to); moves = false; return; }
+        std::array<double, 5> c;
+        for (size_t i = 0; i < 5; ++i) c[i] = from[i] + (to[i] - from[i]) * (double) at;
+        f.use (c);
+    }
+};
+
+//------------------------------------------------------------------------------
 // 8-line feedback delay network with input diffusion. The five types change line
 // lengths, diffusion, damping, modulation and colouring (own designs inspired by the
 // character the names suggest, not models of Serum's algorithms).
@@ -1092,6 +1255,7 @@ public:
     void prepare (double sr, int) override
     {
         sampleRate = sr;
+        lowCut.plain = highCut.plain = true;
         for (auto& d : lines) d.prepare ((int) (sr * 0.5));
         for (auto& d : diffusers) d.prepare ((int) (sr * 0.05));
         predelay.prepare ((int) (sr * 0.3));
@@ -1108,8 +1272,6 @@ public:
         highCut.reset();
         holdCount = 0.0f;
         held[0] = held[1] = 0.0f;
-        typeWas = -1;
-        turning = 0;
         jump();
     }
 
@@ -1118,16 +1280,19 @@ public:
         for (auto& g : lengthNow) g.fresh = true;
         for (auto& g : diffNow) g.fresh = true;
         preNow.fresh = widthNow.fresh = true;
+        typeTurn.jump();
+        lowGlide.fresh = highGlide.fresh = true;
     }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
-        const int type = (int) value (Reverb, 0, norm);
+        const bool turns = typeTurn.to ((int) value (Reverb, 0, norm), 0.03, sampleRate);
+        const int type = typeTurn.now;
         const float size = value (Reverb, 1, norm), decay = value (Reverb, 2, norm);
         const float pre = value (Reverb, 3, norm) * 0.001f * (float) sampleRate;
         const float dampAmt = value (Reverb, 4, norm), width = value (Reverb, 7, norm);
-        lowCut.set (Biquad::HighPass, sampleRate, value (Reverb, 5, norm), 0.707f);
-        highCut.set (Biquad::LowPass, sampleRate, value (Reverb, 6, norm), 0.707f);
+        lowGlide.set (lowCut, n, [&] { lowCut.set (Biquad::HighPass, sampleRate, value (Reverb, 5, norm), 0.707f); });
+        highGlide.set (highCut, n, [&] { highCut.set (Biquad::LowPass, sampleRate, value (Reverb, 6, norm), 0.707f); });
 
         //                                 Plate  Hall   Vintage Nitrous Basin
         static const float lengthScale[] = { 0.55f, 1.0f,  0.8f,   0.7f,   1.8f };
@@ -1155,19 +1320,22 @@ public:
         static const float diffMs[4] = { 4.7f, 3.6f, 12.7f, 9.3f };
         const auto& sn = sine();
         // Another type: its lengths are other places of the lines, and going there at once was a step that then went round and
-        // round (SON-02, 27-12-2026). For 6 ms the lines are read at both.
-        if (typeWas >= 0 && typeWas != type)
+        // round (SON-02, 27-12-2026). For 30 ms the lines are read at both.
+        if (turns)
         {
             for (size_t k = 0; k < 8; ++k)
                 old.lengths[k] = lengthNow[k].now;
             for (size_t a = 0; a < 4; ++a)
                 old.diffusers[a] = diffNow[a].now;
             old.gains = gainsWere;
-            old.type = typeWas;
-            turnLength = turning = std::max (1, (int) (0.006f * sr));
+            old.type = typeTurn.was;
+            for (auto& g : lengthNow) g.fresh = true;
+            for (auto& g : diffNow) g.fresh = true;
         }
-        typeWas = type;
         std::copy (std::begin (gains), std::end (gains), gainsWere.begin());
+        float dampOld = juce::jlimit (0.0f, 0.95f, dampAmt * 0.8f + dampBias[old.type]);
+        if (sizeOfRate != 1.0f)
+            dampOld = std::pow (dampOld, 1.0f / sizeOfRate);
         // Tamaño, Pre-delay and Ancho go to where they are set sample by sample (FX-05, SON-03): a length that jumps is a cut
         for (int k = 0; k < 8; ++k)
             lengthNow[(size_t) k].to (lengths[k], n);
@@ -1182,16 +1350,17 @@ public:
             predelay.push (in);
             const float before = preNow.next();
             in = before > 1.0f ? predelay.read (before) : in;
-            const float leaving = turning > 0 ? (float) turning-- / (float) turnLength : 0.0f;     // what is left of the type before
+            const float leaving = typeTurn.next();     // what is left of the type before
 
             for (int a = 0; a < 4; ++a)
             {
                 float delayed = diffusers[(size_t) a].read (diffNow[(size_t) a].next());
                 if (leaving > 0.0f)
                     delayed += (diffusers[(size_t) a].read (old.diffusers[(size_t) a]) - delayed) * leaving;
-                const float v = in + diff * delayed;
+                const float share = leaving > 0.0f ? diff + (diffusion[old.type] - diff) * leaving : diff;
+                const float v = in + share * delayed;
                 diffusers[(size_t) a].push (v);
-                in = delayed - diff * v;
+                in = delayed - share * v;
             }
 
             modPhase += 0.37 / sampleRate;
@@ -1222,7 +1391,7 @@ public:
             for (int k = 0; k < 8; ++k)
             {
                 float v = h[k] * 0.35355339f * (leaving > 0.0f ? gains[k] + (old.gains[(size_t) k] - gains[k]) * leaving : gains[k]);
-                damp[(size_t) k] = v + (damp[(size_t) k] - v) * dampCoef;
+                damp[(size_t) k] = v + (damp[(size_t) k] - v) * (leaving > 0.0f ? dampCoef + (dampOld - dampCoef) * leaving : dampCoef);
                 v = damp[(size_t) k];
                 if (type == 3 || (leaving > 0.0f && old.type == 3))   // Nitrous: gritty loop
                 {
@@ -1235,14 +1404,18 @@ public:
             float wetL = (outs[0] + outs[2] + outs[4] + outs[6]) * 1.6f;
             float wetR = (outs[1] + outs[3] + outs[5] + outs[7]) * 1.6f;
 
-            if (type == 2)   // Vintage: reduced rate and resolution on the wet signal
+            if (type == 2 || (leaving > 0.0f && old.type == 2))   // Vintage: reduced rate and resolution on the wet signal
             {
+                const float share = type == 2 ? 1.0f - leaving : leaving;
                 if (holdCount <= 0.0f) { held[0] = wetL; held[1] = wetR; holdCount += std::max (1.0f, sr / 22050.0f); }
                 holdCount -= 1.0f;
-                wetL = std::round (held[0] * 2048.0f) / 2048.0f;
-                wetR = std::round (held[1] * 2048.0f) / 2048.0f;
+                const float coarseL = std::round (held[0] * 2048.0f) / 2048.0f, coarseR = std::round (held[1] * 2048.0f) / 2048.0f;
+                wetL = share >= 1.0f ? coarseL : wetL + (coarseL - wetL) * share;
+                wetR = share >= 1.0f ? coarseR : wetR + (coarseR - wetR) * share;
             }
 
+            lowGlide.next (lowCut);
+            highGlide.next (highCut);
             wetL = highCut.process (0, lowCut.process (0, wetL));
             wetR = highCut.process (1, lowCut.process (1, wetR));
 
@@ -1258,7 +1431,8 @@ private:
     std::array<DelayLine, 4> diffusers;
     DelayLine predelay;
     std::array<float, 8> damp {};
-    Biquad lowCut, highCut;
+    FineBiquad lowCut, highCut;
+    BiquadGlide lowGlide, highGlide;
     float holdCount = 0.0f, held[2] {};
     std::array<Glide, 8> lengthNow;
     std::array<Glide, 4> diffNow;
@@ -1266,61 +1440,28 @@ private:
     // the type before, on its way out
     struct { std::array<float, 8> lengths {}, gains {}; std::array<float, 4> diffusers {}; int type = 0; } old;
     std::array<float, 8> gainsWere {};
-    int typeWas = -1, turning = 0, turnLength = 1;
+    Turn typeTurn;
 };
 
 //------------------------------------------------------------------------------
-// A biquad for very low frequencies at high rates, where the arithmetic of the other one adds noise under the band (FX-28,
-// 27-12-2026: up to 13 dB at 192 kHz). Anywhere else it is the other one, bit for bit.
-struct FineBiquad : Biquad
-{
-    void reset() noexcept { Biquad::reset(); d1[0] = d1[1] = d2[0] = d2[1] = 0.0; }
-
-    void set (Kind kind, double sr, float freq, float q, float gainDb = 0.0f) noexcept
-    {
-        double c[5];
-        Biquad::set (kind, sr, freq, q, gainDb, c);
-        const bool wanted = sr > 90000.0 && freq < 0.0016 * sr;
-        if (wanted != fine)
-            for (int ch = 0; ch < 2; ++ch)
-            {
-                if (wanted) { d1[ch] = z1[ch]; d2[ch] = z2[ch]; }
-                else        { z1[ch] = (float) d1[ch]; z2[ch] = (float) d2[ch]; }
-            }
-        fine = wanted;
-        std::copy (c, c + 5, k);
-    }
-
-    float process (int ch, float x) noexcept
-    {
-        if (! fine)
-            return Biquad::process (ch, x);
-        const double y = k[0] * x + d1[ch];
-        d1[ch] = k[1] * x - k[3] * y + d2[ch];
-        d2[ch] = k[2] * x - k[4] * y;
-        return (float) y;
-    }
-
-private:
-    double k[5] { 1.0, 0.0, 0.0, 0.0, 0.0 }, d1[2] {}, d2[2] {};
-    bool fine = false;
-};
-
 class EqModule final : public Module
 {
 public:
     void prepare (double sr, int) override { sampleRate = sr; reset(); }
-    void reset() override { b1.reset(); b2.reset(); }
+    void reset() override { b1.reset(); b2.reset(); jump(); }
+    void jump() override { g1.fresh = g2.fresh = true; }
 
     void process (float* L, float* R, int n, const float* norm, double) override
     {
         static const Biquad::Kind k1[] = { Biquad::LowShelf, Biquad::Peak, Biquad::HighPass };
         static const Biquad::Kind k2[] = { Biquad::HighShelf, Biquad::Peak, Biquad::LowPass };
-        b1.set (k1[(int) value (EQ, 0, norm)], sampleRate, value (EQ, 1, norm), value (EQ, 3, norm), value (EQ, 2, norm));
-        b2.set (k2[(int) value (EQ, 4, norm)], sampleRate, value (EQ, 5, norm), value (EQ, 7, norm), value (EQ, 6, norm));
+        g1.set (b1, n, [&] { b1.set (k1[(int) value (EQ, 0, norm)], sampleRate, value (EQ, 1, norm), value (EQ, 3, norm), value (EQ, 2, norm)); });
+        g2.set (b2, n, [&] { b2.set (k2[(int) value (EQ, 4, norm)], sampleRate, value (EQ, 5, norm), value (EQ, 7, norm), value (EQ, 6, norm)); });
 
         for (int i = 0; i < n; ++i)
         {
+            g1.next (b1);
+            g2.next (b2);
             L[i] = b2.process (0, b1.process (0, L[i]));
             R[i] = b2.process (1, b1.process (1, R[i]));
         }
@@ -1329,6 +1470,7 @@ public:
 private:
     double sampleRate = 48000.0;
     FineBiquad b1, b2;
+    BiquadGlide g1, g2;
 };
 
 //------------------------------------------------------------------------------
@@ -1854,6 +1996,20 @@ bool changesAtOnce (int type, int k) noexcept
     }
 }
 
+// ... and the choices that go from one option to the other inside the effect, both running for a moment (Turn)
+bool turnsInside (int type, int k, float from, float to) noexcept
+{
+    if (type == Fx::Distortion && k == 0)
+        return (int) from != 8 && (int) to != 8;        // (Downsample runs without the filters of the others)
+    return (type == Fx::HyperDim && k == 2) || (type == Fx::Reverb && k == 0);
+}
+
+// Knobs that at full tilt still clicked with one smoothing: they start as gently as they end (SON-02, 28-12-2026)
+bool startsGently (int type, int k) noexcept
+{
+    return (type == Fx::Phaser && k == 3) || (type == Fx::Reverb && (k == 1 || k == 6)) || (type == Fx::EQ && (k == 2 || k == 6));
+}
+
 // Effects with a memory of what came before: put while a note sounds, that sound comes into them over some milliseconds
 // (FX-06, 27-12-2026: the first echo, or the first turn of the flanger, began with an edge). Those with the direct sound inside
 // are not heard until that is over and their memory is full.
@@ -2000,6 +2156,7 @@ void FxRack::enter (Slot& slot, int s, int type, const ParamSnapshot& p, bool at
             settle = module->settleSeconds();
         settle = std::max (settle, fillSeconds (type));
     }
+    slot.lead = slot.knobs;
     slot.feed = atOnce || ! repeats (type) ? 1.0f : 0.0f;
     slot.running = type;
     slot.mix = p[(size_t) P::fxMix (s)];
@@ -2025,12 +2182,26 @@ bool FxRack::moveKnobs (Slot& slot, int s, const ParamSnapshot& p, int n) noexce
         float to = p[(size_t) P::fxParam (s, k)];
         if (splitter && ps.kind == Fx::ParamSpec::Toggle)
             to = Fx::toValue (ps, to);
+        float& lead = slot.lead[(size_t) k];
         if (now == to)
+        {
+            lead = to;
             continue;
-        if (changesAtOnce (slot.running, k) && Fx::toValue (ps, now) != Fx::toValue (ps, to))
+        }
+        if (changesAtOnce (slot.running, k) && Fx::toValue (ps, now) != Fx::toValue (ps, to)
+            && ! turnsInside (slot.running, k, Fx::toValue (ps, now), Fx::toValue (ps, to)))
             choosing = true;
         else if (ps.kind != Fx::ParamSpec::Knob && ! splitter)
             now = to;
+        else if (startsGently (slot.running, k))
+        {
+            const float half = 1.0f - (1.0f - coef) * (1.0f - coef);        // twice 10 ms
+            lead += (to - lead) * half;
+            now += (lead - now) * half;
+            if (std::abs (to - now) < 1.0e-4f && std::abs (to - lead) < 1.0e-4f)
+                now = lead = to;
+            moving = true;
+        }
         else
         {
             now += (to - now) * coef;
@@ -2161,7 +2332,7 @@ void FxRack::runModule (Slot& slot, int s, float* L, float* R, int n, const Para
         {
             // down: what was chosen, and every knob with it
             for (int k = 0; k < P::fxParamsPerSlot; ++k)
-                slot.knobs[(size_t) k] = p[(size_t) P::fxParam (s, k)];
+                slot.knobs[(size_t) k] = slot.lead[(size_t) k] = p[(size_t) P::fxParam (s, k)];
             module->jump();
             slot.duck = duckStep;
             // the dry it is blended with goes the new choice's way from here too, unheard (its turn of phase, or blended inside

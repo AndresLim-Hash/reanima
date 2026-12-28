@@ -134,6 +134,7 @@ private:
         std::vector<std::unique_ptr<Fx::Module>> owned;
         std::array<juce::dsp::LinkwitzRileyFilter<float>, 3> xover;   // splitters
         std::array<std::array<juce::dsp::LinkwitzRileyFilter<float>, 2>, 2> xoverDry;      // the same turn of phase for what sounds in parallel
+        std::array<float, P::fxParamsPerSlot> lead {};      // (for the knobs smoothed twice: startsGently)
         std::array<float, P::fxParamsPerSlot> knobs {};     // what the effect is given: its knobs, on their way to the parameters
         std::array<float, 6> bands {};      // splitters: each band's gain and its part that is processed, at the end of the last piece
         float mix = 1.0f;           // value at the end of the last piece, to ramp from
