@@ -634,6 +634,16 @@ void arpPage (Writer& w)
            w.param (P::ChordSnap),
            "con SYNC DAW encendido y la pista de acordes elegida en MASTER LINK, enciéndelo, dale al play en Live y toca cualquier tecla.",
            "cada nota encaja con el acorde de ese momento; las que ya suenan no se mueven.");
+    w.add ("Acordes de Live",
+           "El arpegiador o el secuenciador toca el acorde que suena en Ableton Live, sin mantener teclas, por el dispositivo MASTER LINK. Si tocas, mandan tus teclas.",
+           w.param (P::ArpChords),
+           "con SYNC DAW encendido y la pista de acordes elegida en MASTER LINK, enciende ARP · SEQ y Acordes de Live, y dale al play en Live.",
+           "el arpegio cambia solo con cada acorde; en pausa o sin acorde, calla.");
+    w.add ("Afinación de Live",
+           "Afina Reanima con el La de tu proyecto de Ableton Live (por ejemplo, 432 Hz), por el dispositivo MASTER LINK.",
+           w.param (P::LiveTuning),
+           "en un proyecto con otra afinación, enciende SYNC DAW y Afinación de Live, y toca una nota.",
+           "suena afinada con el resto del proyecto, y la última línea de TONALIDAD dice el La en uso.");
     w.add ("Receta: la tonalidad de tu canción",
            "Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa.",
            w.param (P::KeySource),

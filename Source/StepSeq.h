@@ -53,6 +53,7 @@ struct Settings
 {
     bool on = false, seq = false, latch = false, sync = true;
     bool chord = false;             // Seq with CHD on (09-12-2026): every step plays the whole chord held
+    bool outOfKey = false;          // the chord comes from the song (Acordes de Live): its notes out of the key stay
     int style = 0, direction = 0, octaves = 1;
     double stepBeats = 0.25, freeBpm = 120.0;
     float swing = 0.0f, gate = 1.0f;
@@ -93,6 +94,97 @@ int snapToKey (int note, int keyRoot, int scale) noexcept;
 // step of degree 0 played as it was, out of the key).
 int moveInKey (int note, int degrees, int keyRoot, int scale) noexcept;
 inline int moveInKey (int note, int degrees, int keyRoot, bool minor) noexcept { return moveInKey (note, degrees, keyRoot, minor ? (int) ScaleMinor : (int) ScaleMajor); }
+
+// Acordes de Live (28-12-2026): the chord sounding in the song, as keys held for the Player, each on the very sample where the
+// song changes chord. Keys of the user's own down: theirs, and the song's come back when they are let go. The chord is played
+// from its root, between Sol2 and Fa#3 (55 to 66), upwards. Audio thread: no memory taken.
+class SongChords
+{
+public:
+    void reset() noexcept { down.fill (0); keysDown = count = 0; mask = 0; root = -1; }
+    // chordAt (sample): what sounds there { mask of 12 bits (0: none), root (-1: unknown), samples until the next change }
+    struct Now { bool busy = false; int mask = 0, root = -1; double samples = 1.0e9; };
+    template <typename ChordAt>
+    void process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, bool follow, bool rootLast, ChordAt&& chordAt)
+    {
+        out.clear();
+        int position = 0;
+        const auto advance = [&] (int to)
+        {
+            for (int turns = 0; position < to && turns < 256; ++turns)
+            {
+                if (keysDown > 0 || ! follow)
+                {
+                    play (0, -1, position, rootLast, out);
+                    break;
+                }
+                const Now n = chordAt (position);
+                if (n.busy)
+                    break;                          // the list is being changed: as it was
+                play (n.mask, n.root, position, rootLast, out);
+                if (! (n.samples < (double) (to - position)))
+                    break;
+                position += std::max (1, (int) std::ceil (n.samples));
+            }
+            position = std::max (position, to);
+        };
+        for (const auto meta : in)
+        {
+            const auto msg = meta.getMessage();
+            const int at = juce::jlimit (0, numSamples, meta.samplePosition);
+            if (msg.isNoteOnOrOff())
+            {
+                advance (at);
+                auto& key = down[(size_t) msg.getNoteNumber()];
+                const auto bit = (std::uint16_t) (1u << (juce::jlimit (1, 16, msg.getChannel()) - 1));
+                const bool was = key != 0;
+                if (msg.isNoteOn())
+                {
+                    play (0, -1, at, rootLast, out);
+                    key = (std::uint16_t) (key | bit);
+                }
+                else
+                    key = (std::uint16_t) ((key & bit) != 0 ? key & ~bit : 0);
+                keysDown += (key != 0 ? 1 : 0) - (was ? 1 : 0);
+            }
+            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            {
+                advance (at);
+                reset();                            // the Player forgets its chord with it; the song's comes back after
+            }
+            out.addEvent (msg, meta.samplePosition);
+        }
+        advance (numSamples);
+    }
+    bool playing() const noexcept { return count > 0; }
+
+private:
+    void play (int newMask, int newRoot, int at, bool rootLast, juce::MidiBuffer& out)
+    {
+        if (newMask == mask && (newRoot == root || newMask == 0))
+            return;
+        for (int i = 0; i < count; ++i)
+            out.addEvent (juce::MidiMessage::noteOff (1, notes[(size_t) i]), at);
+        count = 0;
+        mask = newMask;
+        root = newRoot;
+        if (mask == 0)
+            return;
+        int first = root;
+        if (first < 0 || first > 11)
+            for (first = 0; ((mask >> first) & 1) == 0;) ++first;
+        const int lowest = 55 + (first - 7 + 12) % 12;
+        for (int n = 0; n < 12; ++n)
+            if (((mask >> ((first + n) % 12)) & 1) != 0)
+                notes[(size_t) count++] = lowest + n;
+        // Seq is moved by the key pressed last: the root
+        for (int i = 0; i < count; ++i)
+            out.addEvent (juce::MidiMessage::noteOn (1, notes[(size_t) (rootLast ? count - 1 - i : i)], (juce::uint8) 100), at);
+    }
+    std::array<std::uint16_t, 128> down {};         // the user's keys: a bit per channel
+    std::array<int, 12> notes {};
+    int keysDown = 0, count = 0, mask = 0, root = -1;
+};
 
 class Player
 {

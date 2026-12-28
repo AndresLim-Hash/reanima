@@ -606,7 +606,7 @@ int Player::arpNote (const Settings& s) noexcept
     for (int i = 0; i < heldCount; ++i)
     {
         Held h = held[(size_t) i];
-        if (! s.chord)              // CHD's chord as it is, also what it borrows or forces out of the key (SEQ-21, 27-12-2026)
+        if (! s.chord && ! s.outOfKey)              // CHD's chord as it is, also what it borrows or forces out of the key (SEQ-21, 27-12-2026)
             h.note = snapToKey (h.note, s.keyRoot, s.keyScale);
         bool known = false;
         for (int j = 0; j < n; ++j)
@@ -709,7 +709,7 @@ void Player::playStep (juce::int64 step, juce::int64 atSample, double stepSample
     for (int b = 0; b < count; ++b)
     {
         // CHD's chord keeps its notes out of the key: they move with the nearest one of it (SEQ-21, 27-12-2026)
-        const int off = s.chord ? bases[b] - snapToKey (bases[b], s.keyRoot, s.keyScale) : 0;
+        const int off = s.chord || s.outOfKey ? bases[b] - snapToKey (bases[b], s.keyRoot, s.keyScale) : 0;
         const int note = moveInKey (bases[b], degrees, s.keyRoot, s.keyScale) + off + 12 * octave;
         if (note < 0 || note > 127 || std::find (notes, notes + numNotes, note) != notes + numNotes)
             continue;

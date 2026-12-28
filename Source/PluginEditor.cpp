@@ -2442,12 +2442,14 @@ private:
             if (const auto chord = proc.liveChord(); chord.wanted)
             {
                 if (! chord.linked)
-                    t = P::u8 ("Ajustar al acorde necesita MASTER LINK"), c = Theme::warning;
+                    t = P::u8 ("Los acordes de Live necesitan MASTER LINK"), c = Theme::warning;
                 else if (! chord.track)
                     t = P::u8 ("Elige la pista de acordes en MASTER LINK"), c = Theme::warning;
                 else
                     t << P::u8 (" · acorde: ") << (chord.sounding ? (chord.name.isNotEmpty() ? chord.name : P::u8 ("sin nombre")) : chord.playing ? P::u8 ("ninguno") : P::u8 ("en pausa"));
             }
+            if (const auto tuning = proc.liveTuningNow(); tuning.a4 > 0.0)
+                t << (tuning.usable ? P::u8 (" · La = ") + juce::String (tuning.a4, 1).replaceCharacter ('.', ',') + " Hz" : P::u8 (" · afinación no compatible: La = 440"));
         }
         if (t != text || c != colour)
         {
@@ -3796,6 +3798,7 @@ void ReanimaEditor::buildArpPage()
     key.row (46);
     dimUnless (key.add (make<Choice> (st, P::KeySource), 1.4f), [fromLive] { return ! fromLive(); });
     key.add (std::make_unique<KeySyncButton> (proc), 1.0f, 26);
+    dimUnless (key.add (make<Toggle> (st, P::LiveTuning), 1.2f, 26), [this] { return proc.keySync(); });
     key.row (46);
     const auto byHand = [this, fromLive] { return (int) proc.paramValue (P::KeySource) == 0 && ! fromLive(); };
     dimUnless (key.add (make<Choice> (st, P::KeyRoot)), byHand);
@@ -3860,6 +3863,7 @@ void ReanimaEditor::buildArpPage()
     dimUnless (arp.add (make<Knob> (st, P::ArpBpm)), [this] { return proc.paramValue (P::ArpSync) > 0.5f; });
     arp.add (make<Knob> (st, P::ArpDensity));
     arp.add (make<Toggle> (st, P::ArpLatch), 1.0f, 30);
+    dimUnless (arp.add (make<Toggle> (st, P::ArpChords), 1.3f, 30), [this] { return proc.keySync(); });
     arp.row (0, 1.0f);
     arp.add (std::make_unique<StepGrid> (proc));
 }

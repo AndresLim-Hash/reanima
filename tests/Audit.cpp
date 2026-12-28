@@ -1759,7 +1759,7 @@ void auditParameters()
             return true;
         // 29-11-2026: Ajustar a la escala moves notes out of the key, CC de expresión answers the pedal and Circuito is
         // MASTER's (auditAudit18).
-        if (id == P::KeySnap || id == P::ChordSnap || id == P::ExprCC || id == P::MstCircuit || id == P::MstColour)       // (Color: 06-12-2026)
+        if (id == P::KeySnap || id == P::ChordSnap || id == P::ArpChords || id == P::LiveTuning || id == P::ExprCC || id == P::MstCircuit || id == P::MstColour)       // (Color: 06-12-2026)
             return true;
         // 06-12-2026: STEP FX's lanes start neutral (on, it changes nothing until they are drawn: ReanimaTests checks it).
         // 07-12-2026: the XY pad moves nothing until a destination is chosen (ReanimaTests checks what it moves).
@@ -6561,6 +6561,167 @@ void auditChdLink()
                 proc.setKeySync (true);
             }
             set ("chordSnap", 0.0f);
+            // 7. Acordes de Live (28-12-2026): ARP · SEQ plays the song's chord with no key down
+            {
+                const double each = 256.0 / rate * 2.0;             // beats in a block at 120
+                using Heard = std::map<int, double>;                // each note, and the beat it was first heard at
+                const auto listen = [&] (Heard& first)
+                {
+                    const auto now = proc.panelKeys();
+                    for (int n = 0; n < 128; ++n)
+                        if ((now.playing[(size_t) (n / 64)] >> (n % 64)) & 1)
+                            first.try_emplace (n, head.ppq);
+                };
+                // from a beat to another, with these keys (beat, note; negative: let go). 10 ms of what was before are left out.
+                const auto pass = [&] (double from, double to, std::vector<std::pair<double, int>> played = {})
+                {
+                    Heard first;
+                    size_t next = 0;
+                    int i = 0;
+                    for (double beat = from; beat < to; beat = from + ++i * each)
+                    {
+                        juce::MidiBuffer keys;
+                        for (; next < played.size() && played[next].first < beat + each; ++next)
+                            keys.addEvent (played[next].second > 0 ? juce::MidiMessage::noteOn (1, played[next].second, 0.8f)
+                                                                   : juce::MidiMessage::noteOff (1, -played[next].second), 0);
+                        if (i % 100 == 0)
+                            chords();                               // (the signal stays alive)
+                        head.ppq = beat;
+                        block (keys);
+                        if (i >= 8)
+                            listen (first);
+                    }
+                    return first;
+                };
+                const auto names = [] (const Heard& m) { juce::StringArray a; for (const auto& [n, at] : m) a.add (juce::String (n)); return a.joinIntoString (" "); };
+                set ("ampR", 1.0f);
+                set ("arpMode", 0.0f);
+                set ("arpStyle", 0.0f);
+                set ("arpOctaves", 1.0f);
+                set ("arpGate", 50.0f);
+                set ("arpSync", 0.0f);
+                set ("arpSwing", 0.0f);
+                proc.setSeqPattern (StepSeq::Pattern());
+                set ("arpOn", 1.0f);
+                expect (names (pass (0.0, 2.0)), "", "Acordes de Live apagado: sin teclas, el arpegiador calla");
+                set ("arpChords", 1.0f);
+                chords();
+                expect (names (pass (0.0, 2.0)), "60 64 67", "Acordes de Live: sin teclas toca el Do de la canción");
+                const auto change = pass (2.0, 6.0);
+                expect (names (change), "60 64 65 67 69 72", "Acordes de Live: al cambiar a Fa, toca Fa");
+                check (change.count (65) == 1 && std::abs (change.at (65) - 4.0) < 0.02, "Acordes de Live: Fa entra en su pulso y desde la raíz",
+                       change.count (65) == 1 ? juce::String (change.at (65), 4) : juce::String ("no suena"));
+                expect (names (pass (8.2, 11.9)), "", "Acordes de Live: sin acorde en la canción, calla");
+                expect (names (pass (12.0, 13.9)), "55 59 62", "Acordes de Live: con Sol, desde Sol2");
+                expect (names (pass (17.0, 18.0)), "60 64 67", "Acordes de Live: en la segunda vuelta del clip, otra vez Do");
+                expect (names (pass (16.0, 17.0, { { 16.0, 50 } })), "50", "Acordes de Live: con teclas pulsadas mandan ellas");
+                expect (names (pass (17.0, 18.0, { { 17.0, -50 } })), "60 64 67", "Acordes de Live: al soltarlas vuelve el acorde de Live");
+                set ("arpLatch", 1.0f);
+                pass (6.0, 8.0);
+                expect (names (pass (8.2, 11.9)), "", "Acordes de Live: con Latch, sin acorde también calla");
+                pass (0.0, 2.0);
+                head.playing = false;
+                quiet();
+                expect (sounding(), "", "Acordes de Live: en pausa calla, también con Latch");
+                head.playing = true;
+                set ("arpLatch", 0.0f);
+                set ("arpMode", 1.0f);
+                expect (names (pass (4.0, 6.0)), "65", "Acordes de Live: en Seq la frase sale de la raíz (Fa)");
+                set ("arpMode", 0.0f);
+                pass (8.2, 9.0);
+                // a chord with a note out of the key (Mi mayor in Do mayor): its Sol# stays
+                packet ("/ml/pattern", { 1, 4242, 8, 0, 1, 0, 0.0, 0x910, 4, 4, "E" });
+                packet ("/ml/play", { 1, 4242, 0, 8, 0.0, 0.0, 16.0, "Acordes" });
+                proc.serviceMessageThread();
+                {
+                    Heard first;
+                    for (int i = 0; i < 180; ++i)
+                    {
+                        head.ppq = 1.0 + i * each;
+                        block ({});
+                        listen (first);
+                    }
+                    expect (names (first), "64 68 71", "Acordes de Live: un acorde con una nota fuera de la escala suena como es");
+                }
+                set ("arpOn", 0.0f);
+                quiet();
+                expect (sounding(), "", "Acordes de Live: al apagar ARP · SEQ no queda nada");
+                set ("arpChords", 0.0f);
+                check (allocations == 0, "Acordes de Live: sin reservar memoria en el hilo de audio", juce::String (allocations));
+            }
+            // 8. Afinación de Live: the Set's La moves every note as Fino does; the project keeps it
+            {
+                head.playing = false;
+                const auto held = [&]
+                {
+                    juce::MidiBuffer on, off;
+                    on.addEvent (juce::MidiMessage::noteOn (1, 72, 0.8f), 0);
+                    std::vector<float> x;
+                    for (int i = 0; i < 160; ++i)
+                    {
+                        block (i == 0 ? on : juce::MidiBuffer());
+                        for (int k = 0; k < 256; ++k)
+                            x.push_back (buf.getSample (0, k));
+                    }
+                    off.addEvent (juce::MidiMessage::noteOff (1, 72), 0);
+                    block (off);
+                    quiet();
+                    return x;
+                };
+                // rising zero crossings a second, from the first to the last one
+                const auto pitch = [&] (const std::vector<float>& x)
+                {
+                    double first = -1.0, last = -1.0;
+                    int n = 0;
+                    for (size_t i = 9600; i < x.size(); ++i)
+                        if (x[i - 1] < 0.0f && x[i] >= 0.0f)
+                        {
+                            last = (double) i - x[i] / (x[i] - x[i - 1]);
+                            if (first < 0.0) first = last; else ++n;
+                        }
+                    return n > 0 ? n * rate / (last - first) : 0.0;
+                };
+                const auto cents = [] (double a, double b) { return 1200.0 * std::log2 (std::max (1.0e-6, a) / std::max (1.0e-6, b)); };
+                const auto until = [&] (double hz, double shown)
+                {
+                    for (int i = 0; i < 80 && std::abs (proc.liveTuningNow().a4 - shown) > 0.01; ++i)
+                    {
+                        packet ("/ml/tuning", { 1, 4242, hz, "prueba" });
+                        proc.serviceMessageThread();
+                    }
+                    proc.serviceMessageThread();
+                };
+                held();
+                const double plain = pitch (held());
+                set ("fine", (float) cents (432.0, 440.0));
+                const double byHand = pitch (held());
+                set ("fine", 0.0f);
+                set ("liveTuning", 1.0f);
+                until (432.0, 432.0);
+                check (std::abs (proc.liveTuningNow().a4 - 432.0) < 0.01, "Afinación de Live: llega el La del proyecto", juce::String (proc.liveTuningNow().a4, 2));
+                const double followed = pitch (held());
+                check (std::abs (cents (followed, plain) - cents (432.0, 440.0)) < 1.0 && std::abs (cents (followed, byHand)) < 0.5,
+                       "Afinación de Live: a 432 Hz baja 31,8 cents, igual que Fino",
+                       juce::String (cents (followed, plain), 2) + " cents; contra Fino " + juce::String (cents (followed, byHand), 3));
+                until (300.0, 440.0);
+                check (! proc.liveTuningNow().usable && std::abs (cents (pitch (held()), plain)) < 0.5, "Afinación de Live: una que no se puede seguir se queda en 440 y lo dice",
+                       juce::String (proc.liveTuningNow().a4, 2));
+                until (432.0, 432.0);
+                {
+                    juce::MemoryBlock saved;
+                    proc.getStateInformation (saved);
+                    ReanimaProcessor other;
+                    other.masterLinkOn = false;
+                    other.setStateInformation (saved.getData(), (int) saved.getSize());
+                    check (std::abs (other.liveTuningNow().a4 - 432.0) < 0.01, "Afinación de Live: el proyecto la guarda, y sin el dispositivo sigue",
+                           juce::String (other.liveTuningNow().a4, 2));
+                }
+                set ("liveTuning", 0.0f);
+                proc.serviceMessageThread();
+                const double back = cents (pitch (held()), plain);
+                check (proc.liveTuningNow().a4 == 0.0 && std::abs (back) < 0.05, "Afinación de Live apagada: vuelve a 440", juce::String (back, 3) + " cents");
+                head.playing = true;
+            }
             check (allocations == 0, "Ajustar al acorde: sin reservar memoria en el hilo de audio", juce::String (allocations));
             proc.setPlayHead (nullptr);
         }

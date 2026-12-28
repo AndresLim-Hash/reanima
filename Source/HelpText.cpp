@@ -359,7 +359,15 @@ const char* controlHelp (int index)
                                    "Las notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\n"
                                    "Con CHD o ARP · SEQ encendidos no actúa.";
 
+        case LiveTuning:    return "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\n"
+                                   "Necesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\n"
+                                   "Actúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto.";
+
         // ARP · SEQ
+        case ArpChords:     return "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\n"
+                                   "Necesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\n"
+                                   "Si tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\n"
+                                   "Mientras toca el acorde de Live, Latch no actúa.";
         case ArpOn:         return "Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo.";
         case ArpMode:       return "Arp: cada paso toca la siguiente nota del acorde que mantienes.\n"
                                    "Seq: cada paso toca la nota de su carril NOTA, en grados de la tonalidad contados desde la tecla pulsada (la tecla transporta la frase). Con CHD encendido, cada paso toca el acorde entero, movido por sus grados.";

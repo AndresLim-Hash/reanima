@@ -145,6 +145,8 @@ enum Id : int
     ToneGain, AirGain, HitPitch,
     // 28-12-2026: the notes played moved to the nearest one of the chord sounding in Live (MASTER LINK's chord track).
     ChordSnap,
+    // 28-12-2026: ARP · SEQ plays the chords of Live's song with no keys held, and Reanima takes the tuning of the Live Set.
+    ArpChords, LiveTuning,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase

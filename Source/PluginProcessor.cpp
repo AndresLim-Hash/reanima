@@ -234,7 +234,7 @@ void ReanimaProcessor::updateTail()
             slice *= std::max (1.0, SynthEngine::loopBpmOf (*uiSample, p) / bpm);
         }
     }
-    const double lower = std::max (0.0f, -(paramValue (P::Transpose) + paramValue (P::Fine) * 0.01f));
+    const double lower = std::max (0.0f, -(paramValue (P::Transpose) + (paramValue (P::Fine) + tuningCents.load()) * 0.01f));
     sliceRings.store (std::min (120.0, slice * std::exp2 (lower / 12.0)));
 
     // How long an echo takes to be 60 dB down, up to two minutes (FX-23, 27-12-2026: with much Feedback, over the 20 s told)
@@ -337,12 +337,13 @@ void ReanimaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     // (with 4096, a bounce in blocks of 8192 played Impronta and the Sidechain source without their sidechain).
     sideCopy.setSize (2, std::max (65536, samplesPerBlock));
     arp.prepare (sampleRate);
+    songChords.reset();
     chd.prepare (sampleRate);
     chdKeys.reset();
     (void) StepSeq::scaleOf (StepSeq::ScaleLive);       // its table is made here, not on the audio thread
     // They change places with one another: all with the same room (some 7000 events).
     for (auto* b : { &chdMidi, &chdInMidi, &chdTail, &chdMove, &chdPre, &chdKeysMidi, &linkMidi, &panelMidi, &arpMidi, &snapMidi,
-                     &arpInMidi, &handOverMidi, &calibratedMidi, &orderedMidi, &inMidi })
+                     &songMidi, &arpInMidi, &handOverMidi, &calibratedMidi, &orderedMidi, &inMidi })
         b->ensureSize (65536);
     for (auto& row : keyHeldVelocity)
         row.fill (0);
@@ -1870,6 +1871,7 @@ void ReanimaProcessor::silenceEverything() noexcept
     masterStage.reset();
     masterDirect.reset();
     arp.reset();
+    songChords.reset();
     chd.reset();
     chdKeys.reset();
     engineSnap.clear();
@@ -1972,6 +1974,8 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     lastBpm.store (bpm);
 
     snapshot (audioParams);
+    if (const float cents = tuningCents.load (std::memory_order_relaxed); cents != 0.0f)
+        audioParams[(size_t) P::Fine] += cents;         // Afinación de Live: as Fino moved by hand
     applySectionBypass (audioParams, buffer.getNumSamples());
     // The keyboard as calibrated: its velocities and pressure brought to what Reanima plays (before anything reads them).
     {
@@ -2183,6 +2187,41 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     // ARP · SEQ: the keys pressed become the steps' notes, always in the key (off: the MIDI as it came, or with Ajustar
     // a la escala each note moved to the key's nearest)
     juce::MidiBuffer* engineMidi = &midi;
+    // Acordes de Live (28-12-2026): the song's chord held for ARP · SEQ, while no key is down
+    const auto playArp = [&] (juce::MidiBuffer& keys)
+    {
+        auto s = seqSettings (audioParams, true);
+        const auto* net = arpNet.load (std::memory_order_acquire);
+        const bool follow = net != nullptr && playing, was = songChords.playing();
+        auto* from = &keys;
+        if (! s.on)
+            songChords.reset();
+        else
+        {
+            songChords.process (keys, songMidi, buffer.getNumSamples(), follow, s.seq && ! s.chord, [&] (int at)
+            {
+                // (from the middle of the sample: the change is on the sample nearest to it, as a step of the same beat)
+                const auto m = net->at (masterlink::Source::Chords, ppq + (at + 0.5) * chordBeatsPerSample);
+                StepSeq::SongChords::Now n;
+                n.busy = m.busy;
+                if (m.hasNow && (m.now.mask & 0xFFF) != 0)
+                {
+                    n.mask = m.now.mask & 0xFFF;
+                    n.root = m.now.root;
+                }
+                if (m.hasNext)
+                    n.samples = m.until / chordBeatsPerSample;
+                return n;
+            });
+            from = &songMidi;
+            if (was || songChords.playing())
+            {
+                s.latch = false;                    // the song says when its chord ends
+                s.outOfKey = true;
+            }
+        }
+        arp.process (*from, arpMidi, buffer.getNumSamples(), s, arpPatternAudio, playing, ppq, bpm);
+    };
     if (arpOn && ! arpWasOn)
     {
         // switched on with keys down: their notes (as they were played, with Ajustar a la escala) end, and the
@@ -2190,11 +2229,12 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         handOverMidi.clear();
         keysHeldAsEvents (handOverMidi, false);
         snapToKey (handOverMidi, snapMidi, engineSnap, snapNow, chordNow);
+        songChords.reset();
         arpInMidi.clear();
         keysHeldAsEvents (arpInMidi, true);
         arpInMidi.addEvents (midi, 0, -1, 0);
         arpPattern.read (arpPatternAudio);
-        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams, true), arpPatternAudio, playing, ppq, bpm);
+        playArp (arpInMidi);
         handOverMidi.clear();
         (endsToTail ? chdTail : handOverMidi).addEvents (snapMidi, 0, -1, 0);
         handOverMidi.addEvents (arpMidi, 0, -1, 0);
@@ -2205,7 +2245,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         // switched off: the arpeggiator's notes end, and the keys still down play as they came
         arpPattern.read (arpPatternAudio);
         arpInMidi.clear();
-        arp.process (arpInMidi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams, true), arpPatternAudio, playing, ppq, bpm);
+        playArp (arpInMidi);
         handOverMidi.clear();
         if (! chdMovedBefore)               // (CHD took them already, above)
             keysHeldAsEvents (handOverMidi, true);
@@ -2219,7 +2259,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     else if (arpOn || arp.active())
     {
         arpPattern.read (arpPatternAudio);
-        arp.process (midi, arpMidi, buffer.getNumSamples(), seqSettings (audioParams, true), arpPatternAudio, playing, ppq, bpm);
+        playArp (midi);
         engineMidi = &arpMidi;
     }
     else
@@ -2453,6 +2493,22 @@ void ReanimaProcessor::serviceKey()
         {
             const auto* net = paramValue (P::ChordSnap) > 0.5f ? masterLink() : nullptr;
             chordNet.store (net != nullptr && net->alive() ? net : nullptr, std::memory_order_release);
+            const auto* song = paramValue (P::ArpChords) > 0.5f ? masterLink() : nullptr;
+            arpNet.store (song != nullptr && song->alive() ? song : nullptr, std::memory_order_release);
+        }
+        // Afinación de Live: the Set's La. The project keeps the last one heard: without the device it sounds the same.
+        {
+            const bool wanted = paramValue (P::LiveTuning) > 0.5f && keySync();
+            const auto* net = wanted ? masterLink() : nullptr;
+            if (net == nullptr || ! net->alive())
+                tuningHeardFrom = -1.0;
+            else if (tuningHeardFrom < 0.0)
+                tuningHeardFrom = now;
+            else if (now - tuningHeardFrom > 1.5)           // (it tells it every second: before the first, 440 is only what is assumed)
+                if (const double a4 = net->info().a4; std::abs (a4 - (double) apvts.state.getProperty ("liveA4", 440.0)) > 0.005)
+                    apvts.state.setProperty ("liveA4", a4, nullptr);
+            const auto tuning = liveTuningNow();
+            tuningCents.store (tuning.a4 > 0.0 ? (float) (1200.0 * std::log2 (tuning.a4 / 440.0)) : 0.0f, std::memory_order_relaxed);
         }
         keySnapNow.store (paramValue (P::KeySnap) > 0.5f && (k.fromLive || (int) paramValue (P::KeySource) != 2));
         const auto text = apvts.state.getProperty ("seqPattern").toString();
@@ -2570,7 +2626,8 @@ bool ReanimaProcessor::linkHeard()
 ReanimaProcessor::LiveChord ReanimaProcessor::liveChord()
 {
     LiveChord c;
-    c.wanted = paramValue (P::ChordSnap) > 0.5f;
+    c.wanted = paramValue (P::ChordSnap) > 0.5f
+            || (paramValue (P::ArpChords) > 0.5f && paramValue (P::ArpOn) > 0.5f && paramValue (P::SecChdSeq) > 0.5f);
     const auto* net = c.wanted ? masterLink() : nullptr;
     c.linked = net != nullptr && net->alive();
     if (! c.linked)
@@ -2585,6 +2642,19 @@ ReanimaProcessor::LiveChord ReanimaProcessor::liveChord()
             c.name = juce::String::fromUTF8 (m.now.name);
         }
     return c;
+}
+
+ReanimaProcessor::LiveTuningNow ReanimaProcessor::liveTuningNow() const
+{
+    LiveTuningNow t;
+    if (paramValue (P::LiveTuning) < 0.5f || ! keySync())
+        return t;
+    t.a4 = (double) apvts.state.getProperty ("liveA4", 440.0);
+    // two semitones each way, from 392 to 494 Hz; 0 is one the device cannot work out
+    t.usable = std::isfinite (t.a4) && t.a4 >= 391.9 && t.a4 <= 493.9;
+    if (! t.usable)
+        t.a4 = 440.0;
+    return t;
 }
 
 masterlink::Receiver* ReanimaProcessor::masterLink()
@@ -3035,6 +3105,7 @@ juce::File ReanimaProcessor::writeSeqMidi (int bars) const
     auto s = seqSettings (p, false);
     s.on = true;
     s.sync = true;
+    s.outOfKey = p[(size_t) P::ArpChords] > 0.5f && keySync();
     const double bpm = lastBpm.load() > 0.0 ? lastBpm.load() : 120.0;
     if (bars <= 0)
     {
@@ -5398,11 +5469,16 @@ bool ReanimaProcessor::loadPreset (const juce::File& file, PresetLoad* result)
     juce::MemoryBlock state;
     copyXmlToBinary (*xml, state);
     const bool pinned = snapPinned(), welcomed = welcomeShown(), synced = keySync();
+    const auto tuned = apvts.state.getProperty ("liveA4");
     presetLoading = true;           // a preset is a step of the history; a project being opened is not
     setStateInformation (state.getData(), (int) state.getSize());
     presetLoading = false;
     apvts.state.setProperty ("snapPinned", pinned, nullptr);       // the user's, not the preset's
     apvts.state.setProperty ("welcomeShown", welcomed, nullptr);   // the instance's, not the preset's
+    if (tuned.isVoid())                                             // the project's, too
+        apvts.state.removeProperty ("liveA4", nullptr);
+    else
+        apvts.state.setProperty ("liveA4", tuned, nullptr);
     if (synced)                                                     // the project's (SYNC DAW), not the preset's
         apvts.state.setProperty ("keySync", true, nullptr);
     else
@@ -5560,7 +5636,7 @@ void setupWith (Get&& get, Set&& set, Type&& setType, const SampleData* sample, 
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
                              P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv, P::SliceShot, P::SliceShotPick, P::SliceShotHold,
                              // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
-                             P::ExprCC, P::KeySnap, P::ChordSnap, P::SampleAuto,
+                             P::ExprCC, P::KeySnap, P::ChordSnap, P::ArpChords, P::LiveTuning, P::SampleAuto,
                              // the key of the song: a preset or the dice play in it (one that names a key still sets it)
                              P::KeySource, P::KeyRoot, P::KeyScale };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };

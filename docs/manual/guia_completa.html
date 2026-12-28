@@ -343,7 +343,7 @@ salvo con <span class="ctl">Por golpe</span> (capítulo <a href="#loop">LOOP</a>
       El icono de papelera del menú los manda a la papelera del ordenador; los proyectos que los usaban siguen sonando igual.</li>
   <li><strong>♥ FAVS.</strong> El corazón de cada preset lo marca como favorito (hasta 20). Con «Marcar automáticamente los más usados»,
       un preset que usas cinco veces (cargado al menos 20 s y tocado) entra solo. Ese recuento se queda en tu ordenador.</li>
-  <li><span class="ctl">Snap a C</span>, <span class="ctl">CC de expresión</span>, <span class="ctl">Ajustar a la escala</span> y <span class="ctl">Ajustar al acorde</span> se conservan al cambiar de preset: son ajustes de cómo tocas.</li>
+  <li><span class="ctl">Snap a C</span>, <span class="ctl">CC de expresión</span>, <span class="ctl">Ajustar a la escala</span>, <span class="ctl">Ajustar al acorde</span>, <span class="ctl">Acordes de Live</span> y <span class="ctl">Afinación de Live</span> se conservan al cambiar de preset: son ajustes de cómo tocas.</li>
 </ul>
 <h3>Presets de ARP · SEQ y de STEP FX</h3>
 <p>Esos dos paneles tienen su propio menú de presets en la línea de su título, con flechas y una descripción de en qué se inspira cada uno:
@@ -965,7 +965,7 @@ escala siguen a la escala del transporte de Live, y DETECCIÓN dice «Live: …�
 Tonalidad de. SYNC DAW se guarda con el proyecto, no con los presets.</p>
 <p><strong>MASTER LINK</strong> es el dispositivo común de los plugins Blackpanda. Hace lo mismo sin tener que ir en la pista de Reanima: basta con uno en
 cualquier pista MIDI del proyecto, y todas las instancias de Reanima con SYNC DAW encendido siguen su escala. Si la pista de Reanima lleva además su propio Link, manda el de la pista.
-Con él también tienes <span class="ctl">Clip de Live</span>, que carga el clip de audio seleccionado (capítulo 3), y <span class="ctl">Ajustar al acorde</span>.</p>
+Con él también tienes <span class="ctl">Clip de Live</span>, que carga el clip de audio seleccionado (capítulo 3), <span class="ctl">Ajustar al acorde</span>, <span class="ctl">Acordes de Live</span> y <span class="ctl">Afinación de Live</span>.</p>
 <p>Los dos piden Max for Live. Los instaladores de Windows y de Mac los dejan en tu User Library de Ableton, en Presets → MIDI Effects → Max MIDI Effect
 (la que tenga configurada Live o, si no, la de por defecto), así que aparecen en el navegador de Live, en Max for Live → Max MIDI Effect. Para que un proyecto los lleve consigo, usa una vez Archivo → Recopilar todo y guardar.</p>
 <h3>Ajustar a la escala</h3>
@@ -980,6 +980,18 @@ No actúa con Tonalidad de: MIDI.</p>
 acorde cambia: el nuevo vale para la siguiente que toques. Si tocas hasta 40 ms antes del cambio, ya cuenta el acorde nuevo.
 Donde la pista no tiene acorde, y con la canción parada, las notas suenan como sin este botón, o ajustadas a la escala si lo tienes encendido.
 Con CHD o ARP · SEQ encendidos no actúa.</p>
+<h3>Acordes de Live: el arpegio sigue tu canción</h3>
+<p>Con <span class="ctl">Acordes de Live</span> encendido (junto a Latch), ARP · SEQ toca el acorde que suena en Ableton Live sin que mantengas teclas. Hace falta lo
+mismo que para Ajustar al acorde: MASTER LINK con su pista de acordes elegida, SYNC DAW encendido y la canción en marcha.</p>
+<ul>
+  <li><strong>Arp</strong> recorre el acorde desde su raíz, entre Sol2 y Fa#3; <strong>Seq</strong> toca la frase desde esa raíz. Para cambiar de registro usa Octavas, el carril Octava o Transponer.</li>
+  <li>El cambio cae en el pulso exacto del acorde nuevo, y el arpegio empieza otra vez por su raíz. Las notas del acorde fuera de la escala suenan como son.</li>
+  <li>Si tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Donde no hay acorde, y en pausa, calla. Latch no actúa sobre los acordes de Live.</li>
+</ul>
+<h3>Afinación de Live</h3>
+<p>Si tu proyecto de Live usa otra afinación (por ejemplo, La = 432 Hz), enciende <span class="ctl">Afinación de Live</span> en TONALIDAD, con SYNC DAW y MASTER LINK: todas
+las notas de Reanima se mueven con ella, como si giraras Fino. Sigue el La, entre 392 y 494 Hz, no los intervalos de una afinación microtonal. El valor se guarda en el proyecto,
+así que suena igual aunque falte el dispositivo. Viene apagado: tus proyectos no cambian.</p>
 
 <h2 class="cap" id="midi"><span class="n">27</span>MIDI y expresión</h2>
 <p class="entradilla">Todo lo que tu teclado y tus pedales pueden hacer con Reanima.</p>
@@ -1110,6 +1122,7 @@ True Peak y la válvula encendidos:</p>
     <tr><td>Al cargar mi preset no cambia el sample</td><td>Es la versión «— Parámetros»: carga la «— Parámetros + Sample».</td></tr>
     <tr><td>SYNC DAW no sigue a Live</td><td>Falta REANIMA Link delante de Reanima en la pista (o MASTER LINK en cualquier pista), o el botón Escala del transporte de Live está apagado.</td></tr>
     <tr><td>No veo el botón Clip de Live, o está apagado</td><td>Sale solo con MASTER LINK en una pista MIDI del proyecto (REANIMA Link no sirve para esto). Apagado: deja el ratón encima y te dice por qué; lo normal es que el clip seleccionado sea MIDI o que no haya ninguno.</td></tr>
+    <tr><td>Acordes de Live no toca nada</td><td>Mira el estado de TONALIDAD: dice si falta MASTER LINK, su pista de acordes o si no hay acorde en ese punto. La canción tiene que estar en marcha y ARP · SEQ encendido.</td></tr>
     <tr><td>STEP FX encendido no cambia nada</td><td>Los carriles están en neutro: dibuja pasos, pulsa Generar o elige un preset.</td></tr>
   </tbody>
 </table>

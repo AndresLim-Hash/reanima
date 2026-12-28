@@ -332,6 +332,9 @@ public:
     // Ajustar al acorde: what the window says of it. Message thread only.
     struct LiveChord { bool wanted = false, linked = false, track = false, playing = false, sounding = false; juce::String name; };
     LiveChord liveChord();
+    // Afinación de Live, for the window: the La in use, in Hz; 0: not asked for. usable: false, the Set's cannot be followed.
+    struct LiveTuningNow { double a4 = 0.0; bool usable = true; };
+    LiveTuningNow liveTuningNow() const;
     masterlink::Receiver* masterLink();                 // message thread only; nullptr with SYNC DAW off
     // The same receiver whatever SYNC DAW says, for «Clip de Live»: the window opens it (28-12-2026). Message thread only.
     masterlink::Receiver* liveLink();
@@ -731,6 +734,12 @@ private:
     // Ajustar al acorde (28-12-2026): the receiver to ask for Live's chord; nullptr: off, or no MASTER LINK. Once made it
     // lives as long as the processor, so the audio thread may use it.
     std::atomic<const masterlink::Receiver*> chordNet { nullptr };
+    std::atomic<const masterlink::Receiver*> arpNet { nullptr };       // Acordes de Live on and MASTER LINK heard
+    StepSeq::SongChords songChords;
+    juce::MidiBuffer songMidi;
+    // Afinación de Live: how far the Set's La is from 440, in cents (0: off, or the usual one)
+    std::atomic<float> tuningCents { 0.0f };
+    double tuningHeardFrom = -1.0;                     // since when MASTER LINK is heard without a gap; -1: it is not
     std::atomic<double> chordBeatNow { -1.0e9 };      // the song's position, for the window; -1e9: stopped
     double chordBeat = 0.0, chordBeatsPerSample = 0.0; // the audio thread's
     int chordMask = 0, chordRoot = -1;                 // the last chord read (kept while the list is being changed)
