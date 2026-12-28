@@ -13,6 +13,7 @@
 #include "FactoryPresets.h"
 #include "FxRack.h"
 #include "SampleLibrary.h"
+#include "PatternPresets.h"
 #include "StepFx.h"
 #include "StepSeq.h"
 #include <array>
@@ -253,6 +254,10 @@ void zipperFx (int first, int last, const juce::File& dir)
             const auto put = [&] (float v) { b.norm (P::fxParam (0, (int) k), v); };
             move (b, name + juce::String (spec.params[k].name), put, 0.0f, 1.0f, true);
             move (b, name + juce::String (spec.params[k].name), put, 0.35f, 0.65f, false);
+            // from each option to the next one
+            if (spec.params[k].kind == Fx::ParamSpec::Choice)
+                for (int o = 0; Fx::toNorm (spec.params[k], (float) o) < 0.999f && o < 40; ++o)
+                    move (b, name + juce::String (spec.params[k].name) + " " + juce::String (o) + "-" + juce::String (o + 1), put, Fx::toNorm (spec.params[k], (float) o), Fx::toNorm (spec.params[k], (float) (o + 1)), false);
         }
     }
     check (true, "zipperfx: acaba", {});
@@ -1499,7 +1504,7 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
                   }
               const auto file = write (dir, "compas120", four, 48000.0);
               const char* names[] = { "Auto", "Beats", "Complex", "Complex Pro", "Rubber Band" };
-              for (int algo = 0; algo < 5; ++algo)
+              for (int algo = std::getenv ("SOLO_RUBBER") ? 4 : 0; algo < 5; ++algo)
               {
                   juce::String text; double worst = 0.0;
                   for (const double bpm : { 60.0, 80.0, 100.0, 110.0, 120.0, 128.0, 140.0, 174.0, 240.0 })
@@ -1517,7 +1522,7 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
                           const int from = (int) ((beat - 0.35) * step) + declared, to = std::min (out.getNumSamples(), (int) ((beat + 0.4) * step) + declared);
                           const float most = out.getMagnitude (0, from, to - from); if (most < 1.0e-4f) continue;
                           int i = from; while (i < to && std::abs (out.getSample (0, i)) < most / 3.0f) ++i;
-                          const double late = (i - declared - beat * step) / 48.0; mean += late; far = std::abs (late) > std::abs (far) ? late : far; ++n;
+                          const double late = (i - declared - beat * step) / 48.0; if (algo == 4) std::printf ("  %g BPM golpe %d: %.2f ms\n", bpm, beat, late); mean += late; far = std::abs (late) > std::abs (far) ? late : far; ++n;
                       }
                       text << (int) bpm << ": " << (n == 7 ? juce::String (mean / n, 2) + " (" + juce::String (far, 2) + ")" : juce::String (n) + " golpes de 7") << "; ";
                       worst = std::max (worst, n == 7 ? std::abs (far) : 99.0);
@@ -1526,6 +1531,87 @@ const std::vector<std::pair<const char*, Test>>& moduleTests()
                   check (worst < 3.0, "M13: golpes de un LOOP a otro tempo, " + juce::String (names[algo]) + ", " + (material == 0 ? "chasquido" : "bombo con ruido"), "ms de media (el que mas) por BPM: " + text);
               }
           }
+      } },
+
+    { "M90", [] (const juce::File& dir)
+      {
+          // Not a check: the listening of 28-12-2026, written to the folder in REANIMA_ESCUCHA, with REANIMA_LETRA («A publicada», «B nueva») at the end of each name
+          const auto where = juce::SystemStats::getEnvironmentVariable ("REANIMA_ESCUCHA", ""), letter = juce::SystemStats::getEnvironmentVariable ("REANIMA_LETRA", "B nueva");
+          const auto cello = juce::File (juce::SystemStats::getEnvironmentVariable ("REANIMA_CHELO", ""));
+          if (where.isEmpty()) return;
+          const juce::File folder (where); folder.createDirectory();
+          const auto save = [&] (const juce::String& name, const Audio& a) { write (folder, name + " - " + letter, a, 48000.0); };
+          // a bar of drums at 120: kick, snare and hats
+          Audio drums (2, 96000); drums.clear(); juce::Random rng (5);
+          const auto hit = [&] (double beat, int what, float gain)
+          {
+              const int at = (int) (beat * 24000.0); double was = 0.0;
+              for (int i = 0; i < 20000 && at + i < 96000; ++i)
+              {
+                  const double t = i / 48000.0, noise = rng.nextDouble() * 2.0 - 1.0, bright = noise - was; was = noise;
+                  const double v = what == 0 ? 0.8 * std::exp (-t * 14.0) * std::sin (2.0 * pi * (50.0 * t + 6.0 * (1.0 - std::exp (-t * 40.0)))) + 0.2 * std::exp (-t * 400.0) * noise
+                                 : what == 1 ? 0.45 * std::exp (-t * 22.0) * noise + 0.35 * std::exp (-t * 25.0) * std::sin (2.0 * pi * 190.0 * t) : 0.22 * std::exp (-t * 70.0) * bright;
+                  for (int ch = 0; ch < 2; ++ch) drums.addSample (ch, at + i, gain * (float) v);
+              }
+          };
+          for (const double b : { 0.0, 1.5, 2.0 }) hit (b, 0, 0.8f);
+          for (const double b : { 1.0, 3.0 }) hit (b, 1, 0.8f);
+          for (int k = 0; k < 8; ++k) hit (k * 0.5, 2, k % 2 == 0 ? 0.6f : 0.9f);
+          const auto loop = write (dir, "bateria120", drums, 48000.0), saw = write (dir, "tono130", tone (48000.0, 6.0, 130.8128, 0.5f, true), 48000.0);
+          const auto fxIn = [] (Bench& b, int type, float mix, std::vector<std::pair<int, float>> values)
+          {
+              const auto& spec = Fx::spec (type); b.set (P::fxType (0), (float) type); b.set (P::fxOn (0), 1.0f); b.set (P::fxMix (0), mix);
+              for (size_t k = 0; k < spec.params.size() && k < (size_t) P::fxParamsPerSlot; ++k) b.set (P::fxParam (0, (int) k), Fx::toNorm (spec.params[k], spec.params[k].def));
+              for (const auto& [k, v] : values) b.set (P::fxParam (0, k), Fx::toNorm (spec.params[(size_t) k], v));
+              b.wait();
+          };
+          const auto looping = [&] (double bpm, int algo, bool phase)
+          {
+              Bench b; b.head.bpm = bpm; b.proc.loadSampleNow (loop); b.wait();
+              b.set (P::PlayMode, 1.0f); b.set (P::LoopWarp, 1.0f); b.set (P::LoopSync, 1.0f); b.set (P::LoopAlgo, (float) algo); b.set (P::LoopBpm, 120.0f); b.set (P::LoopBeats, 4.0f); b.wait();
+              if (phase) fxIn (b, Fx::PhaseDist, 1.0f, {});
+              b.proc.setNonRealtime (algo == 4); b.play (0.2); b.head.samples = 0;
+              const int late = b.proc.getLatencySamples(); const auto out = b.play (8.0 * 60.0 / bpm + 0.2, key (true));
+              Audio cut (2, out.getNumSamples() - late); for (int ch = 0; ch < 2; ++ch) cut.copyFrom (ch, 0, out, ch, late, cut.getNumSamples());
+              return cut;
+          };
+          // 41: the same drums on two tracks, one of them with Phase Distortion
+          {
+              auto both = looping (120.0, 1, true); save ("41 Solo la pista con Phase Distortion", both);
+              const auto plain = looping (120.0, 1, false); for (int ch = 0; ch < 2; ++ch) both.addFrom (ch, 0, plain, ch, 0, both.getNumSamples()); both.applyGain (0.5f); save ("41 Junto a la misma bateria sin efecto", both);
+          }
+          // 42: a choice changing twice a second with the note down
+          struct Case { const char* name; int type; float mix; int knob; std::vector<float> values; std::vector<std::pair<int, float>> set; };
+          for (const Case& c : { Case { "42 Distorsion, cambiar de Modo", Fx::Distortion, 1.0f, 0, { 0, 5, 2, 10, 1, 6 }, {} }, Case { "42 Reverb, cambiar de Tipo", Fx::Reverb, 0.6f, 0, { 1, 0, 4, 3, 2, 1 }, {} },
+                                 Case { "42 Hyper, cambiar las Voces", Fx::HyperDim, 0.8f, 2, { 1, 5, 2, 7, 3, 6 }, {} }, Case { "42 Delay, cambiar la Division", Fx::Delay, 0.5f, 3, { 4, 6, 3, 7, 5, 4 }, { { 6, 0.5f } } },
+                                 Case { "42 EQ, Gain 2 de un golpe", Fx::EQ, 1.0f, 6, { -24, 24, -24, 24, -24, 24 }, {} } })
+          {
+              Bench b; b.proc.loadSampleNow (cello.existsAsFile() ? cello : saw); b.wait(); b.hold(); fxIn (b, c.type, c.mix, c.set); int now = -1;
+              const auto& ps = Fx::spec (c.type).params[(size_t) c.knob];
+              const auto out = b.play (4.5, key (true, 57), [&] (double at) { const int k = std::min (5, (int) (at * 4.5 / 0.7)); if (k != now) { now = k; b.set (P::fxParam (0, c.knob), Fx::toNorm (ps, c.values[(size_t) k])); } });
+              save (c.name, out);
+          }
+          // 43: the seven patterns of STEP FX
+          int n = 0;
+          for (const auto& preset : PatternPresets::stepFx())
+          {
+              const auto name = juce::String (preset.name);
+              for (const char* one : { "Bombeo big room", "Eco discreto", "Vaiv\xc3\xa9n de cinta", "Sampler de 12 bits", "Casete gastado", "Bitcrush en contratiempo", "Grime de 8 bits" })
+                  if (name == juce::String::fromUTF8 (one))
+                  {
+                      Bench b; b.head.bpm = 120.0; b.proc.loadSampleNow (cello.existsAsFile() ? cello : saw); b.wait(); b.hold(); b.set (P::StepFxOn, 1.0f); b.proc.setStepFxPattern (preset.pattern); b.wait(); b.play (0.1); b.head.samples = 0;
+                      auto chord = key (true, 57); chord.addEvent (Midi::noteOn (1, 64, (juce::uint8) 90), 0); chord.addEvent (Midi::noteOn (1, 69, (juce::uint8) 90), 0);
+                      save ("43 " + name, b.play (8.0, chord)); ++n;
+                  }
+          }
+          // 44: Rubber Band at other tempos, with a click on each beat
+          for (const double bpm : { 60.0, 80.0, 96.0, 128.0 })
+          {
+              auto out = looping (bpm, 4, false); save ("44 Bateria a " + juce::String ((int) bpm) + " BPM", out);
+              for (int beat = 0; beat < 8; ++beat) for (int i = 0; i < 700; ++i) { const int at = (int) (beat * 48000.0 * 60.0 / bpm) + i; if (at < out.getNumSamples()) for (int ch = 0; ch < 2; ++ch) out.addSample (ch, at, 0.25f * (float) (std::exp (-i / 90.0) * std::sin (2.0 * pi * 2500.0 * i / 48000.0))); }
+              save ("44 Bateria a " + juce::String ((int) bpm) + " BPM, con claqueta", out);
+          }
+          check (n == 7, "M90: la escucha, escrita", juce::String (n) + " patrones");
       } },
 
     { "M34", [] (const juce::File& dir)

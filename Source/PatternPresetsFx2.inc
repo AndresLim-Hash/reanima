@@ -61,7 +61,7 @@ const char* lofi = "Lo-fi y digital";
 add (lofi, "Crujido de trap", "El crujido digital del rage y el trap actual (Playboi Carti, Travis Scott): menos bits en algunos golpes del compás.",
      fx ({ { Bitcrush, R16, bits ({ 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 3 }) } }));
 add (lofi, "Sampler de 12 bits", "El grano del sampler de 12 bits del boom bap (J Dilla, Pete Rock): menos bits y menos muestreo todo el rato, suave.",
-     fx ({ { Bitcrush, R1, bits ({ 12 }) }, { Downsample, R1, downs ({ 1.7f }) } }));
+     fx ({ { Bitcrush, R1, bits ({ 9 }) }, { Downsample, R1, downs ({ 1.7f }) } }));
 add (lofi, "Consola de 8 bits", "El sonido de consola del chiptune y el hyperpop (Anamanaguchi, 100 gecs): el sonido se rompe en 6 bits y baja de muestreo a corcheas.",
      fx ({ { Bitcrush, R8, bits ({ 0, 6, 0, 5 }) }, { Downsample, R8, downs ({ 0, 8, 0, 12 }) } }));
 add (lofi, "Glitch de datos", "Los errores digitales del IDM de Autechre y el glitch: la frecuencia de muestreo salta a fusas en ráfagas cortas.",
@@ -73,7 +73,7 @@ add (lofi, "Transmisión", "Una radio lejana: banda estrecha y bits que vienen y
 add (lofi, "Muestreo que cae", "Una transición: en dos compases el muestreo baja hasta quedarse en ruido de aliasing, como un tema que se «pixela» antes del corte.",
      fx ({ { Downsample, R16, [] { std::vector<float> v; for (int i = 0; i < 32; ++i) v.push_back ((float) i / 31.0f); return v; }(), 0.8f } }));
 add (lofi, "Casete gastado", "Una cinta gastada: chorus lento que la desafina, agudos apagados y algo de grano, como el lo-fi de Mac DeMarco y los beats de estudio.",
-     fx ({ { Chorus, R1, amount ("-") }, { LowPass, R1, cuts ({ 6000 }) }, { Bitcrush, R1, bits ({ 11 }) } }));
+     fx ({ { Chorus, R1, amount ("-") }, { LowPass, R1, cuts ({ 6000 }) }, { Bitcrush, R1, bits ({ 9 }) } }));
 add (lofi, "Bitcrush en contratiempo", "El stab de tech house que cruje en el contratiempo (Chris Lake, Fisher): menos bits en cada corchea débil.",
      fx ({ { Bitcrush, R8, bits ({ 0, 6 }) } }));
 add (lofi, "Aliasing de jungle", "El grano de los samplers de los 90 en el jungle (Goldie, LTJ Bukem): el muestreo baja en el patrón de breakbeat.",

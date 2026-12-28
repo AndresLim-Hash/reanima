@@ -491,6 +491,123 @@ void ReanimaProcessor::timerCallback()
     }
 }
 
+// Rubber Band leaves each hit up to 6.5 ms from its place, one early and the next late (LOOP-03, 28-12-2026). Here each hit of the
+// render goes to it: how far it is comes from comparing how the level rises there and in the file, and what sounds from it to the
+// next one moves whole, so the pitch does not change; the joins are crossfades of up to 12 ms that end just before a hit.
+void placeHits (RubberRender& render, const float* a, const float* b, int length, const std::vector<std::pair<int, float>>& hits, int start, double tempo, double rate)
+{
+    const int out = render.length, w = std::max (1, (int) (0.001 * rate)), most = (int) (0.009 * rate);
+    const int before = (int) (0.005 * rate), after = (int) (0.012 * rate);
+    if (hits.empty() || std::abs (tempo - 1.0) < 1.0e-6 || std::min (out, length) < 4 * (before + after + most))
+        return;
+    // how much the level (over a millisecond) rises in a millisecond, round the loop; of the changes from sample to sample, where the
+    // attack is and not the slow waves of a drum after it
+    const auto rises = [w] (const float* l, const float* r, int n)
+    {
+        std::vector<float> level ((size_t) n), rise ((size_t) n);
+        double sum = 0.0;
+        const auto at = [&] (int i) { i = (i % n + n) % n; const int j = i > 0 ? i - 1 : n - 1; return (double) (std::abs (l[i] - l[j]) + std::abs (r[i] - r[j])); };
+        for (int i = -w; i < 0; ++i) sum += at (i);
+        for (int i = 0; i < n; ++i) { sum += at (i) - at (i - w); level[(size_t) i] = (float) sum; }
+        for (int i = 0; i < n; ++i) rise[(size_t) i] = std::max (0.0f, level[(size_t) i] - level[(size_t) ((i - w + n) % n)]);
+        return rise;
+    };
+    const auto file = rises (a, b, length), made = rises (render.l.data(), render.r.data(), out);
+
+    // the hits of the part that loops, and its start, which may be one (the analysis does not say); the weak ones follow the others
+    std::vector<std::pair<int, double>> found;
+    double strongest = 0.0;
+    const auto add = [&] (int from)
+    {
+        double own = 0.0;
+        for (int i = -before; i < after; ++i) { const double x = file[(size_t) ((from + i + length) % length)]; own += x * x; }
+        found.push_back ({ from, own });
+        strongest = std::max (strongest, own);
+    };
+    add (0);
+    for (const auto& hit : hits)
+        if (hit.first - start > (int) (0.02 * rate) && hit.first - start < length)
+            add (hit.first - start);
+    struct Place { int at, off; };
+    std::vector<Place> places;
+    for (const auto& [from, own] : found)
+    {
+        const int at = (int) std::lround (from / tempo) % out;
+        if (! places.empty() && at - places.back().at < (int) (0.04 * rate))
+            continue;
+        double best = 0.0;
+        int off = 0;
+        if (own <= 0.02 * strongest)
+            continue;
+        for (int d = -most; d <= most; ++d)
+        {
+            double cross = 0.0, theirs = 0.0;
+            for (int i = -before; i < after; ++i)
+            {
+                const double x = file[(size_t) ((from + i + length) % length)], y = made[(size_t) (((at + i + d) % out + out) % out)];
+                cross += x * y;
+                theirs += y * y;
+            }
+            // (of two that look the same, the nearer)
+            const double far = (double) d / most, alike = theirs > 0.0 ? cross / std::sqrt (own * theirs) * (1.0 - 0.1 * far * far) : 0.0;
+            if (alike > best) { best = alike; off = d; }
+        }
+        // A hit that comes out smeared looks alike at more than one place: what is heard is where it begins (a third of its most),
+        // if it can be told from what was sounding.
+        const auto begins = [&] (const std::vector<float>& rise, int centre, int n)
+        {
+            const auto value = [&] (int i) { return rise[(size_t) (((centre + i) % n + n) % n)]; };
+            float peak = 0.0f;
+            for (int i = -most; i < after; ++i) peak = std::max (peak, value (i));
+            int i = -most;
+            while (i < after && value (i) < peak / 3.0f) ++i;
+            return i;
+        };
+        const int inFile = begins (file, from, length), inRender = begins (made, at, out);
+        if (inFile > -most && inRender > -most && std::abs (inRender - inFile - off) > (int) (0.0015 * rate) && std::abs (inRender - inFile) <= most)
+            off = inRender - inFile;
+        if (best < 0.6)             // not the same hit, or none to speak of: it stays with the one before
+            continue;
+        if (! places.empty() && std::abs (off - places.back().off) < (int) (0.0002 * rate))
+            off = places.back().off;
+        places.push_back ({ at, off });
+    }
+    if (places.empty())
+        return;
+
+    const auto l = render.l, r = render.r;
+    const auto read = [out] (const std::vector<float>& x, int i) { return x[(size_t) (((i % out) + out) % out)]; };
+    const int count = (int) places.size(), guard = (int) (0.0015 * rate), longest = (int) (0.012 * rate);
+    for (int k = 0; k < count; ++k)
+    {
+        const auto here = places[(size_t) k], next = places[(size_t) ((k + 1) % count)];
+        const int until = next.at + (k + 1 == count ? out : 0);         // the next hit's place, round the loop
+        const int end = until - guard - std::max (0, here.off - next.off);
+        const int fade = here.off == next.off ? 0 : std::clamp ((end - here.at) / 2, 1, longest);
+        double cross = 0.0, one = 1.0e-12, two = 1.0e-12;
+        for (int i = end - fade; i < end; ++i)
+        {
+            const double x = read (l, i + here.off), y = read (l, i + next.off);
+            cross += x * y; one += x * x; two += y * y;
+        }
+        const float alike = (float) std::clamp (cross / std::sqrt (one * two), 0.0, 1.0);
+        // from just before this hit to just before the next, where the one that comes takes over
+        for (int i = here.at - guard; i < until - guard; ++i)
+        {
+            const size_t to = (size_t) (((i % out) + out) % out);
+            if (i < end - fade)     { render.l[to] = read (l, i + here.off); render.r[to] = read (r, i + here.off); }
+            else if (i >= end)      { render.l[to] = read (l, i + next.off); render.r[to] = read (r, i + next.off); }
+            else
+            {
+                const float x = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * ((float) (i - end + fade) + 0.5f) / (float) fade), y = 1.0f - x;
+                const float even = 1.0f / std::sqrt (x * x + y * y + 2.0f * alike * x * y);         // the same level all along
+                render.l[to] = even * (y * read (l, i + here.off) + x * read (l, i + next.off));
+                render.r[to] = even * (y * read (r, i + here.off) + x * read (r, i + next.off));
+            }
+        }
+    }
+}
+
 // The loop stretched offline by Rubber Band R3 for one tempo and pitch: three rounds, the middle one kept, its
 // seam closed. Runs on the background thread (and offline renders wait for it).
 // start, length: the part of the file that loops (the whole loop, or the Ventana).
@@ -553,6 +670,7 @@ std::unique_ptr<RubberRender> makeRubberRender (std::shared_ptr<const SampleData
         render->l[(size_t) i] = w * render->l[(size_t) i] + (1.0f - w) * outL[(size_t) (2 * render->length + i)];
         render->r[(size_t) i] = w * render->r[(size_t) i] + (1.0f - w) * outR[(size_t) (2 * render->length + i)];
     }
+    placeHits (*render, a, b, length, data->loopInfo.hits, start, tempo, data->sampleRate);
     render->tempo = tempo;
     render->pitch = pitch;
     render->sample = data.get();
