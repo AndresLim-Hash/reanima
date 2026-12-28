@@ -340,7 +340,7 @@ salvo con <span class="ctl">Por golpe</span> (capítulo <a href="#loop">LOOP</a>
       El icono de papelera del menú los manda a la papelera del ordenador; los proyectos que los usaban siguen sonando igual.</li>
   <li><strong>♥ FAVS.</strong> El corazón de cada preset lo marca como favorito (hasta 20). Con «Marcar automáticamente los más usados»,
       un preset que usas cinco veces (cargado al menos 20 s y tocado) entra solo. Ese recuento se queda en tu ordenador.</li>
-  <li><span class="ctl">Snap a C</span>, <span class="ctl">CC de expresión</span> y <span class="ctl">Ajustar a la escala</span> se conservan al cambiar de preset: son ajustes de cómo tocas.</li>
+  <li><span class="ctl">Snap a C</span>, <span class="ctl">CC de expresión</span>, <span class="ctl">Ajustar a la escala</span> y <span class="ctl">Ajustar al acorde</span> se conservan al cambiar de preset: son ajustes de cómo tocas.</li>
 </ul>
 <h3>Presets de ARP · SEQ y de STEP FX</h3>
 <p>Esos dos paneles tienen su propio menú de presets en la línea de su título, con flechas y una descripción de en qué se inspira cada uno:
@@ -968,6 +968,14 @@ cualquier pista MIDI del proyecto, y todas las instancias de Reanima con SYNC DA
 <p>Con ARP · SEQ apagado, las notas de fuera de la escala suenan como la más cercana de la escala en su misma octava. A medio camino entre dos,
 gana la que pertenece al acorde de la tónica (si ninguna o las dos, la de abajo). Dos teclas que caen en la misma nota suenan una vez.
 No actúa con Tonalidad de: MIDI.</p>
+<h3>Ajustar al acorde</h3>
+<p>Las notas que tocas suenan como la más cercana del acorde que suena en Ableton Live en ese momento. Para usarlo: pon
+<strong>MASTER LINK</strong> en el proyecto y elige en él tu pista de acordes, enciende <span class="ctl">SYNC DAW</span> y
+<span class="ctl">Ajustar al acorde</span> en Reanima, y dale al play. El estado de TONALIDAD dice qué acorde suena, o qué falta.</p>
+<p>A medio camino entre dos notas del acorde, gana la tónica (si ninguna lo es, la de abajo). Las notas que ya suenan no se mueven cuando el
+acorde cambia: el nuevo vale para la siguiente que toques. Si tocas hasta 40 ms antes del cambio, ya cuenta el acorde nuevo.
+Donde la pista no tiene acorde, y con la canción parada, las notas suenan como sin este botón, o ajustadas a la escala si lo tienes encendido.
+Con CHD o ARP · SEQ encendidos no actúa.</p>
 
 <h2 class="cap" id="midi"><span class="n">27</span>MIDI y expresión</h2>
 <p class="entradilla">Todo lo que tu teclado y tus pedales pueden hacer con Reanima.</p>

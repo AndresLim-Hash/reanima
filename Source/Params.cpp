@@ -244,6 +244,7 @@ std::array<Def, Count> buildDefs()
     c (MstLimiter, "mstLimiter", "Limitador", "Apagado|LIMITER|DIRECT", 1);
     f (MstCeiling, "mstCeiling", "Techo", -12, -0.1f, -1, 0, "dBTP");
     b (KeySnap, "keySnap", "Ajustar a la escala", false);
+    b (ChordSnap, "chordSnap", "Ajustar al acorde", false);
     c (ExprCC, "exprCC", "CC de expresión", "CC11|CC4|CC7|CC1|CC2");
     c (MstCircuit, "mstCircuit", "Circuito", "Suave|Intenso|Denso");
     c (MstColour, "mstColour", "Color", "Graves|Plano|Agudos", 1);

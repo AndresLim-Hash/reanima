@@ -22,6 +22,8 @@ cp -R "$SRC/Reanima.component" "$W/au/Library/Audio/Plug-Ins/Components/"
 cp -R "$SRC/Reanima.app" "$W/app/Applications/Blackpanda/Reanima/"      # the standalone app, beside the manuals (17-12-2026)
 cp "link/REANIMA Link.amxd" link/LEEME.md "$L/"
 cp -p "link/MASTER LINK.amxd" "$K/"      # the common device of the Blackpanda plugins (27-12-2026)
+# its own date (link/fecha.txt), the same in every plugin: "only if newer" is then exact
+touch -t "$(tr -d ' :\r\n-' < link/fecha.txt | sed 's/\(..\)$/.\1/')" "$K/MASTER LINK.amxd"
 cp docs/manual/*.pdf "$M/"
 
 # Without this, Installer "relocates" a bundle to wherever an older copy with the same ID lives instead of the folder above.

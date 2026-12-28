@@ -143,6 +143,8 @@ enum Id : int
     // 23-12-2026: engine D's three parts, each at its own level: Tono, Golpe (TransientGain) and Ruido (engine F's too), and
     // whether the hit follows the note or keeps the pitch it has in the sample.
     ToneGain, AirGain, HitPitch,
+    // 28-12-2026: the notes played moved to the nearest one of the chord sounding in Live (MASTER LINK's chord track).
+    ChordSnap,
 
     // FX slots follow: type, on, mix and fxParamsPerSlot generic values each.
     FxSlotBase

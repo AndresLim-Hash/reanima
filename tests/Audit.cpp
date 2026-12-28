@@ -1759,7 +1759,7 @@ void auditParameters()
             return true;
         // 29-11-2026: Ajustar a la escala moves notes out of the key, CC de expresión answers the pedal and Circuito is
         // MASTER's (auditAudit18).
-        if (id == P::KeySnap || id == P::ExprCC || id == P::MstCircuit || id == P::MstColour)       // (Color: 06-12-2026)
+        if (id == P::KeySnap || id == P::ChordSnap || id == P::ExprCC || id == P::MstCircuit || id == P::MstColour)       // (Color: 06-12-2026)
             return true;
         // 06-12-2026: STEP FX's lanes start neutral (on, it changes nothing until they are drawn: ReanimaTests checks it).
         // 07-12-2026: the XY pad moves nothing until a destination is chosen (ReanimaTests checks what it moves).
@@ -6425,6 +6425,131 @@ void auditChdLink()
             juce::Thread::sleep (3200);
             k = proc.keyInUse();
             check (! k.fromLive && k.liveWaiting && k.root == 0, "MASTER LINK: sin señal 3 s vuelve a Tonalidad de y lo dice", "");
+
+            // 6. Ajustar al acorde (28-12-2026): the notes played go to the nearest one of the chord sounding in Live
+            const auto packet = [&] (const char* address, const std::vector<juce::var>& values)
+            {
+                juce::MemoryOutputStream o;
+                const auto text = [&o] (const juce::String& s) { const auto* u = s.toRawUTF8(); const int n = (int) std::strlen (u); o.write (u, (size_t) n); for (int i = n; i < ((n + 4) & ~3); ++i) o.writeByte (0); };
+                juce::String types (",");
+                for (const auto& v : values)
+                    types << (v.isString() ? "s" : v.isDouble() ? "f" : "i");
+                text (address);
+                text (types);
+                for (const auto& v : values)
+                    if (v.isString()) text (v.toString()); else if (v.isDouble()) o.writeFloatBigEndian ((float) (double) v); else o.writeIntBigEndian ((int) v);
+                out.write ("127.0.0.1", net->port(), o.getData(), (int) o.getDataSize());
+                juce::Thread::sleep (40);
+            };
+            struct Head : juce::AudioPlayHead
+            {
+                double ppq = 0.0;
+                bool playing = true;
+                juce::Optional<PositionInfo> getPosition() const override
+                {
+                    PositionInfo i;
+                    i.setBpm (120.0);
+                    i.setIsPlaying (playing);
+                    i.setPpqPosition (ppq);
+                    return i;
+                }
+            } head;
+            proc.setPlayHead (&head);
+            // four beats each: Do, Fa (its own root), no chord, Sol
+            const auto chords = [&]
+            {
+                packet ("/ml/pattern", { 1, 4242, 7, 0, 4, 0, 0.0, 0x091, 0, 0, "C", 4.0, 0x221, 5, 5, "F", 8.0, 0, -1, -1, "", 12.0, 0x884, 7, 7, "G" });
+                packet ("/ml/play", { 1, 4242, 0, 7, 0.0, 0.0, 16.0, "Acordes" });
+                proc.serviceMessageThread();
+            };
+            const auto sounding = [&]
+            {
+                const auto keys = proc.panelKeys();
+                juce::StringArray notes;
+                for (int n = 0; n < 128; ++n)
+                    if ((keys.playing[(size_t) (n / 64)] >> (n % 64)) & 1)
+                        notes.add (juce::String (n));
+                return notes.joinIntoString (" ");
+            };
+            const auto quiet = [&] { for (int i = 0; i < 60; ++i) block ({}); };
+            // one key at a beat: what sounds; then let go, and what is left
+            juce::String hung;
+            const auto playAt = [&] (double beat, int note, int at = 0)
+            {
+                chords();
+                head.ppq = beat;
+                juce::MidiBuffer on, off;
+                on.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), at);
+                block (on);
+                head.ppq = beat + 0.0107;
+                block ({});
+                const auto heard = sounding();
+                off.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+                block (off);
+                quiet();
+                hung << sounding();
+                return heard;
+            };
+            const auto expect = [&] (const juce::String& got, const juce::String& want, const char* what) { check (got == want, what, "suena [" + got + "], se esperaba [" + want + "]"); };
+            set ("ampR", 20.0f);
+            set ("chdOn", 0.0f);
+            expect (playAt (1.0, 62), "62", "Ajustar al acorde apagado: Re suena Re");
+            set ("chordSnap", 1.0f);
+            expect (playAt (1.0, 62), "60", "Ajustar al acorde: con Do, Re baja a Do (a igual distancia, la tónica)");
+            expect (playAt (1.0, 65), "64", "Ajustar al acorde: con Do, Fa va a Mi");
+            expect (playAt (1.0, 67), "67", "Ajustar al acorde: con Do, Sol se queda");
+            expect (playAt (5.0, 67), "65", "Ajustar al acorde: con Fa, Sol baja a Fa");
+            expect (playAt (5.0, 64), "65", "Ajustar al acorde: con Fa, Mi sube a Fa");
+            expect (playAt (17.0, 65), "64", "Ajustar al acorde: el clip se repite, y en su segunda vuelta vuelve a mandar Do");
+            expect (playAt (9.0, 66), "66", "Ajustar al acorde: sin acorde en ese momento, como sin él");
+            set ("keySnap", 1.0f);
+            expect (playAt (9.0, 66), "67", "Ajustar al acorde: sin acorde, y con Ajustar a la escala, va a la escala (Do mayor)");
+            set ("keySnap", 0.0f);
+            expect (playAt (3.95, 64), "65", "Ajustar al acorde: 25 ms antes del cambio ya cuenta el acorde nuevo");
+            expect (playAt (3.85, 65), "64", "Ajustar al acorde: 75 ms antes, todavía el de ahora");
+            head.playing = false;
+            expect (playAt (1.0, 62), "62", "Ajustar al acorde: con la canción parada, como sin él");
+            head.playing = true;
+            check (hung.isEmpty(), "Ajustar al acorde: al soltar no queda ninguna nota", hung);
+            {
+                // held through the change: it stays, the next one takes the new chord, and each key ends its own note
+                chords();
+                const auto one = [&] (double beat, bool down, int note) { juce::MidiBuffer m; m.addEvent (down ? juce::MidiMessage::noteOn (1, note, 0.8f) : juce::MidiMessage::noteOff (1, note), 0); head.ppq = beat; block (m); head.ppq = beat + 0.0107; block ({}); return sounding(); };
+                const auto before = one (3.0, true, 62), after = one (5.0, true, 64), left = one (5.5, false, 62);
+                quiet();
+                const auto alone = sounding();
+                one (6.0, false, 64);
+                quiet();
+                check (before == "60" && after == "60 65" && alone == "65" && sounding().isEmpty(), "Ajustar al acorde: la nota mantenida no se mueve al cambiar el acorde, y cada tecla suelta la suya",
+                       before + " | " + after + " | " + left + " | " + alone + " | " + sounding());
+                chords();
+                const auto live = proc.liveChord();
+                check (live.wanted && live.linked && live.track && live.playing && live.sounding, "Ajustar al acorde: la ventana sabe qué acorde suena", live.name);
+            }
+            set ("chdOn", 1.0f);
+            const auto withChd = playAt (5.0, 60);
+            set ("chordSnap", 0.0f);
+            expect (withChd, playAt (5.0, 60), "Ajustar al acorde: con CHD encendido no cambia nada");
+            set ("chdOn", 0.0f);
+            set ("chordSnap", 1.0f);
+            {
+                chords();
+                proc.setKeySync (false);
+                proc.serviceMessageThread();
+                head.ppq = 1.0;
+                juce::MidiBuffer on, off;
+                on.addEvent (juce::MidiMessage::noteOn (1, 62, 0.8f), 0);
+                block (on);
+                const auto heard = sounding();
+                off.addEvent (juce::MidiMessage::noteOff (1, 62), 0);
+                block (off);
+                quiet();
+                expect (heard, "62", "Ajustar al acorde: con SYNC DAW apagado no actúa");
+                proc.setKeySync (true);
+            }
+            set ("chordSnap", 0.0f);
+            check (allocations == 0, "Ajustar al acorde: sin reservar memoria en el hilo de audio", juce::String (allocations));
+            proc.setPlayHead (nullptr);
         }
         proc.masterLinkOn = false;
     }

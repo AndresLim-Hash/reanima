@@ -323,6 +323,9 @@ public:
     // UDP within this computer (Source/MasterLink.h, a copy of the common receiver). Listened to only once SYNC DAW is
     // on. The controllers of the own track, when they come, are heard first. false: only the controllers (tests).
     bool masterLinkOn = true;
+    // Ajustar al acorde: what the window says of it. Message thread only.
+    struct LiveChord { bool wanted = false, linked = false, track = false, playing = false, sounding = false; juce::String name; };
+    LiveChord liveChord();
     masterlink::Receiver* masterLink();                 // message thread only; nullptr with SYNC DAW off
     // CHD: the notes it plays now, as a chord (for the detector), and the notes themselves.
     KeyDetect::Chord chdChord() const;
@@ -716,6 +719,12 @@ private:
     // note of the key. Each key remembers where it went (its note-off goes there even if the key changed meanwhile),
     // and two keys that land on the same note are that note once: it ends when the last of them is let go.
     std::atomic<bool> keySnapNow { false };
+    // Ajustar al acorde (28-12-2026): the receiver to ask for Live's chord; nullptr: off, or no MASTER LINK. Once made it
+    // lives as long as the processor, so the audio thread may use it.
+    std::atomic<const masterlink::Receiver*> chordNet { nullptr };
+    std::atomic<double> chordBeatNow { -1.0e9 };      // the song's position, for the window; -1e9: stopped
+    double chordBeat = 0.0, chordBeatsPerSample = 0.0; // the audio thread's
+    int chordMask = 0, chordRoot = -1;                 // the last chord read (kept while the list is being changed)
     struct SnapState
     {
         std::array<std::array<std::int8_t, 128>, 16> to {};           // per channel and key, the note it plays; -1: not down
@@ -753,7 +762,7 @@ private:
     juce::MidiBuffer arpInMidi, handOverMidi;
     KeyboardCalibration::Settings keyboardCalibration;
     KeyboardCalibration::Maps calibrationMaps;
-    void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out, SnapState& state, bool on) noexcept;
+    void snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out, SnapState& state, bool on, bool chords = false) noexcept;
     // CHD's player, before ARP · SEQ (or after it: Acordes por paso); the notes it plays are not moved to the key again
     Chd::Player chd;
     Chd::Keyboard chdKeys;             // Do2..La#2 the buttons, from Do3 the degrees (CHD on)

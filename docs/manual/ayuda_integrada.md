@@ -13,7 +13,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 
 ## 1. Tooltips de los parámetros
 
-275 parámetros (las ranuras de efecto se documentan aparte).
+276 parámetros (las ranuras de efecto se documentan aparte).
 
 | id | Nombre | Opciones | Tooltip |
 |---|---|---|---|
@@ -188,7 +188,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `sliceDivision` | División | 1 compás · 1/2 · 1/4 · 1/8 · 1/16 · 1/32 | Tamaño de cada trozo con Cortes en Rejilla: 1/16 da cuatro trozos por tiempo. Cada corte se adelanta al golpe más cercano para no partir un ataque. |
 | `sliceSensitivity` | Sensibilidad |  | Más alto corta también en los golpes suaves (más trozos); más bajo, sólo en los fuertes.<br>Con Cortes en Transitorios. |
 | `sliceStart` | Primera nota |  | La tecla del primer trozo (Do3 de serie); los siguientes van en las teclas de arriba.<br>LOOP Slice. |
-| `loopPlay` | Play con el host |  | Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.<br>LOOP Normal. |
+| `loopPlay` | Play con el host |  | Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.<br>LOOP Normal. |
 | `sliceThru` | Thru |  | Thru: cada tecla toca desde su trozo hasta el final del sample, en vez de parar en el corte siguiente.<br>LOOP Slice. |
 | `sliceFade` | Fundido |  | Fundido antes del final de cada trozo, para que un corte en mitad de un sonido no haga clic. 2 ms no se oye; súbelo si oyes un clic al final de los trozos largos.<br>LOOP Slice. |
 | `loopHitEnv` | Por golpe |  | Por golpe: la ENVOLVENTE, ENV 2 y TIMBRE vuelven a empezar en cada golpe del loop (Normal) o en cada trozo (Slice), así dan forma a cada golpe en vez de al loop entero. Los golpes son los cortes que marca Sensibilidad. |
@@ -203,7 +203,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `arpStyle` | Estilo | Arriba · Abajo · Arriba y abajo · Abajo y arriba · Como tocas · Aleatorio · Acorde | Estilo: el orden del arpegio (arriba, abajo, arriba y abajo, abajo y arriba, como tocas, aleatorio, o el acorde entero en cada paso).<br>Modo Arp. |
 | `seqDir` | Dirección | Adelante · Atrás · Péndulo · Aleatoria | Dirección: cómo recorre Seq sus carriles: adelante, atrás, de ida y vuelta (Péndulo) o al azar.<br>Modo Seq. |
 | `arpRate` | Ritmo | 1/1 · 1/2 · 1/4. · 1/4 · 1/4T · 1/8. · 1/8 · 1/8T · 1/16. · 1/16 · 1/16T · 1/32 | Ritmo: la duración de cada paso (1/16 = semicorchea; el punto alarga la mitad, T = tresillo). |
-| `arpOctaves` | Octavas |  | Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.<br>Modo Arp. |
+| `arpOctaves` | Octavas |  | Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.<br>Modo Arp. |
 | `arpSwing` | Swing |  | Swing: retrasa los pasos pares; 0 % recto, 100 % tresillo (shuffle). |
 | `arpGate` | Gate |  | Gate: alarga o acorta todas las notas a la vez, sobre el GATE de cada paso. Más de 100 % une cada nota con la siguiente. |
 | `arpLatch` | Latch |  | Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde. |
@@ -228,7 +228,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `mstLimiter` | Limitador | Apagado · LIMITER · DIRECT | Limitador: Apagado, LIMITER (True Peak) o DIRECT (uno u otro, nunca los dos). LIMITER: ningún pico, tampoco entre muestras, pasa del Techo; mira 1,5 ms por delante y baja el volumen con suavidad. DIRECT: todo el MASTER rápido para tocar en vivo, la salida se retrasa cerca de 1 ms en vez de 3 ms (el limitador mira 0,75 ms por delante y la válvula pasa a fase mínima). El host compensa el cambio solo. |
 | `mstCeiling` | Techo |  | Techo: lo más alto que sale, en dBTP (pico real). -1 dBTP evita recortes al convertir a MP3, AAC o streaming. |
 | `keySnap` | Ajustar a la escala |  | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>Con CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).<br>No actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW). |
-| `exprCC` | CC de expresión | CC11 · CC4 · CC7 · CC1 · CC2 | El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.<br>Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena. |
+| `exprCC` | CC de expresión | CC11 · CC4 · CC7 · CC1 · CC2 | El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.<br>Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.<br>Aparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset. |
 | `mstCircuit` | Circuito | Suave · Intenso · Denso | Circuito de la válvula. Suave: cálida y discreta. Intenso: más armónicos, cuerpo y densidad con los mismos Amount y Character; respeta los ataques. Denso: dos etapas en serie y una vía saturada en paralelo (con Color): pegado y lleno, entre los dos. |
 | `mstColour` | Color | Graves · Plano · Agudos | Color de Denso: qué parte del sonido satura su vía paralela. Graves: el bajo engorda. Plano: todo. Agudos: brillo y aire arriba. Sólo actúa con el circuito Denso. |
 | `stepFxOn` | STEP FX |  | Enciende STEP FX: tres carriles de pasos que mueven efectos (filtros, volumen, panorama, color, modulación, repeticiones, ecos y reverb) sobre la suma de las voces, después de los FX y antes del MASTER. |
@@ -292,6 +292,7 @@ Generado por `docs/manual/extraer_ayuda.py` a partir de lo que el plugin muestra
 | `toneGain` | Tono (D) |  | Tono: el volumen de lo que tiene nota en el sample, separado de sus golpes y de su ruido. A 0 dB, como en el sample; al mínimo, desaparece.<br>Motor D. |
 | `airGain` | Ruido (D, F) |  | Ruido: el volumen del aire, el roce y el soplido del sample, separados de la nota. A 0 dB, como en el sample; al mínimo, desaparece.<br>Motores D y F. |
 | `hitPitch` | Golpe al transponer | Sigue la nota · Tono original | Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.<br>Motor D. Atenuado si el sample no tiene golpes. |
+| `chordSnap` | Ajustar al acorde |  | Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.<br>Necesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.<br>Las notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).<br>Con CHD o ARP · SEQ encendidos no actúa. |
 
 ## 2. Tooltips de los efectos
 
@@ -616,7 +617,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Tamaño de cada trozo con Cortes en Rejilla: 1/16 da cuatro trozos por tiempo. Cada corte se adelanta al golpe más cercano para no partir un ataque. |
 | Warp | Warp: el tempo marca la duración y la tecla marca el tono, cada uno por su lado. Apagado, como un sampler clásico: más agudo, más rápido. |
 | Tempo DAW | Tempo DAW: el loop se estira o se encoge para seguir el tempo del proyecto. Apagado, conserva su tempo original.<br>Con Warp encendido. |
-| Play | Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.<br>LOOP Normal. |
+| Play | Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.<br>LOOP Normal. |
 | Thru | Thru: cada tecla toca desde su trozo hasta el final del sample, en vez de parar en el corte siguiente.<br>LOOP Slice. |
 | Por golpe | Por golpe: la ENVOLVENTE, ENV 2 y TIMBRE vuelven a empezar en cada golpe del loop (Normal) o en cada trozo (Slice), así dan forma a cada golpe en vez de al loop entero. Los golpes son los cortes que marca Sensibilidad. |
 | (sin nombre) | BPM original del loop. En 0 (Auto) usa el detectado. Escríbelo si el loop no sigue bien el tempo del proyecto. |
@@ -749,7 +750,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Bend: semitonos que mueve la rueda de pitch en su extremo. |
 | (sin nombre) | Vibrato: profundidad del vibrato de la rueda de modulación (y del aftertouch). Al máximo, ±50 cents. |
 | (sin nombre) | Vel. vibrato: velocidad de ese vibrato. |
-| (sin nombre) | El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.<br>Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena. |
+| (sin nombre) | El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.<br>Con CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.<br>Aparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset. |
 | (sin nombre) | Lo que el teclado envía ahora y lo que hace a la nota: Bend (semitonos que la mueve), la rueda de modulación, la presión (aftertouch, breath o la presión MPE, por el mando Aftertouch) y el vibrato: dónde está dentro de su profundidad, en la última nota que suena. |
 | (sin nombre) | Respuesta: qué sigue la fuente Sidechain. Nivel: el volumen de la pista lateral. Graves, Medios, Agudos: sólo esa zona (un bombo, una voz, unos platos). Brillo: lo brillante que es, sea cual sea su volumen. |
 | (sin nombre) | Lo que da ahora la fuente Sidechain de la matriz, de 0 a 100 %. |
@@ -764,6 +765,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Tónica de la tonalidad.<br>Con Tonalidad de: MANUAL. |
 | (sin nombre) | Escala de la tonalidad (43: mayor, menor, modos, menores armónica y melódica, pentatónicas, blues, bebop, escalas de Europa del Este, Oriente Medio y Japón, simétricas y cromática). Lo que genera el ARP · SEQ queda dentro de ella.<br>Con Tonalidad de: MANUAL (las estimadas son mayor o menor). |
 | Ajustar a la escala | Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.<br>Con CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).<br>No actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW). |
+| Ajustar al acorde | Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.<br>Necesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.<br>Las notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).<br>Con CHD o ARP · SEQ encendidos no actúa. |
 | Fijar | Pasa la tonalidad sugerida a MANUAL (Tonalidad de: MANUAL), para que no cambie. |
 | Borrar | Vacía la progresión de acordes. |
 | CHD | CHD: cada tecla toca un acorde entero. Desde Do3 las teclas blancas son los grados de la tonalidad en uso (Do3 = I, Re3 = II... Do4 = I una octava más arriba); las negras no suenan. Si2 cambia los botones entre Hold y Latch. De Do2 a La#2, blancas y negras, están los once botones: Mayor, Menor, Sus2, Sus4, Dis, 6, 7, maj7, 9, 11 y 13; al pulsarlos se encienden en el panel y en el teclado de CHD. Las teclas por debajo de Do2 no suenan.<br>Con varias teclas manda la última; al soltarla vuelve la anterior que sigue pulsada.<br>Al cambiar de acorde, las notas que comparten siguen sonando y sólo empiezan las nuevas. |
@@ -799,7 +801,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | (sin nombre) | Dirección: cómo recorre Seq sus carriles: adelante, atrás, de ida y vuelta (Péndulo) o al azar.<br>Modo Seq. |
 | (sin nombre) | Ritmo: la duración de cada paso (1/16 = semicorchea; el punto alarga la mitad, T = tresillo). |
 | (sin nombre) | Tempo: DAW sigue el tempo del proyecto (y sus compases con el transporte en marcha). Propio usa BPM propio y empieza al pulsar. |
-| (sin nombre) | Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.<br>Modo Arp. |
+| (sin nombre) | Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.<br>Modo Arp. |
 | (sin nombre) | Swing: retrasa los pasos pares; 0 % recto, 100 % tresillo (shuffle). |
 | (sin nombre) | Gate: alarga o acorta todas las notas a la vez, sobre el GATE de cada paso. Más de 100 % une cada nota con la siguiente. |
 | (sin nombre) | BPM propio: el tempo con Tempo en Propio. |
@@ -918,7 +920,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | 6 |  | SONIDO | SONIDO: la onda del sample, el motor, el timbre, la envolvente y la voz. Aquí se decide cómo suena. |  |  |  |
 | 7 |  | Editar | Convierte la onda en el editor del sample, en esta misma página: recorta, funde y haz bucles sin tocar el archivo original. Otro clic vuelve a la onda. |  |  |  |
 | 8 |  | MOVIMIENTO | MOVIMIENTO: el filtro, ENV 2, los tres LFO, la MATRIZ, las macros y la expresión de tu teclado. Arrastra una ficha de la MATRIZ sobre un mando para conectarla. |  |  |  |
-| 9 |  | LFO 1 Â· 2 Â· 3 | Los tres LFO en un solo bloque: sus pestañas eligen cuál ver. Un punto marca los que mueven algo en la MATRIZ. |  |  |  |
+| 9 |  | LFO 1 · 2 · 3 | Los tres LFO en un solo bloque: sus pestañas eligen cuál ver. Un punto marca los que mueven algo en la MATRIZ. |  |  |  |
 | 10 |  | MATRIZ | Conecta lo que se mueve (LFO, velocidad, ruedas, azar...) con lo que quieres mover: las conexiones en uso, una fila libre y todas las fuentes. El ⚙ junto a Sidechain abre sus ajustes. |  |  |  |
 | 11 |  | GENERADOR | GENERADOR: la tonalidad y lo que se detecta, los acordes (CHD) y el arpegiador o secuenciador. Con CHD encendido, el teclado de abajo enseña sus botones y grados. |  |  |  |
 | 12 |  | FX | FX: la cadena MAIN y dos buses en paralelo, en columnas; el editor del efecto se abre en su ranura. |  |  |  |
@@ -1003,7 +1005,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | 21 | Avanzado | Aleatorio y Expresión | Aleatorio da un valor nuevo en cada nota; Expresión sigue a tu pedal (o a lo que elijas en CC de expresión). | pon Aleatorio → Corte con Cantidad 30 %. | cada nota sale con un brillo distinto. |  |
 | 22 | Avanzado | Modular la modulación | Una fila puede cambiar la velocidad de los LFO 1 y 2. | Mod Wheel → Vel. LFO 1, con LFO 1 → Tono en otra fila. | el vibrato se acelera al subir la rueda. |  |
 
-### guia GENERADOR (16 pasos)
+### guia GENERADOR (17 pasos)
 
 | # | Nivel | Título | Texto | Pruébalo | Resultado | Para empezar |
 |---|---|---|---|---|---|---|
@@ -1015,14 +1017,15 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | 6 | Fundamentos | Los carriles | Cada fila cambia algo de cada paso: si suena, su nota, octava, velocidad, duración, probabilidad y repeticiones. Clic o arrastre sobre las casillas; doble clic vuelve al valor por defecto. | apaga algunos pasos en PASO. | el patrón deja silencios; el recuadro naranja marca el paso que suena. |  |
 | 7 | Práctica | Presets y dado | El menú del título trae 200 patrones por categorías (100 de arpegiador y 100 de secuenciador); las flechas los recorren y el dado crea uno nuevo. Las notas siguen tu tonalidad; Tempo, Latch y Densidad se quedan como los tengas. | elige un preset del menú y mantén un acorde. | el módulo se enciende y toca ese patrón en tu tonalidad. |  |
 | 8 | Práctica | Ajustar a la escala | Con el ARP · SEQ apagado, corrige las notas que tocas a la escala en uso. | con Do mayor en MANUAL, enciéndelo y toca las teclas negras. | suenan como las blancas más cercanas: no hay notas fuera de la escala. |  |
-| 9 | Práctica | Receta: la tonalidad de tu canción | Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa. | elige MIDI y toca unos compases de los acordes de tu tema. | la tonalidad en uso aparece en cuanto la estimación es segura; Fijar la deja quieta. | unas 16 notas bastan. |
-| 10 | Práctica | Voicing y rasgueo | Voicing reparte el acorde por el registro (inversiones); Conducción suave elige el que menos se mueve. Rasgueo separa las notas como una guitarra y Humanizar les quita la rigidez. | con CHD encendido, gira Voicing mientras mantienes una tecla. | el acorde sube o baja nota a nota sin cambiar de nombre. |  |
-| 11 | Práctica | La escala de Live | Con SYNC DAW y el dispositivo MASTER LINK en cualquier pista MIDI (o REANIMA Link delante de Reanima), la tonalidad sigue a la escala del transporte de Ableton Live. | arrastra MASTER LINK a una pista MIDI (navegador de Live: Max for Live > Max MIDI Effect; pide Max for Live), enciende SYNC DAW y cambia la escala de Live. | la tonalidad en uso cambia con ella y dice «la de Live». | sin señal, se usa la de Tonalidad de. |
-| 12 | Práctica | El acorde y la progresión | Mientras mantienes tres notas o más, TOCAS dice qué acorde es y su grado en la tonalidad. PROGRESIÓN guarda los últimos ocho. | toca Do, Lam, Fa y Sol. | la progresión muestra I – vi – IV – V. |  |
-| 13 | Práctica | Receta: una frase con el secuenciador | En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta. Con CHD, la frase la toca el acorde entero. | pon Modo en Seq, pulsa Generar y mantén una tecla. | suena una frase en la tonalidad; otra tecla la transporta. | baja Densidad para frases con más silencios. |
-| 14 | Avanzado | La tonalidad de otra pista | Con Tonalidad de en Audio externo, Reanima estima la tonalidad de la pista que llega por la entrada lateral (en Ableton, el panel Sidechain del dispositivo). Necesita unos 20 s de música con notas. | elige Audio externo y una pista de acordes o bajo como entrada lateral; dale al Play. | tras unos 20 s, la tonalidad estimada pasa a usarse. | las baterías no dicen tonalidad. |
-| 15 | Avanzado | Carriles de distinta longitud | Cada carril tiene su longitud (el menú «16 pasos»): carriles de 5 y 3 pasos tardan 15 en volver a coincidir (polirritmo). El dado de cada carril sólo cambia ese carril. | pon PASO en 5 pasos. | el patrón se desplaza sobre el compás y tarda más en repetirse. |  |
-| 16 | Avanzado | Llevar el patrón al DAW | ARRASTRAR MIDI crea un clip con lo que tocaría el patrón; Guardar... lo guarda para otros proyectos. | arrastra ARRASTRAR MIDI a una pista MIDI. | aparece un clip con la frase, desde el compás 1. |  |
+| 9 | Práctica | Ajustar al acorde | Lleva las notas que tocas a las del acorde que suena en Ableton Live, por el dispositivo MASTER LINK. Con CHD o ARP · SEQ encendidos no actúa. | con SYNC DAW encendido y la pista de acordes elegida en MASTER LINK, enciéndelo, dale al play en Live y toca cualquier tecla. | cada nota encaja con el acorde de ese momento; las que ya suenan no se mueven. |  |
+| 10 | Práctica | Receta: la tonalidad de tu canción | Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa. | elige MIDI y toca unos compases de los acordes de tu tema. | la tonalidad en uso aparece en cuanto la estimación es segura; Fijar la deja quieta. | unas 16 notas bastan. |
+| 11 | Práctica | Voicing y rasgueo | Voicing reparte el acorde por el registro (inversiones); Conducción suave elige el que menos se mueve. Rasgueo separa las notas como una guitarra y Humanizar les quita la rigidez. | con CHD encendido, gira Voicing mientras mantienes una tecla. | el acorde sube o baja nota a nota sin cambiar de nombre. |  |
+| 12 | Práctica | La escala de Live | Con SYNC DAW y el dispositivo MASTER LINK en cualquier pista MIDI (o REANIMA Link delante de Reanima), la tonalidad sigue a la escala del transporte de Ableton Live. | arrastra MASTER LINK a una pista MIDI (navegador de Live: Max for Live > Max MIDI Effect; pide Max for Live), enciende SYNC DAW y cambia la escala de Live. | la tonalidad en uso cambia con ella y dice «la de Live». | sin señal, se usa la de Tonalidad de. |
+| 13 | Práctica | El acorde y la progresión | Mientras mantienes tres notas o más, TOCAS dice qué acorde es y su grado en la tonalidad. PROGRESIÓN guarda los últimos ocho. | toca Do, Lam, Fa y Sol. | la progresión muestra I – vi – IV – V. |  |
+| 14 | Práctica | Receta: una frase con el secuenciador | En modo Seq, el patrón es una frase en grados de la tonalidad que la tecla pulsada transporta. Con CHD, la frase la toca el acorde entero. | pon Modo en Seq, pulsa Generar y mantén una tecla. | suena una frase en la tonalidad; otra tecla la transporta. | baja Densidad para frases con más silencios. |
+| 15 | Avanzado | La tonalidad de otra pista | Con Tonalidad de en Audio externo, Reanima estima la tonalidad de la pista que llega por la entrada lateral (en Ableton, el panel Sidechain del dispositivo). Necesita unos 20 s de música con notas. | elige Audio externo y una pista de acordes o bajo como entrada lateral; dale al Play. | tras unos 20 s, la tonalidad estimada pasa a usarse. | las baterías no dicen tonalidad. |
+| 16 | Avanzado | Carriles de distinta longitud | Cada carril tiene su longitud (el menú «16 pasos»): carriles de 5 y 3 pasos tardan 15 en volver a coincidir (polirritmo). El dado de cada carril sólo cambia ese carril. | pon PASO en 5 pasos. | el patrón se desplaza sobre el compás y tarda más en repetirse. |  |
+| 17 | Avanzado | Llevar el patrón al DAW | ARRASTRAR MIDI crea un clip con lo que tocaría el patrón; Guardar... lo guarda para otros proyectos. | arrastra ARRASTRAR MIDI a una pista MIDI. | aparece un clip con la frase, desde el compás 1. |  |
 
 ### guia FX (20 pasos)
 

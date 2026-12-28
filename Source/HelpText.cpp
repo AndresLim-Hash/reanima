@@ -354,6 +354,11 @@ const char* controlHelp (int index)
                                    "Con CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\n"
                                    "No actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW).";
 
+        case ChordSnap:     return "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\n"
+                                   "Necesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\n"
+                                   "Las notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\n"
+                                   "Con CHD o ARP · SEQ encendidos no actúa.";
+
         // ARP · SEQ
         case ArpOn:         return "Arp/Seq: enciende el arpegiador o el secuenciador. Las teclas ya no suenan tal cual: los pasos tocan notas con ellas, a ritmo.";
         case ArpMode:       return "Arp: cada paso toca la siguiente nota del acorde que mantienes.\n"

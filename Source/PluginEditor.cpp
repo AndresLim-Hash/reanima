@@ -2438,6 +2438,15 @@ private:
                 t = P::u8 ("Sin señal de MASTER LINK ni REANIMA Link");
                 c = Theme::warning;
             }
+            if (const auto chord = proc.liveChord(); chord.wanted)
+            {
+                if (! chord.linked)
+                    t = P::u8 ("Ajustar al acorde necesita MASTER LINK"), c = Theme::warning;
+                else if (! chord.track)
+                    t = P::u8 ("Elige la pista de acordes en MASTER LINK"), c = Theme::warning;
+                else
+                    t << P::u8 (" · acorde: ") << (chord.sounding ? (chord.name.isNotEmpty() ? chord.name : P::u8 ("sin nombre")) : chord.playing ? P::u8 ("ninguno") : P::u8 ("en pausa"));
+            }
         }
         if (t != text || c != colour)
         {
@@ -3778,7 +3787,7 @@ void ReanimaEditor::buildArpPage()
     auto& st = proc.apvts;
     // the left column (07-12-2026): three blocks, TONALIDAD (where the key comes from, SYNC DAW), DETECCIÓN (what is
     // heard and played, and what CHD makes of it) and CHD (the chords)
-    const int keyWidth = 384, keyHeight = 172, chdHeight = 282;
+    const int keyWidth = 384, keyHeight = 196, chdHeight = 282;
     const int detectHeight = pageHeight - keyHeight - chdHeight - 2 * gap;
     auto& key = addSection (arpPage, "TONALIDAD", { margin, gap, keyWidth, keyHeight }, Theme::violet);
     keyPanel = &key;
@@ -3793,7 +3802,14 @@ void ReanimaEditor::buildArpPage()
     // Ajustar a la escala: dimmed (and idle) with a key taken from the very notes it would move
     key.row (28);
     dimUnless (key.add (make<Toggle> (st, P::KeySnap)), [this, fromLive] { return (int) proc.paramValue (P::KeySource) != 2 || fromLive(); });
-    key.add (std::make_unique<KeySyncStatus> (proc), 1.4f);
+    // Ajustar al acorde: the chord sounding in Live, for the notes played straight to the engine
+    dimUnless (key.add (make<Toggle> (st, P::ChordSnap)), [this]
+    {
+        const bool section = proc.paramValue (P::SecChdSeq) > 0.5f;
+        return proc.keySync() && ! (section && (proc.paramValue (P::ChdOn) > 0.5f || proc.paramValue (P::ArpOn) > 0.5f));
+    });
+    key.row (22);
+    key.add (std::make_unique<KeySyncStatus> (proc));
 
     auto& detect = addSection (arpPage, P::u8 ("DETECCIÓN"), { margin, gap + keyHeight + gap, keyWidth, detectHeight }, Theme::violet);
     detectPanel = &detect;

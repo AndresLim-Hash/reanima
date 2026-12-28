@@ -1988,6 +1988,11 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     // held was struck twice)
     const bool perStep = audioParams[(size_t) P::ChdPerStep] > 0.5f && arpOn;
     const bool snapWanted = keySnapNow.load (std::memory_order_relaxed);
+    // Ajustar al acorde: where the song is (stopped, no chord sounds)
+    chordBeatsPerSample = (bpm > 0.0 ? bpm : 120.0) / (60.0 * std::max (1.0, getSampleRate()));
+    chordBeat = ppq;
+    chordBeatNow.store (playing ? ppq : -1.0e9, std::memory_order_relaxed);
+    const bool chordWanted = playing && chordNet.load (std::memory_order_acquire) != nullptr;
     const auto keysHeldAsEvents = [this] (juce::MidiBuffer& into, bool on)
     {
         for (int ch = 0; ch < 16; ++ch)
@@ -2066,6 +2071,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         snapBypass = chdSet.on || was;
     }
     const bool snapNow = snapWanted && ! snapBypass;
+    const bool chordNow = chordWanted && ! snapBypass;
     // ARP · SEQ: the keys pressed become the steps' notes, always in the key (off: the MIDI as it came, or with Ajustar
     // a la escala each note moved to the key's nearest)
     juce::MidiBuffer* engineMidi = &midi;
@@ -2075,7 +2081,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         // arpeggiator takes them as its chord
         handOverMidi.clear();
         keysHeldAsEvents (handOverMidi, false);
-        snapToKey (handOverMidi, snapMidi, engineSnap, snapNow);
+        snapToKey (handOverMidi, snapMidi, engineSnap, snapNow, chordNow);
         arpInMidi.clear();
         keysHeldAsEvents (arpInMidi, true);
         arpInMidi.addEvents (midi, 0, -1, 0);
@@ -2096,7 +2102,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (! chdMovedBefore)               // (CHD took them already, above)
             keysHeldAsEvents (handOverMidi, true);
         handOverMidi.addEvents (midi, 0, -1, 0);
-        snapToKey (handOverMidi, snapMidi, engineSnap, snapNow);
+        snapToKey (handOverMidi, snapMidi, engineSnap, snapNow, chordNow);
         handOverMidi.clear();
         handOverMidi.addEvents (arpMidi, 0, -1, 0);
         handOverMidi.addEvents (snapMidi, 0, -1, 0);
@@ -2110,7 +2116,7 @@ void ReanimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
     else
     {
-        snapToKey (midi, snapMidi, engineSnap, snapNow);
+        snapToKey (midi, snapMidi, engineSnap, snapNow, chordNow);
         engineMidi = &snapMidi;
     }
     arpWasOn = arpOn;
@@ -2336,6 +2342,10 @@ void ReanimaProcessor::serviceKey()
         keyMinorNow.store (k.minor);
         keyScaleNow.store (k.scale);
         // the notes played adjusted: when asked, and not with a key that comes from those same notes
+        {
+            const auto* net = paramValue (P::ChordSnap) > 0.5f ? masterLink() : nullptr;
+            chordNet.store (net != nullptr && net->alive() ? net : nullptr, std::memory_order_release);
+        }
         keySnapNow.store (paramValue (P::KeySnap) > 0.5f && (k.fromLive || (int) paramValue (P::KeySource) != 2));
         const auto text = apvts.state.getProperty ("seqPattern").toString();
         if (text != arpPatternText)
@@ -2447,6 +2457,26 @@ bool ReanimaProcessor::linkHeard()
         return true;
     const auto* net = masterLink();
     return net != nullptr && net->alive() && net->key().received;
+}
+
+ReanimaProcessor::LiveChord ReanimaProcessor::liveChord()
+{
+    LiveChord c;
+    c.wanted = paramValue (P::ChordSnap) > 0.5f;
+    const auto* net = c.wanted ? masterLink() : nullptr;
+    c.linked = net != nullptr && net->alive();
+    if (! c.linked)
+        return c;
+    c.track = ! net->info().chordTrack.empty();
+    const double beat = chordBeatNow.load (std::memory_order_relaxed);
+    c.playing = beat > -1.0e8;
+    if (c.playing)
+        if (const auto m = net->at (masterlink::Source::Chords, beat); m.hasNow && (m.now.mask & 0xFFF) != 0)
+        {
+            c.sounding = true;
+            c.name = juce::String::fromUTF8 (m.now.name);
+        }
+    return c;
 }
 
 masterlink::Receiver* ReanimaProcessor::masterLink()
@@ -2720,9 +2750,10 @@ void ReanimaProcessor::tidyNotes (juce::MidiBuffer& midi, int numSamples, bool s
         midi.swapWith (orderedMidi);
 }
 
-void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out, SnapState& state, bool on) noexcept
+void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& out, SnapState& state, bool on, bool chords) noexcept
 {
     out.clear();
+    const auto* net = chords ? chordNet.load (std::memory_order_acquire) : nullptr;
     const int root = keyRootNow.load (std::memory_order_relaxed), scale = keyScaleNow.load (std::memory_order_relaxed);
     for (const auto meta : in)
     {
@@ -2733,7 +2764,20 @@ void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& 
         if (msg.isNoteOn())
         {
             const auto note = (size_t) msg.getNoteNumber();
-            if (! on)
+            int chord = 0;
+            if (net != nullptr)
+            {
+                // the chord at this very note, looking 40 ms ahead: a chord change is usually played a little early
+                const double ahead = 0.04 * getSampleRate();
+                const auto m = net->at (masterlink::Source::Chords, chordBeat + (meta.samplePosition + ahead) * chordBeatsPerSample);
+                if (! m.busy)
+                {
+                    chordMask = m.hasNow ? m.now.mask & 0xFFF : 0;
+                    chordRoot = m.hasNow ? m.now.root : -1;
+                }
+                chord = chordMask;
+            }
+            if (! on && chord == 0)
             {
                 // off: as it came, and noted all the same (AUD-16, 27-12-2026: a key moved to this note later would end it)
                 if (to[note] != (std::int8_t) note)
@@ -2748,7 +2792,9 @@ void ReanimaProcessor::snapToKey (const juce::MidiBuffer& in, juce::MidiBuffer& 
             }
             if (to[note] >= 0)
                 continue;                   // the key is already down (a repeated note-on): as it is
-            const int moved = juce::jlimit (0, 127, StepSeq::snapToKey ((int) note, root, scale));
+            int moved = chord != 0 ? StepSeq::snapToChord ((int) note, chord, chordRoot) : StepSeq::snapToKey ((int) note, root, scale);
+            if (moved < 0 || moved > 127)
+                moved = chord != 0 ? moved + (moved < 0 ? 12 : -12) : juce::jlimit (0, 127, moved);
             to[note] = (std::int8_t) moved;
             if (count[(size_t) moved]++ > 0)
                 continue;                   // the note already sounds, from another key
@@ -5348,7 +5394,7 @@ void setupWith (Get&& get, Set&& set, Type&& setType, const SampleData* sample, 
                              P::LoopKind, P::LoopBpm, P::SliceBy, P::SliceDivision, P::SliceSensitivity, P::SliceStart,
                              P::LoopPlay, P::SliceThru, P::SliceFade, P::LoopHitEnv, P::SliceShot, P::SliceShotPick, P::SliceShotHold,
                              // how the player plays (29-11-2026): the pedal's controller and the notes moved to the key
-                             P::ExprCC, P::KeySnap, P::SampleAuto,
+                             P::ExprCC, P::KeySnap, P::ChordSnap, P::SampleAuto,
                              // the key of the song: a preset or the dice play in it (one that names a key still sets it)
                              P::KeySource, P::KeyRoot, P::KeyScale };
     constexpr int envelope[] = { P::EnvMode, P::AmpA, P::AmpCurve, P::AmpD, P::AmpS, P::AmpFade, P::AmpR };

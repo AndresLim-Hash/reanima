@@ -1030,7 +1030,7 @@
       "id": "loopPlay",
       "nombre": "Play con el host",
       "opciones": "",
-      "ayuda": "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "ayuda": "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     },
     {
       "id": "sliceThru",
@@ -1072,7 +1072,7 @@
       "id": "keySource",
       "nombre": "Tonalidad de",
       "opciones": "MANUAL|Sample|MIDI|Audio externo",
-      "ayuda": "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "ayuda": "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     },
     {
       "id": "keyRoot",
@@ -1120,7 +1120,7 @@
       "id": "arpOctaves",
       "nombre": "Octavas",
       "opciones": "",
-      "ayuda": "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "ayuda": "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     },
     {
       "id": "arpSwing",
@@ -1270,7 +1270,7 @@
       "id": "exprCC",
       "nombre": "CC de expresión",
       "opciones": "CC11|CC4|CC7|CC1|CC2",
-      "ayuda": "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "ayuda": "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     },
     {
       "id": "mstCircuit",
@@ -1649,6 +1649,12 @@
       "nombre": "Golpe al transponer",
       "opciones": "Sigue la nota|Tono original",
       "ayuda": "Golpe al transponer: qué hace el golpe al tocar otra nota. Sigue la nota: más agudo y corto hacia arriba, como en un sampler clásico. Tono original: suena igual en todo el teclado y sólo cambia la nota; se nota sobre todo en púas, teclas y percusión con nota.\nMotor D. Atenuado si el sample no tiene golpes."
+    },
+    {
+      "id": "chordSnap",
+      "nombre": "Ajustar al acorde",
+      "opciones": "",
+      "ayuda": "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     }
   ],
   "efectos": [
@@ -2285,7 +2291,7 @@
       "para_empezar": ""
     },
     {
-      "titulo": "LFO 1 Â· 2 Â· 3",
+      "titulo": "LFO 1 · 2 · 3",
       "lema": "",
       "texto": "Los tres LFO en un solo bloque: sus pestañas eligen cuál ver. Un punto marca los que mueven algo en la MATRIZ.",
       "nivel": 0,
@@ -2986,6 +2992,15 @@
       "para_empezar": ""
     },
     {
+      "titulo": "Ajustar al acorde",
+      "lema": "",
+      "texto": "Lleva las notas que tocas a las del acorde que suena en Ableton Live, por el dispositivo MASTER LINK. Con CHD o ARP · SEQ encendidos no actúa.",
+      "nivel": 2,
+      "pruebalo": "con SYNC DAW encendido y la pista de acordes elegida en MASTER LINK, enciéndelo, dale al play en Live y toca cualquier tecla.",
+      "resultado": "cada nota encaja con el acorde de ese momento; las que ya suenan no se mueven.",
+      "para_empezar": ""
+    },
+    {
       "titulo": "Receta: la tonalidad de tu canción",
       "lema": "",
       "texto": "Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa.",
@@ -3006,9 +3021,9 @@
     {
       "titulo": "La escala de Live",
       "lema": "",
-      "texto": "Con SYNC DAW y el dispositivo REANIMA Link delante de Reanima, la tonalidad sigue a la escala del transporte de Ableton Live.",
+      "texto": "Con SYNC DAW y el dispositivo MASTER LINK en cualquier pista MIDI (o REANIMA Link delante de Reanima), la tonalidad sigue a la escala del transporte de Ableton Live.",
       "nivel": 2,
-      "pruebalo": "pon REANIMA Link en la pista, enciende SYNC DAW y cambia la escala de Live.",
+      "pruebalo": "arrastra MASTER LINK a una pista MIDI (navegador de Live: Max for Live > Max MIDI Effect; pide Max for Live), enciende SYNC DAW y cambia la escala de Live.",
       "resultado": "la tonalidad en uso cambia con ella y dice «la de Live».",
       "para_empezar": "sin señal, se usa la de Tonalidad de."
     },
@@ -3969,7 +3984,7 @@
     ],
     [
       "Play",
-      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     ],
     [
       "Thru",
@@ -5489,15 +5504,15 @@
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
@@ -5557,19 +5572,19 @@
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "SYNC DAW",
-      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
+      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
       "",
@@ -5598,6 +5613,10 @@
     [
       "Ajustar a la escala",
       "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.\nCon CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\nNo actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW)."
+    ],
+    [
+      "Ajustar al acorde",
+      "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     ],
     [
       "Fijar",
@@ -5841,11 +5860,11 @@
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
@@ -7453,7 +7472,7 @@
     ],
     [
       "Play",
-      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     ],
     [
       "Thru",
@@ -8973,15 +8992,15 @@
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
@@ -9041,19 +9060,19 @@
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "SYNC DAW",
-      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
+      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
       "",
@@ -9082,6 +9101,10 @@
     [
       "Ajustar a la escala",
       "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.\nCon CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\nNo actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW)."
+    ],
+    [
+      "Ajustar al acorde",
+      "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     ],
     [
       "Fijar",
@@ -9325,11 +9348,11 @@
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
@@ -10937,7 +10960,7 @@
     ],
     [
       "Play",
-      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     ],
     [
       "Thru",
@@ -12457,15 +12480,15 @@
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
@@ -12525,19 +12548,19 @@
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "SYNC DAW",
-      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
+      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
       "",
@@ -12566,6 +12589,10 @@
     [
       "Ajustar a la escala",
       "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.\nCon CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\nNo actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW)."
+    ],
+    [
+      "Ajustar al acorde",
+      "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     ],
     [
       "Fijar",
@@ -12809,11 +12836,11 @@
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
@@ -14421,7 +14448,7 @@
     ],
     [
       "Play",
-      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     ],
     [
       "Thru",
@@ -15941,15 +15968,15 @@
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
@@ -16009,19 +16036,19 @@
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "SYNC DAW",
-      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
+      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
       "",
@@ -16050,6 +16077,10 @@
     [
       "Ajustar a la escala",
       "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.\nCon CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\nNo actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW)."
+    ],
+    [
+      "Ajustar al acorde",
+      "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     ],
     [
       "Fijar",
@@ -16293,11 +16324,11 @@
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
@@ -17905,7 +17936,7 @@
     ],
     [
       "Play",
-      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     ],
     [
       "Thru",
@@ -19425,15 +19456,15 @@
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
@@ -19493,19 +19524,19 @@
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "SYNC DAW",
-      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
+      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
       "",
@@ -19534,6 +19565,10 @@
     [
       "Ajustar a la escala",
       "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.\nCon CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\nNo actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW)."
+    ],
+    [
+      "Ajustar al acorde",
+      "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     ],
     [
       "Fijar",
@@ -19777,11 +19812,11 @@
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
@@ -21389,7 +21424,7 @@
     ],
     [
       "Play",
-      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     ],
     [
       "Thru",
@@ -22909,15 +22944,15 @@
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
@@ -22977,19 +23012,19 @@
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "SYNC DAW",
-      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
+      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
       "",
@@ -23018,6 +23053,10 @@
     [
       "Ajustar a la escala",
       "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.\nCon CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\nNo actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW)."
+    ],
+    [
+      "Ajustar al acorde",
+      "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     ],
     [
       "Fijar",
@@ -23261,11 +23300,11 @@
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
@@ -24873,7 +24912,7 @@
     ],
     [
       "Play",
-      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
+      "Play: el loop suena con el Play del DAW, alineado al compás, y se para con él; las teclas sólo cambian su tono. Sin Warp o sin «Tempo del host», va a su propia velocidad. Apagado, suena mientras mantienes una tecla.\nLOOP Normal."
     ],
     [
       "Thru",
@@ -26393,15 +26432,15 @@
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
-      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena."
+      "El controlador con el que llega la expresión: CC11 (lo habitual), CC4 o CC7 para un pedal, CC1 para la rueda de modulación o CC2 para un controlador de soplo. La expresión baja el volumen y el brillo antes de los efectos (sus colas siguen) y es una fuente de la MATRIZ.\nCon CC1 o CC2, la rueda o el soplo pasan a ser sólo expresión (dejan el vibrato y el aftertouch); abajo del todo, no suena.\nAparte, el CC74 (el timbre de MPE, que algunos teclados mandan con un mando giratorio) aclara u oscurece siempre las notas: en 64, como son. Vuelve solo al centro al abrir un proyecto o un preset."
     ],
     [
       "",
@@ -26461,19 +26500,19 @@
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "",
-      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo REANIMA Link delante de Reanima en Ableton Live, manda la escala de Live."
+      "De dónde sale la tonalidad que siguen CHD, el arpegiador, el secuenciador y Ajustar a la escala.\nMANUAL: la que elijas. Sample: la del sample (por su nombre o por su sonido). MIDI: la de las notas que tocas. Audio externo: la de la pista que llega por la entrada lateral (unos 20 s de música).\nUna estimación de menos del 60 % de confianza no se aplica: con Fijar la pasas a MANUAL.\nCon SYNC DAW encendido y el dispositivo MASTER LINK en cualquier pista de Ableton Live (o REANIMA Link delante de Reanima), manda la escala de Live."
     ],
     [
       "SYNC DAW",
-      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo REANIMA Link (Max for Live) en la misma pista, delante de Reanima.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
+      "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
       "",
@@ -26502,6 +26541,10 @@
     [
       "Ajustar a la escala",
       "Ajustar a la escala: con el ARP · SEQ apagado, las notas que tocas fuera de la escala suenan como la nota de la escala más cercana. Para improvisar sin notas falsas.\nCon CHD encendido, ajusta las teclas antes de hacer el acorde (las notas propias del acorde no se mueven).\nNo actúa con Tonalidad de: MIDI (salvo con la tonalidad de Live, por SYNC DAW)."
+    ],
+    [
+      "Ajustar al acorde",
+      "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
     ],
     [
       "Fijar",
@@ -26745,11 +26788,11 @@
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",
-      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba.\nModo Arp."
+      "Octavas: el acorde se repite en esta cantidad de octavas hacia arriba. Los pasos que pasarían de la nota más aguda del MIDI (la 127) quedan en silencio. El arpegio toma hasta 16 teclas a la vez.\nModo Arp."
     ],
     [
       "",

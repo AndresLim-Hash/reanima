@@ -622,6 +622,11 @@ void arpPage (Writer& w)
            w.param (P::KeySnap),
            "con Do mayor en MANUAL, enciéndelo y toca las teclas negras.",
            "suenan como las blancas más cercanas: no hay notas fuera de la escala.");
+    w.add ("Ajustar al acorde",
+           "Lleva las notas que tocas a las del acorde que suena en Ableton Live, por el dispositivo MASTER LINK. Con CHD o ARP · SEQ encendidos no actúa.",
+           w.param (P::ChordSnap),
+           "con SYNC DAW encendido y la pista de acordes elegida en MASTER LINK, enciéndelo, dale al play en Live y toca cualquier tecla.",
+           "cada nota encaja con el acorde de ese momento; las que ya suenan no se mueven.");
     w.add ("Receta: la tonalidad de tu canción",
            "Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa.",
            w.param (P::KeySource),

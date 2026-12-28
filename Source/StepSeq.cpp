@@ -470,6 +470,22 @@ bool inScale (int note, int keyRoot, int scale) noexcept
     return relInScale (rel12 (note - keyRoot), scaleOf (scale));
 }
 
+int snapToChord (int note, int mask, int root) noexcept
+{
+    if ((mask & 0xFFF) == 0)
+        return note;
+    const auto in = [mask] (int n) { return ((mask >> rel12 (n)) & 1) != 0; };
+    for (int d = 0; d <= 6; ++d)
+    {
+        const bool below = in (note - d), above = in (note + d);
+        if (below && above)
+            return rel12 (note + d) == root ? note + d : note - d;        // as near both ways: the root, else the one below
+        if (below || above)
+            return below ? note - d : note + d;
+    }
+    return note;
+}
+
 int snapToKey (int note, int keyRoot, int scale) noexcept
 {
     const auto& sc = scaleOf (scale);

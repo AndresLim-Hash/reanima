@@ -99,7 +99,7 @@ GRUPOS = [
     ("EXPRESIÓN MIDI", "rosa", "atAmount bendRange vibDepth vibRate exprCC"),
     ("MATRIZ (cada una de las 16 filas)", "verde", "m1Src m1Dst m1Amt"),
     ("SIDECHAIN", "rosa", "scResponse scSens scAttack scRelease"),
-    ("TONALIDAD", "violeta", "keySource keyRoot keyScale keySnap"),
+    ("TONALIDAD", "violeta", "keySource keyRoot keyScale keySnap chordSnap"),
     ("CHD", "violeta", "chdOn chdMode chdButtons chdPerStep chdType chd6 chd7 chdMaj7 chd9 chd11 chd13 chdOctave chdVoicing chdLead chdStrum "
                        "chdHumanize chdBass chdBassOct chdStrumDir"),
     ("ARPEGIADOR · SECUENCIADOR", "azul", "arpOn arpMode arpStyle seqDir arpRate arpOctaves arpSwing arpGate arpLatch arpSync arpBpm arpDensity"),

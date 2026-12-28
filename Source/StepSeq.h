@@ -93,6 +93,7 @@ bool inScale (int note, int keyRoot, int scale) noexcept;
 // The note of the key nearest to `note`, in its own register. A note out of the scale halfway between two of it goes
 // to the one that belongs to the tonic chord (the root, the scale's third, its fifth); if both or neither do, to the
 // one below. Always the same answer for the same note and key.
+int snapToChord (int note, int mask, int root) noexcept;     // the nearest note of a chord (12 bits, 0 is C; root -1: unknown)
 int snapToKey (int note, int keyRoot, int scale) noexcept;
 
 // The scale degree `degrees` away from `note`, snapped to the key first (29-11-2026: before, a note out of the key on a
