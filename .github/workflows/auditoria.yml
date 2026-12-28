@@ -4,8 +4,7 @@ name: Auditoria
 
 on:
   push:
-    branches: [auditoria-extrema]
-    paths: ['tests/lanzar_auditoria.txt']       # (changed on purpose to run it all: hours; cierre.yml looks at one crash)
+    branches: [auditoria-final]
   workflow_dispatch:
 
 concurrency:
@@ -29,7 +28,7 @@ jobs:
           - { name: linux-fugas,     os: ubuntu-24.04, cxx: clang-18, flags: "-fsanitize=leak",              seconds: 120, rounds: 3,  files: 60 }
           - { name: linux-real,      os: ubuntu-24.04, cxx: clang-20, flags: "-fsanitize=realtime",          seconds: 300, rounds: 0,  files: 0 }
           - { name: linux-valgrind,  os: ubuntu-24.04, cxx: clang-18, flags: "",                             seconds: 40,  rounds: 1,  files: 6 }
-          - { name: mac-arm-hilos,     os: macos-14,       cxx: apple, flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
+          - { name: mac-arm-hilos,     os: macos-15,       cxx: apple, flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
           - { name: mac-intel-hilos,   os: macos-15-intel, cxx: apple, flags: "-fsanitize=thread",            seconds: 600, rounds: 6,  files: 30 }
           - { name: mac-intel-memoria, os: macos-15-intel, cxx: apple, flags: "-fsanitize=address,undefined", seconds: 600, rounds: 20, files: 120 }
           - { name: mac-intel-fugas,   os: macos-15-intel, cxx: apple, flags: "",                             seconds: 120, rounds: 3,  files: 20 }

@@ -3,8 +3,7 @@ name: Valida Mac
 
 on:
   push:
-    branches: [auditoria-extrema]
-    paths: ['tests/lanzar_valida_mac.txt']
+    branches: [auditoria-final]
 
 permissions:
   contents: read
@@ -27,7 +26,7 @@ jobs:
       - name: Plugins and tools
         run: |
           mkdir -p registros p v c
-          R=$(sed -n 's/^compilacion=//p' tests/lanzar_valida_mac.txt | tail -1)
+          R=52256771900        # the published .dmg of ea64cf1
           gh run download "$R" -n Reanima-macOS -D p && (cd p && unzip -q Reanima-macOS.zip)
           gh release download -R Tracktion/pluginval -p 'pluginval_macOS.zip' -D v && (cd v && unzip -q pluginval_macOS.zip)
           gh release download -R free-audio/clap-validator -p '*macos*' -D c && (cd c && for f in *; do case "$f" in *.zip) unzip -q "$f";; *.tar.gz) tar xzf "$f";; esac; done) || echo "sin clap-validator"
