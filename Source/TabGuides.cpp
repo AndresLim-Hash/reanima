@@ -157,6 +157,13 @@ void samplePage (Writer& w)
            "pulsa Cargar, o arrastra un WAV, AIFF, FLAC, MP3 u OGG sobre la forma de onda.",
            "el nombre y la nota detectada aparecen junto a Cargar, y la forma de onda se redibuja.",
            "un sonido de una sola nota, sin nada más detrás.");
+    w.add ("Clip de Live",
+           "Carga el clip de audio seleccionado en Ableton Live sin arrastrarlo: sólo el trozo que usa el clip y, si tiene warp, con su tempo "
+           "en BPM original. El botón sale junto a la carpeta cuando el dispositivo MASTER LINK está en una pista MIDI del proyecto; no pide SYNC DAW.",
+           either (w.id ("liveClip"), w.area ("sampleCard")),
+           "arrastra MASTER LINK a una pista MIDI (navegador de Live: Max for Live > Max MIDI Effect), selecciona un clip de audio y pulsa Clip de Live.",
+           "Reanima analiza ese trozo como un sample nuevo.",
+           "recorta antes el clip en Live: lo que quede fuera no se carga.");
     w.add ("La forma de onda",
            "Muestra el sample y lo que haces con él: la línea INICIO, la curva de tu envolvente (naranja) y, mientras tocas, "
            "por dónde va cada nota.",

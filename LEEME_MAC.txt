@@ -27,6 +27,7 @@ del disco trae una copia y su LEEME.md.
 
 MASTER LINK (Ableton Live con Max for Live)
 El dispositivo común de los plugins Blackpanda: uno en cualquier pista MIDI manda la escala de Live a todas las instancias
-de Reanima con SYNC DAW encendido. Se instala en el mismo sitio; en Live, Max for Live > Max MIDI Effect.
+de Reanima con SYNC DAW encendido, y saca en Reanima el botón Clip de Live, que carga el clip de audio seleccionado en Live.
+Se instala en el mismo sitio; en Live, Max for Live > Max MIDI Effect.
 
 Licencia: AGPLv3 (código en https://github.com/AndresLim-Hash/reanima). Ver LICENSE.md y LICENCIAS_TERCEROS.md.

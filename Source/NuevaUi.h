@@ -91,6 +91,14 @@ private:
     PresetBar presetBar;
     juce::TextButton loadButton { "Cargar" };
     ReanimaEditor::FolderButton browseButton;
+    // «Clip de Live» (28-12-2026): there only while a MASTER LINK of the Live Set is heard; in two lines, to leave room to the name
+    struct ClipButton : public juce::TextButton
+    {
+        ClipButton() : juce::TextButton ("Clip de Live") {}
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+    } clipButton;
+    void updateLiveClip();
+    void loadLiveClip();
     juce::Label sampleName, sampleNote;
     std::unique_ptr<Toggle> snapToggle;
     std::unique_ptr<KeyChip> keyChip;

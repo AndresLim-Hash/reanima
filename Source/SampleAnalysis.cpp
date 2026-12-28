@@ -1884,7 +1884,7 @@ void onlyNumbers (juce::AudioBuffer<float>& audio) noexcept
     }
 }
 
-bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate, bool* cut)
+bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate, bool* cut, double fromSeconds, double toSeconds)
 {
     juce::AudioFormatManager fm;
     fm.registerBasicFormats();
@@ -1893,17 +1893,29 @@ bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sa
     if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0)
         return false;
 
+    juce::int64 first = 0, wanted = reader->lengthInSamples;
+    if (toSeconds > fromSeconds)
+    {
+        const auto at = [&] (double seconds)
+        {
+            return (juce::int64) std::llround (juce::jlimit (0.0, (double) reader->lengthInSamples, seconds * reader->sampleRate));
+        };
+        first = at (fromSeconds);
+        wanted = at (toSeconds) - first;
+        if (wanted <= 0)
+            return false;
+    }
     const int maxLen = (int) (reader->sampleRate * 120.0);
-    const int len = (int) std::min<juce::int64> (reader->lengthInSamples, maxLen);
+    const int len = (int) std::min<juce::int64> (wanted, maxLen);
     const int ch = (int) std::min<unsigned> (2u, reader->numChannels);
 
     out.setSize (ch, len);
     out.clear();            // (a file cut short left here whatever the memory held, at any level: ANA-10, 27-12-2026)
-    if (! reader->read (&out, 0, len, 0, true, ch > 1))
+    if (! reader->read (&out, 0, len, first, true, ch > 1))
         return false;
     onlyNumbers (out);
     if (cut != nullptr)
-        *cut = reader->lengthInSamples > maxLen;
+        *cut = wanted > maxLen;
     sampleRate = reader->sampleRate;
     return true;
 }

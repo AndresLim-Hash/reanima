@@ -2239,7 +2239,7 @@
     {
       "titulo": "Tu sample",
       "lema": "Esto es el alma: el sonido que vas a traer de vuelta.",
-      "texto": "Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, y Snap a C para afinarlo al Do.",
+      "texto": "Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, y Snap a C para afinarlo al Do. Con MASTER LINK en tu proyecto de Ableton Live sale además Clip de Live, que carga el clip de audio seleccionado.",
       "nivel": 0,
       "pruebalo": "",
       "resultado": "",
@@ -2376,7 +2376,7 @@
     {
       "titulo": "2 · Trae tu sample",
       "lema": "Esto es el alma: el sonido que vas a traer de vuelta.",
-      "texto": "Cargar abre un archivo; también puedes arrastrarlo sobre la ventana o abrir el explorador (carpeta). Reanima detecta su nota, su envolvente y si es un loop.",
+      "texto": "Cargar abre un archivo; también puedes arrastrarlo sobre la ventana, abrir el explorador (carpeta) o, con MASTER LINK en Live, pulsar Clip de Live. Reanima detecta su nota, su envolvente y si es un loop.",
       "nivel": 0,
       "pruebalo": "carga un sonido de una sola nota y activa Snap a C.",
       "resultado": "el nombre y la nota aparecen junto a Cargar y el teclado queda en tono.",
@@ -2473,6 +2473,15 @@
       "pruebalo": "pulsa Cargar, o arrastra un WAV, AIFF, FLAC, MP3 u OGG sobre la forma de onda.",
       "resultado": "el nombre y la nota detectada aparecen junto a Cargar, y la forma de onda se redibuja.",
       "para_empezar": "un sonido de una sola nota, sin nada más detrás."
+    },
+    {
+      "titulo": "Clip de Live",
+      "lema": "",
+      "texto": "Carga el clip de audio seleccionado en Ableton Live sin arrastrarlo: sólo el trozo que usa el clip y, si tiene warp, con su tempo en BPM original. El botón sale junto a la carpeta cuando el dispositivo MASTER LINK está en una pista MIDI del proyecto; no pide SYNC DAW.",
+      "nivel": 1,
+      "pruebalo": "arrastra MASTER LINK a una pista MIDI (navegador de Live: Max for Live > Max MIDI Effect), selecciona un clip de audio y pulsa Clip de Live.",
+      "resultado": "Reanima analiza ese trozo como un sample nuevo.",
+      "para_empezar": "recorta antes el clip en Live: lo que quede fuera no se carga."
     },
     {
       "titulo": "La forma de onda",

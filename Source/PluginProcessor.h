@@ -64,6 +64,11 @@ public:
     // Message thread. The analysis takes a while, so it runs in the background: the sample
     // arrives through a change message. Offline tools can wait for it with loadSampleNow().
     void loadSample (const juce::File& file);
+    // «Clip de Live» (28-12-2026): the audio clip selected in Ableton Live, told by MASTER LINK; only the part of its file the
+    // clip uses, and the tempo of its warp as BPM original. Message thread. Returns why it could not be, to be shown.
+    juce::String loadLiveClip();
+    // Why the clip selected now cannot be loaded; empty: it can.
+    static juce::String whyNotLiveClip (bool linked, const masterlink::Clip&);
     // Snap a C may use the note of the file name for this sample (CP9: samples loaded from 0.9.6 on).
     bool usesNameRoot() const noexcept { return nameRootHint.load() > 0; }
     bool loadSampleNow (const juce::File& file);
@@ -322,11 +327,14 @@ public:
     // MASTER LINK (27-12-2026): one device in any track of the Live Set tells every Blackpanda plugin its scale, over
     // UDP within this computer (Source/MasterLink.h, a copy of the common receiver). Listened to only once SYNC DAW is
     // on. The controllers of the own track, when they come, are heard first. false: only the controllers (tests).
-    bool masterLinkOn = true;
+    static inline bool masterLinkDefault = true;        // (the tests of the window: whatever Live is open on this computer)
+    bool masterLinkOn = masterLinkDefault;
     // Ajustar al acorde: what the window says of it. Message thread only.
     struct LiveChord { bool wanted = false, linked = false, track = false, playing = false, sounding = false; juce::String name; };
     LiveChord liveChord();
     masterlink::Receiver* masterLink();                 // message thread only; nullptr with SYNC DAW off
+    // The same receiver whatever SYNC DAW says, for «Clip de Live»: the window opens it (28-12-2026). Message thread only.
+    masterlink::Receiver* liveLink();
     // CHD: the notes it plays now, as a chord (for the detector), and the notes themselves.
     KeyDetect::Chord chdChord() const;
     std::vector<int> chdNotes() const;
@@ -417,6 +425,7 @@ private:
         bool sameSound = false;                                 // only more analysis of the sample that sounds
         bool inPlace = false;                                   // the sample there is, analysed once more (Reverse, the other engines): it stays if that fails
         float oldStart = -1.0f;                                 // "Inicio" saved by an earlier version
+        float bpm = 0.0f;                                       // a clip of Live with warp: its tempo
         bool earlierDetection = false;                          // saved before the attack of a swelling note was read where it settles
         bool edit = false, structural = false, followDetected = false;  // an edit, one that moved the timing, an envelope left as detected
         juce::String encoded;                                   // the audio as saved in a project, to decode

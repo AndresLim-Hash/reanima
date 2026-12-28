@@ -3,6 +3,7 @@ Envío
 Mix
 LOOP
 ONE SHOT
+Clip de Live
 Muestreo
 Brillo
 Pares/impares

@@ -1743,6 +1743,173 @@ void checkLoading (const juce::File& sampleFile)
 
 // manual (30-11-2026): the pictures of the manuals (docs/manual), twice the size of the window, and where each panel is
 // (secciones.json), so the manuals can cut out a panel. ReanimaSnapshot <carpeta> manual [sample]
+// «Clip de Live» (28-12-2026): the audio clip selected in Live, told by a MASTER LINK made up here, in a real window.
+int checkLiveClip (const juce::File& pluck, const juce::File& out)
+{
+    ReanimaEditor::offerWelcome = false;
+    ReanimaProcessor::masterLinkDefault = true;
+    const auto folder = out.getChildFile (juce::String::fromUTF8 ("clip ñ de Live"));
+    folder.createDirectory();
+    constexpr double rate = 48000.0;
+    // a drum pattern at 100 BPM, 6 bars (14.4 s), every beat different
+    juce::AudioBuffer<float> song (2, (int) (14.4 * rate));
+    juce::Random rng (3);
+    song.clear();
+    for (int beat = 0; beat < 48; ++beat)
+        for (int i = 0; i < 12000; ++i)
+        {
+            const float v = (float) (std::exp (-i / 2500.0) * (0.35 * std::sin (i * 0.0075 * (1 + beat % 5)) + 0.25 * (rng.nextFloat() - 0.5f)));
+            song.addSample (0, beat * 14400 + i, v);
+            song.addSample (1, beat * 14400 + i, v * 0.8f);
+        }
+    const auto file = folder.getChildFile ("Bateria larga.wav");
+    file.deleteFile();
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (file), rate, 2, 24, {}, 0));
+        w->writeFromAudioSampleBuffer (song, 0, song.getNumSamples());
+    }
+
+    auto p = std::make_unique<ReanimaProcessor>();
+    p->prepareToPlay (rate, 512);
+    const auto ready = [] (ReanimaProcessor& q) { return waitFor ([&q] { q.serviceMessageThread(); return ! q.isLoading() && q.getSample() != nullptr; }, 60000); };
+    p->loadSampleNow (pluck);
+    ready (*p);
+    p->setKeySync (false);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+    editor->setSize (ReanimaEditor::nuevaW, ReanimaEditor::nuevaH);
+    editor->setVisible (true);
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        for (auto* child : c.getChildren())
+            if (child->getComponentID() == id) return child;
+            else if (auto* f = find (*child, id)) return f;
+        return nullptr;
+    };
+    auto* button = dynamic_cast<juce::TextButton*> (find (*editor, "liveClip"));
+    auto* net = p->liveLink();
+    if (button == nullptr || net == nullptr || net->port() == 0)
+    {
+        check (false, "clip: hay botón y puerto");
+        return 1;
+    }
+    if (net->alive())
+        std::printf ("  (hay un MASTER LINK de verdad enviando en este ordenador: puede mezclarse)\n");
+    const auto picture = [&] (const char* name)
+    {
+        const auto img = editor->createComponentSnapshot ({ 0, 0, editor->getWidth(), 110 }, true, 2.0f);
+        const auto png = out.getChildFile (name);
+        png.deleteFile();
+        juce::FileOutputStream s (png);
+        juce::PNGImageFormat().writeImageToStream (img, s);
+    };
+    wait (400);
+    check (! button->isVisible() && p->masterLink() == nullptr, "clip: sin MASTER LINK no hay botón, y SYNC DAW sigue apagado");
+    picture ("clip_sin.png");
+
+    juce::DatagramSocket socket;
+    const auto send = [&] (int kind, const juce::String& name, const juce::String& path, int warp, double from, double to, double bpm)
+    {
+        juce::MemoryOutputStream o;
+        const auto text = [&o] (const juce::String& s) { const auto* u = s.toRawUTF8(); const int n = (int) std::strlen (u); o.write (u, (size_t) n); for (int i = n; i < ((n + 4) & ~3); ++i) o.writeByte (0); };
+        text ("/ml/clip");
+        text (",iiissiffff");
+        for (const int v : { 1, 4242, kind }) o.writeIntBigEndian (v);
+        text (name);
+        text (path.removeCharacters ("\\"));       // as Max sends it on Windows
+        o.writeIntBigEndian (warp);
+        for (const double v : { from, to, bpm, 0.0 }) o.writeFloatBigEndian ((float) v);
+        socket.write ("127.0.0.1", net->port(), o.getData(), (int) o.getDataSize());
+        wait (450);
+    };
+    const auto path = file.getFullPathName();
+    const auto press = [&] { button->onClick(); };
+    const auto value = [&] (int i) { return p->paramValue (i); };
+
+    send (2, "Acordes", "", 0, 0, 0, 0);
+    check (button->isVisible() && ! button->isEnabled() && button->getTooltip().contains ("MIDI"), "clip: con uno MIDI el botón sale apagado y dice por qué", button->getTooltip());
+    send (1, "Perdido", folder.getChildFile ("no esta.wav").getFullPathName(), 0, 0, 2, 0);
+    check (! button->isEnabled() && button->getTooltip().contains ("No se encuentra"), "clip: sin su archivo, apagado y dice por qué");
+
+    // bars 2 and 3 (2.4 s to 7.2 s), with warp at 100 BPM
+    send (1, juce::String::fromUTF8 ("Mi estribillo ñ"), path, 1, 2.4, 7.2, 100.0);
+    check (button->isEnabled() && button->getTooltip().contains (juce::String::fromUTF8 ("Mi estribillo ñ")), "clip: uno de audio enciende el botón y dice cuál es");
+    picture ("clip_con.png");
+    const auto before = p->getSample();
+    press();
+    check (ready (*p) && p->getSample() != before, "clip: carga");
+    wait (100);
+    const auto matches = [&] (const SampleData& s, int from, int length)
+    {
+        float worst = s.length == length && s.loopAudio.getNumSamples() >= length ? 0.0f : 9.0f;       // (audio has its ends faded)
+        for (int ch = 0; ch < 2 && worst < 1.0f; ++ch)
+            for (int i = 0; i < length; ++i)
+                worst = std::max (worst, std::abs (s.loopAudio.getSample (ch, i) - song.getSample (ch, from + i)));
+        return worst;
+    };
+    const float worst = matches (*p->getSample(), 115200, 230400);
+    check (worst < 1.0e-6f, "clip: sólo su trozo, muestra a muestra", juce::String (p->getSample()->length) + " muestras, " + juce::String (worst, 9));
+    check (value (P::LoopBpm) == 100.0f && std::abs (p->loopBeatsNow() - 8.0) < 0.02, "clip: el tempo de su warp queda en BPM original", juce::String (value (P::LoopBpm)) + " BPM, " + juce::String (p->loopBeatsNow(), 3) + " pulsos");
+    check (p->getSample()->name == "Bateria larga" && p->isEdited(), "clip: con el nombre de su archivo, y el audio va dentro del proyecto");
+
+    // saved and opened without its file
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    const auto away = folder.getChildFile ("movido.wav");
+    file.moveFileTo (away);
+    {
+        ReanimaProcessor q;
+        q.prepareToPlay (rate, 512);
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        const bool ok = ready (q);
+        const float d = ok ? matches (*q.getSample(), 115200, 230400) : 9.0f;
+        check (d < 1.0e-4f && q.paramValue (P::LoopBpm) == 100.0f, "clip: al reabrir el proyecto sin el archivo vuelve el mismo trozo y su tempo", juce::String (d, 7));
+    }
+    send (1, "Movido", path, 1, 2.4, 7.2, 100.0);
+    check (p->loadLiveClip().contains ("No se encuentra") && ! p->isLoading() && p->canUndo(), "clip: con el archivo movido después, lo dice y no toca nada");
+    away.moveFileTo (file);
+
+    // Deshacer, Rehacer
+    p->undo();
+    waitFor ([&] { p->serviceMessageThread(); return ! p->isLoading() && p->getSample()->name != "Bateria larga"; });
+    check (p->getSample()->name == before->name && p->getSample()->length == before->length && value (P::LoopBpm) == 0.0f && ! p->isEdited(), "clip: Deshacer devuelve el sample de antes", p->getSample()->name);
+    p->redo();
+    waitFor ([&] { p->serviceMessageThread(); return ! p->isLoading() && p->getSample()->name == "Bateria larga"; });
+    check (matches (*p->getSample(), 115200, 230400) < 1.0e-6f && value (P::LoopBpm) == 100.0f, "clip: Rehacer lo vuelve a poner");
+
+    // no warp: no tempo; saved while it is still being analysed
+    send (1, "Sin warp", path, 0, 0.0, 1.2, 0);
+    press();
+    juce::MemoryBlock early;
+    p->getStateInformation (early);
+    {
+        ReanimaProcessor q;
+        q.prepareToPlay (rate, 512);
+        q.setStateInformation (early.getData(), (int) early.getSize());
+        const bool opened = ready (q);
+        check (opened && matches (*q.getSample(), 0, 57600) < 1.0e-4f, "clip: guardado a medio analizar, el proyecto lleva el trozo", juce::String (q.getSample()->length));
+    }
+    ready (*p);
+    check (matches (*p->getSample(), 0, 57600) < 1.0e-6f && value (P::LoopBpm) == 0.0f, "clip: sin warp, BPM original en Auto");
+
+    // past the end of the file, too short, and the signal gone
+    send (1, "Largo", path, 0, 12.0, 99.0, 0);
+    press();
+    ready (*p);
+    check (matches (*p->getSample(), 576000, 115200) < 1.0e-6f, "clip: si pasa del final del archivo, hasta el final", juce::String (p->getSample()->length));
+    send (1, "Nada", path, 0, 1.0, 1.001, 0);
+    const auto same = p->getSample();
+    check (p->loadLiveClip().contains ("corto") && p->getSample() == same && ! p->isLoading(), "clip: uno de 1 ms no se carga y lo dice");
+    waitFor ([&] { return ! button->isVisible(); }, 6000);
+    check (! button->isVisible() && p->getSample() == same && p->loadLiveClip().contains ("Falta MASTER LINK"), "clip: sin señal el botón se va y el sample se queda");
+
+    editor.reset();
+    p.reset();
+    folder.deleteRecursively();
+    std::printf ("%s\n", failures == 0 ? "TODO BIEN" : "HAY FALLOS");
+    return failures == 0 ? 0 : 1;
+}
+
 int shootManual (const juce::File& out, const juce::File& sampleFile)
 {
     ReanimaEditor::offerWelcome = false;
@@ -4350,6 +4517,7 @@ int checkNueva (const juce::File& out, const juce::File& sampleFile)
 
 int main (int argc, char* argv[])
 {
+    ReanimaProcessor::masterLinkDefault = false;           // whatever Live is open on this computer
     ReanimaProcessor::loadKeyboardCalibration = false;     // the plugin as it is, whatever this computer's keyboard
     juce::ScopedJuceInitialiser_GUI init;
     // the dice deal from a deck kept in a file: the tests' own, not the user's (07-12-2026)
@@ -4381,6 +4549,8 @@ int main (int argc, char* argv[])
         return sweepAutomation (proc);
     if (argc > 2 && juce::String (argv[2]) == "nuevacontroles")
         return sweepNueva (proc);
+    if (argc > 2 && juce::String (argv[2]) == "clip")
+        return checkLiveClip (sampleFile, out);
     if (argc > 2 && juce::String (argv[2]) == "historial")
         return sweepHistory (proc, out);
     if (argc > 2 && juce::String (argv[2]) == "fase2")

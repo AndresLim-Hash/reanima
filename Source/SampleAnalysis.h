@@ -405,7 +405,8 @@ void onlyNumbers (juce::AudioBuffer<float>& audio) noexcept;
 // at 1 Hz it hung): out of here it is not opened.
 inline bool isUsableRate (double rate) noexcept { return rate >= 1000.0 && rate <= 1.0e6; }
 // cut (may be null): whether the file is longer than what is loaded (2 minutes).
-bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate, bool* cut = nullptr);
+bool loadFile (const juce::File& file, juce::AudioBuffer<float>& out, double& sampleRate, bool* cut = nullptr,
+               double fromSeconds = 0.0, double toSeconds = 0.0);      // only that part of the file, if to > from
 // A reader for a file, by its name and, if that fails, by its content: a FLAC saved as .wav (14-12-2026, Kick_04.wav
 // of the library) did not load, because the format was chosen only by the extension.
 std::unique_ptr<juce::AudioFormatReader> openReader (juce::AudioFormatManager& formats, const juce::File& file);

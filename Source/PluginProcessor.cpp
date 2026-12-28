@@ -2471,7 +2471,12 @@ ReanimaProcessor::LiveChord ReanimaProcessor::liveChord()
 
 masterlink::Receiver* ReanimaProcessor::masterLink()
 {
-    if (! masterLinkOn || ! keySync())
+    return keySync() ? liveLink() : nullptr;
+}
+
+masterlink::Receiver* ReanimaProcessor::liveLink()
+{
+    if (! masterLinkOn)
         return nullptr;
     if (masterLinkReceiver == nullptr)
         masterLinkReceiver = masterlink::Receiver::shared();
@@ -3270,6 +3275,54 @@ void ReanimaProcessor::loadSample (const juce::File& file)
     startLoad (std::move (load));
 }
 
+juce::String ReanimaProcessor::whyNotLiveClip (bool linked, const masterlink::Clip& clip)
+{
+    using Kind = masterlink::Clip::Kind;
+    if (! linked)                   return P::u8 ("Falta MASTER LINK en una pista MIDI de tu proyecto de Live.");
+    if (clip.kind == Kind::Midi)    return P::u8 ("El clip seleccionado en Live es MIDI: selecciona uno de audio.");
+    if (clip.kind != Kind::Audio)   return "Selecciona en Live un clip de audio.";
+    if (clip.path.empty() || ! (clip.end > clip.start) || ! std::isfinite (clip.end - clip.start))
+        return "No se encuentra el archivo del clip seleccionado en Live.";
+    return {};
+}
+
+juce::String ReanimaProcessor::loadLiveClip()
+{
+    auto* net = liveLink();
+    const auto clip = net != nullptr ? net->info().clip : masterlink::Clip();       // the one of now, not of the last look
+    if (const auto why = whyNotLiveClip (net != nullptr && net->alive(), clip); why.isNotEmpty())
+        return why;
+
+    const juce::File file (juce::String::fromUTF8 (clip.path.c_str()));
+    if (! file.existsAsFile())                      // (moved since Live told of it)
+        return whyNotLiveClip (true, { clip.kind, clip.name, {} });
+    Load load;
+    auto audio = std::make_shared<juce::AudioBuffer<float>>();
+    bool read = false;
+    try { read = SampleAnalysis::loadFile (file, *audio, load.rate, &load.cut, clip.start, clip.end); }
+    catch (const std::exception&) {}
+    if (! read)
+        return "No se pudo leer el archivo del clip de Live.";
+    if (audio->getNumSamples() < load.rate * 0.005)
+        return "El clip seleccionado en Live es demasiado corto.";
+
+    const Diagnostics::Operation operation ("Cargar un clip de Live");
+    Diagnostics::note ("Cargar un clip de Live");
+    dropDice();
+    commitHistory (true);
+    rememberCurrentSample (load);
+    load.fresh = true;
+    load.audio = std::move (audio);
+    load.name = file.getFileNameWithoutExtension();         // (its file's, not the clip's: the note is read in it)
+    load.bpm = clip.warped && clip.bpm >= 20.0 && clip.bpm <= 250.0 ? (float) clip.bpm : 0.0f;
+    edited = true;                                          // not the whole file: the project keeps this audio
+    nameRootHint = readsAsNow;
+    sampleFile = file;
+    setParam (P::Reverse, 0.0f);
+    startLoad (std::move (load));
+    return {};
+}
+
 bool ReanimaProcessor::loadSampleNow (const juce::File& file)
 {
     demoSettled = true;
@@ -3518,6 +3571,8 @@ void ReanimaProcessor::finishLoad (Load& load)
             loadError = juce::String::fromUTF8 ("No se encuentra el sample de este proyecto:\n") + load.file.getFullPathName()
                       + juce::String::fromUTF8 ("\n\nLos ajustes se han conservado. Carga el archivo de nuevo (o arrástralo) para que suene.");
         }
+        else if (load.fresh)
+            loadError = "No se pudo analizar el clip de Live.";
         // The sample there was stays whole (22-12-2026): its file, its name and its Reverse. Before, the project was left
         // with the name of the file that could not be read, and Reverse off over a sample still played backwards.
         if (load.record)
@@ -3635,6 +3690,8 @@ void ReanimaProcessor::finishLoad (Load& load)
         if (paramValue (P::EnvLock) < 0.5f)
             applyLoopGate();
     }
+    if (load.fresh && load.bpm > 0.0f && ! moved (P::LoopBpm))
+        setParam (P::LoopBpm, load.bpm);
     encodeInBackground();
 
     // After an edit that moved the timing the note starts at the new onset and plays to the end.
@@ -3679,7 +3736,8 @@ void ReanimaProcessor::finishLoad (Load& load)
             ? "La copia del sample guardada en este proyecto o preset está dañada y su archivo no aparece: puede faltarle un trozo."
             : "La copia del sample guardada en este proyecto o preset está dañada: se ha usado su archivo.");
     else if (load.cut && load.fresh)        // (ANA-21, 27-12-2026: it came in cut and nothing was said)
-        loadError = juce::String::fromUTF8 ("Este archivo dura más de 2 minutos: se han cargado los 2 primeros.");
+        loadError = juce::String::fromUTF8 (load.file == juce::File() ? "Este clip dura más de 2 minutos: se han cargado los 2 primeros."
+                                                                       : "Este archivo dura más de 2 minutos: se han cargado los 2 primeros.");
     if (chosen != nullptr)
         chosen();
 }

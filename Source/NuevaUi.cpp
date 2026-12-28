@@ -1193,6 +1193,10 @@ NuevaUi::NuevaUi (ReanimaEditor& editor, ReanimaProcessor& p) : ed (editor), pro
     browseButton.setTooltip (ed.browseButton.getTooltip());
     browseButton.onClick = [this] { ed.showBrowser (browseButton.getToggleState()); };
     addAndMakeVisible (browseButton);
+    clipButton.setComponentID ("liveClip");
+    clipButton.onClick = [this] { loadLiveClip(); };
+    addChildComponent (clipButton);
+    updateLiveClip();
     sampleName.setFont (Theme::font (14.0f, true));
     sampleNote.setFont (Theme::font (11.5f));
     for (auto* l : { &sampleName, &sampleNote })
@@ -1571,7 +1575,8 @@ std::vector<GuideOverlay::Step> NuevaUi::tourSteps()
                                          "Puedes cerrar este tour cuando quieras; el botón ? lo vuelve a abrir."), {}, -1 },
         { "Presets y dado", P::u8 ("Los presets por categorías y por etiquetas que se aplican a tu sample, ♥ FAVS con tus favoritos, el disquete para guardar "
                                    "y el dado para un sonido al azar, con su riesgo (Suave, Musical, Salvaje) a la izquierda."), fixed (presetCard), -1 },
-        { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, y Snap a C para afinarlo al Do."), fixed (sampleCard), -1 },
+        { "Tu sample", P::u8 ("Cargar, el explorador de samples (carpeta), el nombre y la nota del sample, y Snap a C para afinarlo al Do. "
+                                      "Con MASTER LINK en tu proyecto de Ableton Live sale además Clip de Live, que carga el clip de audio seleccionado."), fixed (sampleCard), -1 },
         { "Tonalidad", P::u8 ("La tonalidad en uso, siempre a la vista. Un clic para cambiar tónica y escala, SYNC DAW o abrir su panel en GENERADOR."),
           fixed (keyCard), -1 },
         { "El motor", P::u8 ("Seis formas de rehacer el sample: A · Reconstrucción, B · Reenvolvente, C · Resíntesis, D · Híbrido, "
@@ -1657,7 +1662,7 @@ std::vector<GuideOverlay::Step> NuevaUi::quickSteps()
     steps.back().motto = P::u8 ("Vas a devolverle la vida a un sonido.");
     doing ("1 · Toca", "Reanima empieza con un sample de demostración y el motor A, que lo toca tal cual.", fixed (sampleCard), Sonido,
            "toca unas notas en tu teclado MIDI o en el clip del DAW.", "oyes el sample afinado en cada tecla.");
-    doing ("2 · Trae tu sample", "Cargar abre un archivo; también puedes arrastrarlo sobre la ventana o abrir el explorador (carpeta). "
+    doing ("2 · Trae tu sample", "Cargar abre un archivo; también puedes arrastrarlo sobre la ventana, abrir el explorador (carpeta) o, con MASTER LINK en Live, pulsar Clip de Live. "
            "Reanima detecta su nota, su envolvente y si es un loop.", fixed (sampleCard), Sonido,
            "carga un sonido de una sola nota y activa Snap a C.", "el nombre y la nota aparecen junto a Cargar y el teclado queda en tono.");
     steps.back().motto = P::u8 ("Esto es el alma: el sonido que vas a traer de vuelta.");
@@ -1964,6 +1969,42 @@ void NuevaUi::syncLabel (juce::Label& to, const juce::Label& from)
         to.setColour (juce::Label::textColourId, colour);
 }
 
+void NuevaUi::ClipButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    getLookAndFeel().drawButtonBackground (g, *this, findColour (buttonColourId), over, down);
+    g.setColour (Theme::text.withAlpha (isEnabled() ? 1.0f : 0.45f));
+    g.setFont (Theme::font (10.5f, true));
+    auto area = getLocalBounds().reduced (1, 2);
+    g.drawText ("Clip de", area.removeFromTop (area.getHeight() / 2), juce::Justification::centred, false);
+    g.drawText ("Live", area, juce::Justification::centred, false);
+}
+
+void NuevaUi::updateLiveClip()
+{
+    auto* net = proc.liveLink();
+    const bool linked = net != nullptr && net->alive();
+    if (clipButton.isVisible() != linked)
+    {
+        clipButton.setVisible (linked);
+        resized();
+    }
+    if (! linked)
+        return;
+    const auto clip = net->info().clip;
+    const auto why = ReanimaProcessor::whyNotLiveClip (true, clip);
+    clipButton.setEnabled (why.isEmpty());
+    const auto tip = P::u8 ("Clip de Live: carga el clip de audio seleccionado en Ableton Live, sólo el trozo que usa. Si tiene warp, su tempo queda "
+                            "en BPM original.\n") + (why.isNotEmpty() ? why : "Ahora: " + juce::String::fromUTF8 (clip.name.c_str()).substring (0, 60) + ".");
+    if (clipButton.getTooltip() != tip)
+        clipButton.setTooltip (tip);
+}
+
+void NuevaUi::loadLiveClip()
+{
+    if (const auto why = proc.loadLiveClip(); why.isNotEmpty())
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Reanima", why);
+}
+
 void NuevaUi::tick()
 {
     presetBar.tick();
@@ -1997,6 +2038,7 @@ void NuevaUi::tick()
     {
         ticks = 0;
         updateSummaries();
+        updateLiveClip();
         keyChip->update();
         engineChip->update();
         autoEngine->update();
@@ -2048,11 +2090,17 @@ void NuevaUi::resized()
     presetBar.setBounds (presetCard.reduced (6, 8));
 
     auto card = sampleCard.reduced (6, 7);
-    loadButton.setBounds (card.removeFromLeft (60));
+    const bool clip = clipButton.isVisible();           // (with it, the others give up some room: the note is read whole)
+    loadButton.setBounds (card.removeFromLeft (clip ? 52 : 60));
     card.removeFromLeft (4);
     browseButton.setBounds (card.removeFromLeft (30));
-    snapToggle->setBounds (card.removeFromRight (76));
-    card.reduce (9, -3);
+    if (clip)
+    {
+        card.removeFromLeft (4);
+        clipButton.setBounds (card.removeFromLeft (42));
+    }
+    snapToggle->setBounds (card.removeFromRight (clip ? 64 : 76));
+    card.reduce (clip ? 5 : 9, -3);
     sampleName.setBounds (card.removeFromTop (card.getHeight() / 2 + 2));
     sampleNote.setBounds (card);
 

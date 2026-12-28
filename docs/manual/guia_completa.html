@@ -180,10 +180,13 @@ El <a href="#referencia">Apéndice A</a> recoge todos esos textos.</p>
 
 <h2 class="cap" id="cargar"><span class="n">3</span>Cargar y escuchar samples</h2>
 <p class="entradilla">Cualquier sonido sirve: una nota, un golpe, una voz, un loop, un ruido. Cuanto más limpio, mejor instrumento.</p>
-<h3>Tres formas de cargar</h3>
+<h3>Cuatro formas de cargar</h3>
 <ol class="pasos">
   <li><strong>Cargar</strong> abre un archivo WAV, AIFF, FLAC, MP3 u OGG. De uno que dure más de dos minutos se cargan los dos primeros, y Reanima lo avisa.</li>
   <li><strong>Arrastrar</strong> un archivo sobre la forma de onda, desde el explorador del sistema o desde el navegador del DAW.</li>
+  <li><strong>Clip de Live:</strong> con el dispositivo <strong>MASTER LINK</strong> en cualquier pista MIDI de tu proyecto de Ableton Live, junto a la carpeta sale
+      el botón <span class="ctl">Clip de Live</span>. Selecciona un clip de audio en Live y púlsalo: carga solo el trozo que usa el clip, sin arrastrar nada. Si el clip
+      tiene warp, su tempo queda en BPM original. No hace falta encender SYNC DAW. Ese trozo se guarda dentro del proyecto; el archivo original no cambia.</li>
   <li><strong>El explorador de samples</strong> (icono de carpeta): tus carpetas de Ableton Live, las de Splice y las que añadas. Un clic escucha
       el archivo tal cual (sus primeros 15 s) sin cambiar el sample cargado, al volumen de la barra <b>Volumen</b> junto a <b>Escuchar</b> (de silencio a +6 dB; doble clic la deja en -6 dB); doble clic en el archivo lo carga. Con las flechas <kbd>↑</kbd> <kbd>↓</kbd> se oye cada archivo al pasar por él; <kbd>→</kbd> vuelve a oír el elegido desde el principio. <kbd>Esc</kbd> lo cierra y
       <kbd>Retroceso</kbd> sube de carpeta.</li>
@@ -955,13 +958,14 @@ trozo de Slice con <span class="ctl">Trozo ONE SHOT</span>. Con CHD encendido en
   <li>El menú del título trae 344 presets (122 de arpegiador y 222 de secuenciador) y el dado crea un patrón nuevo; los carriles tienen su color.</li>
   <li>Al final de cada modo, los presets por géneros: <b>Urbano</b> (reggaetón, baile funk, trap, hip-hop, drill, jersey club, dancehall, afrobeats, amapiano…) y <b>Electrónica</b> (house, tech house, techno, UK garage, bassline, breakbeat, drum &amp; bass…), con bajos, melodías y golpes en el secuenciador y acordes en el arpegiador. Siguen el tempo del proyecto.</li>
 </ul>
-<h3>MASTER LINK y REANIMA Link: la escala de Ableton Live</h3>
+<h3>MASTER LINK y REANIMA Link: Reanima con Ableton Live</h3>
 <p>Live no le dice su escala a los plugins. <strong>REANIMA Link</strong> es un dispositivo de Max for Live que la manda: ponlo en la pista,
 delante de Reanima, y enciende <span class="ctl">SYNC DAW</span> en TONALIDAD. Desde ese momento CHD, el arpegiador, el secuenciador y Ajustar a la
 escala siguen a la escala del transporte de Live, y DETECCIÓN dice «Live: …». Sin su señal, o con el modo Escala de Live apagado, manda
 Tonalidad de. SYNC DAW se guarda con el proyecto, no con los presets.</p>
 <p><strong>MASTER LINK</strong> es el dispositivo común de los plugins Blackpanda. Hace lo mismo sin tener que ir en la pista de Reanima: basta con uno en
-cualquier pista MIDI del proyecto, y todas las instancias de Reanima con SYNC DAW encendido siguen su escala. Si la pista de Reanima lleva además su propio Link, manda el de la pista.</p>
+cualquier pista MIDI del proyecto, y todas las instancias de Reanima con SYNC DAW encendido siguen su escala. Si la pista de Reanima lleva además su propio Link, manda el de la pista.
+Con él también tienes <span class="ctl">Clip de Live</span>, que carga el clip de audio seleccionado (capítulo 3), y <span class="ctl">Ajustar al acorde</span>.</p>
 <p>Los dos piden Max for Live. Los instaladores de Windows y de Mac los dejan en tu User Library de Ableton, en Presets → MIDI Effects → Max MIDI Effect
 (la que tenga configurada Live o, si no, la de por defecto), así que aparecen en el navegador de Live, en Max for Live → Max MIDI Effect. Para que un proyecto los lleve consigo, usa una vez Archivo → Recopilar todo y guardar.</p>
 <h3>Ajustar a la escala</h3>
@@ -1105,6 +1109,7 @@ True Peak y la válvula encendidos:</p>
     <tr><td>CHD o el arpegiador no hacen nada</td><td>La página GENERADOR está apagada (su botón de encendido, junto al nombre): enciéndela.</td></tr>
     <tr><td>Al cargar mi preset no cambia el sample</td><td>Es la versión «— Parámetros»: carga la «— Parámetros + Sample».</td></tr>
     <tr><td>SYNC DAW no sigue a Live</td><td>Falta REANIMA Link delante de Reanima en la pista (o MASTER LINK en cualquier pista), o el botón Escala del transporte de Live está apagado.</td></tr>
+    <tr><td>No veo el botón Clip de Live, o está apagado</td><td>Sale solo con MASTER LINK en una pista MIDI del proyecto (REANIMA Link no sirve para esto). Apagado: deja el ratón encima y te dice por qué; lo normal es que el clip seleccionado sea MIDI o que no haya ninguno.</td></tr>
     <tr><td>STEP FX encendido no cambia nada</td><td>Los carriles están en neutro: dibuja pasos, pulsa Generar o elige un preset.</td></tr>
   </tbody>
 </table>
