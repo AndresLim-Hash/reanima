@@ -1901,7 +1901,11 @@ int checkLiveClip (const juce::File& pluck, const juce::File& out)
     const auto same = p->getSample();
     check (p->loadLiveClip().contains ("corto") && p->getSample() == same && ! p->isLoading(), "clip: uno de 1 ms no se carga y lo dice");
     waitFor ([&] { return ! button->isVisible(); }, 6000);
-    check (! button->isVisible() && p->getSample() == same && p->loadLiveClip().contains ("Falta MASTER LINK"), "clip: sin señal el botón se va y el sample se queda");
+    const auto why = p->loadLiveClip();
+    // (the same sound: the complete analysis of the last clip may have taken the place of the quick one meanwhile)
+    const bool stays = p->getSample()->name == same->name && matches (*p->getSample(), 576000, 115200) < 1.0e-6f;
+    check (! button->isVisible() && stays && why.contains ("Falta MASTER LINK"), "clip: sin señal el botón se va y el sample se queda",
+           juce::String (button->isVisible() ? "botón visible; " : "") + (stays ? "" : "otro sample; ") + why);
 
     editor.reset();
     p.reset();
@@ -2879,10 +2883,7 @@ int sweepHistory (ReanimaProcessor& p, const juce::File& out)
     editor->addToDesktop (juce::ComponentPeer::windowHasTitleBar);
     editor->setVisible (true);
     wait (500);
-    auto* tabs = findChild<juce::TabbedComponent> (*editor);
-    if (tabs == nullptr)
-        return 1;
-    const auto settle = [&p] { wait (150); waitFor ([&p] { return ! p.isLoading(); }, 20000); wait (100); };
+    const auto settle = [&p] { wait (150); waitFor ([&p] { return ! p.isLoading() && ! p.isRolling (-1); }, 20000); wait (300); };     // (a die works in the background; a step closes 250 ms after the last touch)
     const auto same = [] (const HistoryState& a, const HistoryState& b) { return historyDiff (a, b).isEmpty(); };
     // what opens a window, a file or the browser, or is the history itself, is left out
     const juce::StringArray skip { "cargar", "guardar", "arrastrar", "deshacer", "rehacer", "exportar", "explorar", "borrar preset",
@@ -2890,9 +2891,9 @@ int sweepHistory (ReanimaProcessor& p, const juce::File& out)
     int restored = 0, failed = 0;
     juce::StringArray unchanged, failures;
     std::set<juce::Component*> done;
-    const auto sweep = [&] (juce::Component& root, const juce::String& where)
+    const auto sweep = [&] (juce::Component& root, const juce::String& where, int page)
     {
-        std::vector<juce::Component*> controls;
+        std::vector<juce::Component::SafePointer<juce::Component>> controls;
         std::function<void (juce::Component&)> collect = [&] (juce::Component& c)
         {
             for (auto* ch : c.getChildren())
@@ -2903,7 +2904,7 @@ int sweepHistory (ReanimaProcessor& p, const juce::File& out)
                     continue;
                 if (dynamic_cast<juce::Slider*> (ch) != nullptr || dynamic_cast<juce::Button*> (ch) != nullptr || dynamic_cast<juce::ComboBox*> (ch) != nullptr)
                 {
-                    if (done.insert (ch).second)
+                    if (done.count (ch) == 0)
                         controls.push_back (ch);
                     continue;           // a ComboBox's own label, a Slider's own text box: not separate controls
                 }
@@ -2911,8 +2912,14 @@ int sweepHistory (ReanimaProcessor& p, const juce::File& out)
             }
         };
         collect (root);
-        for (auto* c : controls)
+        for (auto& pointer : controls)
         {
+            // one before it may have gone to another page, or closed what this one is in
+            if (pointer != nullptr && ! pointer->isShowing())
+                showTab (editor.get(), page);
+            auto* c = pointer.getComponent();
+            if (c == nullptr || ! c->isShowing() || ! done.insert (c).second)
+                continue;
             const auto name = controlName (*c);
             bool skipped = false;
             for (const auto& s : skip)
@@ -2969,12 +2976,13 @@ int sweepHistory (ReanimaProcessor& p, const juce::File& out)
             }
         }
     };
-    sweep (*editor, "cabecera");
-    for (int t = 0; t < tabs->getNumTabs(); ++t)
+    // every page of the window, each with what it shows (the controls common to all, once: «done»)
+    const char* pageNames[] { "SONIDO", "EDICIÓN", "FILTRO", "MATRIZ", "ARP · SEQ", "FX", "STEP FX" };
+    for (int t = 0; t < OldTab::numTabs; ++t)
     {
-        showTab (tabs, t);
+        showTab (editor.get(), t);
         wait (250);
-        sweep (*tabs->getCurrentContentComponent(), tabs->getTabNames()[t]);
+        sweep (*editor, juce::String::fromUTF8 (pageNames[t]), t);
     }
     juce::String report;
     report << "controles que cambian el estado: " << (restored + failed) << ", restaurados exactos: " << restored << ", fallos: " << failed << "\n";

@@ -402,7 +402,7 @@ add (sutiles, "Respiro estéreo", "El sonido se mueve un poco a cada lado cada c
 add (sutiles, "Respiración de filtro", "El filtro baja apenas cada dos compases, como un músico que toca más suave.",
      fx ({ { LowPass, R1, cuts ({ 14000, 8000 }), 1.0f } }));
 add (sutiles, "Vaivén de cinta", "Una ondulación de volumen lentísima, como una cinta vieja.",
-     fx ({ { Volume, R2, { 1.0f, 0.8f }, 1.0f } }));
+     fx ({ { Volume, R2, { 0.8f, 1.0f }, 1.0f } }));
 add (sutiles, "Aire de R&B", "La reverb crece un poco en cada compás par, como en las mezclas del R&B de Frank Ocean.",
      fx ({ { ReverbSend, R2, { 0.15f, 0.3f }, 1.0f } }));
 add (sutiles, "Toque de eco en el 4", "Un eco pequeño en el último tiempo de cada compás.", fx ({ { DelaySend, R4, gate ("...o") } }));

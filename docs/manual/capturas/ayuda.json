@@ -1655,6 +1655,18 @@
       "nombre": "Ajustar al acorde",
       "opciones": "",
       "ayuda": "Ajustar al acorde: las notas que tocas suenan como la nota más cercana del acorde que suena en Ableton Live. Improvisas y siempre encajas con la canción.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nLas notas que ya suenan no cambian con el acorde: el nuevo vale para la siguiente que toques. Sin acorde en ese momento, suenan como sin este botón (o ajustadas a la escala, si lo tienes encendido).\nCon CHD o ARP · SEQ encendidos no actúa."
+    },
+    {
+      "id": "arpChords",
+      "nombre": "Acordes de Live",
+      "opciones": "",
+      "ayuda": "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
+    },
+    {
+      "id": "liveTuning",
+      "nombre": "Afinación de Live",
+      "opciones": "",
+      "ayuda": "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
     }
   ],
   "efectos": [
@@ -3010,6 +3022,24 @@
       "para_empezar": ""
     },
     {
+      "titulo": "Acordes de Live",
+      "lema": "",
+      "texto": "El arpegiador o el secuenciador toca el acorde que suena en Ableton Live, sin mantener teclas, por el dispositivo MASTER LINK. Si tocas, mandan tus teclas.",
+      "nivel": 2,
+      "pruebalo": "con SYNC DAW encendido y la pista de acordes elegida en MASTER LINK, enciende ARP · SEQ y Acordes de Live, y dale al play en Live.",
+      "resultado": "el arpegio cambia solo con cada acorde; en pausa o sin acorde, calla.",
+      "para_empezar": ""
+    },
+    {
+      "titulo": "Afinación de Live",
+      "lema": "",
+      "texto": "Afina Reanima con el La de tu proyecto de Ableton Live (por ejemplo, 432 Hz), por el dispositivo MASTER LINK.",
+      "nivel": 2,
+      "pruebalo": "en un proyecto con otra afinación, enciende SYNC DAW y Afinación de Live, y toca una nota.",
+      "resultado": "suena afinada con el resto del proyecto, y la última línea de TONALIDAD dice el La en uso.",
+      "para_empezar": ""
+    },
+    {
       "titulo": "Receta: la tonalidad de tu canción",
       "lema": "",
       "texto": "Con Tonalidad de en MIDI, Reanima escucha lo que tocas; cuando la estimación pasa del 60 %, se usa.",
@@ -3393,7 +3423,7 @@
     ],
     [
       "engineAdvice",
-      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+      "El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores..."
     ],
     [
       "Auto",
@@ -5596,6 +5626,10 @@
       "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
+      "Afinación de Live",
+      "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
+    ],
+    [
       "",
       "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL."
     ],
@@ -5910,6 +5944,10 @@
     [
       "Latch",
       "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde."
+    ],
+    [
+      "Acordes de Live",
+      "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
     ],
     [
       "Generar",
@@ -6881,7 +6919,7 @@
     ],
     [
       "engineAdvice",
-      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+      "El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores..."
     ],
     [
       "Auto",
@@ -9084,6 +9122,10 @@
       "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
+      "Afinación de Live",
+      "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
+    ],
+    [
       "",
       "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL."
     ],
@@ -9398,6 +9440,10 @@
     [
       "Latch",
       "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde."
+    ],
+    [
+      "Acordes de Live",
+      "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
     ],
     [
       "Generar",
@@ -10369,7 +10415,7 @@
     ],
     [
       "engineAdvice",
-      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+      "El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores..."
     ],
     [
       "Auto",
@@ -12572,6 +12618,10 @@
       "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
+      "Afinación de Live",
+      "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
+    ],
+    [
       "",
       "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL."
     ],
@@ -12886,6 +12936,10 @@
     [
       "Latch",
       "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde."
+    ],
+    [
+      "Acordes de Live",
+      "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
     ],
     [
       "Generar",
@@ -13857,7 +13911,7 @@
     ],
     [
       "engineAdvice",
-      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+      "El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores..."
     ],
     [
       "Auto",
@@ -16060,6 +16114,10 @@
       "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
+      "Afinación de Live",
+      "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
+    ],
+    [
       "",
       "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL."
     ],
@@ -16374,6 +16432,10 @@
     [
       "Latch",
       "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde."
+    ],
+    [
+      "Acordes de Live",
+      "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
     ],
     [
       "Generar",
@@ -17345,7 +17407,7 @@
     ],
     [
       "engineAdvice",
-      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+      "El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores..."
     ],
     [
       "Auto",
@@ -19548,6 +19610,10 @@
       "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
+      "Afinación de Live",
+      "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
+    ],
+    [
       "",
       "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL."
     ],
@@ -19862,6 +19928,10 @@
     [
       "Latch",
       "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde."
+    ],
+    [
+      "Acordes de Live",
+      "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
     ],
     [
       "Generar",
@@ -20833,7 +20903,7 @@
     ],
     [
       "engineAdvice",
-      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+      "El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores..."
     ],
     [
       "Auto",
@@ -23036,6 +23106,10 @@
       "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
+      "Afinación de Live",
+      "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
+    ],
+    [
       "",
       "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL."
     ],
@@ -23350,6 +23424,10 @@
     [
       "Latch",
       "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde."
+    ],
+    [
+      "Acordes de Live",
+      "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
     ],
     [
       "Generar",
@@ -24321,7 +24399,7 @@
     ],
     [
       "engineAdvice",
-      "El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).\nYa es el que está puesto."
+      "El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores..."
     ],
     [
       "Auto",
@@ -26524,6 +26602,10 @@
       "SYNC DAW: la tonalidad sigue a la escala de Ableton Live (la del botón Escala del transporte). Pon el dispositivo MASTER LINK (Max for Live) en cualquier pista MIDI del proyecto, o REANIMA Link en la misma pista, delante de Reanima. Los instala Reanima: en el navegador de Live, Max for Live > Max MIDI Effect.\nSin su señal, o con el modo Escala de Live apagado, se usa la de Tonalidad de. Se guarda con el proyecto, no con los presets."
     ],
     [
+      "Afinación de Live",
+      "Afinación de Live: Reanima se afina con tu proyecto de Ableton Live. Si su La es 432 Hz, todo suena a 432.\nNecesita SYNC DAW encendido y el dispositivo MASTER LINK en una pista MIDI. Sigue el La de la afinación (entre 392 y 494 Hz), no los intervalos de una escala microtonal.\nActúa como Fino, en todas las notas, con cualquier motor y también en LOOP. El valor se guarda en el proyecto."
+    ],
+    [
       "",
       "Tónica de la tonalidad.\nCon Tonalidad de: MANUAL."
     ],
@@ -26838,6 +26920,10 @@
     [
       "Latch",
       "Latch: las notas siguen sonando al soltar las teclas, hasta que pulses otro acorde."
+    ],
+    [
+      "Acordes de Live",
+      "Acordes de Live: el arpegiador o el secuenciador toca solo el acorde que suena en Ableton Live, sin mantener teclas. En Seq, la frase sale de la raíz del acorde.\nNecesita SYNC DAW encendido, el dispositivo MASTER LINK con su pista de acordes elegida, y la canción en marcha.\nSi tocas teclas, mandan las tuyas; al soltarlas vuelve el acorde de Live. Sin acorde en ese momento, o en pausa, no suena.\nMientras toca el acorde de Live, Latch no actúa."
     ],
     [
       "Generar",
