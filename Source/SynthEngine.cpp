@@ -1996,6 +1996,16 @@ public:
     juce::uint32 startOrder() const noexcept { return order; }
     bool isReleased() const noexcept { return released; }
     bool isFading() const noexcept { return fading; }
+    juce::String forTest() const            // (tests: SynthEngine::voicesForTest)
+    {
+        juce::String s;
+        s << "nota " << note << " canal " << channel << (released ? " soltada" : " pulsada") << (fading ? " fundiendo" : "")
+          << (pedalHeld ? " pedal" : "") << (sostenutoHeld ? " sostenuto" : "") << (transport ? " transporte" : "")
+          << (looping ? " loop" : "") << (slicing ? " slice" : "") << (mech.busy() ? " mecanismo" : "")
+          << " relGain " << relGain << " relLevel " << relLevel << " amp " << ampLevel << " t " << t << " tRel " << tRel
+          << " motor " << soundingEngine << " orden " << (int) order;
+        return s;
+    }
     int getNote() const noexcept { return note; }
     juce::uint32 getOrder() const noexcept { return order; }
     float getPitch() const noexcept { return pitch; }
@@ -7897,6 +7907,24 @@ bool SynthEngine::forgetKey (int note, int channel) noexcept
     const bool known = from != heldNotes.end();
     heldNotes.erase (from, heldNotes.end());
     return known;
+}
+
+juce::StringArray SynthEngine::keysForTest() const
+{
+    juce::StringArray keys;
+    for (const auto& k : heldNotes)
+        keys.add (juce::String (k.note) + "/" + juce::String (k.channel));
+    return keys;
+}
+
+juce::String SynthEngine::voicesForTest() const
+{
+    juce::String s;
+    for (const auto& v : voices)
+        if (v->isActive())
+            s << "[" << v->forTest() << "] ";
+    s << "teclas del motor: " << keysForTest().joinIntoString (" ") << (pedalDown ? "; pedal abajo" : "") << (sostenutoDown ? "; sostenuto abajo" : "") << (mpe ? "; MPE" : "");
+    return s;
 }
 
 void SynthEngine::noteOn (int note, float velocity, const ParamSnapshot& p, int channel)

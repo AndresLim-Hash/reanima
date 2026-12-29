@@ -36,6 +36,10 @@ class SynthEngine
 public:
     // The sample the audio thread plays now (tests only, from the thread that calls process).
     const SampleData* sampleForTest() const noexcept { return sample.get(); }
+    // Every voice sounding and what holds it (tests only, with no block being processed).
+    juce::String voicesForTest() const;
+    // The keys the engine takes for held, as "note/channel" (tests only, likewise).
+    juce::StringArray keysForTest() const;
     static constexpr float minReshapedRelease = 0.06f;  // seconds; below this a sustained sound stops with a knock
 
     // The granular sustain of B and D laid in tune (LoopGrains::inTune, on by default since 23-11); off for A/B renders.

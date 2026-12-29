@@ -546,7 +546,7 @@ El sonido dobla su propia fase. Auto-PM: la señal mueve su propia fase (más do
 | Snap a C | Afina el sample al Do más cercano. Si lo activas, se queda activado aunque cambies de preset, uses el dado o vuelvas a abrir el proyecto. |
 | (sin nombre) | La tonalidad en uso: la siguen CHD, los grados y el ajuste de notas. Clic: de dónde sale (MANUAL, el sample, el MIDI, el audio externo), la tónica y la escala en MANUAL, y SYNC DAW. |
 | (sin nombre) | Cómo rehace Reanima tu sample.<br>A · Reconstrucción: el sample tal cual; si tu envolvente pide más de lo que tiene, lo completa. El más natural.<br>B · Reenvolvente: lo estira con granos para que siga tu envolvente.<br>C · Resíntesis: lo rehace con senos y ruido.<br>D · Híbrido: como B, pero conserva el golpe original.<br>E · Granular: una nube de granos.<br>F · Drone Maker: lo estira hasta mil veces y lo vuelve un drone. |
-| engineAdvice | El motor que más se acerca a tu sample. Reanima lo está comparando con los seis motores... |
+| engineAdvice | El motor que más se acerca a tu sample. Reanima ha mantenido una nota de este sample con los seis motores, y A es el que más se le parece (o empata).<br>Ya es el que está puesto. |
 | Auto | Auto: cada sample nuevo que cargues se pone solo con el motor sugerido (tarda algo más en analizarse). No toca los presets, los proyectos ni el sample que ya tienes. Vale para todos tus proyectos. |
 | tab:SONIDO | El sample y cómo suena: motor, timbre, envolvente y voz. Editar convierte la onda en el editor (recorte, bucle, fundidos). |
 | (sin nombre) | Rueda: zoom. Doble clic: pone aquí el inicio de la nota. |

@@ -1499,7 +1499,7 @@ void NuevaUi::layoutGenerator()
     if (ed.keyPanel == nullptr || ed.keyPanel->getParentComponent() != pages[Generador].get())
         return;
     const int x0 = 8, top = 6, bottom = pageArea().getHeight() - 6;
-    constexpr int gap = 8, leftW = 430, keyH = 200, detectH = 174;
+    constexpr int gap = 8, leftW = 430, keyH = 200, detectH = 186;     // (its last line, the degrees of PROGRESIÓN, whole: 29-12-2026)
     const auto place = [] (Section* s, juce::Rectangle<int> r)
     {
         s->setBounds (r);

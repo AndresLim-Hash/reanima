@@ -7151,11 +7151,19 @@ void auditConcurrency (double seconds)
     std::atomic<double> audioSeconds { 0.0 };
     std::atomic<long> blocks { 0 }, nonFinite { 0 };
     std::atomic<float> loudest { 0.0f };
+    // REANIMA_OLVIDA=1: as this test was until 29-12-2026, to see its two mistakes: "all notes off" goes at the start of the
+    // block, and a key struck later in that same block was forgotten with the others and never let go; and the end of a key
+    // could fall before its start in the block that struck it.
+    const bool forgets = juce::SystemStats::getEnvironmentVariable ("REANIMA_OLVIDA", {}) == "1";
+    std::array<std::atomic<bool>, 128> forgotten {};
     std::thread audio ([&]
     {
         juce::Random rng (8);
         juce::AudioBuffer<float> buf (2, 8192);
-        std::array<bool, 128> down {};
+        // Times each key is down: an end for each start, as every host sends (29-12-2026). With one end for two starts of
+        // the same key, an end within 5 ms of the second is taken for the first's (tidyNotes) and the second waits for its
+        // own, which never came: a note left sounding now and then that no host leaves.
+        std::array<int, 128> down {};
         while (run.load())
         {
             if (paused.load())
@@ -7172,26 +7180,33 @@ void auditConcurrency (double seconds)
             if (endNotes.exchange (false))
             {
                 for (int note = 0; note < 128; ++note)
-                    if (down[(size_t) note])
+                    for (; down[(size_t) note] > 0; --down[(size_t) note])
                         midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
-                down.fill (false);
                 midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 0);
                 midi.addEvent (juce::MidiMessage::pitchWheel (1, 8192), 0);
             }
             else if (playNotes.load())
             {
+                int struck = -1, struckAt = 0;
                 if (rng.nextInt (6) == 0)
                 {
                     const int note = 24 + rng.nextInt (84);
-                    midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) (1 + rng.nextInt (127))), rng.nextInt (n));
-                    down[(size_t) note] = true;
+                    struckAt = rng.nextInt (n);
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) (1 + rng.nextInt (127))), struckAt);
+                    ++down[(size_t) note];
+                    forgotten[(size_t) note] = false;
+                    struck = note;
                 }
                 if (rng.nextInt (5) == 0)
                     for (int tries = 0; tries < 4; ++tries)
-                        if (const int note = 24 + rng.nextInt (84); down[(size_t) note])
+                        if (const int note = 24 + rng.nextInt (84); down[(size_t) note] > 0 && (note != struck || forgets))
                         {
-                            midi.addEvent (juce::MidiMessage::noteOff (1, note), rng.nextInt (n));
-                            down[(size_t) note] = false;
+                            // (not the key struck in this very block: its end could fall before its start, which no host does)
+                            const int at = rng.nextInt (n);
+                            midi.addEvent (juce::MidiMessage::noteOff (1, note), at);
+                            if (note == struck && at <= struckAt)
+                                forgotten[(size_t) note] = true;
+                            --down[(size_t) note];
                             break;
                         }
                 if (rng.nextInt (30) == 0)
@@ -7200,10 +7215,12 @@ void auditConcurrency (double seconds)
                     midi.addEvent (juce::MidiMessage::controllerEvent (1, 1 + rng.nextInt (11), rng.nextInt (128)), rng.nextInt (n));
                 if (rng.nextInt (40) == 0)
                     midi.addEvent (juce::MidiMessage::channelPressureChange (1, rng.nextInt (128)), rng.nextInt (n));
-                if (rng.nextInt (2000) == 0)
+                if (rng.nextInt (2000) == 0 && (struck < 0 || forgets))
                 {
                     midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
-                    down.fill (false);
+                    down.fill (0);
+                    if (struck >= 0)
+                        forgotten[(size_t) struck] = true;
                 }
             }
             proc.processBlock (view, midi);
@@ -7350,6 +7367,35 @@ void auditConcurrency (double seconds)
     while (audioSeconds.load() - from < 60.0 && (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001 < seconds + 120.0)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     const int left = voices();
+    // The keys too (29-12-2026): a note left hanging is heard only if the sound that happens to be there last holds (LOOP);
+    // a key the engine still takes for held shows it with any.
+    pause (true);
+    const auto keysLeft = proc.engine.keysForTest();
+    pause (false);
+    int ofTheTest = 0;
+    for (const auto& k : keysLeft)
+        ofTheTest += forgotten[(size_t) juce::jlimit (0, 127, k.getIntValue())].load() ? 1 : 0;
+    // one still there: a very long release (it ends by itself) or a note left hanging (it never does)
+    juce::String who;
+    int after = left;
+    if (left > 0)
+    {
+        for (const int id : { (int) P::Engine, (int) P::PlayMode, (int) P::AmpA, (int) P::AmpD, (int) P::AmpS, (int) P::AmpR, (int) P::Glide, (int) P::Fine })
+            who << P::defs()[(size_t) id].id << " " << juce::String (proc.paramValue (id), 2) << ", ";
+        for (const int id : { (int) P::PolyMode, (int) P::LoopKind, (int) P::LoopPlay, (int) P::ChdOn, (int) P::ArpOn, (int) P::MechType })
+            who << P::defs()[(size_t) id].id << " " << juce::String (proc.paramValue (id), 2) << ", ";
+        pause (true);
+        who << proc.engine.voicesForTest() << "; olvidadas por la prueba:";
+        for (size_t n = 0; n < forgotten.size(); ++n)
+            if (forgotten[n].load())
+                who << " " << (int) n;
+        pause (false);
+        const double more = audioSeconds.load();
+        while (voices() > 0 && audioSeconds.load() - more < 60.0 && (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001 < seconds + 240.0)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        after = voices();
+        who = juce::String (after) + " tras " + juce::String (audioSeconds.load() - more, 0) + " s mas; " + who;
+    }
     run = false;
     audio.join();
     proc.releaseResources();
@@ -7362,7 +7408,9 @@ void auditConcurrency (double seconds)
     std::printf ("  %ld bloques, %.0f s de audio; %s pico %.1f dBFS\n", blocks.load(), audioSeconds.load(), ops.toRawUTF8(),
                  juce::Decibels::gainToDecibels (loudest.load()));
     check (nonFinite.load() == 0, "Concurrencia: ningún valor no numérico en la salida", juce::String (nonFinite.load()));
-    check (left == 0, "Concurrencia: al soltarlo todo no queda ninguna nota sonando (un minuto de audio después)", juce::String (left) + " voces");
+    check (keysLeft.isEmpty(), "Concurrencia: al soltarlo todo el motor no cree pulsada ninguna tecla",
+           juce::String (keysLeft.size()) + " teclas: " + keysLeft.joinIntoString (" ") + "; de ellas, sin soltar por la propia prueba: " + juce::String (ofTheTest));
+    check (left == 0, "Concurrencia: al soltarlo todo no queda ninguna nota sonando (un minuto de audio después)", juce::String (left) + " voces" + (left > 0 ? "; " + who : juce::String()));
     check (blocks.load() > 1000, "Concurrencia: el audio no se quedó parado", juce::String (blocks.load()) + " bloques");
     presetDir.deleteRecursively();
 }

@@ -5211,6 +5211,11 @@ void ReanimaProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("stateVersion", currentStateVersion, nullptr);
+    // a value a host sent that is not a number is not written into the project (opening one already mends it, 29-12-2026)
+    for (auto child : state)
+        if (child.hasProperty ("value") && ! std::isfinite ((float) (double) child.getProperty ("value")))
+            if (const auto* param = apvts.getParameter (child.getProperty ("id").toString()))
+                child.setProperty ("value", param->convertFrom0to1 (param->getDefaultValue()), nullptr);
 
     // The sample travels inside the project: it opens the same on any computer.
     writeSample (state);
@@ -5714,7 +5719,7 @@ std::pair<float, float> ReanimaProcessor::measure (float* loudest, bool chord, f
 // Any thread. cancel (may be null): set, it gives up at the next block and answers silence.
 std::pair<float, float> ReanimaProcessor::measureOf (const std::shared_ptr<const SampleData>& s, const ParamSnapshot& settings,
                                                      const StepSeq::Pattern& pattern, const StepFx::Pattern& stepFx,
-                                                     const std::atomic<bool>* cancel, float* loudest, bool chord, float* monoLoss) const
+                                                     const std::atomic<bool>* cancel, float* loudest, bool chord, float* monoLoss, bool whole, double ahead) const
 {
     if (s == nullptr)
         return { -200.0f, -200.0f };
@@ -5738,16 +5743,38 @@ std::pair<float, float> ReanimaProcessor::measureOf (const std::shared_ptr<const
     juce::AudioBuffer<float> b (2, block);
     double sum = 0.0;
     float peak = 0.0f;
-    const int blocks = (int) (2.0 * rate / block), off = (int) (1.4 * rate / block);
+    // whole: 8 s, a note a second and then a chord held: what a lane that takes several bars to rise, or an echo that builds
+    // up, comes to (the STEP FX die, 29-12-2026)
+    const int blocks = (int) ((whole ? 8.0 : 2.0) * rate / block), off = (int) (1.4 * rate / block);
+    const auto at = [rate] (double seconds) { return (int) (seconds * rate / block); };
     std::vector<double> energy ((size_t) blocks, 0.0);
     double midSum = 0.0;
+    // ahead: the steps are this far into their cycle when the first note comes (they run on their own between notes)
+    for (int k = at (ahead); --k >= 0 && (cancel == nullptr || ! cancel->load (std::memory_order_relaxed));)
+    {
+        juce::MidiBuffer none;
+        b.clear();
+        e.process (b, none, p, 120.0);
+    }
     for (int k = 0; k < blocks; ++k)
     {
         if (cancel != nullptr && cancel->load (std::memory_order_relaxed))
             return { -200.0f, -200.0f };
         juce::MidiBuffer midi;
-        for (const int note : seq.on || chord ? std::initializer_list<int> { 60, 64, 67 } : std::initializer_list<int> { 60 })
+        for (const int note : seq.on || chord || (whole && k >= at (4.0)) ? std::initializer_list<int> { 60, 64, 67 } : std::initializer_list<int> { 60 })
         {
+            if (whole)
+            {
+                for (int second = 1; second <= 4; ++second)
+                    if (k == at (second) && (note == 60 || seq.on || chord))
+                        midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+                for (int second = 0; second <= 4; ++second)
+                    if (k == at (second))
+                        midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 1);
+                if (k == at (7.5))
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+                continue;
+            }
             if (k == 0)
                 midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
             if (k == off)
@@ -5839,15 +5866,15 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
     };
     const auto get = [&j] (int i) { return j.p[(size_t) i]; };
     const auto setType = [&set] (int slot, int type) { fxTypeWith (set, slot, type); };
-    const auto measure = [this, &j] (float* loudest = nullptr, bool chord = false, float* monoLoss = nullptr)
+    const auto measure = [this, &j] (float* loudest = nullptr, bool chord = false, float* monoLoss = nullptr, bool whole = false, double ahead = 0.0)
     {
         if (j.shot != nullptr)
         {
             auto p = j.p;
             SynthEngine::shotParams (p, *j.shot, j.shotStart);
-            return measureOf (j.shot, p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss);
+            return measureOf (j.shot, p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss, whole, ahead);
         }
-        return measureOf (j.sample, j.p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss);
+        return measureOf (j.sample, j.p, j.seq, j.step, &j.cancel, loudest, chord, monoLoss, whole, ahead);
     };
     const bool measured = j.sample != nullptr;
     // an analysis of its own, on one of the process's turns and given up with the roll (EST-07, ANA-07, 27-12-2026: the host
@@ -5976,6 +6003,7 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
     // answer a chord quite unlike a single note, a mono legato bass through a compressor.
     const bool effects = j.kind == Dice::Effects;
     float nowLoud = 0.0f, nowChord = 0.0f, refLoud = 0.0f, refChord = 0.0f, refMono = 0.0f, refRms = 0.0f, refPeak = 0.0f;
+    float wholeRms = 0.0f, wholeLoud = 0.0f;            // STEP FX: over 8 s
     if (measured)
     {
         const auto [nowRms, nowPeak] = measure (&nowLoud);
@@ -5983,8 +6011,12 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
         set (effects ? P::SecFx : P::StepFxOn, 0.0f);
         std::tie (refRms, refPeak) = measure (&refLoud, false, &refMono);
         measure (&refChord, true);
+        if (! effects)
+            wholeRms = measure (&wholeLoud, false, nullptr, true).first;
         if (nowRms > -100.0f)
         {
+            wholeRms -= std::max (0.0f, refRms - nowRms);
+            wholeLoud -= std::max (0.0f, refLoud - nowLoud);
             refRms = std::min (refRms, nowRms);
             refPeak = std::min (refPeak, nowPeak);
             refLoud = std::min (refLoud, nowLoud);
@@ -6059,6 +6091,22 @@ void ReanimaProcessor::workOutDice (DiceJob& j) const
             measure (&chordLoud, true);
             silent = rms < refRms - 30.0f;
             if (silent || (rms <= refRms + 2.0f && loud <= refLoud + 2.0f && chordLoud <= refChord + 2.0f && peak <= refPeak + 3.0f))
+                break;
+            for (auto& l : j.step.lane)
+                l.depth *= 0.7f;
+        }
+        // and over 8 s: a riser that takes bars to come up, or echoes on echoes, were not there yet in 2 (up to 4.3 dB louder)
+        for (int pass = 0; ! silent && pass < 6 && ! j.stopped(); ++pass)
+        {
+            // (from two places of its cycle: where it is when the notes come is anyone's guess)
+            float loud = 0.0f, loudAhead = 0.0f;
+            float rms = measure (&loud, false, nullptr, true).first;
+            if (rms <= wholeRms + 1.5f && loud <= wholeLoud + 1.5f)
+            {
+                rms = measure (&loudAhead, false, nullptr, true, 3.5).first;
+                loud = loudAhead;
+            }
+            if (rms <= wholeRms + 1.5f && loud <= wholeLoud + 1.5f)
                 break;
             for (auto& l : j.step.lane)
                 l.depth *= 0.7f;

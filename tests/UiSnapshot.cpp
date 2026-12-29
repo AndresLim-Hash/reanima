@@ -2077,6 +2077,27 @@ int shootManual (const juce::File& out, const juce::File& sampleFile)
     set (P::KeyRoot, 9.0f);
     set (P::KeyScale, 1.0f);
     showTab (tabs, OldTab::TabArp);
+    {
+        // PROGRESIÓN with something in it (29-12-2026: its line of degrees did not fit, and no picture showed it):
+        // four chords, each held for the time it takes to be noted
+        set (P::ArpOn, 0.0f);
+        juce::AudioBuffer<float> buf (2, 512);
+        const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 48, 52, 55 }, { 55, 59, 62 } };
+        for (const auto& chord : chords)
+        {
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+            for (const int n : chord)
+                midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.7f), 0);
+            p.processBlock (buf, midi);
+            wait (900);
+        }
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        p.processBlock (buf, midi);
+        set (P::ArpOn, 1.0f);
+        play (57, 10);
+    }
     shot ("arp_seq");
     set (P::ArpOn, 0.0f);
 

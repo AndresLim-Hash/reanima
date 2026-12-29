@@ -536,7 +536,8 @@ private:
     void startNextDice();
     void finishDice();
     std::pair<float, float> measureOf (const std::shared_ptr<const SampleData>& s, const ParamSnapshot& p, const StepSeq::Pattern& pattern,
-                                       const StepFx::Pattern& stepFx, const std::atomic<bool>* cancel, float* loudest, bool chord, float* monoLoss) const;
+                                       const StepFx::Pattern& stepFx, const std::atomic<bool>* cancel, float* loudest, bool chord, float* monoLoss, bool whole = false,
+                                       double ahead = 0.0) const;
     std::shared_ptr<DiceJob> diceRunning;           // message thread
     std::array<unsigned, Dice::numKinds> diceWanted {}, diceWantedIn {};
     unsigned diceClicks = 0;
